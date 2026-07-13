@@ -24,16 +24,6 @@ Nothing here is a decision, and nothing here is a record. The docs above hold th
 
 ---
 
-### [ ] G10 — starred messages: planned in two docs, excluded by the third, stored nowhere
-
-**Where:** ARCH §9 Stage 8 ("**starred/pinned messages**" — "they belong together" with search) · CHECK:66 ("**M6** Search overlay + starred messages") · IMPL M6:139 ("**this milestone is search and nothing else**").
-
-**The problem.** A direct contradiction, and underneath it an unmade decision: starring has **no home in the contract**. No endpoint in ARCH §5's client API, no column in A1's table list, and it isn't in §10 deferred either. Client-local (Room, like `last_read_id`) or hub-side (survives reinstall — arguably the entire point of retrieval-by-foresight)? IMPL currently resolves the contradiction by silently dropping the feature.
-
-**Touches:** ARCH §5 (if hub-side) + §9 · IMPL M6 · CHECK M6.
-
----
-
 ## Consistency — the docs disagree with each other
 
 ### [ ] G8 — `B0` is in the plan and in no checklist
@@ -114,28 +104,3 @@ ARCH:12 says a partial app exists and its UI layer is kept; M0 is "audit & strip
 B0 pins a contract version; `/v1/health` is described only as "identifiable shape". Nothing puts the version on the wire, so nothing can detect a hub/agent contract skew — which is the exact failure class G1 was an instance of.
 
 ---
-
-## Smaller contract nits
-
-### [ ] G28 — the device token sits in plain DataStore
-IMPL M1 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." The premise is right (Jetpack Security *is* deprecated) but the conclusion doesn't follow: the replacement for it isn't *nothing*. This is a long-lived bearer token in a cleartext file, and the client half of "hardened as if public" was decided in a parenthesis.
-
-**G29 raised the stakes.** The hub is now genuinely public, and the token is not a read-only credential — it can **send messages**, which is to say it can drive an agent that holds shell and filesystem tools. A leaked token is not "someone reads my chat"; it is "someone commands Jarvis".
-
-**Direction.** Wrap the token with an Android Keystore key (~40 lines, no new dependency, key never leaves the secure element) and set `allowBackup=false` so it cannot be lifted out of a backup. Recommended, pending sign-off.
-
----
-
-### [ ] G30 — Funnel publishes the **bot API** to the internet too
-
-**Where:** falls straight out of G29. `tailscale funnel` publishes the whole service at that port — it does not select paths. So `/bot/v1/updates`, `/bot/v1/messages`, `/bot/v1/events` and friends become **publicly reachable**, guarded by a single static `AGENT_TOKEN` bearer with none of the login path's defences (no argon2, no rate limit, no lockout).
-
-**Why it matters.** That token is the agent's whole identity. Anyone holding it can long-poll `/bot/v1/updates` — which *contains the user's messages* — and post messages **as Jarvis**, including `confirmation` blocks. It is a strictly more valuable credential than the device token, protected by strictly less.
-
-**And it never needs to be public.** The agent is a sibling LXC on the same host; it reaches the hub over MagicDNS, direct via WireGuard, never through Funnel (architecture §6). So the entire bot surface can be closed to the public path.
-
-**Direction (proposed, not decided).** One middleware: any request whose path starts with `/bot/` **and** carries `tailscale-funnel-request: ?1` gets a 404 (not a 403 — don't confirm the surface exists). The bot API is then reachable only from the tailnet, and the static token stops being the only thing standing between the internet and the agent's identity.
-
-**Status:** raised as a **flagged decision in ARCH §7**, awaiting sign-off. Nothing has been written into A1/A2 yet — that happens once it is decided.
-
-**Would touch:** IMPL A1 or A2 (wherever the middleware lands) · ARCH §6 (state the bot API is tailnet-only) · A-deploy verify (from off-tailnet, `/bot/v1/updates` must 404).

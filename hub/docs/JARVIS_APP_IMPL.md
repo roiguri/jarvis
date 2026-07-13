@@ -44,6 +44,8 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted), bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`.
 
+**`AGENT_TOKEN` is the only guard on this surface, and the surface is public** (architecture §7 says what that accepts, §10 says what would close it). Two things follow, and they are requirements, not hygiene: the CLI **generates** the token from 32 random bytes — it is never chosen, never memorable — and the hub **never logs it**, not on error, not at debug. Leak is the threat model here; brute force is not.
+
 **The ack stamps `delivered_at`.** The agent's next poll carries `offset = last_seen + 1`, which acks everything below it; the hub stamps `delivered_at` on those message rows and emits `message_updated` — this is what drives ✓✓. The agent does nothing to opt in: the poll it already makes *is* the signal. The ack means *received*, not *processed* (architecture §5).
 
 **`fake_agent` must poll the way the real agent does** — fetch in one task, advance the offset immediately, re-poll, run the "turn" in another. A serial fake would ack only after it finished replying, so ✓✓ would land together with the reply and M2's tick behaviour would be verified against timing the real stack never produces.
@@ -109,7 +111,9 @@ Keep the existing Compose UI/design layer; rebuild everything beneath it.
 Inventory the existing app; keep theme/screens/components; delete networking + old backend bindings.
 
 ### M1 — Onboarding + account surface
-Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy). Token in DataStore (EncryptedSharedPreferences is deprecated).
+Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy).
+
+**The device token is wrapped with an Android Keystore key**, and the app sets `allowBackup=false`. `EncryptedSharedPreferences` is deprecated, but the replacement for it is not *nothing*: DataStore alone is a cleartext file, and this is a long-lived bearer token on a hub that is reachable from the internet (architecture §4). It is not a read-only credential — it can **send messages**, which is to say it can drive an agent holding shell and filesystem tools. So: Keystore-wrapped ciphertext in DataStore (~40 lines, no new dependency, the key never leaves the secure element), and no backup path it can be lifted out of.
 
 **No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its existing intent filter. Manual URL entry is the fallback.
 
@@ -177,8 +181,10 @@ Blocks slot into the message container below `text` and `attachments` (architect
 
 **Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
 
-### M6 — Search *(post-MVP)*
-Server FTS search overlay. The slash menu moved to M3 (MVP); the browsable `+` command sheet is deferred (§10) — so this milestone is search and nothing else.
+### M6 — Search + starred messages *(post-MVP)*
+Server FTS search overlay, and **starred messages**. They ship together because they are two halves of one problem: search is retrieval by *recall*, stars are retrieval by *foresight* — finding a thing again when you can't remember its words (architecture §9). The slash menu moved to M3 (MVP) and the browsable `+` command sheet is deferred (§10), so those are not here.
+
+**Open — decide here: where a star lives.** Client-local in Room (like `last_read_id`, no contract surface, dies with the install) or hub-side (an endpoint and a column, survives a reinstall — which is arguably the entire point of marking something you intend to find later). Nothing above needs the answer, so it is not being decided now; it is decided when this milestone is built.
 
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification. Body = the message's markdown stripped to plain text (see M2.5), or — since `text` is optional (architecture §5) — synthesised from what the message *does* carry: "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation". Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
