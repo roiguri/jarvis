@@ -16,8 +16,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 Items that touch the wire format. None require a data migration — they are additive. The real cost of deciding one late is that the hub's Pydantic models, `CONTRACT.md`, `fake_agent.py`'s examples, and the Track B adapter must move together **across two repos**, and a pinned contract version means a coordinated bump. So the test is *"do I want this before Track B stabilises?"*, not *"will this be painful to migrate?"*
 
-2. **Is cancellation even reachable?** v2's bot API is pull-based long-poll, and an agent that's mid-turn running an LLM **is not polling** — so there is no channel to tell it "stop." Reserving an endpoint doesn't fix that; the agent would need to poll during a turn, or a side-channel. Not a field to slot in later — a design question, and worth understanding **before Track B hardens**. v1 shipped no stop button on principle: *"a button that doesn't work is worse than no button."*
-
 3. **`sensitive: true` on messages.** Agent marks a message; push and widget previews then show generic text regardless of the hide-previews setting. One field in `meta`; already existed in the old `TextPayload`. Purely additive, and it doesn't bite until push exists — **decide by A4/M-push.**
 
 4. **Server-side read cursor.** v2 makes read state client-local and defers this. Defensible at single-user/single-device. Its only real pull: it gates the notification **mark-read** action (item 13).
@@ -34,7 +32,7 @@ Items that touch the wire format. None require a data migration — they are add
 
 8. **Network-state banners.** v1 had distinct copy per failure: *"Offline — messages can't be sent right now"* / *"Jarvis is unreachable"*, plus a tap-through detail sheet (phone ✓ / server ✗ / last sync). Pure client work. *(The third state — agent down — is already settled: delivery ticks cover the just-sent case, the ambient case is deferred to a hub-side watchdog, architecture §8.)*
 
-9. **Behaviour while the agent is mid-run.** v1: input stays editable, send disabled, and a message sent during a run shows **"Queued"**, dispatching when the run finishes (strict FIFO, bounded to one). v2 is silent on all of it.
+9. **Behaviour while the agent is mid-run.** v1: input stays editable, send disabled, and a message sent during a run shows **"Queued"**, dispatching when the run finishes (strict FIFO, bounded to one). v2 is silent on all of it. *(Depends on Track B's concurrent poll loop — a serial agent can't see a message that arrives mid-turn at all.)*
 
 10. **Composer draft auto-save.** 500 ms debounce, survives app kill and reboot. v2 mentions Room drafts for *forms* only.
 

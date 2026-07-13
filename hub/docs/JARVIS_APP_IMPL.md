@@ -127,6 +127,8 @@ FCM data-message → sync → local notification (body = the message's markdown,
 
 Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**.
 
+**One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. An agent that stops polling while it thinks cannot see anything that arrives mid-turn, which forecloses both cancellation (architecture §8) and any handling of a message sent during a run. It costs nothing to structure this way from the start and means restructuring the agent's main loop later.
+
 | Capability | Track A | Track B |
 |---|---|---|
 | First round-trip w/ real agent | A1+A2 | B1 |
