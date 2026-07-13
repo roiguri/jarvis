@@ -44,7 +44,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 ## Stage 6 — Push
 
 - [ ] **A4** `PushSender` interface (Noop / FCM / ntfy)
-- [ ] **M-push** FCM data tickle → sync → local notification
+- [ ] **M-push** FCM data tickle → sync → local notification · `POST_NOTIFICATIONS` request · one `messages` channel · grouping · suppress while chat foregrounded
 
 ---
 
@@ -70,9 +70,13 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
-- [ ] **M9** Settings screen (Appearance · Data/cache · About · notification prefs) + **dark theme**
+- [ ] **M9** Settings screen (Appearance · Data/cache · About · a row linking to Android's notification settings) + **dark theme**
 
 *(Sign-out is not here — it ships at M1, inside MVP.)*
+
+## Stage 10 — Notification polish *(post-MVP)*
+
+- [ ] **M10** Inline reply (`RemoteInput`) · mark-read action · `confirmations` channel split
 
 ---
 

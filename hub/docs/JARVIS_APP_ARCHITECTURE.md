@@ -188,7 +188,8 @@ Stages 7–9 of the checklist:
 
 - **Stage 7 — Streaming.** Tool-activity chips, and a **"Jarvis is thinking" indicator** mirroring the typing indicator the agent's Telegram channel already shows while it works. The *concept* is settled: the app makes it visible that the agent is working. How it's driven is an implementation question, deliberately not decided here.
 - **Stage 8 — Search & apps.** Server-side FTS search overlay, slash menu, add-sheet, apps registry and first app views.
-- **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About, notification preferences) and the **dark theme**. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
+- **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About) and the **dark theme**. Notification preferences are a link out to Android's own settings, which is where channel behaviour lives anyway. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
+- **Stage 10 — Notification polish.** Inline reply (`RemoteInput`), the mark-read action, and the **channel split** — a `confirmations` channel at max importance, separable from `messages` once we know Jarvis's actual notification habits. Everything post-MVP about notifications collects here.
 
 **One rule binding on MVP so Stage 9 stays cheap:** *all colour goes through theme tokens, never hardcoded.* Shipping the dark palette then becomes a swap, not a refactor. The existing `JarvisColors` composition-local is the mechanism; this makes using it non-negotiable.
 
@@ -210,3 +211,5 @@ Stages 7–9 of the checklist:
 - **Change password in-app** — needs a hub endpoint, and the admin CLI is already the recovery channel for a single user
 - **Composer draft persistence across app death.** ~15 self-contained lines in the composer, no contract or architecture surface, so there is no retrofit cost. Note that `SavedStateHandle` already buys survival across process death *while the task is in recents* — nearly free, and most of the real-world benefit. What is deferred is only true cross-reboot persistence
 - **Network-state banners.** Dropped rather than deferred-with-intent: the delivery ticks are the signal. Accepted consequence — opening the app with no network shows stale history and no warning; you find out when you send
+- **Hide-previews setting** ("New message from Jarvis" instead of content). With the per-message `sensitive` flag dropped, this is the whole preview-privacy story — so accept the consequence: **MVP notifications show message content on the lock screen.** On an owner-locked phone that is fine. Stage 10 is its natural home if it ever stops being fine
+- **A `system` notification channel** (silent — sign-in events, errors, debug). Nothing posts to it; it would be a channel with no traffic

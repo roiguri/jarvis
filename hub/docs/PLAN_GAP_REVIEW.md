@@ -12,18 +12,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 ---
 
-## Notifications
-
-12. **Notification channels.** `messages` (high) · `confirmations` (**max — cannot be silenced**, breaks through DND) · `system` (silent). Independently configurable in Android's own settings.
-
-13. **Notification actions.** Inline reply via `RemoteInput` — type and send without opening the app, and **pure client work over the existing `POST /v1/messages`** · mark-read (a local Room write from the `BroadcastReceiver`; no server cursor needed at single-device scale) · grouping ("Jarvis · 5 messages"). *(Tap-to-open lands at the bottom of the chat, not at the message that fired — deep links are deferred, architecture §10.)*
-
-14. **In-app suppression.** Don't post an OS notification while the user is looking at the chat.
-
-15. **Hide-previews setting.** "New message from Jarvis" instead of content. Global and user-controlled — with the per-message `sensitive` flag dropped, this carries the whole preview-privacy job.
-
-16. **Notification permission request.** Android 13+ `POST_NOTIFICATIONS`, asked after sign-in. The old app has the primer strings; nothing requests it.
-
 ## Input & media
 
 17. **Attachment picker.** Camera / Android Photo Picker (no storage permission) / SAF Files, **up to 10 per message**. v2's A3/M4 say "attachments + voice" without specifying source or multiplicity.

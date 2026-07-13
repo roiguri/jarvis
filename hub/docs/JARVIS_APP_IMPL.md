@@ -119,6 +119,15 @@ Server FTS search overlay; slash menu populated from `/v1/commands`.
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5). Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
 
+Four things ship with it, and nothing more:
+
+- **`POST_NOTIFICATIONS` request** (Android 13+), asked after sign-in. Hard prerequisite — without it there are no notifications at all. It is built here rather than at M1 because asking before anything can notify you is a dead affordance.
+- **One channel** (`messages`). Android requires at least one; a channel's behaviour is owned by the user in system settings, so we build no UI for it. The `confirmations` split is Stage 10 — adding a channel later is free, and the failure mode of not splitting is benign (a missed confirmation just times out and the agent doesn't act).
+- **Grouping** (`setGroup`) so a chatty heartbeat collapses to "Jarvis · 5 messages" instead of stacking twelve entries in the shade.
+- **In-app suppression** — no OS notification while the chat is foregrounded. SSE already delivered it; buzzing the phone you are looking at is noise.
+
+*Verify:* background the app, have `fake_agent` send → notification appears with the message text; foreground the chat, send again → no notification, message arrives live.
+
 ---
 
 **— MVP line —** Everything above ships before anything below. See architecture §8.
@@ -134,11 +143,18 @@ Plus a **"Jarvis is thinking" indicator**, mirroring the typing indicator the ag
 Menu Apps section from `/v1/apps`; first app views (memory browser, fitness).
 
 ### M9 — Settings + dark theme *(post-MVP)*
-The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info), notification preferences — and the **dark palette**.
+The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info) — and the **dark palette**. Notification preferences are one row that opens Android's own per-channel settings; that is where the behaviour actually lives, and v1 reached the same conclusion rather than rebuilding it.
 
 Sign-out is *not* here; it ships at M1. Change-password is deferred (the CLI is the recovery channel).
 
 Cheap only if MVP holds the line: **all colour goes through theme tokens, never hardcoded** (architecture §9). Then dark is a palette swap rather than a refactor.
+
+### M10 — Notification polish *(post-MVP)*
+Where everything post-MVP about notifications collects:
+
+- **Inline reply** (`RemoteInput` → `BroadcastReceiver` → `POST /v1/messages`) — answer Jarvis from the shade without opening the app. Pure client work over the existing endpoint; no contract change.
+- **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale.
+- **The channel split** — a `confirmations` channel at max importance, once Jarvis's real notification habits are known and it's clear which messages deserve to break through Do Not Disturb.
 
 ---
 
@@ -158,7 +174,7 @@ Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9.
+**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 
