@@ -35,7 +35,7 @@ Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows del
 
 **The ack stamps `delivered_at`.** When the agent acks a message update off `/bot/v1/updates`, the hub sets `delivered_at` on the message row and emits `message_updated` — this is what drives the client's second tick (✓✓). The agent does nothing to opt in; the ack it already sends *is* the signal.
 
-Ship `scripts/fake_agent.py`: echoes messages, sends a demo confirmation block, emits demo tool chips. This is what unblocks all Android work before Track B exists — and it doubles as the executable example set for valid payloads.
+Ship `scripts/fake_agent.py`: echoes messages, sends a demo confirmation block, emits demo tool chips, and **declares a couple of commands** via `POST /bot/v1/commands` so M3's slash menu has something real to render. This is what unblocks all Android work before Track B exists — and it doubles as the executable example set for valid payloads.
 
 It also ships the **markdown torture-test message** — bold, nested list, GFM table, fenced code with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English sentence, and an RTL table — which is what M2.5 is verified against. Written once here, it costs that milestone nothing.
 
@@ -43,9 +43,9 @@ It also ships the **markdown torture-test message** — bold, nested list, GFM t
 
 ### A3 — Attachments + voice
 
-Multipart upload, disk store, waveform/duration passthrough, 50 MB cap and mime allowlist enforced server-side.
+Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allowlist enforced server-side. No `waveform` — deferred (architecture §10).
 
-*Verify:* upload an OGG/Opus clip with `duration_ms` + buckets, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope.
+*Verify:* upload an OGG/Opus clip with `duration_ms`, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope.
 
 ### A4 — Push
 
@@ -102,19 +102,31 @@ Two constraints from the architecture doc: tolerate incomplete markdown (so stre
 
 *Verify:* `fake_agent`'s torture-test message renders correctly on device — every markdown feature, plus Hebrew, mixed Hebrew/English, and an RTL table.
 
-### M3 — History polish
+### M3 — Chat surface polish
 Date pills, unread divider + jump FAB (read state client-local), `before_id` backfill.
 
 **Long-press message menu: Copy + Share, single message.** One copy action, not two — `text` *is* markdown, so copying the source is copying the markdown. Save-to-device joins at M4, when there is media to save.
 
+**The `/` slash menu**, populated from `GET /v1/commands` — typed, filtered as you go. It ships in MVP because Telegram has it, and losing it is a regression. Never a hardcoded list: the agent declares its own commands, or a swapped-in agent would show Jarvis's and none would work. `fake_agent` (A2) declares a couple so this is testable. The *browsable* `+` command sheet over the same list is deferred (§10).
+
 ### M4 — Attachments + voice
-Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
+Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
+
+**Sending:** the `+` sheet offers **Android Photo Picker** (no storage permission), **SAF file picker**, and **camera capture** (`CAMERA` + `FileProvider`) — up to 10 attachments, thumbnail strip with per-item remove.
+
+**Voice notes: tap to record, tap to stop, X to discard.** Not hold-and-slide (§10) — tap-to-toggle is simpler to build and better for dictating a long thought. 5-minute cap.
+
+**Tap behaviours:** image → fullscreen viewer with pinch-zoom · audio → play (only one clip plays at a time; starting another stops the current) · file chip → `ACTION_VIEW` via `FileProvider`.
+
+Audio player: play/pause, elapsed/total, seek. Plain progress bar — no waveform (§10).
 
 ### M5 — Widgets
 Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown-kind → text fallback.
 
-### M6 — Search + slash + add-sheet
-Server FTS search overlay; slash menu populated from `/v1/commands`.
+**Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
+
+### M6 — Search *(post-MVP)*
+Server FTS search overlay. The slash menu moved to M3 (MVP); the browsable `+` command sheet is deferred (§10) — so this milestone is search and nothing else.
 
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5). Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).

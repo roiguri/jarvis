@@ -74,7 +74,7 @@ Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; 
 ```json
 {"id": 412, "client_msg_id": "…|null", "role": "user|assistant|system",
  "text": "REQUIRED markdown fallback", "v": 1, "blocks": [...]|null,
- "attachments": [{"id","kind","mime_type","size","duration_ms?","waveform?","url"}],
+ "attachments": [{"id","kind","mime_type","size","duration_ms?","url"}],
  "meta": {"source": "user|agent|heartbeat|reminder|notifier", "turn_id"},
  "client_ts": "…|null", "delivered_at": "…|null",
  "created_at", "updated_at"}
@@ -127,7 +127,7 @@ Widget resolution = agent PATCHes the message (`blocks[].state`) → `message_up
 - `POST /v1/auth/login {username, password, device_name}` — argon2id; 401 generic ("username or password incorrect"); 429 + `retry_after_s` for the countdown UI · `POST /v1/auth/logout`
 - `GET /v1/messages?since_id|before_id&limit` — cursor pagination both directions
 - `POST /v1/messages {client_msg_id, client_ts, text, attachment_ids?}` — idempotent replay returns the existing row
-- `POST /v1/attachments` (multipart; voice = OGG/Opus + `duration_ms` + ~100 amplitude buckets) · `GET /v1/attachments/{id}`
+- `POST /v1/attachments` (multipart; voice = OGG/Opus + `duration_ms`) · `GET /v1/attachments/{id}`
 - `POST /v1/actions {message_id, action_id, values?}`
 - `GET /v1/events` — SSE (catalog below)
 - `GET /v1/search?q=&limit&offset` — FTS5, paginated (hit = message id + snippet + ts; match-stepping UX is pure client work over this response)
@@ -213,3 +213,8 @@ Stages 7–9 of the checklist:
 - **Network-state banners.** Dropped rather than deferred-with-intent: the delivery ticks are the signal. Accepted consequence — opening the app with no network shows stale history and no warning; you find out when you send
 - **Hide-previews setting** ("New message from Jarvis" instead of content). With the per-message `sensitive` flag dropped, this is the whole preview-privacy story — so accept the consequence: **MVP notifications show message content on the lock screen.** On an owner-locked phone that is fine. Stage 10 is its natural home if it ever stops being fine
 - **A `system` notification channel** (silent — sign-in events, errors, debug). Nothing posts to it; it would be a channel with no traffic
+- **Voice-note waveform** (~100 amplitude buckets, the loudness bars on a voice note). Removed from the contract rather than carried unrendered — in MVP the only audio in the chat is *your own voice notes played back to you* (Jarvis sends none; TTS is deferred), so the bars would be decoration on a message you just recorded. Shipping a field nothing consumes is the same dishonesty one step earlier. Additive whenever voice notes start looking bare
+- **Hold-to-record voice gesture** (press-and-hold, slide left to cancel, slide up to lock). MVP uses tap-to-start / tap-to-stop instead — simpler to build *and* better for dictating a long thought to an agent. WhatsApp added the slide-up lock precisely because holding a thumb down is miserable for anything long; starting there would be copying the workaround without the constraint
+- **The `+` command sheet** — the browsable "do something" surface over the agent's declared commands. The **typed `/` menu ships in MVP** (Telegram has it, so its absence is a regression); the browsable twin over the same list is a second surface for the same capability
+- **Jump-to-date** (long-press a date pill → date picker → scroll). *Not purely client-side*, contrary to how it looks: the contract is id-cursored (`since_id` / `before_id`) with no date-based query, so a real one needs a **contract addition** — a date→id lookup. Without it, it works only inside the cached range and lies about the rest
+- **Audio playback extras** — speed control, background playback, transcripts

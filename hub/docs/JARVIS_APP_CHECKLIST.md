@@ -31,8 +31,8 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [ ] **M3** History polish + long-press menu (copy / share)
-- [ ] **M4** Attachments + voice (client)
+- [ ] **M3** Chat surface polish — date pills · unread divider · backfill · long-press menu (copy / share) · `/` slash menu
+- [ ] **M4** Attachments + voice (client) — picker (photos / files / camera) · tap-to-record voice · image viewer · audio player
 
 ## Stage 5 — Widgets & confirmations
 
@@ -63,7 +63,7 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 
 ## Stage 8 — Search & apps *(post-MVP)*
 
-- [ ] **M6** Search overlay + slash menu + add-sheet
+- [ ] **M6** Search overlay
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` below the LLM *(Track B)*
 - [ ] **M8** Apps section + first app views (memory browser, fitness)

@@ -12,23 +12,9 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 ---
 
-## Input & media
+## Message composition — *raised 2026-07-13, not from v1*
 
-17. **Attachment picker.** Camera / Android Photo Picker (no storage permission) / SAF Files, **up to 10 per message**. v2's A3/M4 say "attachments + voice" without specifying source or multiplicity.
-
-18. **Voice-note gesture.** Hold-to-record · slide left to cancel · slide up to lock hands-free · 0.5 s min, 5 min max. v2 specifies the *codec* (OGG/Opus + amplitude buckets) but not the *interaction*.
-
-19. **Fullscreen image viewer.** Pinch-zoom, share, save.
-
-20. **File open via SAF.** Tap a non-media attachment (its file chip) → system handler.
-
-21. **Audio player semantics.** Play/pause, elapsed/total, seek scrubber, optional transcript; only one audio plays at a time. *(Waveform, playback speed, and background audio were v1.5 in v1 too — bundle them into this decision or leave them out.)*
-
-22. **Tap behaviours per kind.** Attachments: image → viewer · audio → play · file chip → SAF. Blocks: card action → deep link or POST · form → inline edit · buttons/confirmation → POST then locked. Currently unspecified.
-
-23. **`+` sheet and the slash menu as one source of truth.** v2 has `GET /v1/commands` and mentions an add-sheet at M6. v1's rule: both surfaces render the *same agent-declared command list* — one typed, one browsed. Worth confirming rather than assuming.
-
-24. **Jump-to-date.** Long-press a date divider → date picker → fetch and scroll. *(v1.5 in v1 too.)*
+35. **How do `text`, `attachments` and `blocks` compose inside one message?** A message can carry all three at once, and **nothing in the plan says how they lay out.** Does an image sit above its caption or below it? Do blocks follow the prose? What separates a user's voice note from Jarvis's, visually? M2.5 specifies the text renderer, M4 the attachment renderers, M5 the block renderers — and no one owns the **message layout that contains them**. This is the seam where a chat app stops looking like one thing.
 
 ## Android OS integrations
 
