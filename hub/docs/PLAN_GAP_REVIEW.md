@@ -12,14 +12,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 ---
 
-## Protocol & contract
-
-Items that touch the wire format. None require a data migration — they are additive. The real cost of deciding one late is that the hub's Pydantic models, `CONTRACT.md`, `fake_agent.py`'s examples, and the Track B adapter must move together **across two repos**, and a pinned contract version means a coordinated bump. So the test is *"do I want this before Track B stabilises?"*, not *"will this be painful to migrate?"*
-
-5. **Deep links (`jarvisapp://chat?msg=…`).** Client-only work — URI scheme, intent filter, router; nothing on the wire. Needed for notification-tap-to-message. The old app already has the `jarvisapp://connect` half of it.
-
-*(Removed as a non-issue: a `list` block kind. v1 needed one because it enforced one-widget-per-message; **v2's `blocks` is an array**, so the agent just sends N `card` blocks. What's left is rendering density — compact rows vs elevated cards — which is a client design call at M5, not a contract decision. Likewise `progress`/`chart`/`link_preview`/`gallery`/`video`: v2's "unknown kind → render `text`" fallback already keeps the taxonomy open, so nothing needs reserving.)*
-
 ## Chat surface
 
 6. **Long-press message menu.** Copy text · copy as markdown · share · select text · save media · retry send · delete-from-this-device (v1 labelled it honestly as local-only). **There is currently no way to get text out of the app at all.**
@@ -38,7 +30,7 @@ Items that touch the wire format. None require a data migration — they are add
 
 12. **Notification channels.** `messages` (high) · `confirmations` (**max — cannot be silenced**, breaks through DND) · `system` (silent). Independently configurable in Android's own settings.
 
-13. **Notification actions.** Inline reply via `RemoteInput` — type and send without opening the app, and **pure client work over the existing `POST /v1/messages`** · mark-read (a local Room write from the `BroadcastReceiver`; no server cursor needed at single-device scale) · tap-to-open at the specific message (needs item 5) · grouping ("Jarvis · 5 messages").
+13. **Notification actions.** Inline reply via `RemoteInput` — type and send without opening the app, and **pure client work over the existing `POST /v1/messages`** · mark-read (a local Room write from the `BroadcastReceiver`; no server cursor needed at single-device scale) · grouping ("Jarvis · 5 messages"). *(Tap-to-open lands at the bottom of the chat, not at the message that fired — deep links are deferred, architecture §8.)*
 
 14. **In-app suppression.** Don't post an OS notification while the user is looking at the chat.
 
