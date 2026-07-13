@@ -1,0 +1,105 @@
+# App channel — agent-side adapter (Track B)
+
+**Status:** approved plan, not started (2026-07-12). Grilling round 2 (2026-07-12): decisions below locked, B4 amended, deferred list added.
+**Repo:** lands **here** (`jarvis-agent`) — `gateway/channels/app/` plus the gateway capability work below. Follows GATEWAY.md's add-a-channel checklist; Telegram untouched and regression-tested each phase.
+**Companion plans:** the hub backend + Android client are Track A (new `jarvis-app` repo), split across **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** (owns the contract), **[JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md)** (phases), and **[JARVIS_APP_CHECKLIST.md](JARVIS_APP_CHECKLIST.md)** (progress). This doc owns everything the agent does with that contract.
+**Goal:** the Android app becomes a second channel next to Telegram — full chat basics (history, search, attachments, voice), rich tool-specific payloads (workout cards, confirmations, forms), streaming of tool activity later, and eventually agent-published "apps" (memory browser, fitness DB views) — while the agent codebase stays channel-agnostic and never learns the app exists.
+
+---
+
+## What the agent talks to
+
+The new backend ("**jarvis-hub**", Track A) is a *self-hosted Telegram-Bot-API clone for exactly one bot and one user*. The Android app is the "Telegram client"; **jarvis-agent is the "bot"** and connects **out** to the hub via long-poll — a thin adapter implementing the existing `Channel` ABC, exactly like PTB polling. The hub never knows an agent URL (our LXC is default-deny inbound), and neither hub nor app imports or addresses jarvis-agent.
+
+```
+[Android app] ⇄ HTTPS+SSE ⇄ [jarvis-hub backend] ⇄ bot API (agent connects OUT) ⇄ [gateway/channels/app/]
+                             Track A — see JARVIS_APP_*    long-poll, like PTB          this doc
+```
+
+**Bot API surface the adapter consumes** (`Bearer <AGENT_TOKEN>`, single static token; full contract in Track A):
+
+- `GET /bot/v1/updates?offset=&timeout=25` — hanging long-poll, Telegram `getUpdates` semantics; `offset` acks everything below it; unacked updates replay on agent restart.
+- `POST /bot/v1/messages {text, blocks?, attachment_ids?, meta?}` · `PATCH /bot/v1/messages/{id}` (widget resolution: PATCH `blocks[].state`)
+- `POST/GET /bot/v1/attachments`
+- `POST /bot/v1/events` — ephemeral SSE fan-out (tool chips, deltas), never persisted
+- `POST /bot/v1/commands` · `POST /bot/v1/apps`, `POST /bot/v1/apps/{id}/results` (later)
+
+Updates are `{update_id, type: "message"|"action"|"app_query", ...}`. **Action updates carry the source block's kind** (`{"block_kind": "confirmation"|"form"|"buttons"|…}`, stamped by the hub), so agent-side routing is a typed switch, never payload sniffing (B2).
+
+**Contract facts that constrain agent code:** every message carries a **required plain `text`** fallback (it is what Telegram renders, what the push body says, and what an old client shows) with optional `blocks` (`card`, `form`, `buttons`, `confirmation`, `table`, `code`, `document`); the hub's Pydantic models are the single enforcement point, so **the agent stays dict-loose**; Track A's `scripts/fake_agent.py` doubles as executable examples of valid payloads.
+
+---
+
+## Decisions locked (with Roi, 2026-07-12)
+
+| Decision | Choice |
+|---|---|
+| Threads | Separate `app_<user_id>` thread, cross-aware with Telegram via the existing log-injection pattern |
+| Rich proactive turns | Blocks seam lives **inside `ask_jarvis`** (every turn returns `OutboundReply`) — chat, heartbeat, reminders, and confirmation acks are all rich-capable via `send_rich` (amends B4) |
+| Confirmations | Broadcast to both channels, first-resolve-wins (see B2) |
+| Degraded mode | Hub-down = log once + backoff 1→60 s forever; Telegram/heartbeat unaffected |
+
+**Risk posture.** Track B is strictly additive: the app channel is built behind `APP_HUB_URL` env gating, hub-down degrades to Telegram-only with backoff (never crashes the agent), and the Telegram regression + gateway conformance checklist run after every phase. Two small, deliberate ABC evolutions are flagged for explicit sign-off (B4/B5, and the Flagged decisions section).
+
+**Env additions to `/app/secrets/.env`:** `APP_HUB_URL`, `APP_HUB_BOT_TOKEN`, `APP_OWNER_USER_ID`.
+
+**Known new failure mode — concurrent same-user turns (documented 2026-07-12; accepted for v1, not implemented against).** A second user channel makes it possible for the same person to have two turns in flight at once (`telegram_<id>` and `app_<id>` both mid-`ask_jarvis`); today's only cross-thread concurrency is heartbeat-vs-chat. LangGraph thread state is isolated per thread, but the shared surfaces are not: memory files, `scheduled_events.json`, the confirmation store. `ask_jarvis` has no lock. Accepted single-user (collision odds are low; worst case is interleaved memory-file writes, not thread-state corruption). If it bites, the remedy is a global turn lock (or per-resource lock) around `ask_jarvis` — cheap, additive, zero contract change.
+
+---
+
+## Phases
+
+- **B0 — Contract pin + doc.** New `docs/architecture/APP_CHANNEL.md` (adapter mapping, contract version, degraded-mode, the two ABC exceptions below); update GATEWAY.md tables.
+
+- **B1 — Channel: text round-trip + media inbound.** New `gateway/channels/app/`: `client.py` (`HubClient` on httpx: get_updates/send_message/edit_message/upload/download/post_event/set_commands; `HubUnavailable` on 5xx), `channel.py` (`AppChannel(Channel)`, name="app"), `router.py` (long-poll loop → download attachments → `media_cache.save` → `InboundMessage(thread_id=f"app_{owner}")` → shared `on_message` → reply; **hub-down = log once + backoff 1→60 s forever; Telegram/heartbeat unaffected**), `media_cache.py` (copy the Telegram pattern). Factory: `build_app_stack(...)`. main.py: build if `APP_HUB_URL` set, `create_task(router.run())`, publish slash commands. Slash commands + history logging work for free (channel-agnostic).
+
+- **B1.5 — Cross-device continuity (sibling-thread chat injection; promoted 2026-07-12 from the parked open item).** Unlike heartbeat↔chat, telegram↔app is the *same person switching devices mid-conversation* — daily-log lag means "as I said a minute ago" fails on day one, so this ships with B1, not later. Reuse the existing live log-injection mechanism in `build_system_prompt`: user-scope prompts additionally inject today's chat from the sibling user thread (among prefixes `telegram_`/`app_`, filter to the thread that is *not* the current one), bounded by the same start-of-Israel-day window and per-entry cap as the existing slices.
+
+- **B2 — Confirmations.** `AppConfirmationUI` (confirmation block send / PATCH outcome / expire; `message_id↔callback_id` map). New `gateway/confirmation/fanout.py` — `FanoutConfirmationUI([telegram, app])`: prompt fans out, raises only if ALL fail; first resolve wins (store already handles the loser); `edit_outcome`/`expire` fan out to **all** UIs so the losing channel's prompt updates too (verified: the store already calls `ui.expire` on TTL sweep, store.py:211 — the hook exists). One shared `InMemoryConfirmationStore` wired to the fan-out UI; its second constructor arg — the verbatim-outcome fallback channel (store.py:35, used only when `on_outcome` is unwired, store.py:178) — becomes the B3 `FanoutChannel`, not the bare Telegram channel. **Action routing is a typed switch on the update's `block_kind`** (stamped by the hub): `"confirmation"` → `store.resolve(callback_id, confirmed)`, below the LLM, exactly like a Telegram inline-button callback; every other or unknown kind falls through to the B4 synthesized turn (fail-safe default — new interactive kinds land in the LLM path until explicitly registered). The switch doubles as an extensible below-LLM dispatch table: future block kinds needing deterministic no-LLM resolution (e.g. a card "refresh" re-query, a reminder "snooze") register a handler alongside `confirmation`, same altitude as slash commands and B6 `app_query` answering. Known v1 asymmetry: `on_confirmation_outcome` (main.py:102) still acks on the telegram thread — origin-thread routing is a flagged follow-up.
+
+- **B3 — Proactive fan-out.** New `gateway/fanout.py` — `FanoutChannel(primary, secondaries)`: owner-addressed methods iterate channels with per-channel try/except; kind-unsupported skipped. Factory sets it as `default_user_channel` (`PROACTIVE_CHANNELS=telegram,app`) — heartbeat.py/reminders need zero changes; main.py passes it to `MediaNotificationManager` (verified constructor-injected, main.py:126). Cross-awareness: widen the `agent.py:257` filter to `("telegram_", "app_")`.
+
+- **B4 — Rich payloads (the deliberate seam; amended 2026-07-12 — seam moved inside `ask_jarvis` for channel symmetry).** New `gateway/outbox.py`: `TURN_BLOCKS` ContextVar — seeded at entry and drained in the `finally` of `ask_jarvis` itself (same pattern as `turn_context.CURRENT_SCOPE`), so **every** turn is rich-capable regardless of caller; tools call `emit_block(dict)` (no-op outside a turn). **ABC exception (a)**: `OutboundReply{text, blocks}` dataclass; `ask_jarvis` returns it from all call sites; `OnMessage` returns `str | OutboundReply | None`; non-abstract `Channel.send_rich(...)` defaulting to `send(text)` — Telegram byte-identical. All four delivery sites use `send_rich`: chat reply (main.py), heartbeat notify (heartbeat.py:140), reminders (heartbeat.py:169), confirmation acks (main.py:108); `FanoutChannel` gains `send_rich` with per-channel degradation; heartbeat `[NO_ACTION]` gating and notification logging key off `.text` (unchanged). **Two deterministic entry points to rich content — block payloads are never LLM-generated JSON:** (a) *in-turn*: tool code builds the block dict and calls `emit_block`; the LLM only decides to invoke the tool, the payload is code-built; (b) *out-of-turn*: no-LLM code paths construct `OutboundReply(text, blocks=[...])` directly and call `send_rich` — the `TURN_BLOCKS` ContextVar is the in-turn collection mechanism, not a gate on rich content. Reminders are rich-capable via (b) only (`fire_reminder` runs no LLM turn); heartbeat notify and confirmation acks are rich-capable via (a). Regression covers all four flows, not just chat. Telegram router normalizes `OutboundReply→.text` (2 lines); app router calls `send_rich`. First consumer: fitness tool emits a workout `card`. Generic widget actions: the fall-through arm of B2's typed `block_kind` switch — app router synthesizes a turn (`"[app action] User tapped … values {…}"`) then PATCHes the block's `state` — no channel knowledge leaks into tools.
+
+- **B5 — Streaming chips.** New `observability/turn_events.py` (thread-safe pub/sub). `telemetry.record_tool_call` publishes `tool_call_result` (+2 lines); **ABC exception (b)**: one `record_tool_call_start` line in `_tool_node` before `tool.invoke`. AppChannel subscribes, filters `thread_id.startswith("app_")`, bridges worker-thread → loop via `run_coroutine_threadsafe(client.post_event(...))`; hub fans out, never persists. Token deltas (`astream_events` async entry point) deliberately out of scope — separate later effort; contract slots reserved.
+
+- **B6 — Apps (later).** `gateway/channels/app/apps.py`: publish manifests at startup; answer `app_query` updates **below the LLM** (same altitude as slash commands, e.g. memory readers) via `/results`. Manifest schema deferred until the first real app (memory browser) forces it.
+
+---
+
+## Sync points & build order
+
+| Capability | Track A ([JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md)) | Track B (this doc) |
+|---|---|---|
+| First round-trip w/ real agent | A1+A2 | B1 |
+| Heartbeat/reminders on phone | A1–A2 (+A4 background) | B3 |
+| First confirmation on phone | A5 + M5 | B2 |
+| Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | B1 |
+| First workout card | A5 + M5 | B4 |
+| Streaming chips | A2 + M7 | B5 |
+| Apps section | A6 + M8 | B6 |
+
+Order: A1 → A2 → M0–M2 (against fake_agent) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push → B5+M7 → M6 → A6/B6/M8.
+
+## Verification
+
+Real hub in its LXC; curl the client API as "the app" while the live agent long-polls (phone-less E2E); check `chat_history.jsonl` rows carry `app_1`. After every B phase run the Telegram regression (GATEWAY.md step 9: inbound→reply, heartbeat proactive, confirmation, `/help`) + the repo `code-review` skill (gateway conformance checklist) pre-merge. Backend-down drill in B3: stop the hub LXC → reminders still reach Telegram, agent backs off cleanly, backlog drains on restart. Per project convention: Roi restarts `jarvis.service` after each deploy; verify via journalctl + a real Telegram/app message.
+
+## Open items — parked for a separate Track B grilling session
+
+- ~~Cross-channel awareness between the `telegram_` and `app_` user threads~~ — resolved 2026-07-12: live sibling-chat injection, promoted to B1.5
+- Sign-off on ABC exception (b) — `record_tool_call_start` hook in `_tool_node` (B5)
+- Outbound media notifications to the app: Telegram-only until A3+M4 (`FanoutChannel` skips unsupported kinds) — confirm that's acceptable
+
+## Flagged decisions (need sign-off during implementation)
+
+1. **Two additive ABC/agent exceptions** (GATEWAY.md says push back; these are deliberate): `Channel.send_rich` + `OutboundReply` return type (B4) — **signed off 2026-07-12 in the amended seam-inside-`ask_jarvis` form**; `record_tool_call_start` observability hook in `_tool_node` (B5) — still pending sign-off. Both behavior-preserving for Telegram; documented in APP_CHANNEL.md.
+2. **Confirmation broadcast** (both channels, first-resolve-wins) for v1; origin-thread routing (also fixes the main.py:102 hardcoded telegram ack-thread) recommended as a follow-up.
+3. **At-least-once bot updates**: a crash mid-turn can duplicate one agent turn (ack-after-process, PTB semantics). Acceptable single-user.
+4. **Token-delta streaming** requires an async `ask_jarvis` variant (`astream_events`) — scheduled separately after B5.
+
+## Deferred — explicitly not v1 (agent side)
+
+- Origin-thread confirmation routing (flag 2)
+- Token-delta streaming (flag 4) — and, downstream of it, voice calls with Jarvis
+- A turn lock around `ask_jarvis` for concurrent same-user turns (see Known new failure mode)
