@@ -61,9 +61,9 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 - [ ] **B5** Streaming chips: `turn_events` pub/sub → `/bot/v1/events` *(Track B)*
 - [ ] **M7** Tool-activity chip UI + **"Jarvis is thinking" indicator** (concept settled; how it's driven is undecided)
 
-## Stage 8 — Search & apps *(post-MVP)*
+## Stage 8 — Finding things & apps *(post-MVP)*
 
-- [ ] **M6** Search overlay
+- [ ] **M6** Search overlay + starred messages
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` below the LLM *(Track B)*
 - [ ] **M8** Apps section + first app views (memory browser, fitness)
@@ -91,4 +91,8 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 - [ ] Hub: contract tests green (pytest + curl scripts)
 - [ ] Android: milestone demoed against `fake_agent.py` before the real stack
 - [ ] Android: **no hardcoded colour** — everything through theme tokens, so the dark palette (M9) is a swap and not a refactor
+- [ ] Android: **text sizes in `sp`, defined in `Typography`** — never a hardcoded `fontSize` in a composable, or the app ignores the user's font-size setting
+- [ ] Android: **touch targets ≥ 48 dp** — Material3 components do this for free; hand-rolled tappables need `minimumInteractiveComponentSize()` or padding
+- [ ] Android: **landscape doesn't crash or clip the composer** — not a designed experience, just "doesn't break"
+- [ ] Android: **StrictMode in debug builds** — names main-thread disk/network I/O at the moment it is written, not months later as mystery jank
 - [ ] Track B phases: Telegram regression + gateway conformance review before merge

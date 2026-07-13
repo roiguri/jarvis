@@ -188,10 +188,46 @@ Hub runs in a **new sibling LXC** on the same Proxmox host as jarvis-agent: Fast
 
 ---
 
+## 6b. Background delivery
+
+The push path must work with **the app closed and its process not running** — that is the normal case, not an edge case, and it is the one that decides whether a reminder is worth anything.
+
+- **FCM data messages are sent high-priority.** Normal priority can be held indefinitely in Doze. Android starts the app's process and calls `FirebaseMessagingService` even when the app has been swiped away — this is exactly how WhatsApp works, and nothing here is harder than what it does.
+- **A force-stopped app receives nothing** (Settings → Force Stop, or an aggressive OEM battery-killer). This is OS policy and it breaks *every* messaging app on Android, WhatsApp included. There is no fix and it needs none: the foreground sync recovers everything on next open. Nothing is lost, it is only late.
+- **On an aggressive OEM** (Xiaomi, Huawei, Oppo — which whitelist WhatsApp but not us), the remedy is a one-time "don't optimise this app" toggle. On a Pixel or Samsung this does not arise.
+- **The sync runs on every foreground**, not only on push. This is the safety net that makes the previous three bullets survivable: **push is an accelerator, never the source of truth.** A dropped tickle means a message is late, never lost.
+
+## 6c. Unread
+
+**`last_read_id` in Room is the only source of truth.** It advances on a genuine read *intent*, and on nothing else:
+
+- the **newest message becomes visible on screen** (not "the app opened" — you may have glanced and locked the phone; not "you scrolled" — you may have scrolled *up* to find something old);
+- or you tap **mark-as-read** on a notification (M10), which is the same claim, made from a different surface.
+
+**Notification *lifecycle* events never write read state.** Dismissing a notification means "get this off my screen," not "I read it" — so it writes nothing, and the message stays unread. Pushes can be dropped in Doze, arrive late, or never fire at all; none of it touches read state, because read state was never stored there. Wiring dismissal to mark-read is the mistake this rule exists to prevent: it puts the truth in a surface with no history, so once the shade and the app disagree, nothing can reconcile them.
+
+**Writes are monotonic:** `last_read_id = max(last_read_id, id)`. A stale notification tapped an hour late must not *rewind* read state, and a grouped notification carries the **newest** id so marking it read clears the whole group.
+
+Three consequences for the UI:
+
+- **The divider is pinned for the visit.** On entering the chat, snapshot `last_read_id`; draw the divider from the snapshot so it stays put while you read, rather than sliding ahead of you and vanishing at the bottom. Recomputed next visit.
+- **Never auto-scroll past unread.** Restore position on open; the jump-FAB carries the unread count (`id > last_read_id`) and goes to the bottom when *you* ask. Messages arriving while you are scrolled up must not yank the view.
+- **Foregrounding the chat cancels all notifications.** The shade and the in-app divider may then disagree — notifications gone, divider still showing five unread because you haven't scrolled down. That is correct: they answer different questions, *"did the phone tell me?"* and *"have I looked at it?"*
+
 ## 7. Flagged decisions
 
 - **At-least-once bot updates**: a crash mid-turn can duplicate one agent turn (ack-after-process, PTB semantics). Acceptable single-user.
 - **Outbound media notifications to the app**: Telegram-only until attachments + client media land (the agent's `FanoutChannel` skips unsupported kinds) — confirm that's acceptable.
+
+## 7b. The standing principle
+
+Inherited from the previous attempt, where it appears throughout the docs and is followed by the code:
+
+> **Honest UX** — never ship a feature that has to lie about its own limitations.
+
+It is why a failed send says *Not delivered* instead of silently queuing; why an empty Apps section renders rather than hides; why search is cut rather than shipped with a disclaimer over a partial index; why the composer shows no `/` hint and no `+` button until they do something (*"an invitation to type `/` that does nothing is worse than no invitation"*); why the old app's Settings row does not render at all rather than render empty; and why a stop button waits until the agent can actually stop.
+
+Most features are safe to cut. This rule is not.
 
 ## 8. The MVP line
 
@@ -209,7 +245,7 @@ Anything that would blur the two — "we'll get to it" — belongs in §10 until
 Stages 7–9 of the checklist:
 
 - **Stage 7 — Streaming.** Tool-activity chips, and a **"Jarvis is thinking" indicator** mirroring the typing indicator the agent's Telegram channel already shows while it works. The *concept* is settled: the app makes it visible that the agent is working. How it's driven is an implementation question, deliberately not decided here.
-- **Stage 8 — Search & apps.** Server-side FTS search overlay, slash menu, add-sheet, apps registry and first app views.
+- **Stage 8 — Finding things & apps.** Server-side FTS search overlay, **starred/pinned messages**, apps registry and first app views. Search is retrieval-by-*recall*; stars are retrieval-by-*foresight* — finding a thing again when you can't remember its words. They belong together. (The sub-apps design in the previous attempt — namespace negotiation, a `/v1/data/<ns>` proxy, pin/hide preferences — is worth **reading** when this stage arrives, rather than reinventing. It is not ported now: that would be designing months ahead of need.)
 - **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About) and the **dark theme**. Notification preferences are a link out to Android's own settings, which is where channel behaviour lives anyway. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
 - **Stage 10 — Notification polish.** Inline reply (`RemoteInput`), the mark-read action, and the **channel split** — a `confirmations` channel at max importance, separable from `messages` once we know Jarvis's actual notification habits. Everything post-MVP about notifications collects here.
 - **Stage 11 — OS integrations.** The **share target** (`ACTION_SEND` — "share this photo to Jarvis" from Gallery, Chrome, Files) and the **Quick Settings tile**. Both are *faster routes to capabilities MVP already has*, not new capabilities — which is why they sit below the line. The MVP bar is capability parity with Telegram, not shortcut parity; otherwise it swallows every door into the app.
@@ -241,4 +277,8 @@ Stages 7–9 of the checklist:
 - **The `+` command sheet** — the browsable "do something" surface over the agent's declared commands. The **typed `/` menu ships in MVP** (Telegram has it, so its absence is a regression); the browsable twin over the same list is a second surface for the same capability
 - **Jump-to-date** (long-press a date pill → date picker → scroll). *Not purely client-side*, contrary to how it looks: the contract is id-cursored (`since_id` / `before_id`) with no date-based query, so a real one needs a **contract addition** — a date→id lookup. Without it, it works only inside the cached range and lies about the rest
 - **Audio playback extras** — speed control, background playback, transcripts
-- **Home-screen widget** (Jetpack Glance — a "Talk to Jarvis" launcher and a recent-message preview). v1 called it *"the primary trigger surface absent wake word"*, but that reasoning was load-bearing only because v1 had no other entry point in mind. It also depends on **deep links** for tap-through, so it cannot be built cleanly until those exist
+- **Home-screen widget** (Jetpack Glance — a "Talk to Jarvis" launcher, a recent-message preview, and an **instant-talk** variant that goes straight to recording on tap, with no app launch and no navigation). Depends on **deep links** for tap-through, so it cannot be built cleanly until those exist
+- **Assistant hand-off** — declare an App Action capability (`shortcuts.xml`, e.g. `actions.intent.SEND_MESSAGE`) so *"Hey Google, send a message to Jarvis…"* hands text straight to the app. This is **wake-word by proxy**, and it is a far better trade than building one: the OS is already always-listening and already paying the battery cost. Which is why a **wake word of our own is dropped, not deferred** — there is no cheap path to it without hardware-specific work, a foreground service, and per-OEM background-kill workarounds
+- **Reactions** on a message (👍/👎 as an agent-feedback signal)
+- **Biometric app lock + auto-lock timeout, and `FLAG_SECURE`** (screenshot/recents blocking). Client-only and additive. The phone's own lock screen already covers the actual threat model — someone glancing at an unlocked phone. Revisit if the phone gets shared, or genuinely sensitive data starts flowing
+- **TTS read-aloud** (a per-message speaker button over Android's system TTS, and eventually a hands-free auto-read mode). Genuinely useful driving or walking, and cheap enough that it may well happen

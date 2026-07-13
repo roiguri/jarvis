@@ -53,7 +53,9 @@ Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allo
 
 `PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env. Fired on `message_created`.
 
-*Verify:* with `NoopSender`, the send path is unaffected; with `FcmSender`, a data tickle lands on the device and triggers a sync (paired with M-push).
+**High priority, not normal.** A normal-priority data message can be held indefinitely in Doze; high priority punches through. This is one field, and it is the difference between a reminder arriving at 18:00 and at 19:40.
+
+*Verify:* with `NoopSender`, the send path is unaffected; with `FcmSender`, a data tickle lands on the device and triggers a sync (paired with M-push) — including with the app swiped away and its process not running.
 
 ### A5 — Actions
 
@@ -104,10 +106,12 @@ Markdown: bold/italic/strikethrough, inline code, fenced code blocks (language h
 
 Two constraints from the architecture doc: tolerate incomplete markdown (so streaming doesn't force a rewrite later), and strip to plain text when building a notification body.
 
+**Cache the parsed markdown per message** (keyed on message id). Re-parsing on every recomposition is the one performance trap in this milestone, and it turns a long chat into a slideshow.
+
 *Verify:* `fake_agent`'s torture-test message renders correctly on device — every markdown feature, plus Hebrew, mixed Hebrew/English, and an RTL table.
 
 ### M3 — Chat surface polish
-Date pills, unread divider + jump FAB (read state client-local), `before_id` backfill.
+Date pills, `before_id` backfill, and the **unread model** (architecture §6c): `last_read_id` in Room advancing only when the newest message is actually visible · divider snapshotted on entering the chat so it stays put while you read · jump-FAB carrying the unread count · never auto-scroll past unread.
 
 **Long-press message menu: Copy + Share, single message.** One copy action, not two — `text` *is* markdown, so copying the source is copying the markdown. Save-to-device joins at M4, when there is media to save.
 
@@ -142,9 +146,11 @@ Four things ship with it, and nothing more:
 - **`POST_NOTIFICATIONS` request** (Android 13+), asked after sign-in. Hard prerequisite — without it there are no notifications at all. It is built here rather than at M1 because asking before anything can notify you is a dead affordance.
 - **One channel** (`messages`). Android requires at least one; a channel's behaviour is owned by the user in system settings, so we build no UI for it. The `confirmations` split is Stage 10 — adding a channel later is free, and the failure mode of not splitting is benign (a missed confirmation just times out and the agent doesn't act).
 - **Grouping** (`setGroup`) so a chatty heartbeat collapses to "Jarvis · 5 messages" instead of stacking twelve entries in the shade.
-- **In-app suppression** — no OS notification while the chat is foregrounded. SSE already delivered it; buzzing the phone you are looking at is noise.
+- **In-app suppression** — no OS notification while the chat is foregrounded, and foregrounding cancels any already posted. SSE already delivered it; buzzing the phone you are looking at is noise.
 
-*Verify:* background the app, have `fake_agent` send → notification appears with the message text; foreground the chat, send again → no notification, message arrives live.
+**Notifications never write read state** (architecture §6c). Dismissing one leaves the message unread — no delete-intent that marks read. The shade is a view of unread, not its store.
+
+*Verify:* background the app, have `fake_agent` send → notification appears with the message text, **including with the app swiped away and its process not running**; foreground the chat, send again → no notification, message arrives live; swipe a notification away → the message is still unread on next open.
 
 ---
 
@@ -171,7 +177,7 @@ Cheap only if MVP holds the line: **all colour goes through theme tokens, never 
 Where everything post-MVP about notifications collects:
 
 - **Inline reply** (`RemoteInput` → `BroadcastReceiver` → `POST /v1/messages`) — answer Jarvis from the shade without opening the app. Pure client work over the existing endpoint; no contract change.
-- **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale.
+- **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale. It is a genuine read *intent*, so it may advance `last_read_id` — but the write is **monotonic** (`max(last_read_id, id)`, so a stale notification tapped an hour late can't rewind read state) and a grouped notification carries the **newest** id, so marking it read clears the whole group. Dismissal still writes nothing (architecture §6c).
 - **The channel split** — a `confirmations` channel at max importance, once Jarvis's real notification habits are known and it's clear which messages deserve to break through Do Not Disturb.
 
 ### M11 — OS integrations *(post-MVP)*
