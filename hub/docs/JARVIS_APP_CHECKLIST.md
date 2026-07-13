@@ -1,0 +1,67 @@
+# jarvis-app — Checklist (Track A)
+
+Progress + ordering only. **What** each item means: **[JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md)**. **Why**: **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)**.
+
+Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)) and appear only to show where they interleave.
+
+**Legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
+
+---
+
+## Stage 1 — Hub foundations
+
+- [ ] **A1** Core store + client API + SSE
+- [ ] **A2** Bot API + `fake_agent.py`
+- [ ] **A-deploy** LXC + systemd + Tailscale + vzdump backup + restore drill *(parallel, any time from A1)*
+
+## Stage 2 — Android on the fake agent
+
+- [ ] **M0** Audit & strip
+- [ ] **M1** Onboarding
+- [ ] **M2** Plain chat
+- [ ] **M2.5** Rich text + bidi — the markdown renderer every later milestone calls
+
+## Stage 3 — Real agent joins
+
+- [ ] **B1** Agent adapter: text round-trip + media inbound *(Track B)*
+- [ ] **B1.5** Cross-device continuity: sibling-thread chat injection *(Track B)*
+- [ ] **B3** Proactive fan-out: heartbeat + reminders reach the phone *(Track B)*
+- [ ] Backend-down drill — hub stopped: reminders still reach Telegram, agent backs off, backlog drains
+
+## Stage 4 — Media
+
+- [ ] **A3** Attachments + voice
+- [ ] **M3** History polish
+- [ ] **M4** Attachments + voice (client)
+
+## Stage 5 — Widgets & confirmations
+
+- [ ] **A5** Actions endpoint + block-state re-validation + `block_kind` stamping
+- [ ] **M5** Blocks renderer + action POSTs
+- [ ] **B2** Confirmations: fan-out UI + typed action routing *(Track B)*
+- [ ] **B4** Rich payloads: `OutboundReply` / `send_rich` / first workout card *(Track B)*
+
+## Stage 6 — Push
+
+- [ ] **A4** `PushSender` interface (Noop / FCM / ntfy)
+- [ ] **M-push** FCM data tickle → sync → local notification
+
+## Stage 7 — Streaming
+
+- [ ] **B5** Streaming chips: `turn_events` pub/sub → `/bot/v1/events` *(Track B)*
+- [ ] **M7** Tool-activity chip UI
+
+## Stage 8 — Search & apps
+
+- [ ] **M6** Search overlay + slash menu + add-sheet
+- [ ] **A6** Apps registry + query relay
+- [ ] **B6** Agent answers `app_query` below the LLM *(Track B)*
+- [ ] **M8** Apps section + first app views (memory browser, fitness)
+
+---
+
+## Standing gates (every phase)
+
+- [ ] Hub: contract tests green (pytest + curl scripts)
+- [ ] Android: milestone demoed against `fake_agent.py` before the real stack
+- [ ] Track B phases: Telegram regression + gateway conformance review before merge

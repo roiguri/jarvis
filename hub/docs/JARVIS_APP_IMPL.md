@@ -1,0 +1,152 @@
+# jarvis-app — Implementation plan (Track A)
+
+**What this doc is:** the *how* — what each phase builds, in what order, and how each one is proven. Design rationale, the contract, and locked decisions live in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** and are not restated here. Progress tracking lives in **[JARVIS_APP_CHECKLIST.md](JARVIS_APP_CHECKLIST.md)**.
+
+**Status:** approved plan, not started (2026-07-12).
+
+**Repo layout** (`jarvis-app`):
+
+```
+backend/          FastAPI hub; systemd unit in a new sibling LXC
+android/          single-module Kotlin/Compose (structure after ntfy-android, chat UI after Jetchat)
+docs/CONTRACT.md  the wire contract — Pydantic models are the enforcement point
+scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
+```
+
+---
+
+## Backend phases
+
+### A1 — Core store + client API + SSE
+
+Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, v, meta JSON, client_ts, delivered_at, ts)`, `messages_fts` (FTS5 triggers), `bot_updates(id, type, payload, acked)`, `attachments`, `push_registrations`, `apps`.
+
+Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
+
+**Contract note — `text` is markdown.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone: `text` carries markdown with no `format` field, and the block kinds are `card` / `form` / `buttons` / `confirmation` / `document` — **no `table`, no `code`** (both are markdown). See the architecture doc, §5.
+
+**Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers.
+
+*Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id.
+
+### A2 — Bot API + fake agent
+
+Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted), bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`.
+
+**The ack stamps `delivered_at`.** When the agent acks a message update off `/bot/v1/updates`, the hub sets `delivered_at` on the message row and emits `message_updated` — this is what drives the client's second tick (✓✓). The agent does nothing to opt in; the ack it already sends *is* the signal.
+
+Ship `scripts/fake_agent.py`: echoes messages, sends a demo confirmation block, emits demo tool chips. This is what unblocks all Android work before Track B exists — and it doubles as the executable example set for valid payloads.
+
+It also ships the **markdown torture-test message** — bold, nested list, GFM table, fenced code with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English sentence, and an RTL table — which is what M2.5 is verified against. Written once here, it costs that milestone nothing.
+
+*Verify:* two-terminal curl round-trip (app-side POST → bot-side long-poll returns it → bot send → SSE delivers); `delivered_at` is null until the bot long-polls the message, then non-null with a `message_updated` on the client stream; kill and restart the hub mid-flight → unacked updates replay.
+
+### A3 — Attachments + voice
+
+Multipart upload, disk store, waveform/duration passthrough, 50 MB cap and mime allowlist enforced server-side.
+
+*Verify:* upload an OGG/Opus clip with `duration_ms` + buckets, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope.
+
+### A4 — Push
+
+`PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env. Fired on `message_created`.
+
+*Verify:* with `NoopSender`, the send path is unaffected; with `FcmSender`, a data tickle lands on the device and triggers a sync (paired with M-push).
+
+### A5 — Actions
+
+`POST /v1/actions` → enqueue `bot_updates{type:"action"}`. The hub re-validates the action against the *current* block state: expired or stale → error envelope + the current state, so the app can re-render. The same lookup stamps `block_kind` on the bot update.
+
+*Verify:* tap-equivalent curl against a live confirmation block → agent (or fake agent) sees an action update carrying `block_kind`; a second tap on the now-resolved block → structured stale error with current state.
+
+### A6 — Apps registry + query relay
+
+Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
+
+*Verify:* register a manifest, query it, get results back within the timeout; a non-answering agent yields a clean timeout error rather than a hang.
+
+### A-deploy (runs in parallel with the phases above)
+
+New LXC + systemd unit + Tailscale notes; add the LXC to the existing vzdump backup job and perform **one restore drill**. Caddy/HTTPS cutover stays a later config-only change.
+
+*Verify:* the restore drill actually boots a working hub from a backup.
+
+---
+
+## Android milestones
+
+Keep the existing Compose UI/design layer; rebuild everything beneath it.
+
+### M0 — Audit & strip
+Inventory the existing app; keep theme/screens/components; delete networking + old backend bindings.
+
+### M1 — Onboarding
+Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy). Token in DataStore (EncryptedSharedPreferences is deprecated).
+
+### M2 — Plain chat
+Room as source of truth + Paging 3. WorkManager outbox. okhttp-eventsource SSE, foreground-only; since-cursor refetch on connect, then attach.
+
+**Three delivery states, WhatsApp-shaped:** clock (queued on device, no server `id`) → ✓ (hub accepted, `id` but no `delivered_at`) → ✓✓ (`delivered_at` set, arriving via `message_updated`). Plus a failed state with a retry affordance for sends the hub rejects. `client_ts` is stamped at compose time and sent with the message.
+
+*Verify:* airplane-mode → sends sit at clock, deliver on reconnect, and reconcile onto the existing row (no duplicates); the tick advances to ✓✓ only once the agent actually picks the message up — stop the agent and confirm sends stall at ✓.
+
+### M2.5 — Rich text + bidi
+
+The markdown renderer, built once as **the component every later milestone calls** — not a branch inside a text widget. M3's captions, M4's media captions, M5's card bodies and form labels, and M6's search snippets all route through it, which is why it lands before them rather than inside M5.
+
+Markdown: bold/italic/strikethrough, inline code, fenced code blocks (language hint + copy affordance), lists, headings, blockquotes, links (scheme-allowlisted), GFM tables. Bidi: per-paragraph direction via first-strong-character, code always LTR, table cells per-cell — `MessageDirection.kt` from the existing app already does this and is kept.
+
+Two constraints from the architecture doc: tolerate incomplete markdown (so streaming doesn't force a rewrite later), and strip to plain text when building a notification body.
+
+*Verify:* `fake_agent`'s torture-test message renders correctly on device — every markdown feature, plus Hebrew, mixed Hebrew/English, and an RTL table.
+
+### M3 — History polish
+Date pills, unread divider + jump FAB (read state client-local), `before_id` backfill.
+
+### M4 — Attachments + voice
+Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback.
+
+### M5 — Widgets
+Blocks renderer (`card` / `form` / `buttons` / `confirmation` / `document` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render, unknown-kind → text fallback.
+
+### M6 — Search + slash + add-sheet
+Server FTS search overlay; slash menu populated from `/v1/commands`.
+
+### M7 — Streaming chips
+Tool-activity chip driven by the ephemeral events; `agent_message_final` tears it down.
+
+### M8 — Apps
+Menu Apps section from `/v1/apps`; first app views (memory browser, fitness).
+
+### M-push (after A4)
+FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5).
+
+---
+
+## Sync points with Track B
+
+Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**.
+
+| Capability | Track A | Track B |
+|---|---|---|
+| First round-trip w/ real agent | A1+A2 | B1 |
+| Heartbeat/reminders on phone | A1–A2 (+A4 background) | B3 |
+| First confirmation on phone | A5 + M5 | B2 |
+| Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | B1 |
+| First workout card | A5 + M5 | B4 |
+| Streaming chips | A2 + M7 | B5 |
+| Apps section | A6 + M8 | B6 |
+
+**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push → B5+M7 → M6 → A6/B6/M8.
+
+The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
+
+M2.5 sits inside the pre-B1 block deliberately: it is the renderer every later client milestone calls, so it is cheaper to have it before M3–M6 than to retrofit those onto it.
+
+---
+
+## Verification strategy
+
+- **Hub:** pytest contract tests (httpx `AsyncClient`) + curl scripts; SSE via `curl -N`; idempotency double-POST; restart-replay of unacked updates.
+- **Android:** every milestone demoed against `fake_agent.py` first, the real stack second.
+- **Backend-down drill** (coordinated with Track B's B3): stop the hub LXC → reminders still reach Telegram, the agent backs off cleanly, the backlog drains on restart.
