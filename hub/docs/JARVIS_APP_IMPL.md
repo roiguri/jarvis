@@ -97,7 +97,11 @@ Inventory the existing app; keep theme/screens/components; delete networking + o
 ### M1 — Onboarding + account surface
 Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy). Token in DataStore (EncryptedSharedPreferences is deprecated).
 
-**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its existing intent filter. **`jarvisapp://connect` ships in MVP** and is *not* part of the deferred deep-link work (§10) — that covers `jarvisapp://chat` and `jarvisapp://app/…`, the in-app routes. Confusing the two would silently kill onboarding-by-QR.
+**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its existing intent filter. Manual URL entry is the fallback.
+
+**`print-qr` emits `base_url` and nothing else** — no agent identity on the wire or in the QR: the app hardcodes "Jarvis" (architecture §4, *Agent-agnostic*, and §10).
+
+**`jarvisapp://connect` ships in MVP** and is *not* part of the deferred deep-link work (§10) — that covers `jarvisapp://chat` and `jarvisapp://app/…`, the in-app routes. Confusing the two would silently kill onboarding-by-QR.
 
 Plus the **menu panel and sign-out** — the account surface pairs with sign-in, and you must be able to sign out. This is *not* the Settings screen (Stage 9); the menu renders its Apps section and an account footer, and no Settings row at all until there is one.
 
@@ -177,7 +181,7 @@ Plus a **"Jarvis is thinking" indicator**, mirroring the typing indicator the ag
 Menu Apps section from `/v1/apps`; first app views (memory browser, fitness).
 
 ### M9 — Settings + dark theme *(post-MVP)*
-The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info) — and the **dark palette**. Notification preferences are one row that opens Android's own per-channel settings; that is where the behaviour actually lives, and v1 reached the same conclusion rather than rebuilding it.
+The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info) — and the **dark palette**. Notification preferences are one row that opens Android's own per-channel settings; that is where the behaviour actually lives.
 
 Sign-out is *not* here; it ships at M1. Change-password is deferred (the CLI is the recovery channel).
 

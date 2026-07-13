@@ -10,17 +10,20 @@
 
 ## Decisions needed — these change locked choices
 
-### [ ] G4 — onboarding-by-QR rests on an unverified assumption
+### [ ] G29 — "plain HTTP inside the tailnet" looks like the wrong default
 
-**Where:** IMPL M1:90 — "**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`".
+**Where:** ARCH §4 — "plain HTTP inside the tailnet (WireGuard encrypts; Caddy/HTTPS cutover stays config-only)" and ARCH §6.
 
-**The problem.** That assumes a stock camera app will surface a **custom-scheme** URI from a QR code. Google Lens / OEM scanners reliably offer a tap-through for `http(s)`; for an unregistered custom scheme the behaviour ranges from "shows the raw string, no action" to "ignores it", and it varies by OEM and Play Services version. This is load-bearing: it is the *only* pairing path in MVP, since ARCH §4 made password login the single token-minting route.
+**The problem.** Surfaced by decoding v1's pairing QR (G4): its `base_url` was **`https://‹hub›.ts.net`** — a Tailscale MagicDNS name with a real Let's Encrypt cert (`tailscale cert` / `tailscale serve`). So v1 already ran the thing the plan describes as a *later* cutover, and it cost no Caddy, no public domain, no port forwarding.
 
-Secondary: ARCH §4 says the QR "carries `{server_url}` only", which is not what M1 describes.
+Two reasons the current default looks wrong, neither about encryption:
 
-**Options.** Encode an `https://` URL claimed by the app as an App Link (degrades to a real page, or a 404, on a phone that doesn't have the app) · keep the custom scheme but verify on the actual target phone before M1 closes · accept manual URL entry as the primary and treat QR as a bonus. §7b says a QR that only works on some phones shouldn't ship.
+- **Android blocks cleartext by default** (API 28+, `usesCleartextTraffic=false`). A plain `http://` base URL needs a `networkSecurityConfig` exception baked into the APK — a permanent manifest smell in service of a transport we don't need.
+- **Tailnet HTTPS is free and already proven here.** The cert comes from the tailnet; the "config-only cutover later" is work that v1 had already done.
 
-**Touches:** IMPL M1 · ARCH §4 (QR row).
+**Direction.** Flip §4's transport row to **Tailscale HTTPS from day one**, delete the planned cutover, and drop the cleartext exception from the Android side before it is ever written. Check first whether anything depends on plain HTTP (the hub CLI, `fake_agent`, curl-based contract tests — all can speak either).
+
+**Touches:** ARCH §4 (transport row), §6 (deployment) · IMPL A-deploy · possibly M1/M2 (no cleartext config).
 
 ---
 
@@ -174,6 +177,9 @@ IMPL M1:88 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." 
 
 ## Resolved (delete on next pass)
 
+- [x] **G4 — onboarding-by-QR rested on an assumption about stock camera apps.** The path depends on a phone's own camera opening a **custom scheme** (`jarvisapp://connect?base_url=…`), which stock scanners frequently render as inert text. Closed 2026-07-14 by **checking rather than reasoning**: v1's pairing QR was decoded and carries exactly this scheme, and it worked on the real phone. So the docs now record it as *verified*, not assumed, and the design stands unchanged (no in-app scanner, no App Link, no bridge page). Two corrections fell out: ARCH said the QR "carries `{server_url}` only" while M1 described a deep link — ARCH now matches reality; and v1's QR also carried `agent_id` / `agent_name`, both abolished in v2, so M1 now says `print-qr` emits `base_url` and nothing else, lest they be copied forward out of habit. My own report had also called this "the only pairing path in MVP" — wrong: manual URL entry was always the fallback, and the severity was overstated.
+
+  It also turned up **G29**: v1's `base_url` was **https**, over a Tailscale cert — i.e. v1 had already done the HTTPS "cutover" the plan schedules for later.
 - [x] **G3 — argon2id on the single uvicorn worker could stall every stream at once.** One worker means one event loop, and argon2id is *designed* to be expensive — so a synchronous verify inside an async endpoint freezes every SSE stream and every hanging bot long-poll for the duration of the hash, handing an unauthenticated caller a way to take down the message stream by doing nothing but guessing passwords. Resolved 2026-07-14 in A1: **rate-limit before the hash** (a rejected attempt must cost nothing — this is what makes the attack pointless rather than merely slower), **hash off the loop behind a small semaphore** (not the default 40-thread pool: at argon2's default 64 MiB per hash that is 2.5 GB of RAM, so the naive fix for the CPU problem is a memory problem), and **pin the argon2 parameters** against the box's actual RAM. Verify step added: hammer login with bad passwords while an SSE stream and a bot long-poll are open, and confirm neither stalls.
 
   Generalised into a standing rule in ARCH §4, because argon2 is only the *acute* case: **one worker means the event loop is the server, so nothing blocking or CPU-bound may run on it.** The chronic cases arrive later and are not being solved now — a large FTS5 query (M6), a 50 MB attachment write (A3) — but they now have a rule to check themselves against, so the day the stream starts stuttering is not the day this gets discovered.
