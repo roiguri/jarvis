@@ -10,18 +10,6 @@
 
 ## Decisions needed — these change locked choices
 
-### [ ] G3 — argon2id on a single uvicorn worker stalls SSE
-
-**Where:** ARCH §4 (argon2id) + ARCH:64 (**one** uvicorn worker — "in-memory SSE fan-out + long-poll wakeup break under multi-worker"). Both right alone.
-
-**The problem.** argon2id is *designed* to burn ~100–500 ms of CPU per verify. On one worker, a synchronous hash inside an async endpoint blocks the entire event loop — every SSE keepalive, every hanging long-poll, every send, for its duration. Login is rare, so this never shows up in normal use. It shows up under the rate limiter's own threat model: an attacker POSTing `/v1/auth/login` becomes a trivial DoS on the message stream.
-
-**Direction.** Hash off the event loop (`run_in_threadpool` / `anyio.to_thread`), and have the rate limiter reject *before* the hash rather than after. Belongs in A1, which is where the hardening is specified.
-
-**Touches:** IMPL A1 (probably a hardening note) · possibly ARCH:64.
-
----
-
 ### [ ] G4 — onboarding-by-QR rests on an unverified assumption
 
 **Where:** IMPL M1:90 — "**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`".
@@ -186,6 +174,9 @@ IMPL M1:88 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." 
 
 ## Resolved (delete on next pass)
 
+- [x] **G3 — argon2id on the single uvicorn worker could stall every stream at once.** One worker means one event loop, and argon2id is *designed* to be expensive — so a synchronous verify inside an async endpoint freezes every SSE stream and every hanging bot long-poll for the duration of the hash, handing an unauthenticated caller a way to take down the message stream by doing nothing but guessing passwords. Resolved 2026-07-14 in A1: **rate-limit before the hash** (a rejected attempt must cost nothing — this is what makes the attack pointless rather than merely slower), **hash off the loop behind a small semaphore** (not the default 40-thread pool: at argon2's default 64 MiB per hash that is 2.5 GB of RAM, so the naive fix for the CPU problem is a memory problem), and **pin the argon2 parameters** against the box's actual RAM. Verify step added: hammer login with bad passwords while an SSE stream and a bot long-poll are open, and confirm neither stalls.
+
+  Generalised into a standing rule in ARCH §4, because argon2 is only the *acute* case: **one worker means the event loop is the server, so nothing blocking or CPU-bound may run on it.** The chronic cases arrive later and are not being solved now — a large FTS5 query (M6), a 50 MB attachment write (A3) — but they now have a rule to check themselves against, so the day the stream starts stuttering is not the day this gets discovered.
 - [x] **G2 — `delivered_at` was defined at two different moments, and the offset cursor was overloaded.** ARCH §4 said hand-out, ARCH §5 and IMPL A2 said ack; underneath, three claims could not all hold (at-least-once *and* a concurrent poll loop *and* a prompt ✓✓), because Telegram's single `offset` cursor cannot mean both "received" and "processed". Resolved 2026-07-13 in favour of **receipt-ack**: the fetcher advances the offset as soon as the batch is in hand and re-polls, so ✓✓ lands within a moment of the send and means *the agent has your message*, not *the agent has answered*.
 
   Accepted consequence, recorded in ARCH §7: a crash loses **everything fetched and not yet completed** — not one message, because the fetcher never stops and a long turn accumulates an in-memory queue — and **nothing recovers it** (the liveness watchdog sees a healthy agent; the ticks read ✓✓; recovery is human vigilance). Taken anyway because it is the same exposure the agent already has on Telegram, and because the alternative replays turns and re-runs tools that already fired. Durability, if ever wanted, is agent-side with no contract change.

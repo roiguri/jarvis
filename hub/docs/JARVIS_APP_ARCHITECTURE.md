@@ -72,6 +72,8 @@ Verified against Slack / Telegram / Matrix / Discord / Anthropic primary docs:
 
 **Contract hygiene defaults:** retention = forever (per-attachment 50 MB cap; mime allowlist: images, OGG/Opus audio, video, PDF) · uniform error envelope on every non-2xx · `bot_updates` rows deleted once acked by offset · `/v1/search` paginated (`limit`+`offset`) · search jump-to-context = two calls (`before_id`+`since_id`; `around_id` only if that proves annoying) · hub runs as **one** uvicorn worker (in-memory SSE fan-out + long-poll wakeup break under multi-worker) · `list-devices`/`revoke-device` CLI for lost phones · ISO-8601 UTC on the wire, app renders local · plain HTTP inside the tailnet (WireGuard encrypts; Caddy/HTTPS cutover stays config-only).
 
+**One worker means the event loop *is* the server. Nothing blocking or CPU-bound may run on it.** This is a constraint on the code, not only on the deploy: a single stalled loop stalls *every* client at once — every SSE stream, every hanging bot long-poll, every send — because they are all parked on it. The rule exists because the acute case is one we deliberately signed up for: **argon2id is designed to be slow**, so a synchronous verify inside an async endpoint hands an unauthenticated caller a way to freeze the message stream by doing nothing but guessing passwords (A1 says how to hold the line). The chronic cases are quieter and arrive later — a large FTS5 query (M6), a 50 MB attachment write (A3) — and neither needs solving today. They need a rule to check themselves against, so that the day the stream starts stuttering is not the day this gets discovered.
+
 ---
 
 ## 5. Shared Contract v1

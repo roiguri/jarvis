@@ -27,9 +27,15 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 **Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
-**Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers.
+**Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers. Which means the event loop is the whole server (architecture §4), and login is where that bites.
 
-*Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id.
+**Login must not block the loop.** argon2id is *meant* to be expensive — a synchronous verify inside an `async def` freezes every SSE stream and every hanging bot long-poll for the duration of the hash, so an unauthenticated caller can stall the entire hub just by guessing passwords. Three things, in this order:
+
+- **Rate-limit before the hash, never after.** A rejected attempt must cost nothing. This is the one that turns the attack from *slower* into *pointless*.
+- **Hash off the loop, with bounded concurrency** — `run_in_threadpool` (argon2-cffi releases the GIL in its C extension, so this is real parallelism), behind a **small semaphore**. Not the default pool: anyio's is 40 threads, and at argon2's default 64 MiB per hash that is 2.5 GB of RAM the LXC does not have. The naive fix for the CPU problem is a memory problem.
+- **Pin the argon2 parameters explicitly**, and size them against the box: `memory_cost × max concurrent hashes` is RAM you must actually own.
+
+*Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id. Then, with an SSE stream and a bot long-poll both open, hammer `/v1/auth/login` with bad passwords — **neither stalls**, and the rate limiter starts refusing before the CPU notices.
 
 ### A2 — Bot API + fake agent
 
