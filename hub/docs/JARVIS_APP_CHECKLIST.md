@@ -23,7 +23,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 ## Stage 3 — Real agent joins
 
-- [ ] **B1** Agent adapter: text round-trip + media inbound *(Track B)*
+- [ ] **B1** Agent adapter: text round-trip + media inbound · concurrent poll loop *(Track B)*
 - [ ] **B1.5** Cross-device continuity: sibling-thread chat injection *(Track B)*
 - [ ] **B3** Proactive fan-out: heartbeat + reminders reach the phone *(Track B)*
 - [ ] Backend-down drill — hub stopped: reminders still reach Telegram, agent backs off, backlog drains

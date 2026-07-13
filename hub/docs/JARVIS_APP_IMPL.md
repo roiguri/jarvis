@@ -35,13 +35,17 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted), bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`.
 
-**The ack stamps `delivered_at`.** When the agent acks a message update off `/bot/v1/updates`, the hub sets `delivered_at` on the message row and emits `message_updated` — this is what drives the client's second tick (✓✓). The agent does nothing to opt in; the ack it already sends *is* the signal.
+**The ack stamps `delivered_at`.** The agent's next poll carries `offset = last_seen + 1`, which acks everything below it; the hub stamps `delivered_at` on those message rows and emits `message_updated` — this is what drives ✓✓. The agent does nothing to opt in: the poll it already makes *is* the signal. The ack means *received*, not *processed* (architecture §5).
+
+**`fake_agent` must poll the way the real agent does** — fetch in one task, advance the offset immediately, re-poll, run the "turn" in another. A serial fake would ack only after it finished replying, so ✓✓ would land together with the reply and M2's tick behaviour would be verified against timing the real stack never produces.
+
+**And it needs a slow-turn mode** — a `/slow` command, or a delay flag. An echo bot answers instantly, so ✓✓ and the reply arrive together *whether or not the code is correct*: concurrency is unobservable without latency, and the tick test passes vacuously. A turn that takes five seconds is what makes the gap between ✓✓ and the reply visible, and it is the only way A2's and M2's verifications mean anything.
 
 Ship `scripts/fake_agent.py`: echoes messages, sends a demo confirmation block, emits demo tool chips, and **declares a couple of commands** via `POST /bot/v1/commands` so M3's slash menu has something real to render. This is what unblocks all Android work before Track B exists — and it doubles as the executable example set for valid payloads.
 
 It also ships the **markdown torture-test message** — bold, nested list, GFM table, fenced code with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English sentence, and an RTL table — which is what M2.5 is verified against. Written once here, it costs that milestone nothing.
 
-*Verify:* two-terminal curl round-trip (app-side POST → bot-side long-poll returns it → bot send → SSE delivers); `delivered_at` is null until the bot long-polls the message, then non-null with a `message_updated` on the client stream; kill and restart the hub mid-flight → unacked updates replay.
+*Verify:* two-terminal curl round-trip (app-side POST → bot-side long-poll returns it → bot send → SSE delivers). With the fake agent in **slow-turn** mode: `delivered_at` flips on the bot's **next** poll — while the turn is still running — with a `message_updated` on the client stream seconds *before* the reply. Replay is now two tests, because the unacked window is milliseconds and can't be hit by hand: (a) **agent restart** — stop the agent, POST two messages, restart it, both arrive on its first poll; (b) **hub restart** — with no agent connected, POST two messages, restart the hub, the queued updates survive and are delivered when an agent connects.
 
 ### A3 — Attachments + voice
 
@@ -94,9 +98,9 @@ Plus the **menu panel and sign-out** — the account surface pairs with sign-in,
 ### M2 — Plain chat
 Room as source of truth + Paging 3. WorkManager outbox. okhttp-eventsource SSE, foreground-only; since-cursor refetch on connect, then attach.
 
-**Three delivery states, WhatsApp-shaped:** clock (queued on device, no server `id`) → ✓ (hub accepted, `id` but no `delivered_at`) → ✓✓ (`delivered_at` set, arriving via `message_updated`). Plus a failed state with a retry affordance for sends the hub rejects. `client_ts` is stamped at compose time and sent with the message.
+**Three delivery states, WhatsApp-shaped:** clock (queued on device, no server `id`) → ✓ (hub accepted, `id` but no `delivered_at`) → ✓✓ (`delivered_at` set, arriving via `message_updated`). ✓✓ means the agent **received** it, not that it answered — so it lands within a moment of the send, long before the reply. Plus a failed state with a retry affordance for sends the hub rejects. `client_ts` is stamped at compose time and sent with the message.
 
-*Verify:* airplane-mode → sends sit at clock, deliver on reconnect, and reconcile onto the existing row (no duplicates); the tick advances to ✓✓ only once the agent actually picks the message up — stop the agent and confirm sends stall at ✓.
+*Verify:* airplane-mode → sends sit at clock, deliver on reconnect, and reconcile onto the existing row (no duplicates); with `fake_agent` in **slow-turn** mode, ✓✓ appears while it is still "thinking", seconds before the reply (against an instant echo this test cannot fail, so it must not be run that way — A2); stop the agent and confirm sends stall at ✓.
 
 ### M2.5 — Rich text + bidi
 
@@ -192,7 +196,13 @@ Both are faster *routes* to capabilities MVP already has, not new capabilities �
 
 Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**.
 
-**One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. An agent that stops polling while it thinks cannot see anything that arrives mid-turn, which forecloses both cancellation (architecture §10) and any handling of a message sent during a run. It costs nothing to structure this way from the start and means restructuring the agent's main loop later.
+**One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. This is how PTB already works on Telegram (the fetcher never waits for a handler), so it is the shape the agent has, not a new one.
+
+Three things ride on it. An agent that stops polling while it thinks cannot see anything that arrives mid-turn, which forecloses both cancellation (architecture §10) and any handling of a message sent during a run. And the ack **is** the next poll — so a serial agent stamps `delivered_at` at the same instant its reply lands, and ✓✓ degenerates into a second copy of "the reply arrived" (architecture §5).
+
+**Concurrent polling is not concurrent turns.** Fetch in one task, put updates on a queue, and drain that queue with **one** consumer. Do *not* `create_task` a turn per update — that runs turns for the same user in parallel, which APP_CHANNEL_PLAN accepts as a known failure mode but does not implement against (memory files, `scheduled_events.json` and the confirmation store are shared, and `ask_jarvis` has no lock). PTB's default is exactly this shape: a fetcher that never blocks, feeding a single sequential handler. It costs nothing to structure this way from the start, and it spares restructuring the agent's main loop later.
+
+**And on SIGTERM it must drain: stop fetching, finish what is queued, then exit.** Updates are acked on receipt, so anything fetched and unfinished is already gone from the hub (architecture §7) — and the agent's ordinary restart is a *deploy*, which is the most frequent restart there is. Without a drain, the accepted rare-crash loss quietly becomes a routine, per-deploy one.
 
 | Capability | Track A | Track B |
 |---|---|---|

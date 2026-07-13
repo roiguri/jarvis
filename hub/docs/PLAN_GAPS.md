@@ -10,30 +10,6 @@
 
 ## Decisions needed — these change locked choices
 
-### [~] G2 — `delivered_at` is defined at two moments, and the offset cursor is overloaded
-
-**Where:** ARCH §4 (Offline sends) says the hub stamps it "the moment the agent long-polls the message off the queue" (**hand-out**). ARCH §5 (Delivery state) and IMPL A2:38 say "when the agent **acks** the message off `/bot/v1/updates`" (**ack**).
-
-**The deeper problem.** Telegram's `getUpdates` has one cursor: the `offset` on your *next* poll acks the previous batch. That single cursor is being asked to mean two different things — *"I received this"* (must advance immediately, or the next poll re-delivers it) and *"I finished processing this"* (cannot advance until the turn ends). Three current claims cannot all hold:
-
-- ARCH §7 — at-least-once, "ack-after-process, PTB semantics"
-- IMPL:195 — the poll loop **must be concurrent** (poll in one task, run turns in another)
-- ARCH §5 — `delivered_at` (the ✓✓ tick) is stamped on ack
-
-Ack-after-process forces a **serial** loop (re-polling with an unadvanced offset just re-delivers the in-flight update), and a serial loop means ✓✓ lands at the same instant as the reply — a tick that tells the user nothing. Note also that PTB does not in fact ack-after-process; its fetcher advances the offset as soon as it has the batch.
-
-**Options.**
-
-- **A (recommended)** — `offset` = *receipt* ack. Poll task advances immediately and re-polls; turns run in a separate task; `delivered_at` stamped on that ack, so ✓✓ is prompt and means "Jarvis has your message." **Cost: processing becomes at-most-once** — an agent crash mid-turn loses that message (visible as ✓✓ with no reply). ARCH §7 must be rewritten. Durability can be bought back agent-side (persist the update before acking) with **no contract change** — which is the doc's own principle: the hub stays dumb, the agent stays smart.
-- **B** — keep at-least-once / ack-after-process. The loop is then serial, ✓✓ arrives with the reply, and a crash mid-turn **re-runs the turn**, including tools that already fired. If B, the third tick should be **cut** rather than shipped inert (§7b).
-- **C** — two cursors: `offset` for receipt, a separate processing-ack. Restores both properties; stops being a Bot-API clone and is the first real complexity on the bot API.
-
-**Knock-on either way:** `fake_agent.py` (A2) must poll the same way the real agent does, or M2's ✓✓ verification passes against timing the real stack won't reproduce.
-
-**Touches:** ARCH §4, §5, §7 · IMPL A2, M2, :195.
-
----
-
 ### [ ] G3 — argon2id on a single uvicorn worker stalls SSE
 
 **Where:** ARCH §4 (argon2id) + ARCH:64 (**one** uvicorn worker — "in-memory SSE fan-out + long-poll wakeup break under multi-worker"). Both right alone.
@@ -210,4 +186,11 @@ IMPL M1:88 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." 
 
 ## Resolved (delete on next pass)
 
+- [x] **G2 — `delivered_at` was defined at two different moments, and the offset cursor was overloaded.** ARCH §4 said hand-out, ARCH §5 and IMPL A2 said ack; underneath, three claims could not all hold (at-least-once *and* a concurrent poll loop *and* a prompt ✓✓), because Telegram's single `offset` cursor cannot mean both "received" and "processed". Resolved 2026-07-13 in favour of **receipt-ack**: the fetcher advances the offset as soon as the batch is in hand and re-polls, so ✓✓ lands within a moment of the send and means *the agent has your message*, not *the agent has answered*.
+
+  Accepted consequence, recorded in ARCH §7: a crash loses **everything fetched and not yet completed** — not one message, because the fetcher never stops and a long turn accumulates an in-memory queue — and **nothing recovers it** (the liveness watchdog sees a healthy agent; the ticks read ✓✓; recovery is human vigilance). Taken anyway because it is the same exposure the agent already has on Telegram, and because the alternative replays turns and re-runs tools that already fired. Durability, if ever wanted, is agent-side with no contract change.
+
+  New requirement on B1 that fell out of this: **drain on SIGTERM** (stop fetching, finish the queue, exit). Without it the accepted rare-crash loss becomes a routine per-deploy one, since a deploy is the most frequent restart there is — which is what makes the receipt-ack trade tolerable at all.
+
+  Also: rewrote ARCH §2's long-poll justification, which was circular (it cited default-deny inbound, itself a choice); corrected the claim that SSE "carries no ack" (it has `Last-Event-ID` — a *resume cursor*, not a delivery receipt, which is the argument that actually holds); scoped the bot-API replay bullet so it can't be read as covering the §7 loss; added a **slow-turn mode** to `fake_agent`, without which the ✓✓ test passes vacuously against an instant echo; and replaced A2's now-untestable hand-timed replay check with agent-restart and hub-restart tests. The concurrent poll loop is tagged on B1 in the checklist; `fake_agent`'s obligations live in IMPL, which is where the checklist says *what* comes from.
 - [x] **G1 — Track B was pinned to a contract that no longer existed.** CHAN:29 still described a required plain-text fallback and `table`/`code`/`document` block kinds; it was authored before `e97c387` and landed unrevised. Fixed 2026-07-13 (`909a28d`): CHAN now carries a corrected digest, explicitly marked as a digest rather than a second source of truth, plus the one new agent-side obligation (`text=None` must not become an empty Telegram send).
