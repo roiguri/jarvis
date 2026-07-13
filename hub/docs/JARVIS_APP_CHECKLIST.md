@@ -84,6 +84,10 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 
 *(Home-screen widget is deferred — architecture §10.)*
 
+## Stage 12 — Video playback *(post-MVP)*
+
+- [ ] **M12** Inline video player + the attachment-cap story *(MVP renders video as a file chip)*
+
 ---
 
 ## Standing gates (every phase)

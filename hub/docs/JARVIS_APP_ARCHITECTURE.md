@@ -84,12 +84,14 @@ Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; 
 
 ```json
 {"id": 412, "client_msg_id": "…|null", "role": "user|assistant|system",
- "text": "markdown|null", "v": 1, "blocks": [...]|null,
- "attachments": [{"id","kind","mime_type","size","duration_ms?","url"}],
- "meta": {"source": "user|agent|heartbeat|reminder|notifier", "turn_id"},
+ "text": "markdown|null", "blocks": [{"kind": "…", "v": 1, …}]|null,
+ "attachments": [{"id", "kind", "mime_type", "size", "duration_ms?"}],
+ "meta": {"source": "user|agent|heartbeat|reminder|notifier"},
  "client_ts": "…|null", "delivered_at": "…|null",
  "created_at", "updated_at"}
 ```
+
+**`v` is per *block*, not per message.** A block declares the version of its own schema, and the client degrades that *one* block to a chip when it can't render it (unknown `kind`, or `v` above what it supports) — the rest of the message still renders. A message-level `v` would do the opposite: one new block kind would put the whole message out of an old client's reach, which is precisely the failure the chip exists to prevent.
 
 **Delivery state.** `client_ts` is stamped by the client at compose time (null for agent messages) — it is what lets the agent recognise a message written long before it arrived. `delivered_at` is stamped by the hub when the agent acks the message off `/bot/v1/updates`, and its transition fires a `message_updated` event. Together they drive the three send states: queued (no server `id`) → accepted (`id`, no `delivered_at`) → received (`delivered_at`).
 
@@ -193,6 +195,8 @@ Updates: `{update_id, type: "message"|"action"|"app_query", ...}`. Action update
 
 `message_created` / `message_updated` (persistent; SSE `id:` = message id) · `tool_call_started` / `tool_call_result` / `agent_stream_delta` / `agent_message_final` (ephemeral, no `id:`).
 
+**The ephemeral events will need a correlation key, and it isn't in the contract yet.** A tool chip has to attach to *something*, and the message it belongs to does not exist yet while the turn is running — so when streaming lands (M7 / B5), a turn identifier is what ties the chips to the message that eventually arrives, and `meta.turn_id` is the natural home for it. It is deliberately **not** in v1: nothing consumes it, `meta` is a JSON blob so adding it is free and needs no migration, and a field nothing reads is a claim the system can't cash.
+
 Reconnect contract: refetch `GET /v1/messages?since_id=<last local row>` then attach the stream; never mid-stream resume.
 
 ---
@@ -278,6 +282,8 @@ Stages 7–9 of the checklist:
 - **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About) and the **dark theme**. Notification preferences are a link out to Android's own settings, which is where channel behaviour lives anyway. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
 - **Stage 10 — Notification polish.** Inline reply (`RemoteInput`), the mark-read action, and the **channel split** — a `confirmations` channel at max importance, separable from `messages` once we know Jarvis's actual notification habits. Everything post-MVP about notifications collects here.
 - **Stage 11 — OS integrations.** The **share target** (`ACTION_SEND` — "share this photo to Jarvis" from Gallery, Chrome, Files) and the **Quick Settings tile**. Both are *faster routes to capabilities MVP already has*, not new capabilities — which is why they sit below the line. The MVP bar is capability parity with Telegram, not shortcut parity; otherwise it swallows every door into the app.
+
+- **Stage 12 — Video playback.** MVP accepts video (the agent can consume it, and refusing it would be a regression against the bar) but renders it as a **file chip** that hands off to the system player. Inline playback waits, because the thing that really blocks it is not the player: the **50 MB attachment cap rejects most real phone video**, so shipping a player first would only make the failure prettier. The two are one piece of work.
 
 **One rule binding on MVP so Stage 9 stays cheap:** *all colour goes through theme tokens, never hardcoded.* Shipping the dark palette then becomes a swap, not a refactor. The existing `JarvisColors` composition-local is the mechanism; this makes using it non-negotiable.
 

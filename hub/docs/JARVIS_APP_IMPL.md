@@ -19,7 +19,9 @@ scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 
 ### A1 — Core store + client API + SSE
 
-Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, v, meta JSON, client_ts, delivered_at, ts)`, `messages_fts` (FTS5 triggers), `bot_updates(id, type, payload, acked)`, `attachments`, `push_registrations`, `apps`.
+Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, meta JSON, client_ts, delivered_at, ts)`, `messages_fts` (FTS5 triggers), `bot_updates(id, type, payload, acked)`, `attachments`, `push_registrations(device_id FK → devices, ON DELETE CASCADE)`, `apps`.
+
+No `v` column on `messages`: the version lives on each **block** (architecture §5), so an unrenderable block degrades alone instead of taking the message with it. `push_registrations` hangs off the device on purpose — see A4.
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
@@ -62,7 +64,11 @@ Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allo
 
 ### A4 — Push
 
-`PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env. Fired on `message_created`.
+`PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env.
+
+**Fired on `message_created` — but not for the user's own messages.** That event fires for `role: "user"` too (it is what the app's send-reconciliation listens for), so pushing on it unfiltered means your phone tickles itself every time you type, syncs, and offers you a notification for the sentence you just wrote. Push only for `role != "user"`; the client also declines to notify for its own messages, because two cheap guards on a silly failure are worth more than one. (When a second device exists, the *tickle* should still reach it so it syncs — but it must never notify you about your own text. Additive; nothing here forecloses it.)
+
+**A push registration belongs to a device, and dies with it.** `push_registrations` hangs off `devices` with a cascading delete, so **logout and `revoke-device` clean up on their own** — no unregister endpoint, because the two paths that should do the cleaning already exist. Otherwise a revoked phone keeps getting woken by tickles it can no longer act on, and the table grows a row per sign-in forever.
 
 **High priority, not normal.** A normal-priority data message can be held indefinitely in Doze; high priority punches through. This is one field, and it is the difference between a reminder arriving at 18:00 and at 19:40.
 
@@ -77,6 +83,8 @@ Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allo
 ### A6 — Apps registry + query relay
 
 Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
+
+**Open — decide here: `GET /v1/apps/{id}/query` should probably be `POST`.** As specified it is a mutating, blocking, body-carrying call behind a GET. POST is the obvious answer, but nothing is built yet and the manifest schema (deferred until the first real app forces it) will constrain the shape anyway — so settle it with the rest of the apps design rather than in isolation.
 
 *Verify:* register a manifest, query it, get results back within the timeout; a non-answering agent yields a clean timeout error rather than a hang.
 
@@ -137,6 +145,8 @@ Date pills, `before_id` backfill, and the **unread model** (architecture §6c): 
 
 **The `/` slash menu**, populated from `GET /v1/commands` — typed, filtered as you go. It ships in MVP because Telegram has it, and losing it is a regression. Never a hardcoded list: the agent declares its own commands, or a swapped-in agent would show Jarvis's and none would work. `fake_agent` (A2) declares a couple so this is testable. The *browsable* `+` command sheet over the same list is deferred (§10).
 
+**Open — decide here: when does the menu refresh?** The agent can re-declare its commands at any time (`POST /bot/v1/commands`) — on restart, on deploy, on a config change. Nothing connects that to the app: no SSE event announces it, and no refetch point is specified. So the menu can offer commands the agent has dropped, or miss ones it just gained. This bites harder than it looks, because the list is agent-declared *by design* — a menu that silently lags the agent undermines the very reason it isn't baked into the APK.
+
 ### M4 — Attachments + voice
 Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
 
@@ -144,9 +154,21 @@ Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. A
 
 **Voice notes: tap to record, tap to stop, X to discard.** Not hold-and-slide (§10) — tap-to-toggle is simpler to build and better for dictating a long thought. 5-minute cap.
 
-**Tap behaviours:** image → fullscreen viewer with pinch-zoom · audio → play (only one clip plays at a time; starting another stops the current) · file chip → `ACTION_VIEW` via `FileProvider`.
+**Video renders as a file chip in MVP** — tap hands off to the system player via `ACTION_VIEW`. It is in the mime allowlist because the agent can consume it (and because cutting it would be a regression against the MVP bar), but MVP does not play it inline. Inline playback is post-MVP (M12), and it arrives with the thing that actually blocks it: **the 50 MB cap rejects most real phone video**, so a player without a size story would just fail more decoratively.
+
+**Tap behaviours:** image → fullscreen viewer with pinch-zoom · audio → play (only one clip plays at a time; starting another stops the current) · file chip (video, PDF, everything else) → `ACTION_VIEW` via `FileProvider`.
 
 Audio player: play/pause, elapsed/total, seek. Plain progress bar — no waveform (§10).
+
+**Open — decide before building: what the client does with the bytes.** The contract settles only how the URL is *formed* (the client builds `base_url` + `/v1/attachments/{id}`; there is no `url` on the wire, because the hub does not reliably know its own public address and one hostname resolves two ways — architecture §6). It says nothing about the client's behaviour, and these are UX calls, not protocol ones:
+
+- **Images** — streamed and cached by Coil on demand, or fetched once and kept? What is the cache ceiling, and does M9's "clear cache" evict them?
+- **Voice notes** — streamed for playback, or fully downloaded first? Streaming over a flaky mobile link stutters; downloading makes playback late.
+- **Files and video** — `ACTION_VIEW` needs a **local file**, so a tap must download first. With what progress affordance, and to where — cache, or `Downloads`?
+- **Save to device** — a second fetch, or a promotion of something already cached?
+- **Offline** — is an attachment fetched once still viewable with no network, or gone?
+
+None of it touches the wire. All of it is visible to the user, and §7b applies: a tap that appears to do nothing while a 40 MB file downloads is the app lying about what it is doing.
 
 ### M5 — Widgets
 Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown kind → a quiet **"Update the app to see this"** chip in the block's place, with the rest of the message still rendering.
@@ -205,6 +227,9 @@ Where everything post-MVP about notifications collects:
 - **Quick Settings tile** (`TileService`) — a one-tap launcher in the shade.
 
 Both are faster *routes* to capabilities MVP already has, not new capabilities — which is why they are here and not above the line.
+
+### M12 — Video playback *(post-MVP)*
+Inline video: a player in the message container, and a fullscreen viewer. It ships with the constraint that currently makes it pointless — **the attachment cap**, which at 50 MB rejects most real phone video. The player is the easy half; what the hub does with a 300 MB clip (raise the cap, transcode, or refuse it in a way the user understands) is the half that matters. Until then, video is an honest file chip (M4).
 
 ---
 
