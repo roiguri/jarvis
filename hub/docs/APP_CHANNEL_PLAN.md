@@ -19,14 +19,23 @@ The new backend ("**jarvis-hub**", Track A) is a *self-hosted Telegram-Bot-API c
 **Bot API surface the adapter consumes** (`Bearer <AGENT_TOKEN>`, single static token; full contract in Track A):
 
 - `GET /bot/v1/updates?offset=&timeout=25` — hanging long-poll, Telegram `getUpdates` semantics; `offset` acks everything below it; unacked updates replay on agent restart.
-- `POST /bot/v1/messages {text, blocks?, attachment_ids?, meta?}` · `PATCH /bot/v1/messages/{id}` (widget resolution: PATCH `blocks[].state`)
+- `POST /bot/v1/messages {text?, blocks?, attachment_ids?, meta?}` — at least one of `text` / `blocks` / `attachment_ids` must be present · `PATCH /bot/v1/messages/{id}` (widget resolution: PATCH `blocks[].state`)
 - `POST/GET /bot/v1/attachments`
 - `POST /bot/v1/events` — ephemeral SSE fan-out (tool chips, deltas), never persisted
 - `POST /bot/v1/commands` · `POST /bot/v1/apps`, `POST /bot/v1/apps/{id}/results` (later)
 
 Updates are `{update_id, type: "message"|"action"|"app_query", ...}`. **Action updates carry the source block's kind** (`{"block_kind": "confirmation"|"form"|"buttons"|…}`, stamped by the hub), so agent-side routing is a typed switch, never payload sniffing (B2).
 
-**Contract facts that constrain agent code:** every message carries a **required plain `text`** fallback (it is what Telegram renders, what the push body says, and what an old client shows) with optional `blocks` (`card`, `form`, `buttons`, `confirmation`, `table`, `code`, `document`); the hub's Pydantic models are the single enforcement point, so **the agent stays dict-loose**; Track A's `scripts/fake_agent.py` doubles as executable examples of valid payloads.
+**Contract facts that constrain agent code.** Canonical definition: Track A's [JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md) §5 — this is a digest for the adapter author, **not a second source of truth**. When they disagree, §5 wins.
+
+- A message is **`text` + `attachments` + `blocks`**. Any may be absent; **at least one must be present** — the one composition rule the hub validates.
+- **`text` is markdown**, and it is optional. There is no format field; the agent sets nothing.
+- **Bytes are attachments**: images, voice, PDFs are uploaded to `/bot/v1/attachments` and referenced by `attachment_ids` (hub enforces a 50 MB cap and a mime allowlist). The client renders them inline.
+- **Blocks are interaction** — things you tap. The kinds are **`card`**, **`form`**, **`buttons`**, **`confirmation`**. The hub **rejects an unknown kind with a 422**; it does not degrade it.
+- `card` and `form` carry their own prose (title, body, field labels). **`buttons` and `confirmation` carry none** — they are affordances only, so the prose that gives them meaning ("Delete Severance with files?") belongs in the message's `text`. This binds B2 and B4.
+- The hub's Pydantic models are the single enforcement point, so **the agent stays dict-loose**; Track A's `scripts/fake_agent.py` doubles as executable examples of valid payloads.
+
+**One consequence for B4:** an app-bound message may carry `blocks` with `text=None`, but Telegram cannot send an empty message. `Channel.send_rich`'s default (`→ send(text)`) and `FanoutChannel`'s per-channel degradation must both handle `text=None` — skipping the Telegram send rather than emitting an empty one.
 
 ---
 
