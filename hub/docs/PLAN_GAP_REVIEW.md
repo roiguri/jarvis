@@ -16,8 +16,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 Items that touch the wire format. None require a data migration — they are additive. The real cost of deciding one late is that the hub's Pydantic models, `CONTRACT.md`, `fake_agent.py`'s examples, and the Track B adapter must move together **across two repos**, and a pinned contract version means a coordinated bump. So the test is *"do I want this before Track B stabilises?"*, not *"will this be painful to migrate?"*
 
-3. **`sensitive: true` on messages.** Agent marks a message; push and widget previews then show generic text regardless of the hide-previews setting. One field in `meta`; already existed in the old `TextPayload`. Purely additive, and it doesn't bite until push exists — **decide by A4/M-push.**
-
 4. **Server-side read cursor.** v2 makes read state client-local and defers this. Defensible at single-user/single-device. Its only real pull: it gates the notification **mark-read** action (item 13).
 
 5. **Deep links (`jarvisapp://chat?msg=…`).** Client-only work — URI scheme, intent filter, router; nothing on the wire. Needed for notification-tap-to-message. The old app already has the `jarvisapp://connect` half of it.
@@ -46,7 +44,7 @@ Items that touch the wire format. None require a data migration — they are add
 
 14. **In-app suppression.** Don't post an OS notification while the user is looking at the chat.
 
-15. **Hide-previews setting.** "New message from Jarvis" instead of content. Pairs with item 3.
+15. **Hide-previews setting.** "New message from Jarvis" instead of content. Global and user-controlled — with the per-message `sensitive` flag dropped, this carries the whole preview-privacy job.
 
 16. **Notification permission request.** Android 13+ `POST_NOTIFICATIONS`, asked after sign-in. The old app has the primer strings; nothing requests it.
 
