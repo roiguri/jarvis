@@ -10,23 +10,6 @@
 
 ## Decisions needed — these change locked choices
 
-### [ ] G29 — "plain HTTP inside the tailnet" looks like the wrong default
-
-**Where:** ARCH §4 — "plain HTTP inside the tailnet (WireGuard encrypts; Caddy/HTTPS cutover stays config-only)" and ARCH §6.
-
-**The problem.** Surfaced by decoding v1's pairing QR (G4): its `base_url` was **`https://‹hub›.ts.net`** — a Tailscale MagicDNS name with a real Let's Encrypt cert (`tailscale cert` / `tailscale serve`). So v1 already ran the thing the plan describes as a *later* cutover, and it cost no Caddy, no public domain, no port forwarding.
-
-Two reasons the current default looks wrong, neither about encryption:
-
-- **Android blocks cleartext by default** (API 28+, `usesCleartextTraffic=false`). A plain `http://` base URL needs a `networkSecurityConfig` exception baked into the APK — a permanent manifest smell in service of a transport we don't need.
-- **Tailnet HTTPS is free and already proven here.** The cert comes from the tailnet; the "config-only cutover later" is work that v1 had already done.
-
-**Direction.** Flip §4's transport row to **Tailscale HTTPS from day one**, delete the planned cutover, and drop the cleartext exception from the Android side before it is ever written. Check first whether anything depends on plain HTTP (the hub CLI, `fake_agent`, curl-based contract tests — all can speak either).
-
-**Touches:** ARCH §4 (transport row), §6 (deployment) · IMPL A-deploy · possibly M1/M2 (no cleartext config).
-
----
-
 ### [ ] G5 — push fires on the user's own messages
 
 **Where:** IMPL A4:54 — "Fired on `message_created`."
@@ -171,12 +154,37 @@ ARCH:158 lists it as GET; A6:68 describes it as "enqueue an `app_query` update, 
 The agent can re-declare commands at any time (`POST /bot/v1/commands`), but no SSE event announces it, so the slash menu is stale until the app refetches — and nothing says when it does.
 
 ### [ ] G28 — the device token sits in plain DataStore
-IMPL M1:88 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." True, but the replacement isn't *nothing*: this is a long-lived bearer token stored in cleartext on disk. The app sandbox covers the real threat model on a non-rooted phone, so this may well be the right call — but ARCH §4 says the hub is "hardened as if public from day one", and the client half of that was decided in a parenthesis.
+IMPL M1 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." The premise is right (Jetpack Security *is* deprecated) but the conclusion doesn't follow: the replacement for it isn't *nothing*. This is a long-lived bearer token in a cleartext file, and the client half of "hardened as if public" was decided in a parenthesis.
+
+**G29 raised the stakes.** The hub is now genuinely public, and the token is not a read-only credential — it can **send messages**, which is to say it can drive an agent that holds shell and filesystem tools. A leaked token is not "someone reads my chat"; it is "someone commands Jarvis".
+
+**Direction.** Wrap the token with an Android Keystore key (~40 lines, no new dependency, key never leaves the secure element) and set `allowBackup=false` so it cannot be lifted out of a backup. Recommended, pending sign-off.
+
+---
+
+### [ ] G30 — Funnel publishes the **bot API** to the internet too
+
+**Where:** falls straight out of G29. `tailscale funnel` publishes the whole service at that port — it does not select paths. So `/bot/v1/updates`, `/bot/v1/messages`, `/bot/v1/events` and friends become **publicly reachable**, guarded by a single static `AGENT_TOKEN` bearer with none of the login path's defences (no argon2, no rate limit, no lockout).
+
+**Why it matters.** That token is the agent's whole identity. Anyone holding it can long-poll `/bot/v1/updates` — which *contains the user's messages* — and post messages **as Jarvis**, including `confirmation` blocks. It is a strictly more valuable credential than the device token, protected by strictly less.
+
+**And it never needs to be public.** The agent is a sibling LXC on the same host; it reaches the hub over MagicDNS, direct via WireGuard, never through Funnel (architecture §6). So the entire bot surface can be closed to the public path.
+
+**Direction (proposed, not decided).** One middleware: any request whose path starts with `/bot/` **and** carries `tailscale-funnel-request: ?1` gets a 404 (not a 403 — don't confirm the surface exists). The bot API is then reachable only from the tailnet, and the static token stops being the only thing standing between the internet and the agent's identity.
+
+**Status:** raised as a **flagged decision in ARCH §7**, awaiting sign-off. Nothing has been written into A1/A2 yet — that happens once it is decided.
+
+**Would touch:** IMPL A1 or A2 (wherever the middleware lands) · ARCH §6 (state the bot API is tailnet-only) · A-deploy verify (from off-tailnet, `/bot/v1/updates` must 404).
 
 ---
 
 ## Resolved (delete on next pass)
 
+- [x] **G29 — the hub was planned as plain HTTP on the tailnet, reachable only when the phone was on the tailnet.** Two problems, one fatal. The fatal one: the phone's tailnet connection **drops on its own**, and the plan's reachability rested on it being up. A chat that silently stops receiving whenever the VPN blinks is the feature §7b forbids — and it takes the push path down with it (FCM tickles arrive over Google's network, but the *sync* they trigger needs the hub, so a dropped tailnet means a reminder that never fires at all). The lesser one: Android blocks cleartext by default, and since `base_url` is user-supplied at pairing it cannot be scoped to a host — so a plain-HTTP client would have needed a global cleartext exception in the release APK, i.e. a build that will send a bearer token in the clear to anywhere it is pointed.
+
+  Resolved 2026-07-14: **Tailscale Funnel**, publishing the hub at a public `*.ts.net` HTTPS URL with a real cert. The LXC dials *out* — no port forward, nothing inbound on the router — and one hostname resolves two ways (public DNS → Funnel; MagicDNS on-tailnet → direct WireGuard), so the app holds a single `base_url` and never chooses. That kills this gap outright: no cleartext, no `networkSecurityConfig` hole, and no "later Caddy cutover" to plan for.
+
+  What it costs, now folded into the docs: the hub is **actually public**, so G3's login hardening is load-bearing rather than precautionary; the rate limiter must trust `X-Forwarded-For` **only** behind the `tailscale-funnel-request` header and use the peer address otherwise, or a forged header walks past it on the tailnet path; A-deploy gains two prerequisites that are not shell commands (MagicDNS + HTTPS certs enabled in the admin console; `/dev/net/tun`, which an unprivileged LXC lacks); and A-deploy's verify now checks the thing that would quietly gut the design — that **SSE is not buffered by the public edge**. The agent's long-poll needs no equivalent check: it resolves over MagicDNS and never crosses Funnel.
 - [x] **G4 — onboarding-by-QR rested on an assumption about stock camera apps.** The path depends on a phone's own camera opening a **custom scheme** (`jarvisapp://connect?base_url=…`), which stock scanners frequently render as inert text. Closed 2026-07-14 by **checking rather than reasoning**: v1's pairing QR was decoded and carries exactly this scheme, and it worked on the real phone. So the docs now record it as *verified*, not assumed, and the design stands unchanged (no in-app scanner, no App Link, no bridge page). Two corrections fell out: ARCH said the QR "carries `{server_url}` only" while M1 described a deep link — ARCH now matches reality; and v1's QR also carried `agent_id` / `agent_name`, both abolished in v2, so M1 now says `print-qr` emits `base_url` and nothing else, lest they be copied forward out of habit. My own report had also called this "the only pairing path in MVP" — wrong: manual URL entry was always the fallback, and the severity was overstated.
 
   It also turned up **G29**: v1's `base_url` was **https**, over a Tailscale cert — i.e. v1 had already done the HTTPS "cutover" the plan schedules for later.

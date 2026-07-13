@@ -31,7 +31,8 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 **Login must not block the loop.** argon2id is *meant* to be expensive — a synchronous verify inside an `async def` freezes every SSE stream and every hanging bot long-poll for the duration of the hash, so an unauthenticated caller can stall the entire hub just by guessing passwords. Three things, in this order:
 
-- **Rate-limit before the hash, never after.** A rejected attempt must cost nothing. This is the one that turns the attack from *slower* into *pointless*.
+- **Rate-limit before the hash, never after.** A rejected attempt must cost nothing. This is the one that turns the attack from *slower* into *pointless*. The hub is on the public internet (architecture §4), so this is the thing standing between a stranger and the message stream — not a precaution.
+- **Derive the client IP correctly, or the limiter is decorative.** Trust `X-Forwarded-For` **only** when the request carries `tailscale-funnel-request: ?1` (the Funnel edge overwrites any client-supplied XFF, so on that path it is trustworthy). On the tailnet path there is no XFF at all — use the peer address. A limiter that trusts the header unconditionally is bypassed by forging it (architecture §6).
 - **Hash off the loop, with bounded concurrency** — `run_in_threadpool` (argon2-cffi releases the GIL in its C extension, so this is real parallelism), behind a **small semaphore**. Not the default pool: anyio's is 40 threads, and at argon2's default 64 MiB per hash that is 2.5 GB of RAM the LXC does not have. The naive fix for the CPU problem is a memory problem.
 - **Pin the argon2 parameters explicitly**, and size them against the box: `memory_cost × max concurrent hashes` is RAM you must actually own.
 
@@ -81,9 +82,14 @@ Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
 
 ### A-deploy (runs in parallel with the phases above)
 
-New LXC + systemd unit + Tailscale notes; add the LXC to the existing vzdump backup job and perform **one restore drill**. Caddy/HTTPS cutover stays a later config-only change.
+New LXC + systemd unit + **Tailscale Funnel** (uvicorn binds loopback; Funnel publishes it at a public `*.ts.net` HTTPS URL); add the LXC to the existing vzdump backup job and perform **one restore drill**. No Caddy, no port forward, no later HTTPS cutover — Funnel *is* the TLS terminator, from day one.
 
-*Verify:* the restore drill actually boots a working hub from a backup.
+Two prerequisites bite before any of this, and neither is a shell command:
+
+- **MagicDNS and HTTPS certificates must be enabled for the tailnet** in the Tailscale admin console. Funnel needs both. Deployment therefore begins in a browser, not at a prompt.
+- **`tailscaled` needs `/dev/net/tun`, which an unprivileged LXC does not have.** Either grant the device to the container, or run `tailscaled --tun=userspace-networking`.
+
+*Verify:* the restore drill actually boots a working hub from a backup. Then, **from off-tailnet** (force public DNS so MagicDNS cannot shortcut over the tailnet): `/v1/health` answers over HTTPS, and — the one that matters — **an SSE stream flushes events promptly through the public edge rather than arriving in a buffered clump.** Proxy buffering is the failure that would quietly gut the whole design, so it is checked on the real path, not assumed. The agent's long-poll is not at risk here and needs no equivalent test: it resolves over MagicDNS and never crosses Funnel (architecture §6).
 
 ---
 
