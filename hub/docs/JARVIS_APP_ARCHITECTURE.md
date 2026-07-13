@@ -171,7 +171,28 @@ Hub runs in a **new sibling LXC** on the same Proxmox host as jarvis-agent: Fast
 - **At-least-once bot updates**: a crash mid-turn can duplicate one agent turn (ack-after-process, PTB semantics). Acceptable single-user.
 - **Outbound media notifications to the app**: Telegram-only until attachments + client media land (the agent's `FanoutChannel` skips unsupported kinds) — confirm that's acceptable.
 
-## 8. Deferred — explicitly not v1
+## 8. The MVP line
+
+**MVP = Stages 1–6** of the [checklist](JARVIS_APP_CHECKLIST.md): hub foundations · Android on the fake agent · real agent joins · media · widgets & confirmations · push. That is everything Telegram does today, which is the bar.
+
+Two bins live below it, and they are **not** the same thing:
+
+- **§9 Post-MVP** — planned. It will be built; it is simply below the line. It appears in the checklist.
+- **§10 Deferred** — not planned. It may never be built. It appears only here, with the reasoning and, where one exists, a revisit trigger.
+
+Anything that would blur the two — "we'll get to it" — belongs in §10 until someone commits to it.
+
+## 9. Post-MVP — planned, below the line
+
+Stages 7–9 of the checklist:
+
+- **Stage 7 — Streaming.** Tool-activity chips, and a **"Jarvis is thinking" indicator** mirroring the typing indicator the agent's Telegram channel already shows while it works. The *concept* is settled: the app makes it visible that the agent is working. How it's driven is an implementation question, deliberately not decided here.
+- **Stage 8 — Search & apps.** Server-side FTS search overlay, slash menu, add-sheet, apps registry and first app views.
+- **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About, notification preferences) and the **dark theme**. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
+
+**One rule binding on MVP so Stage 9 stays cheap:** *all colour goes through theme tokens, never hardcoded.* Shipping the dark palette then becomes a swap, not a refactor. The existing `JarvisColors` composition-local is the mechanism; this makes using it non-negotiable.
+
+## 10. Deferred — not planned
 
 - User edit/delete of sent messages (no endpoints; send a correction instead)
 - Search match-stepping arrows (WhatsApp-style next/prev) — pure client UX over the existing paginated `/v1/search`, no API change
@@ -185,3 +206,7 @@ Hub runs in a **new sibling LXC** on the same Proxmox host as jarvis-agent: Fast
 - **Agent-liveness watchdog.** The hub can be healthy while the agent is dead, and the silent failure that matters is the *proactive* one — a reminder that never fires, which is indistinguishable from having nothing to say. The delivery ticks already cover the case where you just sent something (a message stalling at ✓ means the agent isn't picking it up); what's uncovered is the ambient case. The fix, if it's ever needed, is a hub-side watchdog rather than an in-app banner: record `last_poll_at`, and if no bot has long-polled for N minutes, **push** "Jarvis is offline" (reusing A4's `PushSender`), with a grace period so deploys don't trip it. A banner is the trap — it only fires when the app is open, which is when you'd have noticed anyway. A dead-man's switch must live outside the thing it watches, so the hub is the only candidate. Deferred: `last_poll_at` is hub-internal with no contract surface, so nothing needs reserving. **Check first whether the agent unit already has `Restart=always`** — if it does, this may never be worth building
 - Agent display name on `/v1/health` — the app hardcodes "Jarvis"; a swapped-in agent would need an APK rebuild to rename. Additive, so it waits until a second agent is actually real
 - A `format: "plain"` discriminator on `text` — purely additive (absence means markdown), so it costs nothing to defer. Add it only if a real need for literal rendering appears that a code fence can't serve
+- **Message-menu extras** beyond copy + share (M3): multi-select / bulk actions · delete-from-this-device (a local hide of something still on the server — real machinery for a weak promise) · **selecting a span of text inside a message** rather than copying the whole thing
+- **Change password in-app** — needs a hub endpoint, and the admin CLI is already the recovery channel for a single user
+- **Composer draft persistence across app death.** ~15 self-contained lines in the composer, no contract or architecture surface, so there is no retrofit cost. Note that `SavedStateHandle` already buys survival across process death *while the task is in recents* — nearly free, and most of the real-world benefit. What is deferred is only true cross-reboot persistence
+- **Network-state banners.** Dropped rather than deferred-with-intent: the delivery ticks are the signal. Accepted consequence — opening the app with no network shows stale history and no warning; you find out when you send

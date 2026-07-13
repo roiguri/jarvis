@@ -12,25 +12,11 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 ---
 
-## Chat surface
-
-6. **Long-press message menu.** Copy text · copy as markdown · share · select text · save media · retry send · delete-from-this-device (v1 labelled it honestly as local-only). **There is currently no way to get text out of the app at all.**
-
-7. **Settings screen.** v2 has a `/v1/auth/logout` endpoint and no screen with a sign-out button on it. v1's contents: Account (display name, change password, sign out) · Notifications · Appearance (System/Light/Dark) · Data (cache size, clear cache) · About (version, agent info, debug info, legal).
-
-8. **Network-state banners.** v1 had distinct copy per failure: *"Offline — messages can't be sent right now"* / *"Jarvis is unreachable"*, plus a tap-through detail sheet (phone ✓ / server ✗ / last sync). Pure client work. *(The third state — agent down — is already settled: delivery ticks cover the just-sent case, the ambient case is deferred to a hub-side watchdog, architecture §8.)*
-
-9. **Behaviour while the agent is mid-run.** v1: input stays editable, send disabled, and a message sent during a run shows **"Queued"**, dispatching when the run finishes (strict FIFO, bounded to one). v2 is silent on all of it. *(Depends on Track B's concurrent poll loop — a serial agent can't see a message that arrives mid-turn at all.)*
-
-10. **Composer draft auto-save.** 500 ms debounce, survives app kill and reboot. v2 mentions Room drafts for *forms* only.
-
-11. **Dark mode.** Structurally present in the old app but undesigned and forced off. v2 doesn't mention theming at all.
-
 ## Notifications
 
 12. **Notification channels.** `messages` (high) · `confirmations` (**max — cannot be silenced**, breaks through DND) · `system` (silent). Independently configurable in Android's own settings.
 
-13. **Notification actions.** Inline reply via `RemoteInput` — type and send without opening the app, and **pure client work over the existing `POST /v1/messages`** · mark-read (a local Room write from the `BroadcastReceiver`; no server cursor needed at single-device scale) · grouping ("Jarvis · 5 messages"). *(Tap-to-open lands at the bottom of the chat, not at the message that fired — deep links are deferred, architecture §8.)*
+13. **Notification actions.** Inline reply via `RemoteInput` — type and send without opening the app, and **pure client work over the existing `POST /v1/messages`** · mark-read (a local Room write from the `BroadcastReceiver`; no server cursor needed at single-device scale) · grouping ("Jarvis · 5 messages"). *(Tap-to-open lands at the bottom of the chat, not at the message that fired — deep links are deferred, architecture §10.)*
 
 14. **In-app suppression.** Don't post an OS notification while the user is looking at the chat.
 
@@ -82,7 +68,7 @@ All were **v1 scope** in the old plan. All are absent from v2. None are built.
 
 ## One decision, not many
 
-34. **Ratify v1's deferral list wholesale.** These were already deferred or rejected *in v1's own plan*, with reasoning. The decision is whether to adopt that reasoning into v2's architecture §8 as-is, so none of it gets rediscovered:
+34. **Ratify v1's deferral list wholesale.** These were already deferred or rejected *in v1's own plan*, with reasoning. The decision is whether to adopt that reasoning into v2’s architecture §10 as-is, so none of it gets rediscovered:
 
     search (and its rule: *no search icon in the top bar until search can see full history*) · starred/pinned messages (v1's one genuinely open question) · data export · server-side deletion with tombstones · multi-agent UI · the sub-apps design (namespace negotiation, `/v1/data/<ns>` proxy, pin/hide — worth **porting rather than reinventing** if A6/M8 stay in scope) · biometric app lock · `FLAG_SECURE` · reactions-as-feedback · TTS read-aloud · quiet hours · keyword mute · wake word · real-time voice · edit-after-send · reply-threading · swipe gestures · multi-select.
 

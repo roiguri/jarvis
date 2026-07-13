@@ -80,8 +80,10 @@ Keep the existing Compose UI/design layer; rebuild everything beneath it.
 ### M0 — Audit & strip
 Inventory the existing app; keep theme/screens/components; delete networking + old backend bindings.
 
-### M1 — Onboarding
+### M1 — Onboarding + account surface
 Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy). Token in DataStore (EncryptedSharedPreferences is deprecated).
+
+Plus the **menu panel and sign-out** — the account surface pairs with sign-in, and you must be able to sign out. This is *not* the Settings screen (Stage 9); the menu renders its Apps section and an account footer, and no Settings row at all until there is one.
 
 ### M2 — Plain chat
 Room as source of truth + Paging 3. WorkManager outbox. okhttp-eventsource SSE, foreground-only; since-cursor refetch on connect, then attach.
@@ -103,8 +105,10 @@ Two constraints from the architecture doc: tolerate incomplete markdown (so stre
 ### M3 — History polish
 Date pills, unread divider + jump FAB (read state client-local), `before_id` backfill.
 
+**Long-press message menu: Copy + Share, single message.** One copy action, not two — `text` *is* markdown, so copying the source is copying the markdown. Save-to-device joins at M4, when there is media to save.
+
 ### M4 — Attachments + voice
-Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes.
+Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
 
 ### M5 — Widgets
 Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown-kind → text fallback.
@@ -112,14 +116,29 @@ Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's 
 ### M6 — Search + slash + add-sheet
 Server FTS search overlay; slash menu populated from `/v1/commands`.
 
-### M7 — Streaming chips
+### M-push (after A4) — *last MVP milestone*
+FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5). Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
+
+---
+
+**— MVP line —** Everything above ships before anything below. See architecture §8.
+
+---
+
+### M7 — Streaming chips + thinking indicator *(post-MVP)*
 Tool-activity chip driven by the ephemeral events; `agent_message_final` tears it down.
 
-### M8 — Apps
+Plus a **"Jarvis is thinking" indicator**, mirroring the typing indicator the agent's Telegram channel already shows while it works. The concept is settled — the app makes it visible that the agent is working — and **how it is driven is deliberately undecided**; that's a design conversation, not a foregone conclusion.
+
+### M8 — Apps *(post-MVP)*
 Menu Apps section from `/v1/apps`; first app views (memory browser, fitness).
 
-### M-push (after A4)
-FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5).
+### M9 — Settings + dark theme *(post-MVP)*
+The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info), notification preferences — and the **dark palette**.
+
+Sign-out is *not* here; it ships at M1. Change-password is deferred (the CLI is the recovery channel).
+
+Cheap only if MVP holds the line: **all colour goes through theme tokens, never hardcoded** (architecture §9). Then dark is a palette swap rather than a refactor.
 
 ---
 
@@ -127,7 +146,7 @@ FCM data-message → sync → local notification (body = the message's markdown,
 
 Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**.
 
-**One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. An agent that stops polling while it thinks cannot see anything that arrives mid-turn, which forecloses both cancellation (architecture §8) and any handling of a message sent during a run. It costs nothing to structure this way from the start and means restructuring the agent's main loop later.
+**One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. An agent that stops polling while it thinks cannot see anything that arrives mid-turn, which forecloses both cancellation (architecture §10) and any handling of a message sent during a run. It costs nothing to structure this way from the start and means restructuring the agent's main loop later.
 
 | Capability | Track A | Track B |
 |---|---|---|
@@ -139,7 +158,7 @@ Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push → B5+M7 → M6 → A6/B6/M8.
+**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

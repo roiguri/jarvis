@@ -17,7 +17,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 ## Stage 2 — Android on the fake agent
 
 - [ ] **M0** Audit & strip
-- [ ] **M1** Onboarding
+- [ ] **M1** Onboarding + menu panel + sign-out
 - [ ] **M2** Plain chat
 - [ ] **M2.5** Rich text + bidi — the markdown renderer every later milestone calls
 
@@ -31,7 +31,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [ ] **M3** History polish
+- [ ] **M3** History polish + long-press menu (copy / share)
 - [ ] **M4** Attachments + voice (client)
 
 ## Stage 5 — Widgets & confirmations
@@ -46,17 +46,33 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 - [ ] **A4** `PushSender` interface (Noop / FCM / ntfy)
 - [ ] **M-push** FCM data tickle → sync → local notification
 
-## Stage 7 — Streaming
+---
+
+# ═══ MVP LINE ═══
+
+**Stages 1–6 are the MVP.** The bar is everything Telegram does today. Nothing below ships before everything above.
+
+Below the line is **post-MVP: planned, will be built.** That is a different bin from **deferred** (architecture §10 — *not* planned, may never be built). Don't blur them.
+
+---
+
+## Stage 7 — Streaming *(post-MVP)*
 
 - [ ] **B5** Streaming chips: `turn_events` pub/sub → `/bot/v1/events` *(Track B)*
-- [ ] **M7** Tool-activity chip UI
+- [ ] **M7** Tool-activity chip UI + **"Jarvis is thinking" indicator** (concept settled; how it's driven is undecided)
 
-## Stage 8 — Search & apps
+## Stage 8 — Search & apps *(post-MVP)*
 
 - [ ] **M6** Search overlay + slash menu + add-sheet
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` below the LLM *(Track B)*
 - [ ] **M8** Apps section + first app views (memory browser, fitness)
+
+## Stage 9 — Settings & appearance *(post-MVP)*
+
+- [ ] **M9** Settings screen (Appearance · Data/cache · About · notification prefs) + **dark theme**
+
+*(Sign-out is not here — it ships at M1, inside MVP.)*
 
 ---
 
@@ -64,4 +80,5 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 - [ ] Hub: contract tests green (pytest + curl scripts)
 - [ ] Android: milestone demoed against `fake_agent.py` before the real stack
+- [ ] Android: **no hardcoded colour** — everything through theme tokens, so the dark palette (M9) is a swap and not a refactor
 - [ ] Track B phases: Telegram regression + gateway conformance review before merge
