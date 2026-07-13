@@ -1,0 +1,213 @@
+# Plan gaps — working list
+
+**What this doc is:** the open findings from the 2026-07-13 cross-doc review of [JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md) (ARCH), [JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md) (IMPL), [JARVIS_APP_CHECKLIST.md](JARVIS_APP_CHECKLIST.md) (CHECK) and [APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md) (CHAN).
+
+**How it is used:** each gap is discussed, resolved into the real docs, and then **deleted from here**. This file is scaffolding — when it is empty, it goes. Nothing here is a decision; the docs above hold the decisions.
+
+**Legend:** `[ ]` open · `[~]` under discussion · `[x]` resolved into the docs (delete on next pass)
+
+---
+
+## Decisions needed — these change locked choices
+
+### [~] G2 — `delivered_at` is defined at two moments, and the offset cursor is overloaded
+
+**Where:** ARCH §4 (Offline sends) says the hub stamps it "the moment the agent long-polls the message off the queue" (**hand-out**). ARCH §5 (Delivery state) and IMPL A2:38 say "when the agent **acks** the message off `/bot/v1/updates`" (**ack**).
+
+**The deeper problem.** Telegram's `getUpdates` has one cursor: the `offset` on your *next* poll acks the previous batch. That single cursor is being asked to mean two different things — *"I received this"* (must advance immediately, or the next poll re-delivers it) and *"I finished processing this"* (cannot advance until the turn ends). Three current claims cannot all hold:
+
+- ARCH §7 — at-least-once, "ack-after-process, PTB semantics"
+- IMPL:195 — the poll loop **must be concurrent** (poll in one task, run turns in another)
+- ARCH §5 — `delivered_at` (the ✓✓ tick) is stamped on ack
+
+Ack-after-process forces a **serial** loop (re-polling with an unadvanced offset just re-delivers the in-flight update), and a serial loop means ✓✓ lands at the same instant as the reply — a tick that tells the user nothing. Note also that PTB does not in fact ack-after-process; its fetcher advances the offset as soon as it has the batch.
+
+**Options.**
+
+- **A (recommended)** — `offset` = *receipt* ack. Poll task advances immediately and re-polls; turns run in a separate task; `delivered_at` stamped on that ack, so ✓✓ is prompt and means "Jarvis has your message." **Cost: processing becomes at-most-once** — an agent crash mid-turn loses that message (visible as ✓✓ with no reply). ARCH §7 must be rewritten. Durability can be bought back agent-side (persist the update before acking) with **no contract change** — which is the doc's own principle: the hub stays dumb, the agent stays smart.
+- **B** — keep at-least-once / ack-after-process. The loop is then serial, ✓✓ arrives with the reply, and a crash mid-turn **re-runs the turn**, including tools that already fired. If B, the third tick should be **cut** rather than shipped inert (§7b).
+- **C** — two cursors: `offset` for receipt, a separate processing-ack. Restores both properties; stops being a Bot-API clone and is the first real complexity on the bot API.
+
+**Knock-on either way:** `fake_agent.py` (A2) must poll the same way the real agent does, or M2's ✓✓ verification passes against timing the real stack won't reproduce.
+
+**Touches:** ARCH §4, §5, §7 · IMPL A2, M2, :195.
+
+---
+
+### [ ] G3 — argon2id on a single uvicorn worker stalls SSE
+
+**Where:** ARCH §4 (argon2id) + ARCH:64 (**one** uvicorn worker — "in-memory SSE fan-out + long-poll wakeup break under multi-worker"). Both right alone.
+
+**The problem.** argon2id is *designed* to burn ~100–500 ms of CPU per verify. On one worker, a synchronous hash inside an async endpoint blocks the entire event loop — every SSE keepalive, every hanging long-poll, every send, for its duration. Login is rare, so this never shows up in normal use. It shows up under the rate limiter's own threat model: an attacker POSTing `/v1/auth/login` becomes a trivial DoS on the message stream.
+
+**Direction.** Hash off the event loop (`run_in_threadpool` / `anyio.to_thread`), and have the rate limiter reject *before* the hash rather than after. Belongs in A1, which is where the hardening is specified.
+
+**Touches:** IMPL A1 (probably a hardening note) · possibly ARCH:64.
+
+---
+
+### [ ] G4 — onboarding-by-QR rests on an unverified assumption
+
+**Where:** IMPL M1:90 — "**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`".
+
+**The problem.** That assumes a stock camera app will surface a **custom-scheme** URI from a QR code. Google Lens / OEM scanners reliably offer a tap-through for `http(s)`; for an unregistered custom scheme the behaviour ranges from "shows the raw string, no action" to "ignores it", and it varies by OEM and Play Services version. This is load-bearing: it is the *only* pairing path in MVP, since ARCH §4 made password login the single token-minting route.
+
+Secondary: ARCH §4 says the QR "carries `{server_url}` only", which is not what M1 describes.
+
+**Options.** Encode an `https://` URL claimed by the app as an App Link (degrades to a real page, or a 404, on a phone that doesn't have the app) · keep the custom scheme but verify on the actual target phone before M1 closes · accept manual URL entry as the primary and treat QR as a bonus. §7b says a QR that only works on some phones shouldn't ship.
+
+**Touches:** IMPL M1 · ARCH §4 (QR row).
+
+---
+
+### [ ] G5 — push fires on the user's own messages
+
+**Where:** IMPL A4:54 — "Fired on `message_created`."
+
+**The problem.** `message_created` fires for `role: "user"` too — it is the event the app's own send-reconciliation path listens for (ARCH:175). As written, sending from the phone tickles the same phone, which syncs and builds a local notification for your own text. The filter (assistant/system only) is obvious and unstated; A4's verify step wouldn't catch it, because it only tests the fake agent sending *to* the device.
+
+**Touches:** IMPL A4 (spec + verify step).
+
+---
+
+### [ ] G6 — the mime allowlist accepts video; nothing renders it
+
+**Where:** ARCH:64 allowlists "images, OGG/Opus audio, **video**, PDF". IMPL M4:121 renders "image, audio player, and a **file chip** for everything else."
+
+**The problem.** A video attachment is accepted, is allowed 50 MB of it, and lands in the chat as a file chip that punts to `ACTION_VIEW`. That may be a fine deliberate choice — but right now it is a choice made by silence in one doc and inherited by another, which is the shape §7b warns about. Either drop video from the v1 allowlist, or state plainly that video renders as a chip in MVP.
+
+**Touches:** ARCH:64 · IMPL M4.
+
+---
+
+### [ ] G7 — B2's fall-through arm is implemented in B4, but M5 ships the taps
+
+**Where:** CHAN B2 — every non-`confirmation` `block_kind` "falls through to **the B4 synthesized turn**". CHAN B4 owns that arm. Build order: `B2+A5+M5 → B4`.
+
+**The problem.** M5 ships the renderer for **all four kinds** (IMPL:132). So between M5 and B4, `card` actions, `form` submits and `buttons` taps render, are tappable, POST to `/v1/actions`, reach the agent — and are dropped on the floor. Both land inside CHECK Stage 5, so the stage *closes* correct; but the mid-stage demo of M5 against the real agent is broken, and nothing says so.
+
+**Options.** Move B4 ahead of M5 · or state that M5's non-confirmation kinds are demoed against `fake_agent` only until B4 lands.
+
+**Touches:** IMPL build order + M5 · CHAN B2/B4 · possibly CHECK Stage 5 ordering.
+
+---
+
+### [ ] G10 — starred messages: planned in two docs, excluded by the third, stored nowhere
+
+**Where:** ARCH §9 Stage 8 ("**starred/pinned messages**" — "they belong together" with search) · CHECK:66 ("**M6** Search overlay + starred messages") · IMPL M6:139 ("**this milestone is search and nothing else**").
+
+**The problem.** A direct contradiction, and underneath it an unmade decision: starring has **no home in the contract**. No endpoint in ARCH §5's client API, no column in A1's table list, and it isn't in §10 deferred either. Client-local (Room, like `last_read_id`) or hub-side (survives reinstall — arguably the entire point of retrieval-by-foresight)? IMPL currently resolves the contradiction by silently dropping the feature.
+
+**Touches:** ARCH §5 (if hub-side) + §9 · IMPL M6 · CHECK M6.
+
+---
+
+## Consistency — the docs disagree with each other
+
+### [ ] G8 — `B0` is in the plan and in no checklist
+
+CHAN:52 defines **B0 — Contract pin + doc** (writes `docs/architecture/APP_CHANNEL.md`, updates GATEWAY.md tables). CHECK Stage 3 lists B1, B1.5, B3 — no B0. It is also in neither build-order string. Since B0 is what *records* the pinned contract version, and G1 was a contract-drift bug, this is the Track B item that most needs tracking.
+
+### [ ] G9 — `B1.5` is in the checklist and in neither sync table
+
+CHECK:27 lists **B1.5** (cross-device continuity). IMPL:193 says "Track B phases (**B1–B6**)" — B1.5 isn't in the range, has no row in IMPL's capability table, and appears in neither build order. It was promoted into B1 on 2026-07-12 (CHAN:56) and only the checklist heard.
+
+### [ ] G11 — the two build-order strings have already drifted
+
+IMPL:207 vs CHAN:82. CHAN drops **M2.5**, drops the **MVP marker**, and **truncates the tail** (no M9/M10/M11). Neither contains B0 or B1.5. This is the predicted consequence of G25 (the sync table is copied, not referenced) — the drift has already happened, which is the argument for fixing the duplication rather than just patching the copies.
+
+### [ ] G13 — M6 sits above the MVP line while being labelled post-MVP
+
+IMPL orders M6 (:138) → M-push (:141) → `— MVP line —` (:157), and the marker reads "everything above ships before anything below." M6 is tagged *(post-MVP)* and CHECK puts it in Stage 8. Presentation only — but in a doc whose entire point is that the line is unambiguous.
+
+### [ ] G14 — B1 ships "media inbound" two stages before media exists
+
+CHECK Stage 3 lists **B1** ("text round-trip + **media inbound**"; CHAN:54 — download attachments → `media_cache.save`). Attachments are **A3** and the client picker/recorder is **M4**, both Stage 4. IMPL's own sync table concedes it: *"Voice → agent understands | **A3 + M4** | B1"*. So B1's media half is unexercisable at the moment it is written. Either call that out explicitly, or split B1 into B1-text / B1-media with the latter in Stage 4 — otherwise "B1 done" means two different things depending on who is asked.
+
+---
+
+## Responsibilities — content in the wrong doc
+
+### [ ] G12 — five quality bars live *only* in the checklist
+
+CHECK:89-98 introduces requirements that appear nowhere else: text sizes in `sp` via `Typography` · touch targets ≥ 48 dp · landscape doesn't crash or clip the composer · StrictMode in debug builds · fake-agent-first demo rule. They are good requirements — but CHECK is declared "progress + ordering only," so a requirement that exists only there has no stated *what* and no stated *why*. (The sixth gate, no-hardcoded-colour, is correctly anchored in ARCH §9 and IMPL M9.) They need a home in IMPL, or a standing-quality-bars subsection in ARCH next to §7b.
+
+### [ ] G18 — the checklist carries *what*, not just order
+
+"A5 Actions endpoint + block-state re-validation + `block_kind` stamping" · "M3 … date pills · unread divider · backfill · long-press menu · slash menu" · "M7 … (concept settled; how it's driven is undecided)" · the MVP-vs-deferred explainer at :51-55. This is IMPL's content. Mild and readable — but it is the layer people edit while working, so it is the one that will silently disagree with IMPL first.
+
+---
+
+## Duplication — copies that will drift (two already have)
+
+### [ ] G25 — the duplication ledger
+
+The pattern the docs already use well elsewhere is **cite the section, don't restate it** (IMPL M4's "Not hold-and-slide (§10)"; M5's "(architecture §5)"). Ranked by drift risk:
+
+| # | Duplicated | Where | Status |
+|---|---|---|---|
+| 1 | Bot API surface + contract facts | ARCH §5 ↔ CHAN | **had drifted** — fixed 2026-07-13 (909a28d) |
+| 2 | Sync-point table + build order | IMPL:197-207 ↔ CHAN:72-82 | **already drifted** (G11). One owner (IMPL); CHAN links it |
+| 3 | Unread rules (monotonic write, newest-id grouping, dismissal writes nothing) | ARCH §6c ↔ IMPL M3 ↔ IMPL M10 | 3 copies, verbatim in places |
+| 4 | Block taxonomy + composition rule | ARCH §5 ↔ IMPL A1's two contract notes | about to become a third copy in Pydantic |
+| 5 | `text` → plain-text notification body | ARCH §4 ↔ ARCH §5 ↔ IMPL M-push | 3 copies, twice within ARCH |
+| 6 | At-least-once bot updates | ARCH §7 ↔ CHAN flag 3 | identical wording |
+| 7 | Outbound media notifications (open item) | ARCH §7 ↔ CHAN open items | identical. ARCH §7 is *entirely* Track B items — consider making it a pointer |
+| 8 | Theme-token rule | ARCH §9 ↔ IMPL M9 ↔ CHECK gate | 3 copies; a standing gate legitimately restates, but 3 is where it rots |
+| 9 | Single-uvicorn-worker rule | ARCH:64 ↔ IMPL A1:30 | 2 copies |
+| 10 | Per-device read cursor deferral | ARCH §4 ↔ ARCH §10 | twice within ARCH |
+| 11 | MVP-vs-deferred bin explainer | ARCH §8 ↔ CHECK:51-55 | 2 copies of a *rule* |
+| 12 | Topology / ASCII diagram | ARCH §2 ↔ CHAN | benign, identical — leave it |
+
+### [ ] G26 — two sources of truth for the contract, by design
+
+ARCH §5 opens with "Source of truth: `docs/CONTRACT.md` + Pydantic models" — and then **is** the contract, in full detail, for 110 lines. `CONTRACT.md` does not exist and no phase writes it (G15). This must resolve **before A1 writes the Pydantic models**, because that is the moment a third copy appears.
+
+**Direction.** Let the Pydantic models + `CONTRACT.md` be canonical for *shape* (field lists, endpoints), and let ARCH §5 keep what it is uniquely good at — the *arguments* (why no format discriminator, why affordance-only blocks carry no prose, why `text` can't be a fallback), citing CONTRACT.md for the fields.
+
+---
+
+## Gaps — work the architecture implies that no task owns
+
+### [ ] G15 — `docs/CONTRACT.md` is never written
+It is in IMPL's repo layout (:12), named as source of truth (ARCH:70), and *pinned* by B0 — but no A-phase or M-milestone authors it. See G26.
+
+### [ ] G16 — FCM project setup is unowned
+A4 selects `FcmSender` "by env" and M-push consumes the tickle, but nothing owns creating the Firebase project, registering the app, `google-services.json`, or getting a service-account credential onto the hub LXC. Real work, external dependency, invisible in Stage 6.
+
+### [ ] G17 — importing the existing Kotlin app is unowned
+ARCH:12 says a partial app exists and its UI layer is kept; M0 is "audit & strip". Nothing moves it into the new `jarvis-app` repo, and it is not in this repo now.
+
+### [ ] G19 — the contract version has no wire surface
+B0 pins a contract version; `/v1/health` is described only as "identifiable shape". Nothing puts the version on the wire, so nothing can detect a hub/agent contract skew — which is the exact failure class G1 was an instance of.
+
+---
+
+## Smaller contract nits
+
+### [ ] G20 — `meta.turn_id` is consumed by nobody
+In the Message schema (ARCH:78) and mentioned in no other line of any doc. By the docs' own standard (§10, on dropping `waveform`: "shipping a field nothing consumes is the same dishonesty one step earlier") it needs a consumer or it needs to go.
+
+### [ ] G21 — `v` is ambiguous: message-level or block-level?
+ARCH:76 puts `"v": 1` on the *message*; A1:22 makes it a *messages* column. But the unknown-block rule (ARCH:101, :142) reads "unknown kind, **or `v` > client**" in a per-block context, and M5 renders the chip per block. If `v` is per-message, one new block kind bumps the *whole message* out of an old client's reach — precisely the failure the chip exists to avoid.
+
+### [ ] G22 — attachment `url` vs `id`
+The Message JSON (ARCH:77) carries both `id` and `url` per attachment, while the API is `GET /v1/attachments/{id}` under bearer auth. Two names for one byte-stream, with no statement of whether `url` is absolute, whether it needs the token (M4's Coil auth interceptor implies yes), or which one the client should use.
+
+### [ ] G23 — `GET /v1/apps/{id}/query` should almost certainly be POST
+ARCH:158 lists it as GET; A6:68 describes it as "enqueue an `app_query` update, await results with a timeout" — a mutating, blocking, body-carrying call behind a GET.
+
+### [ ] G24 — nothing de-registers a push token
+`POST /v1/push/register` exists (ARCH:157) and `POST /v1/auth/logout` exists, but nothing unregisters the FCM token on logout or on `revoke-device`. Harmless (the sync 401s) but a loose end in a doc that otherwise thinks carefully about revocation.
+
+### [ ] G27 — no refresh path for `/v1/commands`
+The agent can re-declare commands at any time (`POST /bot/v1/commands`), but no SSE event announces it, so the slash menu is stale until the app refetches — and nothing says when it does.
+
+### [ ] G28 — the device token sits in plain DataStore
+IMPL M1:88 — "Token in DataStore (EncryptedSharedPreferences is deprecated)." True, but the replacement isn't *nothing*: this is a long-lived bearer token stored in cleartext on disk. The app sandbox covers the real threat model on a non-rooted phone, so this may well be the right call — but ARCH §4 says the hub is "hardened as if public from day one", and the client half of that was decided in a parenthesis.
+
+---
+
+## Resolved (delete on next pass)
+
+- [x] **G1 — Track B was pinned to a contract that no longer existed.** CHAN:29 still described a required plain-text fallback and `table`/`code`/`document` block kinds; it was authored before `e97c387` and landed unrevised. Fixed 2026-07-13 (`909a28d`): CHAN now carries a corrected digest, explicitly marked as a digest rather than a second source of truth, plus the one new agent-side obligation (`text=None` must not become an empty Telegram send).
