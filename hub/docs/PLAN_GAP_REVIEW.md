@@ -16,8 +16,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 Items that touch the wire format. None require a data migration — they are additive. The real cost of deciding one late is that the hub's Pydantic models, `CONTRACT.md`, `fake_agent.py`'s examples, and the Track B adapter must move together **across two repos**, and a pinned contract version means a coordinated bump. So the test is *"do I want this before Track B stabilises?"*, not *"will this be painful to migrate?"*
 
-1. **Block-kind mapping.** Is v2's `document` the old `file`? Is `buttons` the old `choice` — and does it keep `choice`'s select-then-dim-and-lock semantics? Unstated either way. **Costs nothing, but must be answered when A1 writes `CONTRACT.md`,** since that's when the models get written.
-
 2. **Is cancellation even reachable?** v2's bot API is pull-based long-poll, and an agent that's mid-turn running an LLM **is not polling** — so there is no channel to tell it "stop." Reserving an endpoint doesn't fix that; the agent would need to poll during a turn, or a side-channel. Not a field to slot in later — a design question, and worth understanding **before Track B hardens**. v1 shipped no stop button on principle: *"a button that doesn't work is worse than no button."*
 
 3. **`sensitive: true` on messages.** Agent marks a message; push and widget previews then show generic text regardless of the hide-previews setting. One field in `meta`; already existed in the old `TextPayload`. Purely additive, and it doesn't bite until push exists — **decide by A4/M-push.**
@@ -62,11 +60,11 @@ Items that touch the wire format. None require a data migration — they are add
 
 19. **Fullscreen image viewer.** Pinch-zoom, share, save.
 
-20. **File open via SAF.** Tap a `document` block → system handler.
+20. **File open via SAF.** Tap a non-media attachment (its file chip) → system handler.
 
 21. **Audio player semantics.** Play/pause, elapsed/total, seek scrubber, optional transcript; only one audio plays at a time. *(Waveform, playback speed, and background audio were v1.5 in v1 too — bundle them into this decision or leave them out.)*
 
-22. **Tap behaviours per block kind.** image → viewer · audio → play · document → SAF · card action → deep link or POST · form → inline edit. Currently unspecified per kind.
+22. **Tap behaviours per kind.** Attachments: image → viewer · audio → play · file chip → SAF. Blocks: card action → deep link or POST · form → inline edit · buttons/confirmation → POST then locked. Currently unspecified.
 
 23. **`+` sheet and the slash menu as one source of truth.** v2 has `GET /v1/commands` and mentions an add-sheet at M6. v1's rule: both surfaces render the *same agent-declared command list* — one typed, one browsed. Worth confirming rather than assuming.
 

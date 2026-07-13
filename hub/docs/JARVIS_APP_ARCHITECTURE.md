@@ -86,7 +86,7 @@ Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; 
 
 ### Text
 
-`text` is **markdown** and is required on every message. It is the whole rendering for a plain reply, the fallback for any unknown block, the transcript, and the Telegram rendering. One renderer handles it — the same component every block calls for its own prose (card body, form labels, document caption), never a branch inside a "text widget".
+`text` is **markdown** and is required on every message. It is the whole rendering for a plain reply, the fallback for any unknown block, the transcript, and the Telegram rendering. One renderer handles it — the same component every block calls for its own prose (card body, form labels), never a branch inside a "text widget".
 
 Two rules the renderer must hold from day one:
 
@@ -99,9 +99,25 @@ The push-notification body is the message's markdown **stripped to plain text cl
 
 ### Blocks
 
-Kinds: `card`, `form`, `buttons`, `confirmation` (carries `callback_id`, `state: null|confirmed|cancelled|expired`), `document`. Unknown kind or `v` > client → render `text` only.
+**Attachments are bytes; blocks are interaction.** A block is something you *tap*. An image, a voice note, a PDF is an **attachment**, rendered inline by the client (image, audio player, or a file chip for everything else) — there is no `document` kind, and no `image`/`audio`/`file` kind, because a file arriving two different ways would leave the agent with no rule for choosing. The mime allowlist on `attachments` already covers them.
 
-**Blocks are only what is interactive or structural.** Everything presentational is markdown in `text` — which is why there is no `table` kind and no `code` kind: GFM tables and fenced code blocks (with language hint and copy affordance) are markdown, and a second way to send them would leave the agent with no rule for choosing.
+The same principle removes `table` and `code`: everything **presentational** is markdown in `text`. So blocks are only what is interactive.
+
+| Kind | Renders |
+|---|---|
+| `card` | title, subtitle, optional image, body, action buttons |
+| `form` | labelled fields + submit |
+| `buttons` | a standalone action row; carries `state` so a tap resolves to selected-and-locked |
+| `confirmation` | destructive-action gate; carries `callback_id`, `state: null\|confirmed\|cancelled\|expired` |
+
+`buttons` absorbs what a separate `choice` kind would do — select-then-lock falls out of the `state` field and the PATCH → `message_updated` path that `confirmation` already uses. One mechanism, two kinds.
+
+**Extending the taxonomy.** A new kind costs a Pydantic model + a Compose renderer + a `fake_agent` example — no new endpoints, no new events, no migration. Three generic mechanisms are inherited for free: `state` + PATCH + `message_updated` (any interactive kind), `POST /v1/actions` (one action endpoint for all kinds), and the `text` fallback.
+
+The strictness is deliberately **asymmetric**:
+
+- **The hub is strict.** Unknown kinds are rejected, not waved through — otherwise a typo (`"crad"`) would silently degrade to plain text instead of raising a 422, gutting the one place agent bugs get caught. The cost is that a new kind needs a hub deploy before the agent can use it; hub and agent are both ours, on the same host, so that is one deploy.
+- **The client is lenient.** Unknown kind, or `v` > client → render `text` only. This is what lets an old APK survive a new kind: the phone updates on its own schedule, and a message it doesn't understand degrades to readable prose rather than a blank bubble. It is also the real reason `text` is mandatory on every message — not Telegram compatibility, but graceful degradation.
 
 Widget resolution = agent PATCHes the message (`blocks[].state`) → `message_updated` → widget states persist across app restarts because they live in the message row.
 

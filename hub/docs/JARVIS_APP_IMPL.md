@@ -23,7 +23,7 @@ Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, clien
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
-**Contract note — `text` is markdown.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone: `text` carries markdown with no `format` field, and the block kinds are `card` / `form` / `buttons` / `confirmation` / `document` — **no `table`, no `code`** (both are markdown). See the architecture doc, §5.
+**Contract note — the taxonomy.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone. `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`** — no `table` or `code` (markdown), and no `document`/`image`/`audio`/`file` (attachments). The hub rejects unknown kinds; the client falls back to `text`. See the architecture doc, §5.
 
 **Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers.
 
@@ -104,10 +104,10 @@ Two constraints from the architecture doc: tolerate incomplete markdown (so stre
 Date pills, unread divider + jump FAB (read state client-local), `before_id` backfill.
 
 ### M4 — Attachments + voice
-Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback.
+Coil images with an auth interceptor, MediaRecorder OGG/Opus + amplitude sampling, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes.
 
 ### M5 — Widgets
-Blocks renderer (`card` / `form` / `buttons` / `confirmation` / `document` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render, unknown-kind → text fallback.
+Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown-kind → text fallback.
 
 ### M6 — Search + slash + add-sheet
 Server FTS search overlay; slash menu populated from `/v1/commands`.
