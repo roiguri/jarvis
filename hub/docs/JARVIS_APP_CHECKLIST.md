@@ -78,6 +78,12 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 
 - [ ] **M10** Inline reply (`RemoteInput`) · mark-read action · `confirmations` channel split
 
+## Stage 11 — OS integrations *(post-MVP)*
+
+- [ ] **M11** Share target (`ACTION_SEND`) · Quick Settings tile
+
+*(Home-screen widget is deferred — architecture §10.)*
+
 ---
 
 ## Standing gates (every phase)

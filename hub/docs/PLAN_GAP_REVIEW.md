@@ -12,22 +12,6 @@ Numbers are stable: a decided item leaves a gap rather than renumbering.
 
 ---
 
-## Message composition — *raised 2026-07-13, not from v1*
-
-35. **How do `text`, `attachments` and `blocks` compose inside one message?** A message can carry all three at once, and **nothing in the plan says how they lay out.** Does an image sit above its caption or below it? Do blocks follow the prose? What separates a user's voice note from Jarvis's, visually? M2.5 specifies the text renderer, M4 the attachment renderers, M5 the block renderers — and no one owns the **message layout that contains them**. This is the seam where a chat app stops looking like one thing.
-
-## Android OS integrations
-
-All were **v1 scope** in the old plan. All are absent from v2. None are built.
-
-25. **Share target (`ACTION_SEND`).** "Share this photo to Jarvis" from Gallery / Files / Chrome. v1 called it *a key use case, cheap to add*. Text, image, video, audio; preserves the payload across sign-in.
-
-26. **Home-screen widget (Jetpack Glance).** Small 2×1 "Talk to Jarvis" launcher; medium 4×2 with the latest message preview, chat/mic shortcuts, and a deep link into that message. Reads Room only, never the network. v1 called it *"the primary trigger surface absent wake word."*
-
-27. **Quick Settings tile.** One-tap "Jarvis" tile in the shade, reachable from the partial lock screen.
-
-28. **QR scanner.** `print-qr` assumes something scans it. The old app has the deep-link *landing* side of pairing but **no in-app camera scanner** — today that's the phone's own camera app. Is that the intended flow?
-
 ## Quality bars
 
 29. **Accessibility.** TalkBack content descriptions · dynamic type · WCAG AA contrast · 48 dp touch targets · no colour-only status signalling. *(Reduce-motion is already built.)*

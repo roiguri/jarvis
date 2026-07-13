@@ -23,7 +23,9 @@ Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, clien
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
-**Contract note — the taxonomy.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone. `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`** — no `table` or `code` (markdown), and no `document`/`image`/`audio`/`file` (attachments). The hub rejects unknown kinds; the client falls back to `text`. See the architecture doc, §5.
+**Contract note — the taxonomy.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone. `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`** — no `table` or `code` (markdown), and no `document`/`image`/`audio`/`file` (attachments). The hub rejects unknown kinds. See the architecture doc, §5.
+
+**Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
 **Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers.
 
@@ -83,6 +85,8 @@ Inventory the existing app; keep theme/screens/components; delete networking + o
 ### M1 — Onboarding + account surface
 Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy). Token in DataStore (EncryptedSharedPreferences is deprecated).
 
+**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its existing intent filter. **`jarvisapp://connect` ships in MVP** and is *not* part of the deferred deep-link work (§10) — that covers `jarvisapp://chat` and `jarvisapp://app/…`, the in-app routes. Confusing the two would silently kill onboarding-by-QR.
+
 Plus the **menu panel and sign-out** — the account surface pairs with sign-in, and you must be able to sign out. This is *not* the Settings screen (Stage 9); the menu renders its Apps section and an account footer, and no Settings row at all until there is one.
 
 ### M2 — Plain chat
@@ -121,7 +125,9 @@ Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. A
 Audio player: play/pause, elapsed/total, seek. Plain progress bar — no waveform (§10).
 
 ### M5 — Widgets
-Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown-kind → text fallback.
+Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown kind → a quiet **"Update the app to see this"** chip in the block's place, with the rest of the message still rendering.
+
+Blocks slot into the message container below `text` and `attachments` (architecture §5) — the same container M2 and M4 built.
 
 **Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
 
@@ -129,7 +135,7 @@ Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's 
 Server FTS search overlay. The slash menu moved to M3 (MVP); the browsable `+` command sheet is deferred (§10) — so this milestone is search and nothing else.
 
 ### M-push (after A4) — *last MVP milestone*
-FCM data-message → sync → local notification (body = the message's markdown, stripped to plain text client-side at notification-build time — see M2.5). Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
+FCM data-message → sync → local notification. Body = the message's markdown stripped to plain text (see M2.5), or — since `text` is optional (architecture §5) — synthesised from what the message *does* carry: "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation". Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
 
 Four things ship with it, and nothing more:
 
@@ -168,6 +174,12 @@ Where everything post-MVP about notifications collects:
 - **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale.
 - **The channel split** — a `confirmations` channel at max importance, once Jarvis's real notification habits are known and it's clear which messages deserve to break through Do Not Disturb.
 
+### M11 — OS integrations *(post-MVP)*
+- **Share target** (`ACTION_SEND` / `SEND_MULTIPLE`) — "share this to Jarvis" from Gallery, Chrome, Files. Reads `EXTRA_STREAM` / `EXTRA_TEXT`, preserves the payload across sign-in, and lands in the composer pre-attached. It reuses M4's upload pipeline entirely.
+- **Quick Settings tile** (`TileService`) — a one-tap launcher in the shade.
+
+Both are faster *routes* to capabilities MVP already has, not new capabilities — which is why they are here and not above the line.
+
 ---
 
 ## Sync points with Track B
@@ -186,7 +198,7 @@ Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10.
+**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

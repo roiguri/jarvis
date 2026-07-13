@@ -35,7 +35,7 @@ Verified against Slack / Telegram / Matrix / Discord / Anthropic primary docs:
 - server-monotonic message `id` as the sync cursor
 - `client_msg_id UNIQUE` for idempotent offline sends
 - SSE receive + plain POST send (no WebSocket)
-- a **mandatory `text` fallback on every message** (Telegram/LINE rule — doubles as push body, transcript, and the Telegram rendering)
+- `text` is **optional prose**, not a mandatory fallback — see §5. (An earlier draft mandated it on every message, citing Telegram; Telegram's `sendPhoto`/`sendVoice` take *optional* captions, so the precedent never supported the rule.)
 - refetch-not-resume for dropped streams
 - server-side FTS5 search
 - long-lived bearer device tokens (hash stored), QR-provisioned
@@ -73,7 +73,7 @@ Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; 
 
 ```json
 {"id": 412, "client_msg_id": "…|null", "role": "user|assistant|system",
- "text": "REQUIRED markdown fallback", "v": 1, "blocks": [...]|null,
+ "text": "markdown|null", "v": 1, "blocks": [...]|null,
  "attachments": [{"id","kind","mime_type","size","duration_ms?","url"}],
  "meta": {"source": "user|agent|heartbeat|reminder|notifier", "turn_id"},
  "client_ts": "…|null", "delivered_at": "…|null",
@@ -84,9 +84,29 @@ Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; 
 
 `client_ts` vs `created_at`: identical for a normal online send, and they diverge only when a message was queued — the gap between them *is* the staleness. Two rules follow. **`client_ts` is agent-facing, not user-facing:** the bubble renders `created_at`, because the timeline orders by server `id`, so a message composed at 09:00 and delivered at noon sits among the noon messages and a 09:00 label would read as a bug. **It is a hint, not a fact:** it comes from a device clock, so the agent treats a wild value as noise, and the hub never branches on it — it only carries it.
 
+### Composing a message
+
+A message carries `text`, `attachments`, and `blocks`. **Any of them may be absent; at least one must be present** — that is the one composition rule the hub validates. So Jarvis can send a bare image, a bare voice note, or a bare confirmation, and you can send a voice note with no caption, without the contract forcing anyone to invent a caption they don't have.
+
+**Affordance-only blocks carry no prose.** `confirmation` and `buttons` have no `title`, `prompt` or `body` field — they are buttons and nothing else:
+
+```json
+{"kind": "confirmation", "callback_id": "del_842", "state": null}
+```
+
+So "Delete Severance with files (1.2 TB)?" has exactly **one** place it can live: the message's `text`. This is a *schema* doing the work a rule would otherwise have to: if the block had a text field too, the agent could fill both and the question would render twice — and "don't fill both" is a convention the LLM forgets, Track B forgets, and we forget. The schema simply cannot express the bad state. (`card` and `form` do carry their own content — title, body, field labels — and there is no ambiguity there, so they keep it.)
+
+This is Telegram's `sendMessage(text, reply_markup=…)`: text renders, buttons attach below, nothing is said twice.
+
+It is also why `text` **cannot** double as a fallback for an unknown block: a fallback would have to restate the block's content, which is precisely what we just made impossible. Instead — **unknown block** (unknown kind, or `v` > client) renders a quiet *"Update the app to see this"* chip in its place, and the rest of the message still renders.
+
+**Notification body**: `text` when present, otherwise synthesised from what is there — "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation".
+
+**Render order is not contract.** The default is `text` → `attachments` → `blocks`, but nothing about it goes on the wire: the agent never sees it and the hub never enforces it. It is purely how the client stacks three things it already holds — so varying it by type later (images above their caption, WhatsApp-style, while blocks stay last) is a layout change in one file, with no migration and no coordination with Track B. Pick one; stay unfixated. Interleaving (text, image, text, image) is the only thing the fixed order forbids, and the escape hatch is free: send two messages.
+
 ### Text
 
-`text` is **markdown** and is required on every message. It is the whole rendering for a plain reply, the fallback for any unknown block, the transcript, and the Telegram rendering. One renderer handles it — the same component every block calls for its own prose (card body, form labels), never a branch inside a "text widget".
+`text` is **markdown**. One renderer handles it — the same component every block calls for its own prose (card body, form labels), never a branch inside a "text widget".
 
 Two rules the renderer must hold from day one:
 
@@ -103,21 +123,23 @@ The push-notification body is the message's markdown **stripped to plain text cl
 
 The same principle removes `table` and `code`: everything **presentational** is markdown in `text`. So blocks are only what is interactive.
 
-| Kind | Renders |
-|---|---|
-| `card` | title, subtitle, optional image, body, action buttons |
-| `form` | labelled fields + submit |
-| `buttons` | a standalone action row; carries `state` so a tap resolves to selected-and-locked |
-| `confirmation` | destructive-action gate; carries `callback_id`, `state: null\|confirmed\|cancelled\|expired` |
+| Kind | Carries | Prose? |
+|---|---|---|
+| `card` | title, subtitle, optional image, body, actions | **yes** — its own content |
+| `form` | labelled fields + submit | **yes** — its own labels |
+| `buttons` | `options: [{action_id, label}]`, `state` | **no** — labels only |
+| `confirmation` | `callback_id`, `state: null\|confirmed\|cancelled\|expired`, optional button labels | **no** |
+
+The "prose?" column is the load-bearing one — see *Composing a message* above. `buttons` and `confirmation` have nowhere to put a question, which is what stops it being asked twice.
 
 `buttons` absorbs what a separate `choice` kind would do — select-then-lock falls out of the `state` field and the PATCH → `message_updated` path that `confirmation` already uses. One mechanism, two kinds.
 
-**Extending the taxonomy.** A new kind costs a Pydantic model + a Compose renderer + a `fake_agent` example — no new endpoints, no new events, no migration. Three generic mechanisms are inherited for free: `state` + PATCH + `message_updated` (any interactive kind), `POST /v1/actions` (one action endpoint for all kinds), and the `text` fallback.
+**Extending the taxonomy.** A new kind costs a Pydantic model + a Compose renderer + a `fake_agent` example — no new endpoints, no new events, no migration. Three generic mechanisms are inherited for free: `state` + PATCH + `message_updated` (any interactive kind), `POST /v1/actions` (one action endpoint for all kinds), and the unknown-block chip.
 
 The strictness is deliberately **asymmetric**:
 
 - **The hub is strict.** Unknown kinds are rejected, not waved through — otherwise a typo (`"crad"`) would silently degrade to plain text instead of raising a 422, gutting the one place agent bugs get caught. The cost is that a new kind needs a hub deploy before the agent can use it; hub and agent are both ours, on the same host, so that is one deploy.
-- **The client is lenient.** Unknown kind, or `v` > client → render `text` only. This is what lets an old APK survive a new kind: the phone updates on its own schedule, and a message it doesn't understand degrades to readable prose rather than a blank bubble. It is also the real reason `text` is mandatory on every message — not Telegram compatibility, but graceful degradation.
+- **The client is lenient.** Unknown kind, or `v` > client → the block is replaced by a quiet *"Update the app to see this"* chip; everything else in the message still renders. This is what lets an old APK survive a new kind — the phone updates on its own schedule, and it degrades to something honest rather than a blank bubble. The alternative (mandating that `text` restate every block, so it can serve as a fallback) would tax every message forever to hedge a version skew between two components we control.
 
 Widget resolution = agent PATCHes the message (`blocks[].state`) → `message_updated` → widget states persist across app restarts because they live in the message row.
 
@@ -190,6 +212,7 @@ Stages 7–9 of the checklist:
 - **Stage 8 — Search & apps.** Server-side FTS search overlay, slash menu, add-sheet, apps registry and first app views.
 - **Stage 9 — Settings & appearance.** The Settings screen (Appearance, Data/cache, About) and the **dark theme**. Notification preferences are a link out to Android's own settings, which is where channel behaviour lives anyway. Sign-out is *not* here — it ships inside MVP, in the menu panel (M1).
 - **Stage 10 — Notification polish.** Inline reply (`RemoteInput`), the mark-read action, and the **channel split** — a `confirmations` channel at max importance, separable from `messages` once we know Jarvis's actual notification habits. Everything post-MVP about notifications collects here.
+- **Stage 11 — OS integrations.** The **share target** (`ACTION_SEND` — "share this photo to Jarvis" from Gallery, Chrome, Files) and the **Quick Settings tile**. Both are *faster routes to capabilities MVP already has*, not new capabilities — which is why they sit below the line. The MVP bar is capability parity with Telegram, not shortcut parity; otherwise it swallows every door into the app.
 
 **One rule binding on MVP so Stage 9 stays cheap:** *all colour goes through theme tokens, never hardcoded.* Shipping the dark palette then becomes a swap, not a refactor. The existing `JarvisColors` composition-local is the mechanism; this makes using it non-negotiable.
 
@@ -202,7 +225,7 @@ Stages 7–9 of the checklist:
 - Client-side action outbox (actions are online-only in v1; adding a queue later touches zero hub/agent code)
 - Voice calls with Jarvis — separate bidirectional transport (WebSocket/WebRTC endpoint on the hub + high-priority push for incoming-call UI + foreground service for call duration); nothing in v1 forecloses it
 - Token-delta streaming — contract slots (`agent_stream_delta`) reserved; the agent side is scheduled after Track B's B5
-- **Deep links** (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) and the in-app router behind them. Client-only — nothing on the wire, no hub or agent change — so deferring costs nothing. Until they exist, tapping a notification opens the chat at the bottom rather than at the message that fired it, which is the degradation most likely to make this worth building. Also blocks: home-screen widget tap-through, card actions that *navigate* rather than POST, and sub-app routes. The old app already carries the fiddly half — a `jarvisapp://connect` intent filter, a hand-rolled parser, and `singleTask` launch so a link tapped while running arrives via `onNewIntent` — so this starts from more than zero. The markdown link allowlist grows to include the scheme on the same day (§5)
+- **Deep links** (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) and the in-app router behind them. **Not `jarvisapp://connect`** — that is the QR pairing route and it ships in MVP (M1); the phone's own camera app is the scanner. Confusing the two would silently kill onboarding-by-QR. Client-only — nothing on the wire, no hub or agent change — so deferring costs nothing. Until they exist, tapping a notification opens the chat at the bottom rather than at the message that fired it, which is the degradation most likely to make this worth building. Also blocks: home-screen widget tap-through, card actions that *navigate* rather than POST, and sub-app routes. The old app already carries the fiddly half — a `jarvisapp://connect` intent filter, a hand-rolled parser, and `singleTask` launch so a link tapped while running arrives via `onNewIntent` — so this starts from more than zero. The markdown link allowlist grows to include the scheme on the same day (§5)
 - **Cancelling an in-flight run** (stop button). The naive version does not work: the bot API is pull-based long-poll, and an agent that is mid-turn **is not polling** — so a `cancel` update would only be seen on the next poll, which happens *after* the turn it was meant to stop. The fix is not a hub endpoint (the hub can already enqueue a cancel update like any other); it is **agent-side concurrent polling** — poll in one task, run the turn in another, cancel the turn's task when the update lands. Nothing needs reserving in the contract; a new update type is additive. Worth revisiting **after M7/B5**, since without streaming there is nothing visible to interrupt. Note that cancellation is *not* the safety mechanism for destructive actions — `confirmation` blocks are, and aborting mid-tool-call risks half-done side effects. Until the agent can actually stop, ship no button: *a button that doesn't work is worse than no button*
 - **Agent-liveness watchdog.** The hub can be healthy while the agent is dead, and the silent failure that matters is the *proactive* one — a reminder that never fires, which is indistinguishable from having nothing to say. The delivery ticks already cover the case where you just sent something (a message stalling at ✓ means the agent isn't picking it up); what's uncovered is the ambient case. The fix, if it's ever needed, is a hub-side watchdog rather than an in-app banner: record `last_poll_at`, and if no bot has long-polled for N minutes, **push** "Jarvis is offline" (reusing A4's `PushSender`), with a grace period so deploys don't trip it. A banner is the trap — it only fires when the app is open, which is when you'd have noticed anyway. A dead-man's switch must live outside the thing it watches, so the hub is the only candidate. Deferred: `last_poll_at` is hub-internal with no contract surface, so nothing needs reserving. **Check first whether the agent unit already has `Restart=always`** — if it does, this may never be worth building
 - Agent display name on `/v1/health` — the app hardcodes "Jarvis"; a swapped-in agent would need an APK rebuild to rename. Additive, so it waits until a second agent is actually real
@@ -218,3 +241,4 @@ Stages 7–9 of the checklist:
 - **The `+` command sheet** — the browsable "do something" surface over the agent's declared commands. The **typed `/` menu ships in MVP** (Telegram has it, so its absence is a regression); the browsable twin over the same list is a second surface for the same capability
 - **Jump-to-date** (long-press a date pill → date picker → scroll). *Not purely client-side*, contrary to how it looks: the contract is id-cursored (`since_id` / `before_id`) with no date-based query, so a real one needs a **contract addition** — a date→id lookup. Without it, it works only inside the cached range and lies about the rest
 - **Audio playback extras** — speed control, background playback, transcripts
+- **Home-screen widget** (Jetpack Glance — a "Talk to Jarvis" launcher and a recent-message preview). v1 called it *"the primary trigger surface absent wake word"*, but that reasoning was load-bearing only because v1 had no other entry point in mind. It also depends on **deep links** for tap-through, so it cannot be built cleanly until those exist
