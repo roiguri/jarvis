@@ -307,6 +307,12 @@ Stages 7–9 of the checklist:
 
 - **Stage 12 — Video playback.** MVP accepts video (the agent can consume it, and refusing it would be a regression against the bar) but renders it as a **file chip** that hands off to the system player. Inline playback waits, because the thing that really blocks it is not the player: the **50 MB attachment cap rejects most real phone video**, so shipping a player first would only make the failure prettier. The two are one piece of work.
 
+- **Stage 13 — Message provenance in the UI.** Not every message from Jarvis is *written* by Jarvis: reminders and heartbeat notices may be templated strings the LLM never composed. The user may reasonably want to tell those apart from prose the model actually wrote — a canned "⏰ Dentist, 15:00" is a different kind of utterance from "traffic's bad, leave early", and rendering them identically flattens something real.
+
+  **This stage's first job is to decide what the UI is allowed to branch on**, because §4 currently forbids the obvious answer: the app must *not* branch on `meta.source`, since `heartbeat`/`reminder`/`notifier` are Jarvis's concepts and hardcoding them into the APK undoes agent-agnosticism. The way out is likely a **universal** axis rather than a Jarvis-specific one — *"was this composed by a model?"* is a question any agent can answer about itself, where *"is this a heartbeat?"* is not. That needs a contract field which does not exist yet, so this stage begins with a contract change, not a renderer. The agent-side half is parked in [APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)'s open items.
+
+  §7b binds hard here: do not invent a visual distinction the user cannot act on. If "Jarvis wrote this" and "Jarvis's timer fired" look different but mean nothing different to the person reading them, that is decoration wearing the costume of information.
+
 **One rule binding on MVP so Stage 9 stays cheap:** *all colour goes through theme tokens, never hardcoded.* Shipping the dark palette then becomes a swap, not a refactor. The existing `JarvisColors` composition-local is the mechanism; this makes using it non-negotiable.
 
 ## 10. Deferred — not planned

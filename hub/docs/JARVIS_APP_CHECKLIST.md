@@ -83,6 +83,10 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 - [ ] **M12** Inline video player + the attachment-cap story
 
+## Stage 13 — Message provenance *(post-MVP)*
+
+- [ ] **M13** Automated vs authored messages — contract field first, then the UI
+
 ---
 
 ## Standing gates (every phase)

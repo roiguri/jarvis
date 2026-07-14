@@ -299,3 +299,10 @@ M2.5 sits inside the pre-B1 block deliberately: it is the renderer every later c
 - **Hub:** pytest contract tests (httpx `AsyncClient`) + curl scripts; SSE via `curl -N`; idempotency double-POST; restart-replay of unacked updates.
 - **Android:** every milestone demoed against `fake_agent.py` first, the real stack second.
 - **Backend-down drill** (coordinated with Track B's B3): stop the hub LXC → reminders still reach Telegram, the agent backs off cleanly, the backlog drains on restart.
+
+### M13 — Message provenance *(post-MVP)*
+Render an *automated* message — a templated reminder, a canned acknowledgement — differently from prose the model actually composed (architecture §9).
+
+**Starts with a contract change, not a renderer.** There is no field for this today, and the tempting one is wrong: `meta.source` carries the **trigger** (`heartbeat`/`reminder`/`notifier`), not the **authorship**, and a reminder can be either LLM-composed or canned — so `source` cannot tell them apart. It is also non-branchable by design (architecture §4). So this milestone: agree a universal authorship field with Track B, add it to the contract, *then* decide what the UI does with it.
+
+**And decide whether the UI should do anything at all.** §7b: a visual distinction the user cannot act on is decoration pretending to be information. It has to earn the pixel.
