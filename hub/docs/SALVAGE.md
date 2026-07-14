@@ -1,0 +1,1005 @@
+# SALVAGE — the v2/v1 delta list
+
+**What this doc is:** the authoritative account of how the planned system (v2, this repo's four
+docs) differs from the built one (v1, the `jarvis_app` repo, ~19k lines / 85 commits). It exists
+to be used as a **veto lens**: a later pass classifies v1's code TAKE / ADAPT / DROP / READ, and
+this document is what makes those calls objective. A missed delta means broken code gets
+salvaged; a phantom delta means good code gets needlessly rewritten.
+
+**Evidence standard.** Every claim cites v2 by doc+section and v1 by **file:line in code**.
+Where v1's docs and v1's code disagree, **the code wins** — several v1 docs describe things that
+were specified and never built, and one (`docs/11-BACKEND-REDESIGN.md`) is an uncommitted
+proposal that anticipates much of v2 but has **no code behind it**. Doc-only v1 material is
+labelled as such and never used to establish a delta on its own.
+
+**Citations are repo-relative.** v1 paths are relative to the `jarvis_app` checkout, v2 paths to
+this one.
+
+---
+
+## §1. Deltas
+
+### D1 — The agent boundary is inverted: the hub is *polled*, and never dials out
+
+**v2.** The agent connects **out** to the hub and long-polls it, Telegram-bot-style. The hub
+never holds an agent address, never initiates a connection, and never knows an agent URL —
+`ARCH §2` ("jarvis-agent is the 'bot' that connects **out** to the hub via long-poll"), the Bot
+API in `ARCH §5` (`GET /bot/v1/updates?offset=&timeout=25`, ack-by-offset), and `IMPL A2`
+(hanging `GET` on an `asyncio.Condition`).
+
+**v1.** The backend is an HTTP **client of the agent**. It holds the agent's `base_url` and a
+`shared_secret` in config and calls out to it:
+
+- `backend/jarvis_app_backend/config.py:25-31` — `AgentConfig{id, name, base_url, shared_secret}`.
+- `backend/jarvis_app_backend/agent_client.py:51` — `GET {base_url}/agent/v1/info`.
+- `backend/jarvis_app_backend/agent_client.py:65-73` — `POST {base_url}/agent/v1/run`, streaming the agent's SSE reply back.
+- `backend/jarvis_app_backend/app.py:28` — one `AgentClient` per configured agent, built at startup.
+- `backend/jarvis_app_backend/messages/relay.py:175` — `async for event in client.run(request)`: the backend drives the turn.
+- `stub_agent/jarvis_stub_agent/agent.py:121,131,141,146` — the agent is a **FastAPI server** exposing `/agent/v1/info`, `/agent/v1/run`, `/agent/v1/runs/{id}/cancel`, `/agent/v1/confirmations/{id}/resolve`.
+
+There is **no** long-poll, no `offset`, no `bot_updates` anywhere in v1 (grep for
+`getUpdates|bot_updates|long.poll|offset` over `backend/` returns nothing).
+
+**Blast radius.** `agent_client.py` (116 lines, whole file) · `stub_agent/` (whole package) ·
+`spec/agent_protocol/` (whole package: `run.py`, `info.py`, `events.py`, `proactive.py`,
+`confirmations.py`) · `config.py:25-31,51,86-91` · `app.py:28,51-52` · `relay.py` (whole module)
+· `backend/tests/test_agent_client.py` (135 lines).
+
+**Veto rule.** *Any v1 code that constructs an outbound HTTP call to an agent, reads
+`AgentConfig.base_url` or `AgentConfig.shared_secret`, serves or defines an `/agent/v1/*` or
+`/internal/agent/v1/*` route, or imports `jarvis_agent_protocol` → **DROP**.* The direction of
+the arrow is the test; nothing that assumes the hub can reach the agent survives.
+
+---
+
+### D2 — The "run" is deleted: no turn lifecycle, no idempotency ledger, no retry, no replay
+
+This is the **largest blast radius in the codebase** and the hypothesis did not name it.
+
+**v2.** There is no run. A message from the phone becomes a row and a `bot_updates` entry; the
+agent's next poll acks it by offset and the row is **deleted** (`ARCH §5` Bot API; `ARCH §4`
+contract hygiene: "`bot_updates` rows deleted once acked by offset"). `IMPL A1`'s table list is
+`users, devices, messages, messages_fts, bot_updates, attachments, push_registrations, apps` —
+**no runs table, no idempotency table**. Idempotency is one column: `client_msg_id UNIQUE`, and
+"idempotent replay returns the existing row" (`ARCH §5` Client API). Turn durability is pushed
+onto the agent and explicitly accepted as lossy (`ARCH §7`).
+
+**v1.** The run is the organising abstraction of the whole backend:
+
+- `backend/jarvis_app_backend/messages/relay.py:125-295` — `_run_and_persist`: drives the agent, counts `produced`, tracks `failed` / `abandoned` / `agent_acted`, and writes a terminal run status.
+- `backend/jarvis_app_backend/messages/relay.py:98` — `RUN_ABSOLUTE_TIMEOUT = 600`.
+- `backend/jarvis_app_backend/messages/relay.py:280-288` — the four terminal states: `done` / `abandoned` / `failed`, ordered by the question "is it safe to run this command again?"
+- `backend/jarvis_app_backend/messages/relay.py:349-377` — `replay_run`: re-emit what a run persisted, without re-running the agent.
+- `backend/jarvis_app_backend/app.py:81` — `app.state.active_runs`, the in-process registry `is_retryable` consults before any clock.
+- `backend/jarvis_app_backend/messages/db.py:100-130` — the `idempotency` table: `(client_request_id, thread_id)` PK, `run_id`, `user_message_id`, `created_at`, `started_at`, `status`.
+- `backend/jarvis_app_backend/messages/db.py:45,51` — `IDEMPOTENCY_TTL = 24h`, `RUN_STALE_AFTER = 5min`.
+- `backend/jarvis_app_backend/messages/db.py:67` — `messages.run_id`.
+- `backend/jarvis_app_backend/routes/messages.py:84-203` — the four-branch send path (replay / retry / orphan-recovery / fresh) that exists only to make runs idempotent.
+
+**Blast radius.** `messages/relay.py` (377 lines, whole file) · `routes/messages.py:84-244` (the
+entire send path) · `messages/db.py` — the `idempotency` table and every function over it
+(`find_idempotent`, `record_idempotent`, `is_retryable`, `mark_retried`, `count_run_replies`,
+`purge_expired_idempotency`, `messages_for_run`, `set_run_status`) · `app.py:32-49,81` ·
+`backend/tests/test_messages.py` (1357 lines — the single largest test file in the repo, and
+overwhelmingly run-lifecycle tests).
+
+**Veto rule.** *Any v1 code that references `run_id`, run status (`in_flight`/`done`/`failed`/
+`abandoned`), the `idempotency` table, run retryability/staleness, `active_runs`, or run replay →
+**DROP**.* v2 has no concept for any of it. **Exception — READ, do not port:** `relay.py`'s
+module docstring (lines 1-63) and the abandoned-vs-failed reasoning (lines 199-234, 254-288) are
+a hard-won analysis of *double-execution hazard when a turn is cut off mid-tool-call*. v2 accepts
+a **different** trade (`ARCH §7`: lose the message rather than replay it) and so needs none of the
+machinery — but the analysis is the best account in either repo of why that trade is the one to
+take, and it should be read before anyone "improves" `ARCH §7`.
+
+---
+
+### D3 — Send stops being a streaming RPC; a standing SSE stream appears
+
+**v2.** `POST /v1/messages` returns the created row. A **separate, standing** `GET /v1/events`
+SSE connection carries `message_created` / `message_updated` (persistent) and
+`tool_call_started` / `tool_call_result` / `agent_stream_delta` / `agent_message_final`
+(ephemeral) — `ARCH §5` (Client API + SSE event catalog); `IMPL A1` ("SSE hub: per-connection
+asyncio queues, 15 s keepalive").
+
+**v1.** `POST /v1/messages` **is** the stream: it returns a `StreamingResponse` whose body is the
+agent's SSE for that one run.
+
+- `backend/jarvis_app_backend/routes/messages.py:43-51` — the handler's return type is `StreamingResponse`.
+- `backend/jarvis_app_backend/routes/messages.py:240-244` — the response is `relay.stream_queue(queue)`.
+- `backend/jarvis_app_backend/app.py:88-91` — the complete route table: health, auth, messages, read. **There is no `/v1/events` endpoint.**
+- v1's SSE event names are `status | tool_call | tool_result | message | done | error` (`spec/agent_protocol/jarvis_agent_protocol/events.py:1-5,57-64`) — **none of v2's four persistent/ephemeral names exist**.
+- Client side: `android/.../data/chat/MessagesApi.kt:76-113` opens the SSE by POSTing the message and reading the response body.
+
+**The consequence is structural, not cosmetic:** v1 has **no server-push path at all**. Nothing
+the agent produces outside a user-initiated run can reach the app. This is why v1's proactive
+support is spec-only (`spec/agent_protocol/jarvis_agent_protocol/proactive.py:32`, a
+`/internal/agent/v1/proactive` route that **the backend never implements**) — and it is exactly
+what v2's heartbeat/reminder fan-out (`APP_CHANNEL_PLAN` B3) depends on.
+
+**Blast radius.** `routes/messages.py:43-244` · `relay.py:101-107,335-347` (SSE framing +
+`stream_queue`) · `android/.../data/chat/MessagesApi.kt` (148 lines) ·
+`android/.../data/chat/ChatEvent.kt` · `android/.../data/chat/SseParser.kt` (the parser survives
+as a *shape*; see §2) · `backend/tests/test_messages.py` (SSE assertions throughout).
+
+**Veto rule.** *Any v1 code that treats the send response as an event stream, or that names the
+SSE events `status`/`tool_call`/`tool_result`/`message`/`done`/`error`, or that carries a
+`run_id` SSE comment line → **DROP**.* The send is now a plain POST; the stream is a separate,
+long-lived, agent-independent connection.
+
+---
+
+### D4 — Message shape: one typed widget → `text` + `attachments[]` + `blocks[]`
+
+**v2.** A message carries three optional parts, **at least one of which must be present** — that
+is the one composition rule the hub validates (`ARCH §5` *Composing a message*; `IMPL A1`
+*Contract note — composition*). Shape: `{id, client_msg_id, role, text, blocks[], attachments[],
+meta, client_ts, delivered_at, created_at, updated_at}` (`ARCH §5`).
+
+**v1.** A message is **exactly one widget**, and says so:
+
+- `spec/app_protocol/jarvis_app_protocol/widgets.py:3-4` — *"Each chat message is exactly one widget: no composition, no nesting. Longer replies are multiple messages grouped by run on the client."*
+- `spec/app_protocol/jarvis_app_protocol/messages.py:43-48,67` — envelope is `{id, role, thread_id, agent_id, created_at, schema_version, client_request_id}` + `kind` + `payload` (single, not a list).
+- `backend/jarvis_app_backend/messages/db.py:62-64` — the table stores `kind TEXT` + `payload_json TEXT`, one of each.
+
+**Absent from v1 entirely:** no top-level `text`, no `blocks` list, no `attachments` field, no
+`meta`, no `client_ts`, no `delivered_at`, no `updated_at`.
+
+**Blast radius.** `spec/app_protocol/jarvis_app_protocol/messages.py` (171 lines) ·
+`widgets.py` (181 lines) · `messages/db.py` schema + every read/write over `kind`/`payload_json`
+· `android/.../data/model/Message.kt` · `android/.../data/model/MessageCodec.kt` ·
+`android/.../data/cache/CachedMessage.kt` · every `spec/app_protocol/examples/messages/*.json`.
+
+**Veto rule.** *Any v1 code that assumes `message.kind` + `message.payload` (one widget per
+message), or that persists/serialises a message as a `kind`+`payload_json` pair → **DROP or
+ADAPT**.* A message is now a container of three optional parts, not a tagged union of one.
+
+---
+
+### D5 — Block taxonomy: 9 widget kinds → 4, and the affordance kinds lose their prose
+
+**v2.** Exactly four block kinds — **`card` / `form` / `buttons` / `confirmation`** (`ARCH §5`
+*Blocks*; `IMPL A1` *Contract note — the taxonomy*). Everything presentational is markdown in
+`text`; bytes are attachments. And the load-bearing rule: **`buttons` and `confirmation` carry no
+prose fields at all** — no `title`, no `prompt`, no `body`, no `description` — so a question has
+exactly one place to live and cannot be asked twice (`ARCH §5`: *"The schema simply cannot
+express the bad state"*).
+
+**v1.** Nine kinds, and the affordance kinds **do** carry prose:
+
+- `spec/app_protocol/jarvis_app_protocol/widgets.py:17-27,29-39,171-181` — `text, image, audio, file, card, list, form, choice, confirmation`.
+- `widgets.py:164-167` — `ConfirmationPayload{callback_id, description: str, destructive: bool = True}`. **`description` is required.** This is precisely the field v2 deletes.
+- `widgets.py:158-161` — `ChoicePayload{question, options, multi_select}` — `question` is the prose v2 forbids on `buttons`.
+- `widgets.py:113-115` — `ListPayload` (`list` has **no v2 counterpart at all**).
+- `widgets.py:42-49` — every payload inherits `sensitive: bool = False` (dropped in v2 — `ARCH §10`).
+- `widgets.py:82` — `AudioPayload.waveform` (dropped — `ARCH §10`, explicitly).
+- `widgets.py:83` — `AudioPayload.transcript` (no v2 counterpart).
+- `widgets.py:52-65` — `Action{id, label, destructive, link}` — the `link` deep-link field is deferred in v2 (`ARCH §10`).
+
+**Mapping:** `text` → markdown in `text` · `image`/`audio`/`file` → `attachments[]` (D14) ·
+`list`, `table`, `code` → markdown · `choice` → absorbed by `buttons` (`ARCH §5`: *"`buttons`
+absorbs what a separate `choice` kind would do"*) · `card`, `form` survive with their prose ·
+`confirmation` survives **stripped of `description` and `destructive`**.
+
+**Blast radius — much smaller on the client than it looks.** `widgets.py` (181 lines) ·
+`spec/export_schemas.py:47-48` (the 9-kind export loop) · `spec/tests/test_examples.py:46-56`
+(asserts every one of the 9 kinds has an example) · `backend/routes/health.py:50` (`MESSAGE_KINDS`
+as capability advertisement). **On Android the cost is near zero**, because the client never
+implemented the other eight: `android/.../data/model/MessageCodec.kt:21` — `private val
+knownKinds = setOf("text")`; everything else decodes to `UnknownPayload` and renders as
+`"[unsupported message: $kind]"` (`android/.../ui/chat/ChatViewModel.kt:216-221`).
+
+**Veto rule.** *Any v1 code naming the kinds `image`, `audio`, `file`, `list`, `choice`, or
+reading `ConfirmationPayload.description`, `WidgetPayload.sensitive`, `AudioPayload.waveform`,
+`AudioPayload.transcript`, or `Action.link` → **DROP**.* Any v1 `card` / `form` payload model →
+**ADAPT** (they keep their prose; they gain a per-block `v` — D6). Any v1 code that puts prose on
+a `confirmation` or `choice` → **DROP**: that field does not exist in v2 and re-adding it
+reintroduces the double-asked-question bug the schema is shaped to prevent.
+
+---
+
+### D6 — Versioning: message-level `schema_version` + capability negotiation → per-block `v` + a client-side degradation chip
+
+**v2.** `v` lives on **each block**, so an unrenderable block degrades to a *"Update the app to
+see this"* chip **alone**, and the rest of the message still renders (`ARCH §5`: *"A
+message-level `v` would do the opposite: one new block kind would put the whole message out of an
+old client's reach"*; `IMPL A1`: *"No `v` column on `messages`"*). Strictness is **asymmetric**:
+the hub rejects unknown kinds (422), the client degrades them (`ARCH §5` *Blocks*). There is **no
+capability negotiation** — the hub never asks the agent what it supports.
+
+**v1.** The opposite on both axes:
+
+- `spec/app_protocol/jarvis_app_protocol/messages.py:37,48` — `SCHEMA_VERSION = "1.0"`, `schema_version: str` on the **envelope**. No per-payload version field exists anywhere in `widgets.py`.
+- `backend/jarvis_app_backend/messages/db.py:66` — `schema_version TEXT NOT NULL` as a message column.
+- `backend/jarvis_app_backend/routes/health.py:50-54` — the hub **calls the agent** for `supported_kinds` and reports them, *"so a client never renders a widget kind the agent will never send"*. Capability negotiation, and it depends on D1's inverted arrow.
+- Forward-compat is `extra="ignore"` on payloads (`widgets.py:45`) plus a `LenientMessageAdapter` that maps an unknown `kind` to `UnknownMessage` so one bad row doesn't sink a history page (`spec/tests/test_app_protocol.py:45-51,61-72`).
+
+**Blast radius.** `messages.py:37,48` · `messages/db.py:66` · `routes/health.py:50-54` ·
+`spec/app_protocol/jarvis_app_protocol/__init__.py` (`SPEC_VERSION` export) · `config.py:22`
+(`MIN_CLIENT_VERSION`).
+
+**Veto rule.** *Any v1 code that reads or writes a message-level `schema_version`, or that fetches
+/ reports / branches on an agent's `supported_kinds` → **DROP**.* The **lenient-decode pattern**
+(unknown kind → a placeholder object that still parses, so one unknown item cannot fail the whole
+page) is the exception: v2 wants exactly this behaviour at *block* granularity, so
+`LenientMessageAdapter` and `MessageCodec`'s unknown-kind fallback are **ADAPT**, re-aimed from
+message level to block level.
+
+---
+
+### D7 — Message identity: prefixed ULID → server-monotonic integer
+
+**v2.** *"server-monotonic message `id` as the sync cursor"* (`ARCH §3`), `messages(id
+AUTOINCREMENT …)` (`IMPL A1`), SSE `id:` = message id (`ARCH §5`), and every cursor is
+`since_id` / `before_id`.
+
+**v1.** The wire id is a **prefixed ULID string** — and v1 discovered the hard way that it does
+not sort:
+
+- `spec/app_protocol/jarvis_app_protocol/ids.py:23-27,41-56` — `msg_`/`run_`/`conf_`/`med_`/`d_` Crockford-base32 ULIDs, with an explicit warning that they are **not** chronologically sortable within a millisecond.
+- `backend/jarvis_app_backend/messages/db.py:11-23` — *"Ordering is by `seq`, never by `message_id`… two ids sort by coin flip (measured: 49.7% inversions on same-millisecond pairs)"*.
+- `backend/jarvis_app_backend/messages/db.py:57-59` — `seq INTEGER PRIMARY KEY AUTOINCREMENT` alongside `message_id TEXT NOT NULL UNIQUE`.
+
+**Worth seeing clearly: v2's design *is* v1's fix, promoted.** v1 already keeps a monotonic
+integer (`seq`) as the real ordering key and resolves client-supplied ULID anchors to it. v2
+deletes the ULID and puts `seq` on the wire. So this delta **retires a whole class of v1 bug**
+(`spec/tests/test_app_protocol.py:109-156` exists solely to pin the non-sortability) rather than
+trading it for a new one.
+
+**Blast radius.** `spec/app_protocol/jarvis_app_protocol/ids.py` · `messages/db.py` (every cursor
+resolution: `get_page`, `UnknownCursorError`, `last_message_id`, `set_read_mark`) ·
+`routes/messages.py:247-295` (`since=`/`before=` are ULID anchors) ·
+`android/.../data/model/Message.kt:45` (`id: String`) ·
+`android/.../data/cache/CachedMessage.kt` (`serverId: String`) ·
+`android/.../data/chat/HistoryApi.kt:54-60`.
+
+**Veto rule.** *Any v1 code that mints, parses, validates or persists a prefixed ULID as a message
+/ run / media / confirmation id, or that types a message id as `String` → **DROP or ADAPT**.* Ids
+are integers now. The **`seq`-not-`message_id` ordering discipline** (`db.py:11-23`) is **READ**:
+v2 makes it structural, and the docstring explains why it must stay that way.
+
+---
+
+### D8 — Delivery state: none → `client_ts` + `delivered_at` + a real third tick
+
+**v2.** Three send states, WhatsApp-shaped: clock (queued on device, no server `id`) → ✓ (hub
+accepted: `id`, no `delivered_at`) → ✓✓ (**the agent has it**: `delivered_at` set, arriving via
+`message_updated`) — `ARCH §4` (*Offline sends*), `ARCH §5` (*Delivery state*), `IMPL M2`. The
+third tick is **real, not inferred**: the bot API's `offset` ack is what stamps `delivered_at`
+(`IMPL A2`), and it means *received*, not *processed*.
+
+**v1.** Neither field exists on the wire or in the database:
+
+- `spec/app_protocol/jarvis_app_protocol/messages.py:43-67` — no `client_ts`, no `delivered_at`.
+- `backend/jarvis_app_backend/messages/db.py:54-77` — the `messages` table has neither column.
+- The client *does* have three states — but they are **not v2's three**: `android/.../data/cache/CachedMessage.kt:67-91` — `enum class SendState { SENDING, SENT, FAILED }`. The third is *failure*, not *delivery*; there is no agent-received signal anywhere, because (D1) the hub never learns when the agent got anything.
+
+**On `client_ts` specifically:** v1 deliberately refuses to let the phone's clock into the record
+— `android/.../data/cache/MessageCache.kt:119-127`: the staged row's local `createdAt` is
+*"provisional and overwritten… the phone's clock never becomes the record of when anything
+happened."* v2 keeps that rule for `created_at` **and adds a second, explicitly agent-facing
+field** for the phone's clock (`ARCH §5`: *"`client_ts` is agent-facing, not user-facing… It is a
+hint, not a fact"*). These are compatible, but the v1 code as written has nowhere to put it.
+
+**Blast radius.** `spec/.../messages.py` · `messages/db.py` schema ·
+`android/.../data/cache/CachedMessage.kt:67-91` · `android/.../data/cache/MessageCache.kt` ·
+`android/.../ui/chat/ChatComponents.kt:270-291` (the failure footer is the only send-state UI
+that exists).
+
+**Veto rule.** *Any v1 `SendState` enum, tick rendering, or send-state persistence → **ADAPT**,
+never TAKE.* The state count coincides at three; the *meanings* do not. v1 has no concept
+answering "the agent has your message", and any code that maps `SENT` → ✓✓ is wrong.
+
+---
+
+### D9 — Offline sends: **fail fast** → **durable queue** (and this reverses a v1 decision made deliberately)
+
+This is the most consequential *reversal* in the list, and the hypothesis did not name it.
+
+**v2.** *"Offline sends | **Queue, with three-state delivery.**"* (`ARCH §4`). The client stamps
+`client_ts` at compose time, the hub passes it through, and **the agent decides what an old
+message means** — *"No expiry, no dropped sends"* (`ARCH §4`, *Stale queued sends*). `IMPL M2`
+builds a **WorkManager outbox**.
+
+**v1.** The exact opposite, reached on purpose after reversing an earlier decision to queue:
+
+- `docs/DECISIONS.md` Topic 9 (*doc*, but the code implements it): *"**Offline = the send fails, immediately and visibly** ('Not delivered · Tap to retry')"* · *"Retry is **user-initiated only** — no background retry, no backoff schedule"* · rationale: *"A message to an agent is a **command**, not a chat line… Send 'remind me to water the plants at 6' four hours late and the agent … **acted**, on your behalf, at a moment you did not choose."*
+- The code, which is what settles it: `android/.../data/chat/MessagesApi.kt:54-61` — a pre-flight `if (!connectivity.isOnline())` that emits `TransportFailed(Offline)` and **never touches the network**.
+- `android/.../data/chat/ChatRepository.kt:248` — `if (!reachedServer) cache.markFailed(requestId)`.
+- `android/.../ui/chat/ChatComponents.kt:276-291` — *"There is **no automatic retry** behind this, deliberately… it waits for a tap."*
+- No `androidx.work` dependency exists anywhere in the Android tree.
+
+**How v2 answers v1's objection** — and a classifier should know this, because it is what makes
+the reversal legitimate rather than an oversight: v2 does not claim a late command is harmless. It
+moves the judgement to the agent by putting `client_ts` on the wire (`ARCH §4`). And it **keeps
+v1's fail-fast rule for widget actions** — *"Offline widget actions | Fail fast + retry affordance
+(no action outbox)"* — with the asymmetry spelled out (`ARCH §4`: a stale *action* is invalid; a
+stale *message* is merely old).
+
+**Blast radius.** `android/.../data/chat/MessagesApi.kt:48-114` ·
+`android/.../data/chat/ChatRepository.kt:219-249` · `android/.../ui/chat/ChatComponents.kt:270-291`
+· `android/.../ui/chat/ChatViewModel.kt:130-134` · `android/.../data/cache/CachedMessage.kt:76-86`
+(FAILED rows carved out of every wipe path).
+
+**Veto rule.** *Any v1 code implementing an online pre-flight check that refuses to send, or a
+`FAILED`-terminal send with no queue behind it → **DROP** for the message path.* But the same
+code shape is **exactly right for the action path** (`ARCH §4`) — so classify per *surface*, not
+per file: v1's fail-fast machinery is a DROP where it guards `POST /v1/messages` and a **TAKE
+(pattern)** where M5 needs it for `POST /v1/actions`.
+
+---
+
+### D10 — Read state: server-side per-user cursor → client-local, and nothing on the wire
+
+**v2.** *"Read/unread state | **Client-local (Room/DataStore)**; a per-device `last_read_id`
+endpoint is a later additive option if a second device ever appears"* (`ARCH §4`). `ARCH §6c`:
+*"`last_read_id` in Room is **the only source of truth**."* And `ARCH §10` explicitly **defers**
+the server-side cursor.
+
+**v1.** A real, built, server-side read marker:
+
+- `backend/jarvis_app_backend/routes/read.py:36-70` — `POST /v1/me/read` and `GET /v1/me/read`.
+- `backend/jarvis_app_backend/messages/db.py:132-139` — the `read_marks` table, *"Per **user**, not per device… reading on the phone clears the badge on the tablet."*
+- `backend/jarvis_app_backend/app.py:91` — the router is mounted.
+- `android/.../data/chat/ChatRepository.kt:184-208` — `markRead()` POSTs to it.
+- `backend/tests/test_read.py` (227 lines).
+
+**Blast radius.** `routes/read.py` (71 lines, whole file) · `messages/db.py:132-139` +
+`set_read_mark` / `get_read_mark` · `spec/app_protocol` `ReadMark` / `ReadMarkRequest` ·
+`backend/tests/test_read.py` (227 lines) · `android/.../data/chat/ChatRepository.kt:184-208`.
+
+**Veto rule.** *Any v1 code that reads or writes a server-side read marker (`/v1/me/read`,
+`read_marks`, `ReadMark`) → **DROP**.* **READ, though:** v1's monotonicity rule and its reasoning
+(`routes/read.py:42-49` — *"the marker never moves backwards… a device that lost the race learns
+where the marker really is"*, and `messages/db.py:20-23` — comparing the marker as a *string*
+looks monotonic and isn't) are the same rules v2 restates in `ARCH §6c` (*"Writes are monotonic:
+`last_read_id = max(last_read_id, id)`"*). The storage location moved; the invariant did not.
+
+---
+
+### D11 — Multi-agent and multi-thread scaffolding is deleted: no `agent_id`, no `thread_id`
+
+**v2.** *"Agent-agnostic | **Swappable, not simultaneous.** One agent at a time… **No `agent_id`,
+no switcher, no multi-connection data layer.**"* (`ARCH §4`). One user, one transcript: `IMPL
+A1`'s `messages` table has **neither** an `agent_id` nor a `thread_id` column. The QR carries
+*"`base_url` and nothing else"* (`ARCH §4`; `IMPL M1`: *"no agent identity on the wire or in the
+QR"*), and even the agent's display name on `/v1/health` is **deferred** (`ARCH §10`).
+
+**v1.** Multi-agent capability is designed in at the data and protocol layers, and `agent_id` /
+`thread_id` are threaded through everything:
+
+- `backend/jarvis_app_backend/config.py:6-7` — *"The backend is multi-connection capable from day one (Topic 5d): `agents` is a **list**."*
+- `backend/jarvis_app_backend/config.py:51,77-91` — `agents: list[AgentConfig]`, `_unique_ids`, `default_agent`, `agent(agent_id)`.
+- `backend/jarvis_app_backend/app.py:28` — a dict of `AgentClient` keyed by agent id.
+- `spec/app_protocol/jarvis_app_protocol/messages.py:45-46` — `thread_id` **and** `agent_id`, both required, on every message.
+- `backend/jarvis_app_backend/messages/db.py:60-61,79` — both are columns; the primary index is `(agent_id, thread_id, seq DESC)`.
+- `backend/jarvis_app_backend/pairing.py:16-29` — the QR/deep-link payload is `{base_url, **agent_id**, **agent_name**}`, and the module warns these query keys are contract-locked.
+- `backend/jarvis_app_backend/routes/auth.py:138-145` — `SignInResponse` returns `agent_id` + `agent_name`.
+- `backend/jarvis_app_backend/routes/health.py:59-60` — so does `HealthResponse`.
+- `spec/app_protocol/jarvis_app_protocol/fcm.py:17,23` — so does the FCM payload, and the deep link (`jarvisapp://chat?agent=…`).
+- `android/.../data/session/ConnectionStore.kt:12-19` — the client persists `agentId` / `agentName` per connection.
+- `spec/app_protocol/jarvis_app_protocol/ids.py:32` — `ThreadId` is pattern-validated `^app_\S+$`.
+
+**Blast radius.** Wide but shallow — a field threaded through ~10 files rather than a subsystem:
+`config.py` · `pairing.py` · `routes/auth.py` · `routes/health.py` · `messages/db.py` (schema +
+every query's scoping) · `spec/app_protocol/{messages,endpoints,fcm,ids}.py` ·
+`android/.../data/session/{ConnectionStore,SessionRepository}.kt` ·
+`android/.../data/connect/ConnectPayload.kt`.
+
+**Veto rule.** *Any v1 code that stores, transmits, indexes on, scopes a query by, or displays an
+`agent_id` / `agent_name` / `thread_id` → **ADAPT** (strip the field) **or DROP** (if the field is
+the code's entire reason to exist, as in `config.agents` and `ConnectPayload`'s agent params).*
+Note the trap: `thread_id` **survives on the agent side** as the LangGraph thread `app_<user_id>`
+(`APP_CHANNEL_PLAN` B1) — but that is Track B's internal concept and it is **not on the hub's
+wire**. Do not salvage v1's `thread_id` on the strength of it.
+
+---
+
+### D12 — Interactions: three typed per-message endpoints → one flat `/v1/actions` with hub re-validation
+
+**v2.** One endpoint for every interactive kind: `POST /v1/actions {message_id, action_id,
+values?}` (`ARCH §5`). The hub **re-validates the action against the current block state**
+(expired/stale → structured error + current state, so the app can re-render) and **stamps
+`block_kind` on the bot update** from the same lookup, so the agent routes with a typed switch
+rather than payload-sniffing (`ARCH §5`; `IMPL A5`; `APP_CHANNEL_PLAN` B2).
+
+**v1.** A different endpoint shape and a strict three-kind union, with **no state re-validation**
+(there is no block state to validate against — the widget is immutable once sent):
+
+- `spec/app_protocol/jarvis_app_protocol/interactions.py:3` — `POST /v1/messages/{message_id}/interactions`.
+- `interactions.py` — a discriminated union of `card_action{action_id}` / `choice_select{selected: list[str]}` / `form_submit{<field_id>: value}`, all `extra="forbid"` — *"server is strict here; leniency is only for server→client traffic"* (`interactions.py:7-9`).
+- **The route is never implemented.** `backend/jarvis_app_backend/app.py:88-91` mounts only health/auth/messages/read. The interaction reaches the agent instead as `RunInteraction` inside a `RunRequest` (`spec/agent_protocol/jarvis_agent_protocol/run.py:32-67`) — i.e. an interaction **starts a run** (D2).
+
+**Blast radius.** `spec/app_protocol/jarvis_app_protocol/interactions.py` ·
+`spec/agent_protocol/jarvis_agent_protocol/run.py:32-67` (`RunInteraction`) ·
+`spec/app_protocol/examples/interactions/*.json` · `spec/tests/test_agent_protocol.py:62-100`.
+**Zero Android blast radius** — no client code posts an interaction (the client knows only `text`,
+D5).
+
+**Veto rule.** *Any v1 code that posts or models an interaction as `card_action` /
+`choice_select` / `form_submit`, or that routes an interaction through a run → **DROP**.* v2 has
+one action shape, one endpoint, and a `block_kind` stamped by the hub. The **strict-inbound
+principle** (`interactions.py:7-9` — strict from the client, lenient to the client) is **READ**:
+it is the same asymmetry `ARCH §5` states as *"The hub is strict… The client is lenient."*
+
+---
+
+### D13 — Confirmations: a bespoke agent-callback subsystem → an ordinary block with a `state`
+
+**v2.** `confirmation` is just a block kind carrying `{callback_id, state: null|confirmed|
+cancelled|expired}` and nothing else (`ARCH §5`). Resolution is generic: the agent **PATCHes the
+message** (`blocks[].state`) → `message_updated` → the widget re-renders locked
+(`ARCH §5` *Widget resolution*). The tap itself goes through the one `POST /v1/actions`. There is
+**no confirmation endpoint** on either API.
+
+**v1.** A dedicated, bidirectional protocol with its own ids, callback URL, and TTL:
+
+- `spec/app_protocol/jarvis_app_protocol/endpoints.py:136` — `POST /v1/confirmations/{id}` (`ConfirmationDecision`).
+- `spec/agent_protocol/jarvis_agent_protocol/confirmations.py:14-22` — `ConfirmationRequest{agent_id, thread_id, description, destructive, **callback_url**, **expires_in_seconds = 300**}`, agent → backend.
+- `confirmations.py:25-37` — `ConfirmationCreated{confirmation_id}`, `ConfirmationResolution{outcome}`.
+- `stub_agent/jarvis_stub_agent/agent.py:146-153` — backend → agent: `POST /agent/v1/confirmations/{id}/resolve`.
+- `spec/app_protocol/jarvis_app_protocol/ids.py:23-27` — a dedicated `conf_` ULID namespace.
+- **Never implemented on the backend** (no route in `app.py:88-91`).
+
+**Blast radius.** `spec/agent_protocol/jarvis_agent_protocol/confirmations.py` (whole file) ·
+`endpoints.py:132-140` · `ids.py` (`ConfirmationId`) · `stub_agent/agent.py:146-153`.
+
+**Veto rule.** *Any v1 code that models a confirmation as a first-class resource with its own id
+namespace, callback URL, or expiry, or that resolves one through a dedicated endpoint → **DROP**.*
+In v2 a confirmation is a block; its resolution is a PATCH; its transport is the same
+`/v1/actions` every other kind uses. Carrying v1's shape forward would rebuild the special case v2
+exists to delete. (Note the TTL question this leaves open — §3.4.)
+
+---
+
+### D14 — Attachments: url-bearing widget kinds → first-class uploaded bytes referenced by id
+
+**v2.** Bytes are **attachments, never blocks** (`ARCH §5`: *"there is no `document` kind, and no
+`image`/`audio`/`file` kind, because a file arriving two different ways would leave the agent with
+no rule for choosing"*). Upload → `POST /v1/attachments` (multipart), reference by
+`attachment_ids`, fetch by `GET /v1/attachments/{id}`; the message carries
+`attachments: [{id, kind, mime_type, size, duration_ms?}]` (`ARCH §5`; `IMPL A3`). **There is no
+`url` on the wire** — the client builds it from `base_url` (`IMPL M4`).
+
+**v1.** Media is three *widget kinds* that each carry a **server-rendered `url`**:
+
+- `spec/app_protocol/jarvis_app_protocol/widgets.py:73-92` — `ImagePayload{url, caption, alt}`, `AudioPayload{url, duration_ms, waveform, transcript, caption}`, `FilePayload{url, name, mime_type, size_bytes, caption}`.
+- `spec/app_protocol/examples/messages/audio.json:10` — `"url": "/v1/media/med_…"`.
+- Inbound: attachments are raw multipart parts on `POST /v1/messages` (`spec/.../endpoints.py:3-7,80-93`), with caps `MAX_ATTACHMENTS_PER_MESSAGE = 10`, `MAX_ATTACHMENT_BYTES = 50MB`, `MAX_REQUEST_BYTES = 100MB`, and a mime allowlist (`endpoints.py:19-35`).
+- **And the backend refuses them outright:** `backend/jarvis_app_backend/routes/messages.py:52-57` — `if attachment: raise ApiException(400, "bad_request", "Attachments are not supported yet (M3).")`. There is **no** `/v1/media` route, no attachments table, no disk store.
+- Android: no attachment or voice UI at all (`android/.../ui/chat/ChatInputBar.kt:44-53` — *"no `+` and no mic… this project does not ship affordances that do nothing"*).
+
+**So this is mostly *absence*, not conflict** — but the *shape* genuinely conflicts, and that is
+what a classifier needs: the one thing v1 built here is the **caps and the mime allowlist**, and
+they are constants, not code.
+
+**Blast radius.** `spec/.../widgets.py:73-92` · `spec/.../endpoints.py:19-35,80-93` ·
+`routes/messages.py:46-57` · `spec/agent_protocol/.../run.py:17-29` (`Attachment` pointing at
+`/internal/agent/v1/media/…`) · `proactive.py:41-59` (`MediaUploadFields`/`MediaUploadResponse`).
+
+**Veto rule.** *Any v1 code that models media as a **message kind** carrying a `url` → **DROP**.*
+Attachments are ids now, and the client forms the URL. The **caps and mime allowlist**
+(`endpoints.py:19-35`) are **TAKE (values)**: v2 independently lands on the same 50 MB cap and the
+same allowlist family (`ARCH §4`), so these are settled numbers, not open questions — with the
+count/total caps flagged in §3.5.
+
+---
+
+### D15 — Error envelope: flat `ApiError` + a 422→400 remap → nested `{"error": {…}}` + field-level 422s
+
+**v2.** *"Every non-2xx response is `{"error": {"code", "message", "retry_after_s"?}}`"* (`ARCH
+§5` *Conventions*) — the payload is **nested under an `error` key**, and `retry_after_s` is **in
+the body** (it drives the 429 countdown UI — `ARCH §5` Client API). Validation failures are
+**field-level 422s**, and that is load-bearing: *"a typo (`"crad"`) would silently degrade to
+plain text instead of raising a **422**, gutting the one place agent bugs get caught"* (`ARCH §5`;
+`ARCH §4` *Contract enforcement*; `IMPL A1`).
+
+**v1.** Flat, and it **deliberately remaps 422 to 400**:
+
+- `spec/app_protocol/jarvis_app_protocol/endpoints.py:162-169` — `ApiError{code, message, detail}`, at the **top level** of the body.
+- `backend/jarvis_app_backend/errors.py:86-92` — `_validation_handler` turns `RequestValidationError` into **`HTTP_400_BAD_REQUEST`**, with the module docstring saying so outright (`errors.py:3-6`).
+- `backend/jarvis_app_backend/routes/auth.py:58` — `retry_after` goes out as a **`Retry-After` header**, not a body field.
+
+**Blast radius.** `errors.py` (102 lines) · `spec/.../endpoints.py:162-169` · every `ApiException`
+call site (~12 across `routes/`) · `android/.../data/chat/MessagesApi.kt` and `AuthApi.kt` error
+decoding · `backend/tests/test_errors.py`.
+
+**Veto rule.** *Any v1 code that emits or parses a **top-level** `{code, message, detail}` error
+body, or that maps a validation failure to **400** → **ADAPT**.* The status code and the nesting
+both change. **TAKE the machinery, though** — `install_error_handlers` / `ApiException` /
+`_error_response` (`errors.py:32-102`) is the right structure, and one rule in it is
+non-negotiable and easy to lose in a rewrite: `errors.py:79-83,87` strips Pydantic's `input` key
+from error details, *"which echo the **submitted value** back — for a 'missing field' error that
+is the ENTIRE request body, **password included**."* v2's field-level 422s make this **more**
+exposed, not less.
+
+---
+
+### D16 — `/v1/health`: agent-aware, optional-auth, capability-negotiating → unauthenticated + `contract_version`
+
+**v2.** *"`GET /v1/health` — **unauthenticated**, identifiable shape (onboarding 'verify server'
+step); reports **`contract_version`**"* (`ARCH §5` Client API). Its purpose is skew detection: the
+*agent* reads it at startup and warns on mismatch (`ARCH §5`; `APP_CHANNEL_PLAN` B0). The agent's
+display name on health is **deferred** (`ARCH §10`).
+
+**v1.** Health is an agent-aware, auth-optional, cache-anchor endpoint that **calls out to the
+agent on every request**:
+
+- `backend/jarvis_app_backend/routes/health.py:27-32` — `Depends(optional_device)`: auth is optional, and a revoked device still gets a 200 (`health.py:33-41` explains why).
+- `backend/jarvis_app_backend/routes/health.py:50-54` — `info = await state.agent_clients[…].info()` — a live call to the agent (D1), to report `supported_kinds` and an `ok` liveness flag.
+- `backend/jarvis_app_backend/routes/health.py:57-69` — returns `{ok, agent_id, agent_name, protocol_version, supported_kinds, min_client_version, server_time, last_message_id}`.
+- `android/.../data/chat/HistoryApi.kt:127-146` — the client uses `last_message_id` as its **cache-staleness anchor**: if it matches the newest local row, sync fetches nothing (`ChatRepository.kt:62-103`).
+
+**Note the `last_message_id` loss.** v2's client syncs with `GET /v1/messages?since_id=<last local
+row>` (`ARCH §5` *Reconnect contract*) — which is correct, but it is a **fetch**, where v1's
+anchor let the common case cost **zero rows**. Not a delta to fix; a cheap optimisation v2 has no
+field for, and worth knowing before someone "rediscovers" it.
+
+**Blast radius.** `routes/health.py` (70 lines, whole file) · `spec/.../endpoints.py:146-158`
+(`HealthResponse`) · `config.py:22` (`MIN_CLIENT_VERSION`) ·
+`android/.../data/chat/HistoryApi.kt:127-146` · `android/.../data/chat/ChatRepository.kt:62-103`
+· `android/.../ui/onboarding/connect/ConnectVerifyScreen.kt`.
+
+**Veto rule.** *Any v1 health code that requires/consults auth, calls the agent, or reports
+`agent_id` / `agent_name` / `supported_kinds` / `min_client_version` / `last_message_id` →
+**DROP or ADAPT**.* The endpoint survives in **name and role** (the onboarding "verify server"
+probe — `IMPL M1`), so the client's `ConnectVerifyScreen` + error taxonomy is **ADAPT**, not DROP.
+
+---
+
+### D17 — Auth surface: `signin`/`signout` + `fcm_token` at sign-in → `login`/`logout` + a separate push registration
+
+**v2.** `POST /v1/auth/login` / `POST /v1/auth/logout` (`ARCH §5`), and push registration is its
+**own endpoint** — `POST /v1/push/register {platform, token_or_topic}` — backed by a
+`push_registrations` table that hangs off `devices` **with a cascading delete**, so *"logout and
+`revoke-device` clean up on their own — no unregister endpoint"* (`IMPL A1`, `IMPL A4`).
+
+**v1.** Different names, and the FCM token rides in on the sign-in body:
+
+- `backend/jarvis_app_backend/routes/auth.py:27,148` — `POST /v1/auth/signin`, `POST /v1/auth/signout`.
+- `backend/jarvis_app_backend/routes/auth.py:135` — `create_device(…, fcm_token=body.fcm_token)`.
+- `backend/jarvis_app_backend/auth/db.py:41` — `fcm_token TEXT,  -- NULL until M5` — a **column on `devices`**, not a table.
+- `spec/.../endpoints.py:69` — a `POST /v1/devices/{device_id}/fcm-token` update endpoint, **never implemented**.
+- `android/.../data/auth/AuthModels.kt:10-11,18` — `SignInRequest.fcmToken` exists and is **always null in this build**.
+
+**Blast radius.** `routes/auth.py:27,135,148` · `auth/db.py:41,159-165` ·
+`spec/.../endpoints.py:40-75` · `android/.../data/auth/{AuthApi,AuthModels}.kt`. Small.
+
+**Veto rule.** *Any v1 code that routes `/v1/auth/signin|signout`, or that stores an FCM token as a
+column on `devices` → **ADAPT**.* Rename the routes; move push registration to its own table with
+`ON DELETE CASCADE`. This is a rename plus a normalisation, not a rewrite — **the auth logic
+underneath is a no-delta zone (see §2.1).**
+
+---
+
+### D18 — Client persistence: a disposable Room *cache* → Room as the *source of truth*, with Paging 3 and an outbox
+
+**v2.** *"Room as source of truth + Paging 3. WorkManager outbox."* (`IMPL M2`), plus
+`last_read_id` living in Room as the only read-state store (`ARCH §6c`, D10), plus form drafts
+kept in Room until submitted (`ARCH §4`).
+
+**v1.** Room exists, but with the **opposite contract** — it is an explicitly disposable cache
+over a server that is the sole source of truth:
+
+- `android/.../data/cache/ChatDatabase.kt:14-17` — the cache is *"disposable"*; the server is the source of truth.
+- `android/.../data/cache/ChatDatabase.kt:39-90` — `fallbackToDestructiveMigration(dropAllTables = true)`, and *"there are no migrations here, and there never will be"* (`ChatDatabase.kt:19`).
+- `android/.../data/cache/MessageCache.kt:291-295` — a 5000-row ceiling with a 500-row trim slack.
+- **No Paging 3** — no `androidx.paging` dependency anywhere; pagination is hand-rolled via a scroll-proximity threshold (`android/.../ui/chat/ChatScreen.kt:57`) and `ChatRepository.loadOlder()` (`ChatRepository.kt:162-179`).
+- **No WorkManager** — no `androidx.work` dependency anywhere (this is D9's other half).
+
+**Blast radius.** `android/.../data/cache/` (`ChatDatabase.kt`, `CachedMessage.kt`,
+`MessageDao.kt`, `MessageCache.kt` — ~300 lines + 275 lines of tests) ·
+`android/.../data/chat/ChatRepository.kt` (262 lines) · `android/.../ui/chat/ChatScreen.kt:57` ·
+`android/.../ui/chat/ChatViewModel.kt`.
+
+**Veto rule.** *Any v1 client code that treats the local store as an evictable cache — a row
+ceiling, a destructive-migration fallback, or a "wipe and refetch" recovery path → **ADAPT**.* In
+v2 the local store is the source of truth for read state and drafts, and Paging 3 replaces the
+hand-rolled scroll paging. The **reconciliation logic keyed on `client_msg_id`**
+(`MessageCache.kt:235-263`, `adoptLocked`) is the part that survives — see §2.6.
+
+---
+
+### D19 — Markdown: a declared-but-unrendered field → a first-class renderer every surface calls
+
+**v2.** *"Every message's `text` renders as markdown"* — bold/italic/strike, inline code, fenced
+blocks with a language hint and copy affordance, lists, headings, blockquotes, links (scheme
+**allowlisted to `http`/`https` only**), GFM tables (`ARCH §4`, *`text` is markdown*; `ARCH §5`
+*Text*). It is built **once**, as the component every later milestone calls — card bodies, form
+labels, search snippets (`IMPL M2.5`). Two hard constraints: **bidi-aware**, and **tolerant of
+incomplete input** (so streaming doesn't force a rewrite). And the notification body is derived
+here, and only here, by stripping markdown to plain text client-side (`ARCH §5`).
+
+**v1.** The field is declared and **not rendered**:
+
+- `spec/app_protocol/jarvis_app_protocol/widgets.py:70` — `TextPayload.format: Literal["markdown"] = "markdown"`.
+- `android/.../ui/richtext/RichText.kt:46` — renders with a **plain Compose `Text(...)`**. Its own docstring (`RichText.kt:19-27`) says the markdown renderer is future work.
+- **No markdown library is a dependency** — no `markdown` / `commonmark` / `Markwon` in `app/build.gradle.kts` or `gradle/libs.versions.toml`.
+
+**Also gone: the `format` discriminator itself.** `ARCH §4` — *"**No `format` discriminator**:
+plain text is a subset of markdown, and the escape hatch for literal content is a code fence"*
+(and `ARCH §10` defers `format: "plain"` as purely additive).
+
+**Blast radius.** `android/.../ui/richtext/RichText.kt` · `spec/.../widgets.py:70` ·
+`android/.../data/model/Message.kt:23-27`. Small — because nothing was built.
+
+**Veto rule.** *Any v1 code that reads or writes `TextPayload.format` → **DROP** (the field is
+gone). `RichText.kt`'s body → **DROP** (it is a `Text()` call standing where a renderer goes).*
+But `RichText.kt`'s **role** — one component, called by everything, resolving direction before
+rendering — is exactly v2's M2.5 shape, and `MessageDirection.kt` beneath it is a **TAKE** (§2.7).
+
+---
+
+### D20 — Reconnect: a 5-minute mid-stream resume buffer → refetch-then-attach, never resume
+
+**v2.** *"refetch-not-resume for dropped streams"* (`ARCH §3`); *"reconnect = refetch-then-attach,
+never mid-stream resume"* (`ARCH §4`, *SSE posture*); *"Reconnect contract: refetch `GET
+/v1/messages?since_id=<last local row>` then attach the stream"* (`ARCH §5`).
+
+**v1.** A ring-buffer resume was **decided and never built**:
+
+- `docs/DECISIONS.md` Topic 9 — *"Mid-stream SSE resume via 5-min ring buffer"* (doc).
+- `backend/jarvis_app_backend/messages/db.py:49-51` — `RUN_STALE_AFTER = 5 min`, sized to match it: *"The window matches the 5-minute SSE-resume ring buffer in docs/02: a run nobody can resume is over."*
+- `android/.../data/chat/ChatEvent.kt:24-29` — the client parses the `run_id` and holds it **unused**: *"it is the handle `GET /v1/runs/<id>/resume` needs in M4."*
+- No resume endpoint and no ring buffer exist in `backend/` (grep for `ring buffer|Last-Event-ID|resume` finds only these references-to-a-plan).
+
+**So there is nothing to drop but a plan and a dead field** — which is precisely why this must be
+in the list: the `run_id` in `ChatEvent` and the 5-minute constant *look* like working machinery,
+and both are load-bearing for nothing.
+
+**Blast radius.** `android/.../data/chat/ChatEvent.kt:24-29` · `messages/db.py:49-51`. Tiny.
+
+**Veto rule.** *Any v1 code that retains a `run_id` for resume, or any constant sized to the
+resume window → **DROP**.* v2's reconnect is a cursor refetch; there is no stream to resume and no
+run to resume it into (D2).
+
+---
+
+### D21 — Whole hub surfaces with **no v1 counterpart at all**
+
+Not conflicts — **absences**. A classifier needs them enumerated so it does not go looking for
+salvage that isn't there, and so "v1 already had X" is never asserted from a v1 *doc*.
+
+| v2 surface | v2 cite | v1 status (code) |
+|---|---|---|
+| Bot API (`/bot/v1/updates`, `messages`, `attachments`, `events`, `commands`, `apps`) | `ARCH §5`; `IMPL A2` | **Nothing.** No long-poll, no `offset`, no `bot_updates`. |
+| FTS5 search + `GET /v1/search` | `ARCH §5`; `IMPL A1`, `M6` | **Nothing.** No FTS5, no `MATCH`, no search route (grep over `backend/`). Deliberate: `ui/chat/ChatComponents.kt:171-173`. |
+| Slash menu: `GET /v1/commands` / `POST /bot/v1/commands` | `ARCH §5`; `IMPL M3` | **Nothing.** Deliberate: `ui/chat/ChatInputBar.kt:52-53`. |
+| Push: `PushSender`, `push_registrations`, data-only tickle | `IMPL A4`, `M-push` | **Nothing sends.** Only a `devices.fcm_token` column (`auth/db.py:41`) and spec models (`spec/.../fcm.py`). No Firebase dependency in the APK at all. |
+| Attachments store (`POST/GET /v1/attachments`) | `IMPL A3` | **Nothing.** Explicitly 400'd (`routes/messages.py:52-57`). |
+| Actions (`POST /v1/actions`) | `IMPL A5` | **Nothing.** Route never mounted (`app.py:88-91`). |
+| Apps registry (`/v1/apps`, `app_query`) | `IMPL A6`, `M8` | **Nothing.** `spec/data_apis/` is empty by design. |
+| `message_created` / `message_updated` / PATCH-driven widget resolution | `ARCH §5` | **Nothing.** No PATCH route, no update event, no mutable message. |
+
+**Veto rule.** *For every row above: there is **no v1 code to classify**. Any claim that v1
+"already has" one of these is a doc citation, not a code citation, and must be rejected.* Note in
+particular that v2's **push payload is not v1's**: v2 sends a **data-only** `{"type": "sync"}`
+tickle and derives the notification body client-side (`ARCH §4`; `ARCH §5` *Text*), whereas v1's
+spec'd `FcmData` carries `preview`, `kind`, `deep_link`, `agent_id` and an optional
+`FcmNotification{title, body}` (`spec/.../fcm.py:14-38`) — a content-bearing push. So even the
+unbuilt spec is a **DROP**, not a starting point.
+
+---
+
+### D22 — Deployment: two co-tenant loopback services → the hub in its **own** container
+
+**v2.** The hub gets a **new sibling LXC**, and the reason is stated as a security boundary:
+*"The hub is the only internet-facing process in the system, and it holds the password hash, every
+device token, and the whole transcript. That is why it gets its own container rather than sharing
+the agent's: a compromise of the public surface must not also hand over the agent's API keys"*
+(`ARCH §6`).
+
+**v1.** Backend and agent are **co-tenant on one box**, both bound to loopback, and the security
+model leans on that co-tenancy — `docs/DEPLOYMENT.md:60-71` shows both services on the same host
+behind Funnel, and `backend/jarvis_app_backend/routes/auth.py:40-42` makes the dependency
+explicit: forged `X-Forwarded-For` from loopback is *"acceptable only because **nothing untrusted
+is co-tenant here** (the same premise that keeps the shared secret sufficient)."*
+
+**Veto rule.** *Any v1 code or config whose correctness argument rests on the agent and the hub
+sharing a host → **re-derive, do not assume**.* This is the one delta that is mostly *config*, but
+it invalidates a stated premise in live auth code, so it is listed rather than folded into §2.8.
+
+---
+
+## §2. No-delta zones — the prime salvage candidates
+
+Same evidence standard. These are the subsystems where v2 and v1 **agree**, and in several cases
+v2's docs describe as new work something v1 has already built.
+
+### §2.1 — Auth: argon2id, rate limiting, and the hash-concurrency bound *(strongest salvage in the repo)*
+
+`IMPL A1` spends its longest passage specifying login, and **v1 already implements every clause**:
+
+| `IMPL A1` requirement | v1 code |
+|---|---|
+| "Rate-limit **before** the hash, never after. A rejected attempt must cost nothing." | `routes/auth.py:49-59` — both limiters gate entry before any hashing. |
+| "**Hash off the loop, with bounded concurrency** … behind a **small semaphore**. Not the default pool: anyio's is 40 threads, and at argon2's default 64 MiB per hash that is 2.5 GB of RAM the LXC does not have." | `auth/throttle.py:1-56` — `HashThrottle`, a `BoundedSemaphore`, `MAX_CONCURRENT_HASHES = 2`, 503 on acquire timeout. Its docstring makes **the identical argument**, with the identical arithmetic: *"Starlette runs sync handlers in a 40-thread pool, so 40 simultaneous sign-ins would allocate ~2.5 GiB — enough to OOM the LXC."* |
+| "**Pin the argon2 parameters explicitly**, and size them against the box." | `auth/passwords.py:24-30` — `time_cost=3, memory_cost=64MiB, parallelism=4`, RFC 9106 profile 2, pinned. |
+| 429 + `retry_after_s` for the countdown UI (`ARCH §5`) | `auth/ratelimit.py:72-80` — `retry_after(key)` returns the seconds. (The *transport* of that number changes — D15.) |
+| 401 generic ("username or password incorrect") | `routes/auth.py:24,71,86,90` — one `_INVALID` string for every failure. |
+| Hashed device tokens, long-lived bearer, QR-provisioned (`ARCH §3`) | `auth/tokens.py:19-34` — 256-bit `secrets.token_bytes`, BLAKE2b at rest, `secrets.compare_digest`. The docstring's reasoning (fast hash for a uniform-random secret, no pepper) is correct and worth keeping. |
+
+**And two things v1 does that v2's plan never mentions but would regret losing:**
+`auth/passwords.py:65-80` — `verify_dummy()`, burning one argon2 verify on an unknown username so
+sign-in is not a **username oracle** (~0 ms vs ~75 ms is measurable over a network); and
+`auth/passwords.py:57-62` + `routes/auth.py:120-127` — transparent hash upgrade on successful
+sign-in, with policy deliberately not enforced on the rehash so tightening the policy cannot lock
+out an existing account.
+
+**Verdict: TAKE** — `auth/passwords.py`, `auth/tokens.py`, `auth/throttle.py`, `auth/ratelimit.py`,
+`auth/dependencies.py` are near-verbatim salvage, with tests (`backend/tests/test_auth.py`, 499
+lines; `test_passwords.py`).
+
+**Two caveats, both ADAPT-not-DROP:**
+
+1. **Client-IP derivation.** v1 trusts `X-Forwarded-For` from a loopback peer, pinned via
+   `uvicorn --forwarded-allow-ips` (`docs/DEPLOYMENT.md:163-166`; reasoning at `routes/auth.py:36-44`).
+   v2 mandates a **different** rule: trust XFF *only* when the request carries
+   `tailscale-funnel-request: ?1`, and otherwise use the peer address, because the tailnet path
+   carries **no XFF at all** (`ARCH §6`; `IMPL A1`). v1's per-IP limiter is otherwise reusable —
+   only the key-derivation function changes.
+2. **Sync vs async handler.** v1's `signin` is a **`def`**, not `async def` (`routes/auth.py:28`),
+   so Starlette runs it in a threadpool and the event loop is never blocked — which satisfies
+   `ARCH §4`'s one-worker rule by a different route than `IMPL A1`'s `run_in_threadpool`. Both are
+   correct; a classifier should not read `def signin` as a bug.
+
+### §2.2 — `schema_guard.py`: refuse to boot on a database you did not write
+
+`backend/jarvis_app_backend/schema_guard.py` (171 lines) is generic, contract-independent, and
+solves a problem v2 still has: `CREATE TABLE IF NOT EXISTS` silently no-ops against a stale table,
+so a schema change goes **undetected** until a query dies far from the cause (`schema_guard.py:1-16`).
+It stamps `PRAGMA user_version` and refuses to start on a mismatch, naming the file to delete. It
+takes the schema-create and the version-stamp **under one write lock** — added after a real bug
+where two booting workers raced and the guard *itself* told the operator to delete their database
+(`schema_guard.py:140-148`).
+
+**Verdict: TAKE.** Nothing in it touches the contract. (But see **§3.1** — v2's retention policy
+may have outgrown the wipe-and-recreate policy this guard enforces.)
+
+### §2.3 — SQLite discipline
+
+`ARCH §4` says "SQLite (WAL)" and stops. v1 has the details, each with the bug that caused it:
+
+- `messages/db.py:168-169` and `auth/db.py:69-71` — `PRAGMA busy_timeout=5000` **before** `journal_mode=WAL`, and the order is load-bearing: *switching to WAL takes a brief EXCLUSIVE lock*, so without the timeout first, a racing boot dies on it (observed for real — `messages/db.py:159-167`).
+- `auth/db.py:71` — `PRAGMA foreign_keys=ON`. **v2 needs this**: `IMPL A1`'s `push_registrations` relies on `ON DELETE CASCADE`, which SQLite **silently ignores** unless this pragma is set per-connection.
+- `messages/db.py:181-184` — `BEGIN IMMEDIATE` to take the write lock up front, so the loser of a race waits instead of dying mid-transaction.
+- Two databases, not one — `auth.sqlite` and `messages.sqlite`, *"different lifetimes, different backup policies, and different blast radii"* (`messages/db.py:1-4`).
+
+**Verdict: TAKE** (the `connect()` functions and the transaction helper). The *schema* they open is
+a total rewrite (D2, D4, D7); the connection discipline is not.
+
+### §2.4 — Pydantic-first contract + JSON-Schema export + a CI drift check
+
+`IMPL A1`: *"The Pydantic models are the contract, and `docs/CONTRACT.md` is generated from them
+— JSON Schema plus the endpoint list, emitted by a script in this phase and regenerated on every
+change. It is a build artifact: **never hand-edited**."* v1 built exactly this mechanism:
+
+- `spec/export_schemas.py:22-65,74-104` — renders every model to JSON Schema, with a `--check` mode that fails on drift **and** flags stale committed schema files no longer exported.
+- `.github/workflows/ci.yml:42-43` — `python spec/export_schemas.py --check`, with the rationale in the comment above it: *"Pydantic models are the source of truth. If the committed schemas don't match what the models export, the Kotlin side is reading a stale contract."*
+
+**Verdict: TAKE (the mechanism), DROP (the models it exports).** The models are D4/D5/D11; the
+generator, the `--check` drift gate, and the CI wiring are directly reusable and are the exact
+answer to v2's *"this is what keeps the contract in one place instead of three."*
+
+### §2.5 — The admin CLI
+
+`IMPL A1` asks for `create-user` / `print-qr` / `list-devices` / `revoke-device`. v1's
+`backend/jarvis_app_backend/cli.py` (246 lines) already ships `init`, `user create`, `user list`,
+`user reset-password`, `user disable`, `device list`, `device revoke` (+ `--all-for-user`), and
+`info qr` (QR to the terminal via `segno`, plus the URL). It also gets a detail right that is easy
+to lose: passwords are **prompted, never taken from `argv`**, because *"a password on the command
+line lands in shell history and, while the process runs, in `ps` output"* (`cli.py:5-9,37-57`), with
+`--password` surviving as an explicit, warned opt-in.
+
+**Verdict: TAKE**, with one ADAPT: `info qr` builds its payload from `pairing.py:16-29`, which
+carries `agent_id` and `agent_name` — both **must go** (D11). v2's QR carries `base_url` and
+nothing else.
+
+### §2.6 — Client-minted idempotency key, and send-reconciliation
+
+The **concept is identical**; only the name changes (`client_request_id` → `client_msg_id`).
+Both are client-minted UUIDv4s, globally UNIQUE, echoed back on the envelope, used purely to
+reconcile an optimistic local row onto a server row.
+
+- `ARCH §5` *Conventions*: *"`client_msg_id` = client-generated UUIDv4, global UNIQUE — a reconciliation key only… History rows carry `client_msg_id` so replays reconcile onto existing rows, never duplicate."*
+- v1: `spec/.../ids.py:35-38` (UUIDv4 pattern) · `messages/db.py:96-98` (a **partial** UNIQUE index on `(thread_id, client_request_id) WHERE … IS NOT NULL`) · `messages/db.py:70-76` (why it is a column and not a join — the message outlives the idempotency row) · `android/.../data/cache/MessageCache.kt:235-263` (`adoptLocked`: match on the key, stamp the server id, never insert a duplicate).
+
+`ARCH §5`'s *Send-reconciliation* paragraph describes `adoptLocked` almost line for line.
+
+**Verdict: ADAPT (rename), and READ `messages/db.py:82-98`** — it records *why* the uniqueness must
+be a database **constraint** and not a convention: v1 shipped it as a convention, and a 24-hour
+TTL purge let a next-day retry persist the user's words a second time under one key, *"which
+breaks the rule every client reconciles on, and breaks it forever."* v2's retention-forever +
+`client_msg_id UNIQUE` (`IMPL A1`) structurally dissolves that whole bug — but only if the UNIQUE
+constraint is actually there.
+
+### §2.7 — Bidi / RTL: `MessageDirection.kt`
+
+`IMPL M2.5` says it outright: *"`MessageDirection.kt` from the existing app already does this and
+is kept."* The code backs the claim — `android/.../ui/richtext/MessageDirection.kt:29-54` resolves
+per-message direction by the Unicode **first-strong-character** rule, iterating **code points, not
+UTF-16 chars**, so surrogate-pair emoji don't derail the scan; and it correctly scopes itself to
+*content* direction, leaving app chrome LTR and bubble alignment independent of script
+(`MessageDirection.kt:20-27`).
+
+v2 asks for slightly more (`ARCH §5` *Text*: code blocks always LTR, table cells **per-cell**) —
+so this is a **TAKE** that gets *extended*, not rewritten.
+
+### §2.8 — Tailscale Funnel, loopback binding, and the two-path DNS trap *(hypothesis (f) confirmed — and stronger than stated)*
+
+v2's `ARCH §4` / `§6` and `IMPL A-deploy` are not merely *compatible* with v1's deployment — they
+**rest on measurements v1 performed**. `docs/DEPLOYMENT.md:14-41` records a disposable probe
+deployed behind Funnel and hit from off-tailnet on 2026-07-10:
+
+1. **Funnel does not buffer SSE** (`DEPLOYMENT.md:20`) — events arrived ~929 ms apart. This is the
+   single assumption the entire v2 design would collapse without, and `IMPL A-deploy` still lists
+   re-verifying it as *the* check that matters.
+2. **Funnel overwrites a forged `X-Forwarded-For`** (`DEPLOYMENT.md:23-26`) — which is why v2 can
+   say the header is trustworthy *on that path*.
+3. **One hostname resolves two ways** — public DNS → the Funnel edge; MagicDNS on a tailnet device
+   → the node's tailnet IP, direct over WireGuard — and **the client IP and the headers differ by
+   path** (`DEPLOYMENT.md:30-41`, naming `tailscale-funnel-request: ?1`).
+
+`ARCH §6` restates all three as its own reasoning, including the rate-limiter trap. Also aligned:
+uvicorn binds **loopback only** with Funnel as the sole public surface (`DEPLOYMENT.md:71`), a
+hardened systemd unit (`DEPLOYMENT.md:150-175`: `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`,
+`ProtectHome`, non-root user), and **one uvicorn worker** — v1 pins no `--workers` flag, so it
+defaults to 1, which is what `ARCH §4` now makes a hard rule.
+
+**Verdict: READ (the measurements) / TAKE (the systemd unit and the Funnel setup).** Two things
+change: the hub moves to its **own** LXC (D22), and the **bot API is now public over the same
+Funnel port** — a new exposure v1 never had, which `ARCH §7` accepts and `ARCH §10` proposes closing
+with the `tailscale-funnel-request` header check. That check is a **direct application of v1's own
+measurement #3.**
+
+### §2.9 — The Android UI / design layer
+
+`ARCH §4`: *"Existing Kotlin app | **Keep UI/design layer**; rebuild data/network from scratch."*
+`IMPL M0` is exactly this cut. The layer is real and is not a sketch:
+
+- **Theme tokens through a composition-local, as `ARCH §9` requires.** `ui/theme/Theme.kt:20-45,74` — a `JarvisColors` data class exposed via `staticCompositionLocalOf`, for the tokens Material3 has no slot for (success/warning/borders/chips), alongside `MaterialTheme.colorScheme`. `ARCH §9` names this mechanism by name and makes using it non-negotiable ("all colour goes through theme tokens, never hardcoded") precisely so M9's dark palette is a swap. **The mechanism exists; the discipline is what M0 must audit.**
+- **Typography** — `ui/theme/Type.kt:36-87`, a bundled variable font, `Typography()`-based.
+- **Dark theme is an explicit placeholder, not a palette** — `Theme.kt:87-94`: *"Deliberately not hand-tuned — do not treat these values as the dark palette."* Consistent with v2 shipping it at M9.
+- **Screens and components** — chat (`ChatScreen`, `ChatComponents`, `ChatInputBar`, `ThreadRows` day-dividers, `MessageTime`), onboarding (welcome / connect-url / connect-verify / connect-confirm / sign-in), the menu panel with sign-out and an Apps empty state, the splash `MarkFlight` animation, and a component gallery.
+- **`ui/menu/AppsEmptyState.kt`** — v2's §7b cites *"why an empty Apps section renders rather than hides"* as an example of the honest-UX principle; this is the file that does it.
+
+**Verdict: TAKE**, with everything below it (`data/`) classified per §1.
+
+### §2.10 — Onboarding security posture: Keystore, no in-app scanner, `allowBackup=false` *(hypothesis correction — v2 plans this as new work; it exists)*
+
+`IMPL M1` specifies the token store as if from scratch: *"The device token is wrapped with an
+Android Keystore key, and the app sets `allowBackup=false`. `EncryptedSharedPreferences` is
+deprecated… So: Keystore-wrapped ciphertext in DataStore (~40 lines, no new dependency)."*
+
+**v1 already built precisely that**, and for the same stated reason:
+
+- `android/.../data/session/SecureTokenStore.kt:19-99` — `KeystoreTokenStore`: a 256-bit AES-GCM key in `AndroidKeyStore`, IV + ciphertext persisted (Base64) in a `preferencesDataStore`. Its docstring: *"Deliberately NOT EncryptedSharedPreferences (deprecated) and NOT androidx.security-crypto."* A decrypt failure (Keystore wiped by a factory reset) resolves to `null` → "sign in again", never a crash (`SecureTokenStore.kt:25-27,50-61`).
+- `android/app/src/main/AndroidManifest.xml:9` — `allowBackup="false"`.
+- **No in-app QR scanner** — `ui/navigation/JarvisNavHost.kt:87-89`: the phone's own camera scans the code and the deep link lands on the confirm screen. This is `IMPL M1`'s *"No in-app QR scanner: the phone's own camera app is the scanner"*, already decided and already built.
+- **The `jarvisapp://` intent filter + `singleTask`** — `AndroidManifest.xml:23,34-39`. `ARCH §10` explicitly notes this salvage: *"The old app already carries the fiddly half — a `jarvisapp://connect` intent filter, a hand-rolled parser, and `singleTask` launch."*
+- **Release builds are TLS-only** — the main manifest carries no `networkSecurityConfig`; a cleartext exception exists **only in the debug manifest**, scoped to loopback and the emulator host (`app/src/debug/res/xml/network_security_config.xml`). `ARCH §4` requires exactly this of the release build.
+- **A mandatory confirm screen before any credential entry** — `ui/onboarding/connect/ConnectConfirmScreen.kt:36-53`, because *"a payload can name ANY host."* v2's `IMPL M1` has a "/v1/health verify" step but does not name this check; it is a genuine security property worth keeping deliberately rather than by accident.
+
+**Verdict: TAKE.** `SecureTokenStore.kt`, the manifest posture, and the connect/confirm flow are
+salvage. **ADAPT** `data/connect/ConnectPayload.kt` — it parses `agent_id` and `agent_name` out of
+the deep link, and both are gone (D11).
+
+### §2.11 — The standing principle
+
+`ARCH §7b` adopts v1's rule by name — *"**Honest UX** — never ship a feature that has to lie about
+its own limitations"* — and says it is *"Inherited from the previous attempt, where it appears
+throughout the docs and **is followed by the code**."* That is verifiable, and it is why so many v2
+"absences" in D21 have a v1 comment explaining the deliberate omission rather than a half-built
+feature: no `/` hint until slash commands work (`ChatInputBar.kt:52-53`), no search box over a
+partial index (`ChatComponents.kt:171-173`), no `+`/mic until attachments exist
+(`ChatInputBar.kt:44-53`), no auto-retry pretending a queue exists (`ChatComponents.kt:276-291`).
+
+**Verdict: READ.** It is the reason v1's absences are trustworthy — an unbuilt feature in v1 is
+usually a *decision*, not an omission, and the comment says which.
+
+---
+
+## §3. v2 is silent
+
+Places where **v1 made a real decision** and v2's plan says nothing. These are neither deltas nor
+agreements — they are **holes in the v2 plan** that this exercise happened to surface. Flagged, not
+resolved: each needs a human decision.
+
+### §3.1 — Schema migrations, against a store that is now permanent
+
+**v1 decided:** wipe-and-recreate, enforced by `schema_guard.py`, with an explicit graduation
+trigger — *"**Graduate to real ordered migrations** the first time a database holds something Roi
+would be upset to lose. That day has not come."* (`schema_guard.py:30-33`). And on the client, the
+same call: `fallbackToDestructiveMigration(dropAllTables = true)`, *"there are no migrations here,
+and there never will be"* (`android/.../data/cache/ChatDatabase.kt:19,39-90`) — safe **only**
+because the server was the source of truth.
+
+**v2 changes both premises and addresses neither.** The hub's store is now the **only** copy of the
+app transcript (`ARCH §4`: *"Hub store scope | App-channel transcript **only** — no Telegram
+mirroring, no historical backfill"*), retention is **forever** (`ARCH §4`), it gets a backup job and
+a restore drill (`ARCH §4`, `IMPL A-deploy`) — and on the client, Room becomes the **source of
+truth** for read state and drafts (`ARCH §6c`, `IMPL M2`), so destructive migration would now
+silently discard the only copy of what you have read.
+
+**v1's own graduation trigger is met on day one of v2, and no v2 doc mentions a migration story.**
+Someone must decide: ordered migrations from A1, or keep wipe-and-recreate and accept that a schema
+change costs the transcript.
+
+### §3.2 — Forced client upgrade: `min_client_version` has no v2 successor
+
+**v1 decided:** the hub tells the client when it is too old to be trusted —
+`backend/jarvis_app_backend/config.py:22` (`MIN_CLIENT_VERSION = "1.0.0"`, *"Bumped only when this
+backend's client-facing contract changes"*), surfaced on `GET /v1/health`
+(`routes/health.py:63`).
+
+**v2 has no equivalent.** `contract_version` on `/v1/health` is aimed at the **agent**, which logs
+a warning and does not hard-fail (`ARCH §5`; `APP_CHANNEL_PLAN` B0). The client's forward-compat
+story is the **unknown-block chip** — but that covers a *block*, not a breaking change to the
+message envelope, the auth flow, or the cursor semantics (`ARCH §5`). Since `ARCH §5` also says the
+phone *"updates on its own schedule"*, there is currently **no way for the hub to tell an old APK
+to stop**. Decide whether that is acceptable or whether `min_client_version` should be carried
+forward.
+
+### §3.3 — The `form` block has no field taxonomy
+
+**v1 decided one**, noting that its own docs had left it unspecified:
+`spec/.../widgets.py:125-155` — `FormFieldType = Literal["text","number","select","toggle","date","time"]`;
+`FormField{id, label, type, required, placeholder, options, default}`; `options` required for
+`select` and meaningless otherwise; `default: Any` deliberately untyped, its runtime type following
+`type`, with renderers coercing per type (`widgets.py:129-138`).
+
+**v2 says only** *"`form` | labelled fields + submit | **yes** — its own labels"* (`ARCH §5`) and
+*"form → inline edit, then submit"* (`IMPL M5`). No field types, no validation, no defaults, no
+`options`. M5 cannot be built without inventing this, and v1's version is a considered answer
+sitting right there — but adopting it is a contract decision, not a rendering detail.
+
+### §3.4 — `confirmation`: who expires it, after how long — and where `destructive` went
+
+Two v1 decisions with no v2 counterpart, both on the surface `ARCH §7` singles out as the phishing
+target:
+
+- **Expiry.** v1: `ConfirmationRequest.expires_in_seconds: int = 300` (`spec/agent_protocol/.../confirmations.py:22`) — the agent sets a TTL, and expiry is a first-class outcome (`ConfirmationResolution{outcome: "confirmed"|"cancelled"|"expired"}`, `confirmations.py:31-37`). v2 has `expired` as a **`state` value** (`ARCH §5`) and has the hub reject a stale action against it (`IMPL A5`) — but **nothing says who sets it, or after how long.** `APP_CHANNEL_PLAN` B2 implies the agent's store sweeps on TTL and PATCHes, which is coherent — but no TTL is specified anywhere, and the hub's re-validation depends on it.
+- **`destructive`.** v1: `Action.destructive: bool = False` (`widgets.py:64`) and `ConfirmationPayload.destructive: bool = True` (`widgets.py:167`) — the flag that makes a *delete* button read as a delete button. v2's `confirmation` carries *"`callback_id`, `state`, optional button labels"* and **no danger affordance at all** (`ARCH §5`). Given `ARCH §7`'s threat (*"Post as Jarvis, `confirmation` blocks included — phishing you from inside the one channel you trust"*), whether the destructive-styling signal is dropped or restored deserves to be a decision rather than an omission.
+
+### §3.5 — Attachment count and request-size caps
+
+**v1 decided:** `MAX_ATTACHMENTS_PER_MESSAGE = 10`, `MAX_ATTACHMENT_BYTES = 50 MB`,
+`MAX_REQUEST_BYTES = 100 MB`, plus a mime allowlist — all enforced **all-or-nothing**
+(`spec/.../endpoints.py:19-35`).
+
+**v2 carries two of the four.** `ARCH §4` fixes the **per-attachment 50 MB cap** and the mime
+allowlist (matching v1), and `IMPL M4` says *"up to 10 attachments"* — but that is stated as a
+**client-side** composer limit. The **hub-side** count cap and the **total request size** cap are
+unstated, and `IMPL A3` only says "50 MB cap and mime allowlist enforced server-side." Ten 50 MB
+attachments is a 500 MB request against a single-worker hub (`ARCH §4`). Decide the server-side
+bound.
+
+### §3.6 — `role: "system"` has no producer and no renderer
+
+**v1 decided** the role enum is `user | assistant` and nothing else
+(`spec/.../messages.py:35`; `backend/.../messages/db.py:62` — `role TEXT NOT NULL, -- "user" | "assistant"`).
+
+**v2 widens it to `user|assistant|system`** (`ARCH §5`) — and then never mentions `system` again.
+Nothing in `ARCH`, `IMPL`, `CHECKLIST` or `APP_CHANNEL_PLAN` says what emits a system message, what
+it renders as, whether it is pushed, whether it counts as unread, or whether it is a bot-API
+capability at all. By `ARCH §5`'s own standard — *"a field nothing reads is a claim the system can't
+cash"* (said of `meta.turn_id`, which was deliberately **excluded** for exactly this reason) — this
+one is on the wrong side of the line. Either give it a producer or cut it.
+
+---
+
+## Appendix — a note on v1's own diagnosis
+
+`jarvis_app/docs/11-BACKEND-REDESIGN.md` ("the backend is a channel, not a runtime") independently
+reaches a large part of v2's design: it proposes **demoting the run**, moving to **proactive-first
+delivery**, and it specifies *"the send contract: three states, and the two ticks"* — D2, D3 and D8
+of this list. It also records that **the nine widget kinds have no producer** and that **Jarvis does
+not stream and never has** — which is why v1's client only ever implemented `text` (D5).
+
+It is **an uncommitted file with no code behind it** (`git status` reports it staged-and-modified;
+`git log -- docs/11-BACKEND-REDESIGN.md` is empty; every backend module still drives runs). It
+establishes **no deltas** and is cited nowhere above as evidence. It is listed here for one reason:
+**v2 is not a repudiation of v1 — it is the design v1 had already talked itself into, built on a
+transport that makes it possible.** A classifier reading v1's code will meet a lot of very
+carefully-reasoned run machinery, and should know that v1's own authors had already concluded it
+was the wrong shape.

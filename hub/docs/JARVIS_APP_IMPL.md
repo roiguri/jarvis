@@ -21,15 +21,15 @@ scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 
 Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, meta JSON, client_ts, delivered_at, ts)`, `messages_fts` (FTS5 triggers), `bot_updates(id, type, payload, acked)`, `attachments`, `push_registrations(device_id FK → devices, ON DELETE CASCADE)`, `apps`.
 
-No `v` column on `messages`: the version lives on each **block** (architecture §5), so an unrenderable block degrades alone instead of taking the message with it. `push_registrations` hangs off the device on purpose — see A4.
+No version column anywhere, and `role` is `user|assistant` only (architecture §5, §7c). `push_registrations` hangs off the device on purpose — see A4.
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
 **The Pydantic models are the contract, and `docs/CONTRACT.md` is generated from them** — JSON Schema plus the endpoint list, emitted by a script in this phase and regenerated on every change. It is a build artifact: **never hand-edited**, and checked in so Track B can read it without running the hub. This is what keeps the contract in one place instead of three; the architecture doc holds the *reasoning*, the models hold the *shape* (architecture §5).
 
-**`/v1/health` reports `contract_version`.** Three lines, and it is the detector for a hub/agent skew that would otherwise be silent — the exact failure class that has already bitten this plan once.
+**`/v1/health` reports `contract_version` — a tripwire, not a version negotiation.** Nothing supports two versions of anything (architecture §7c). This exists so that a hub and an agent built against different contracts *say so* rather than failing mysteriously in three weeks: the agent compares at startup and logs loudly. Three lines, and it is the detector for the exact failure class that has already bitten this plan once.
 
-**Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**, each carrying its own `v`; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
+**Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. No version field on either. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
 
 **Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
@@ -197,6 +197,11 @@ Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's 
 Blocks slot into the message container below `text` and `attachments` (architecture §5) — the same container M2 and M4 built.
 
 **Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
+
+**Open — decide here: two holes in the block contract.**
+
+- **`form` has no field taxonomy.** What is a field? Text, number, date, choice, toggle? Validation, required-ness, defaults? The block exists in the contract with "labelled fields + submit" and nothing more. The renderer is what forces the answer, so it is answered here rather than guessed at now.
+- **`confirmation` has no destructive flag.** Should *"Delete Severance with files (1.2 TB)?"* render like *"Shall I book the table?"* — same buttons, same colour, same weight? A destructive-action affordance is a real thing and its absence is currently a silent choice. Decide it with the renderer in hand.
 
 **Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
 

@@ -87,15 +87,15 @@ Verified against Slack / Telegram / Matrix / Discord / Anthropic primary docs:
 ### Message (persistent unit; `id` = cursor)
 
 ```json
-{"id": 412, "client_msg_id": "…|null", "role": "user|assistant|system",
- "text": "markdown|null", "blocks": [{"kind": "…", "v": 1, …}]|null,
+{"id": 412, "client_msg_id": "…|null", "role": "user|assistant",
+ "text": "markdown|null", "blocks": [{"kind": "…", …}]|null,
  "attachments": [{"id", "kind", "mime_type", "size", "duration_ms?"}],
  "meta": {"source": "user|agent|heartbeat|reminder|notifier"},
  "client_ts": "…|null", "delivered_at": "…|null",
  "created_at", "updated_at"}
 ```
 
-**`v` is per *block*, not per message.** A block declares the version of its own schema, and the client degrades that *one* block to a chip when it can't render it (unknown `kind`, or `v` above what it supports) — the rest of the message still renders. A message-level `v` would do the opposite: one new block kind would put the whole message out of an old client's reach, which is precisely the failure the chip exists to prevent.
+**There is no version field, on the block or the message.** Versioning a block schema would only pay off if we shipped two versions of it at once, and §7c says we never do — so a `v` would be a field nothing reads, which is the same claim we can't cash that removed `meta.turn_id`. The degradation path survives on a narrower and more honest trigger: **an unknown `kind`**. That one is not a compatibility hedge, it is physics — a phone cannot update in the same instant as the server, so a hub that learns a new kind will always, briefly, be talking to a client that hasn't. `role` is `user|assistant` for the same reason: a `system` role had no producer, and §10 already concluded there is no system traffic.
 
 **Delivery state.** `client_ts` is stamped by the client at compose time (null for agent messages) — it is what lets the agent recognise a message written long before it arrived. `delivered_at` is stamped by the hub when the agent acks the message off `/bot/v1/updates`, and its transition fires a `message_updated` event. Together they drive the three send states: queued (no server `id`) → accepted (`id`, no `delivered_at`) → received (`delivered_at`).
 
@@ -119,7 +119,7 @@ So "Delete Severance with files (1.2 TB)?" has exactly **one** place it can live
 
 This is Telegram's `sendMessage(text, reply_markup=…)`: text renders, buttons attach below, nothing is said twice.
 
-It is also why `text` **cannot** double as a fallback for an unknown block: a fallback would have to restate the block's content, which is precisely what we just made impossible. Instead — **unknown block** (unknown kind, or `v` > client) renders a quiet *"Update the app to see this"* chip in its place, and the rest of the message still renders.
+It is also why `text` **cannot** double as a fallback for an unknown block: a fallback would have to restate the block's content, which is precisely what we just made impossible. Instead — an **unknown block kind** renders a quiet *"Update the app to see this"* chip in its place, and the rest of the message still renders.
 
 **Render order is not contract.** The default is `text` → `attachments` → `blocks`, but nothing about it goes on the wire: the agent never sees it and the hub never enforces it. It is purely how the client stacks three things it already holds — so varying it by type later (images above their caption, WhatsApp-style, while blocks stay last) is a layout change in one file, with no migration and no coordination with Track B. Pick one; stay unfixated. Interleaving (text, image, text, image) is the only thing the fixed order forbids, and the escape hatch is free: send two messages.
 
@@ -158,7 +158,7 @@ The "prose?" column is the load-bearing one — see *Composing a message* above.
 The strictness is deliberately **asymmetric**:
 
 - **The hub is strict.** Unknown kinds are rejected, not waved through — otherwise a typo (`"crad"`) would silently degrade to plain text instead of raising a 422, gutting the one place agent bugs get caught. The cost is that a new kind needs a hub deploy before the agent can use it; hub and agent are both ours, on the same host, so that is one deploy.
-- **The client is lenient.** Unknown kind, or `v` > client → the block is replaced by a quiet *"Update the app to see this"* chip; everything else in the message still renders. This is what lets an old APK survive a new kind — the phone updates on its own schedule, and it degrades to something honest rather than a blank bubble. The alternative (mandating that `text` restate every block, so it can serve as a fallback) would tax every message forever to hedge a version skew between two components we control.
+- **The client is lenient.** An unknown kind → the block is replaced by a quiet *"Update the app to see this"* chip; everything else in the message still renders. This is what lets an old APK survive a new kind — the phone updates on its own schedule, and it degrades to something honest rather than a blank bubble. The alternative (mandating that `text` restate every block, so it can serve as a fallback) would tax every message forever to hedge a version skew between two components we control.
 
 Widget resolution = agent PATCHes the message (`blocks[].state`) → `message_updated` → widget states persist across app restarts because they live in the message row.
 
@@ -269,6 +269,21 @@ It is why a failed send says *Not delivered* instead of silently queuing; why an
 
 Most features are safe to cut. This rule is not.
 
+## 7c. The development posture
+
+> **Nothing is decided for backward compatibility.**
+
+No migrations, no API or database versioning, no dead code preserving an option we no longer use, no field kept alive because something old might still send it. The database is wipe-and-recreate; a schema change is a schema change; a contract change is made in both repos and both are redeployed.
+
+This is a *posture*, not a permanent stance, and it holds precisely because nothing is in production yet. It is what lets the contract stay honest — every field is one somebody currently reads, and the moment a field survives only to avoid breaking something, that is the thing this rule prevents. It is the same instinct as §7b, applied to the schema instead of the UI: **do not carry a claim you cannot cash.**
+
+Two things are *not* violations of it, and the distinction is worth holding:
+
+- **`contract_version` on `/v1/health`** is a **tripwire, not a negotiation.** It supports nothing; it detects that hub and agent were built against different contracts and says so. The alternative is not "less versioning" — it is a silent skew found three weeks later.
+- **The unknown-kind chip** is not a compatibility hedge either — it is **physics.** A phone cannot update in the same instant as a server, so a hub that learns a new block kind is always, briefly, talking to a client that has not. That gap exists in development too.
+
+**Its expiry has a trigger, and the trigger is nearer than it looks.** The hub is the *sole* store of the transcript — no Telegram mirroring, no backfill (§4). So the day you start using the app for real rather than testing it, the database holds conversations you would be upset to lose, and wipe-and-recreate stops being free. **Migrations are deferred, not dismissed** (§10), and that day is the trigger.
+
 ## 8. The MVP line
 
 **MVP = Stages 1–6** of the [checklist](JARVIS_APP_CHECKLIST.md): hub foundations · Android on the fake agent · real agent joins · media · widgets & confirmations · push. That is everything Telegram does today, which is the bar.
@@ -305,6 +320,7 @@ Stages 7–9 of the checklist:
 - Token-delta streaming — contract slots (`agent_stream_delta`) reserved; the agent side is scheduled after Track B's B5
 - **Deep links** (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) and the in-app router behind them. **Not `jarvisapp://connect`** — that is the QR pairing route and it ships in MVP (M1); the phone's own camera app is the scanner. Confusing the two would silently kill onboarding-by-QR. Client-only — nothing on the wire, no hub or agent change — so deferring costs nothing. Until they exist, tapping a notification opens the chat at the bottom rather than at the message that fired it, which is the degradation most likely to make this worth building. Also blocks: home-screen widget tap-through, card actions that *navigate* rather than POST, and sub-app routes. The old app already carries the fiddly half — a `jarvisapp://connect` intent filter, a hand-rolled parser, and `singleTask` launch so a link tapped while running arrives via `onNewIntent` — so this starts from more than zero. The markdown link allowlist grows to include the scheme on the same day (§5)
 - **Cancelling an in-flight run** (stop button). The naive version does not work: the bot API is pull-based long-poll, and an agent that is mid-turn **is not polling** — so a `cancel` update would only be seen on the next poll, which happens *after* the turn it was meant to stop. The fix is not a hub endpoint (the hub can already enqueue a cancel update like any other); it is **agent-side concurrent polling** — poll in one task, run the turn in another, cancel the turn's task when the update lands. Nothing needs reserving in the contract; a new update type is additive. Worth revisiting **after M7/B5**, since without streaming there is nothing visible to interrupt. Note that cancellation is *not* the safety mechanism for destructive actions — `confirmation` blocks are, and aborting mid-tool-call risks half-done side effects. Until the agent can actually stop, ship no button: *a button that doesn't work is worse than no button*
+- **Database migrations.** During development the schema is wipe-and-recreate (§7c) — no migration tool, no version table, no upgrade path. **The trigger to build one is specific:** the hub is the only place the transcript exists, so the first time the database holds a conversation you would be upset to lose, wipe-and-recreate has quietly become a data-loss event and this stops being deferrable. That day arrives when you start *using* the app rather than testing it — which is well before you would call it finished.
 - **Closing the bot API to the public path.** Funnel stamps `tailscale-funnel-request: ?1` on everything arriving over the internet, and the agent reaches the hub over MagicDNS — direct WireGuard, no such header (§6). So rejecting any `/bot/` request that carries it, with a **404** rather than a 403 (a 403 confirms the surface exists), makes the bot API tailnet-only in about five lines. It **fails safe**: an attacker cannot *strip* the header, only add it, which merely gets them a 404 sooner. The one real hazard is locking out our own agent, and a WARN log on every rejection makes that diagnosable in one `journalctl` rather than looking like a dead hub. Not in v1 because the token is the control and this is defence in depth against a leak that has not happened. **Revisit the moment any of these is true:** the token has appeared in a log, a backup, or a repo · a second agent or second person exists · the hub becomes something more than one person reaches · or simply because it is five lines and you would rather have it (§7 records what is being accepted meanwhile).
 - **Agent-liveness watchdog.** The hub can be healthy while the agent is dead, and the silent failure that matters is the *proactive* one — a reminder that never fires, which is indistinguishable from having nothing to say. The delivery ticks already cover the case where you just sent something (a message stalling at ✓ means the agent isn't picking it up); what's uncovered is the ambient case. The fix, if it's ever needed, is a hub-side watchdog rather than an in-app banner: record `last_poll_at`, and if no bot has long-polled for N minutes, **push** "Jarvis is offline" (reusing A4's `PushSender`), with a grace period so deploys don't trip it. A banner is the trap — it only fires when the app is open, which is when you'd have noticed anyway. A dead-man's switch must live outside the thing it watches, so the hub is the only candidate. Deferred: `last_poll_at` is hub-internal with no contract surface, so nothing needs reserving. **Check first whether the agent unit already has `Restart=always`** — if it does, this may never be worth building
 - Agent display name on `/v1/health` — the app hardcodes "Jarvis"; a swapped-in agent would need an APK rebuild to rename. Additive, so it waits until a second agent is actually real
