@@ -26,6 +26,25 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 - **Android quality bars, applied to a file as it is imported**: theme tokens (no hardcoded colour) · `sp` typography · touch targets ≥ 48 dp · landscape doesn't break · StrictMode in debug.
 - **A comment explains the code, never the plan.** No phase or milestone names, no "arrives at A1", no "deferred to M1", no build-order narration — that is what the docs are for, and a comment that duplicates them is a second copy to drift. Write the *constraint* the code cannot show on its own (why this order is load-bearing, what breaks if it changes). The one exception is a `TODO:` — and it earns its place **only where the file looks broken without it**: a manifest with no permissions, a theme with no launch style, a placeholder palette that invites nudging. Where absence reads as *complete* (a CI pipeline that gates everything there is to gate; an empty activity that is obviously a scaffold), the plan already tracks the work and the comment is a second copy. Every `TODO:` cites the doc that owns the work, and never restates it. **Imported comments are part of the import**: carry their substance, drop every pointer to a file, script, or doc that does not exist in this repo.
 
+## Commits
+
+```
+<scope>: <imperative, ≤72 chars, no period>
+
+<why it exists — the constraint the diff cannot show>
+<what it costs or accepts, if anything>
+```
+
+**Scope is the plan coordinate:** `S0.2` / `A1.3` / `M2.1` for a slice · `A1` / `M2` for phase-level work · `docs` / `skills` / `ci` / `repo` for what is not a phase.
+
+**The subject says what changed — not what you concluded.** *"The platform is android-37.0, not android-37"* is an aphorism; *"ci: fix the android platform id to 37.0"* is a subject. A log is skimmed, and a log of conclusions tells you nothing about what happened. **The lesson goes in the body's first line**, where it has room and costs nothing.
+
+The body's length tracks the reasoning, not the diff. A one-token fix needs no body at all.
+
+**A subject you cannot write in the imperative is usually a commit that should be split.**
+
+No attribution trailers.
+
 ## Stop and ask — never decide, never work around
 
 The plan is wrong · a decision is needed the docs don't answer · the contract must change · anything touching security · a new dependency · **an imported file's tests fail** (that means the salvage verdict was wrong — say so, don't fix it up).
