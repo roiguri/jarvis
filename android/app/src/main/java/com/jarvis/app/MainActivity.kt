@@ -16,9 +16,6 @@ import com.jarvis.app.ui.theme.JarvisTheme
  * `darkTheme = false` is forced because there is no dark palette — only a
  * placeholder (see Theme.kt). `dynamicColor = false` keeps the wallpaper from
  * repainting the app's own accent.
- *
- * TODO: startup routing, the pairing-link intent, and the splash that waits on
- * them — docs/JARVIS_APP_IMPL.md, M1.
  */
 class MainActivity : ComponentActivity() {
 

@@ -36,8 +36,5 @@ jobs:
           ruff check .
           ruff format --check .
 
-      # TODO: add the schema-drift gate (`export_schemas --check`) once the
-      # Pydantic models exist — docs/JARVIS_APP_IMPL.md, A1. Today it would
-      # gate on an empty file and pass vacuously.
       - name: Test
         run: pytest backend/tests -q
