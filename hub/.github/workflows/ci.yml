@@ -56,9 +56,14 @@ jobs:
       # compiles against, and an unaccepted licence fails the build rather than
       # prompting. Install it and accept, so the job does not depend on what the
       # image happened to preinstall this month.
+      #
+      # The package id carries the minor level: the platform is android-37.0, not
+      # android-37, and sdkmanager fails to resolve the latter. A machine with the
+      # platform already installed never asks, so this only ever surfaces on a
+      # clean runner.
       - uses: android-actions/setup-android@v4
         with:
-          packages: "platforms;android-37"
+          packages: "platforms;android-37.0"
 
       - name: Unit tests
         working-directory: android
