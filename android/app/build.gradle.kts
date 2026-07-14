@@ -1,0 +1,82 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.jarvis.app"
+
+    // Android 17. The `37.0` platform is a minor SDK release, so the major and
+    // minor levels are set separately — AGP 9's block DSL is the only way to
+    // express the minor half.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 0
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.jarvis.app"
+        minSdk = 29
+        // Minor SDK levels never carry behaviour changes, so targetSdk has no
+        // minor component — only the major release is addressable.
+        targetSdk {
+            version = release(37)
+        }
+        versionCode = 1
+        versionName = "1.0.0"
+
+        resValue("string", "app_name", "Jarvis")
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            // Debug and release have different package ids, so both install side by
+            // side — and with the same label they are two identical icons in the
+            // launcher, with no way to tell which one you are testing. Name it.
+            resValue("string", "app_name", "Jarvis debug")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+
+            // Signed with the DEBUG key, deliberately. Without a signingConfig this
+            // build emits an unsigned APK that cannot be installed — and a release
+            // build you cannot run proves nothing, because R8's failures appear at
+            // runtime, not at build time. The signing key has no bearing on R8.
+            //
+            // Before ANY distribution, generate a real keystore (outside the repo).
+            // Android will not update an installed app with a differently-signed
+            // APK, so switching keys later means uninstalling first.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        // AGP 9 defaults every build feature to off. resValues carries app_name;
+        // buildConfig carries BuildConfig.DEBUG, which is what gates StrictMode.
+        resValues = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.activity.compose)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
+    implementation(libs.androidx.material3)
+    debugImplementation(libs.androidx.ui.tooling)
+
+    testImplementation(libs.junit)
+}

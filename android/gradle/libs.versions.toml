@@ -1,0 +1,28 @@
+[versions]
+agp = "9.2.1"
+kotlin = "2.4.0"
+activityCompose = "1.13.0"
+# UI 1.11.4 / Material3 1.4.0. The Compose compiler ships with Kotlin (2.4.0) via
+# the Compose Compiler Gradle plugin, so the runtime version moves independently:
+# there is no Compose-to-Kotlin matrix to keep in step since Kotlin 2.0.
+composeBom = "2026.06.01"
+junit = "4.13.2"
+
+# Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
+# which ship in every new Android project and which nothing here imports. A catalog
+# entry nothing declares is a version to keep current on behalf of no one; each is
+# added by the change that first references it.
+
+[libraries]
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

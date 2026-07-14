@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose owns the real theming (ui/theme/Theme.kt). This is the window
+         theme: its background must match the Compose background, or a cold start
+         flashes. -->
+    <style name="Theme.JarvisApp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/warm_cream</item>
+        <!-- Ignored from API 35 on, where edge-to-edge is enforced and the bars
+             are always transparent. Kept for API 29-34, which we still support. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- TODO: the launch theme, once startup routing exists to hold it open —
+         docs/JARVIS_APP_IMPL.md, M1. It must NOT set windowSplashScreenAnimatedIcon:
+         the platform default renders the mark on its documented 240 dp canvas, which
+         the welcome screen reproduces exactly, and naming an icon silently breaks
+         that match. Its background must equal the one above. -->
+</resources>

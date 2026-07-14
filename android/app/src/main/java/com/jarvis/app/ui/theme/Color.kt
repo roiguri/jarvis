@@ -1,0 +1,80 @@
+package com.jarvis.app.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+/**
+ * The palette.
+ *
+ * **No pure white or black anywhere** — the warmth is the point, and every neutral
+ * here is mixed for it.
+ *
+ * **The accent is reserved for actions**, and it lives only in this file: no colour
+ * anywhere else in the ui tree, ever. That is what made changing it from sage to
+ * dusty blue a one-constant edit, and it is what a second palette depends on.
+ *
+ * There is no dark palette. Do not invent one — see Theme.kt.
+ */
+
+val Background = Color(0xFFF8F4ED)   // warm cream
+val Ink = Color(0xFF1C1815)          // charcoal
+val Surface = Color(0xFFFFFEFA)      // widget cards, input bar
+val UserBubble = Color(0xFFEDE4D3)   // user pill + avatar (never the accent)
+val TextSecondary = Color(0xFF8A8072)
+val TextTertiary = Color(0xFFA79D8F)
+
+/** Message timestamps. A step back from tertiary — present, never competing with the words. */
+val TextQuaternary = Color(0xFFB7AE9F)
+
+/** Accent is reserved for actions. Static seed when Material You is unavailable. */
+val Accent = Color(0xFF5B7893)       // dusty blue
+val OnAccent = Color(0xFFFBF7EF)
+
+val Destructive = Color(0xFFB0563F)
+val OnDestructive = Color(0xFFFFF9F4)
+val DestructiveSurface = Color(0xFFF7EAE5)   // error banner + error-icon backdrop
+val OnDestructiveSurface = Color(0xFF8F4432) // error banner text
+
+val Success = Color(0xFF5F8455)
+val SuccessSurface = Color(0xFFEDF0E6)
+val SuccessBorder = Color(0x405F8455)
+val OnSuccessSurface = Color(0xFF44543E)
+
+val Warning = Color(0xFFC79A45)              // warning icon/glyph
+val WarningSurface = Color(0xFFFBF4E4)
+val WarningBorder = Color(0xFFDCAF5E)
+val OnWarningSurface = Color(0xFF8A6D2E)      // warning banner text
+
+/** The menu panel's account footer — a shade down from Background, to sit it back. */
+val MenuFooter = Color(0xFFF5F1E9)
+
+/** The dashed "nothing here yet" card. A shade UP from Background, to lift it forward. */
+val EmptyStateSurface = Color(0xFFFBF8F1)
+
+/** The chat top bar's bottom edge. The faintest line in the system, by design. */
+val BorderHairline = Color(0x0D1C1815)
+
+/**
+ * The date divider's pill: the screen's own background, very slightly translucent.
+ *
+ * **The design says 82% + a 6px backdrop blur. We have the translucency and not the blur**,
+ * because Compose has no backdrop blur — `Modifier.blur` blurs a layer's own content, not what
+ * is behind it — and the alternatives are a third-party RenderEffect library or hand-rolled
+ * layer capture, both of which are a bad trade for one pill.
+ *
+ * The blur is not decoration, though: it is what turns the thread behind the pill into an
+ * indistinct wash. Without it, 82% over near-black message ink leaves **legible letterforms**
+ * showing through, and a pinned pill you can read the conversation through looks like a
+ * rendering bug rather than like glass. Seen on the Pixel, not guessed.
+ *
+ * So the alpha carries the job the blur was doing: 0xF7 (~97%) keeps a trace of the warmth
+ * moving underneath without ever resolving into words. A deliberate deviation from the drawn
+ * design, and this comment is the record of it.
+ */
+val DateDividerSurface = Color(0xF7F8F4ED)
+val BorderDivider = Color(0x0F1C1815)
+
+val BorderCard = Color(0x141C1815)
+val BorderInput = Color(0x1A1C1815)
+val BorderField = Color(0x1F1C1815)
+val BorderGhost = Color(0x241C1815)
+val ChipBackground = Color(0x0D1C1815)
