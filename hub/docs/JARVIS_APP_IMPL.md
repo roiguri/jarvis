@@ -23,6 +23,8 @@ Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, clien
 
 No version column anywhere, and `role` is `user|assistant` only (architecture §5, §7c). `push_registrations` hangs off the device on purpose — see A4.
 
+**A schema change is a wipe-and-recreate. There is no schema version to bump** — no stamp table, no guard, nothing to remember (architecture §7c). Delete the file; it is rebuilt on start. This holds until **A7**, which is where a database that finally holds something you'd miss gets migrations instead. The honest cost meanwhile: forget to delete it and you meet a confusing `no such column` rather than a clear instruction — accepted, and the reason the rule is written down here rather than assumed.
+
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
 **The Pydantic models are the contract, and `docs/CONTRACT.md` is generated from them** — JSON Schema plus the endpoint list, emitted by a script in this phase and regenerated on every change. It is a build artifact: **never hand-edited**, and checked in so Track B can read it without running the hub. This is what keeps the contract in one place instead of three; the architecture doc holds the *reasoning*, the models hold the *shape* (architecture §5).
@@ -219,7 +221,9 @@ Blocks slot into the message container below `text` and `attachments` (architect
 **Open — decide here: two holes in the block contract.**
 
 - **`form` has no field taxonomy.** What is a field? Text, number, date, choice, toggle? Validation, required-ness, defaults? The block exists in the contract with "labelled fields + submit" and nothing more. The renderer is what forces the answer, so it is answered here rather than guessed at now.
-- **`confirmation` has no destructive flag.** Should *"Delete Severance with files (1.2 TB)?"* render like *"Shall I book the table?"* — same buttons, same colour, same weight? A destructive-action affordance is a real thing and its absence is currently a silent choice. Decide it with the renderer in hand.
+- **`confirmation` has no destructive flag — and neither does a `card` action.** Should *"Delete Severance with files (1.2 TB)?"* render like *"Shall I book the table?"* — same buttons, same colour, same weight? The whole "this action is dangerous" concept is currently absent, and its absence was never decided; it fell out of the taxonomy narrowing.
+
+  **Prior art, worth starting from rather than reinventing:** the previous app carried `destructive` as a field on *both* a card's `Action` and on the confirmation payload — and defaulted it to **`True`**, i.e. *assume dangerous unless told otherwise*. That default is an argument, not just a value: it says the failure of forgetting the flag should be an over-warning, never an under-warning. Decide with the renderer in hand, and decide the whole `confirmation` field set at the same time — this is the moment that block is actually designed.
 
 **Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
 

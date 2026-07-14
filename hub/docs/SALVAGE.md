@@ -17,6 +17,51 @@ this one.
 
 ---
 
+## §0. Corrections — these override everything below
+
+Six errors, five raised by the inventory pass itself. **Where §0 and the rest of this file
+disagree, §0 wins.**
+
+**C1 — D7's veto is too wide. `ids.py` is ADAPT, not DROP.** D7 retires the *message* ULID
+(`msg_`) in favour of the server-monotonic integer, and it is right to. But `ids.py` also mints
+**`d_` (device)**, `med_`, `conf_` and `run_` ids — and v2 says nothing about those. Deleting the
+package wholesale silently breaks `create_device`. Two subsystems hit this independently.
+**Keep the generator; delete only the `msg_` path.**
+
+**C2 — D3: the Android `SseParser` is DROP, not "survives as a shape".** Phantom salvage. `IMPL
+M2` builds the client stream on **`okhttp-eventsource`** — we are not writing an SSE parser, so
+v1's will never be compiled. Keeping it is the exact failure this exercise exists to prevent:
+retaining good code because it exists.
+
+**C3 — D5 misses the `destructive` concept entirely.** v1's `Action{id, label, destructive, link}`
+carries a **`destructive` flag on card actions**, and `ConfirmationPayload.destructive` defaults
+to **`True`** — assume dangerous unless told otherwise. v2 has dropped the whole idea, silently,
+without ever deciding to. This is **READ**, and the question it raises — *what fields does a
+`confirmation` actually need?* — is deliberately **not answered here**. It is answered when that
+block is designed (`IMPL M5`, open decisions), and it is recorded there so the design starts from
+prior art rather than a blank page.
+
+**C4 — `schema_guard` is DROP, along with `adopt_unstamped`.** Not a migration tool: it stamps a
+schema version and refuses to start on a mismatch, naming the file to delete. But a hand-bumped
+version constant is precisely the ceremony `ARCH §7c` exists to avoid. **A schema change is a
+wipe-and-recreate, full stop** — no stamp table, no version to bump, nothing to remember. (What
+this costs, honestly: a forgotten wipe surfaces as a confusing `no such column` at runtime
+instead of a clear "delete this file". Accepted.) `adopt_unstamped` was doubly dead anyway — a
+one-time bridge for an already-deployed database, and in v2 no database has ever been deployed.
+
+**C5 — `expires_at` is DROP, and so is the check that reads it.** `auth/db.py` carries
+`expires_at TEXT -- always NULL in v1; forward-compat for guest mode`, and `dependencies.py`
+branches on it for every authenticated request — a branch that can never fire. A column that is
+never written, for a feature that does not exist. This is the same claim-we-cannot-cash that
+removed `meta.turn_id`, attachment `url`, block `v` and `role: "system"` from v2. Device tokens
+do not expire; they are revoked by CLI.
+
+**C6 — strip host identifiers on the way across.** At least one v1 source comment names a
+container ID. It is harmless in a private repo and travels badly. **Any imported file is scrubbed
+of hostnames, IPs, container IDs and usernames as part of the import**, not afterwards.
+
+---
+
 ## §1. Deltas
 
 ### D1 — The agent boundary is inverted: the hub is *polled*, and never dials out
