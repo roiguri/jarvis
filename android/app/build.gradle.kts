@@ -40,7 +40,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // AGP's defaults only. A project rule file exists when there is a rule
+            // to put in it — R8 strips or renames silently, and the failure lands at
+            // runtime, so every keep rule should name what it is protecting.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
 
             // Signed with the DEBUG key, deliberately. Without a signingConfig this
             // build emits an unsigned APK that cannot be installed — and a release
