@@ -1,4 +1,4 @@
-# Lint config for backend/ (and scripts/, from A2).
+# Lint config for the Python tree.
 line-length = 100
 target-version = "py311"
 

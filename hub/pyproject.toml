@@ -4,10 +4,8 @@ version = "0.1.0"
 description = "The hub: the Android client's server, and the surface jarvis-agent long-polls."
 requires-python = ">=3.11"
 
-# Empty, deliberately, and it is the honest state of a scaffold. Nothing here
-# imports FastAPI, uvicorn or Pydantic yet, and a dependency nothing imports is
-# the same ballast an unexercised import is. They arrive at A1, with the first
-# route and the first model that need them.
+# Nothing here imports FastAPI, uvicorn or Pydantic yet. A dependency nothing
+# imports is ballast; each is declared by the change that first needs it.
 dependencies = []
 
 [project.optional-dependencies]

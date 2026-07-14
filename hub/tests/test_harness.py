@@ -1,11 +1,9 @@
-"""Stage 0's whole backend bar: the harness runs, against nothing.
+"""The harness itself: the package imports, and a test's storage is its own.
 
-Two claims, and they are as much as a scaffold honestly has: the package
-imports, and `storage_dir` hands each test its own empty directory. The second
-is a pin on the *fixture's contract*, not on pytest's `tmp_path` — it fails the
-day someone points the fixture at a shared or hardcoded path, which is how a
-suite ends up with a test that passes only because an earlier one left a
-database behind.
+The isolation tests pin the *fixture's* contract, not pytest's `tmp_path`. They
+fail the day someone points `storage_dir` at a shared or hardcoded path — which
+is how a suite ends up with a test that passes only because an earlier one left
+a database behind.
 """
 
 from pathlib import Path
