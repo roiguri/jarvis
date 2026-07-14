@@ -92,6 +92,12 @@ Real hub in its LXC; curl the client API as "the app" while the live agent long-
 
 ## Open items — parked for a separate Track B grilling session
 
+- **Automated messages vs Jarvis's own words.** As non-LLM-composed messages appear (templated reminders, canned acknowledgements, heartbeat notices), decide whether the app should render them differently from prose Jarvis actually wrote — and whether the *user* should be able to tell.
+
+  Do not reach for `meta.source` when that day comes. It carries the **trigger** (`heartbeat`/`reminder`/`notifier`), which is a different axis from **authorship**: a reminder may be composed by the LLM ("traffic's bad, leave early") or emitted as a canned string ("⏰ Dentist, 15:00"), and `source: "reminder"` cannot distinguish them. `meta.source` is also deliberately *non-branchable* by the app (ARCH §4 — those are Jarvis's concepts, not universal ones), whereas *"did a model write this?"* is a question any agent can answer about itself.
+
+  So if the distinction turns out to matter, it needs its own contract field — a **Track A change**. Raise it there rather than overloading `source`.
+
 - ~~Cross-channel awareness between the `telegram_` and `app_` user threads~~ — resolved 2026-07-12: live sibling-chat injection, promoted to B1.5
 - Sign-off on ABC exception (b) — `record_tool_call_start` hook in `_tool_node` (B5)
 - Outbound media notifications to the app: Telegram-only until A3+M4 (`FanoutChannel` skips unsupported kinds) — confirm that's acceptable
