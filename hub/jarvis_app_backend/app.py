@@ -1,15 +1,32 @@
 """The FastAPI application factory: the error envelope, the request-size
-valve, and the mounted routes. Nothing else lands here — no lifespan, no
-store, no agent wiring; those arrive with the slices that need them.
+valve, the lifespan that opens the database, and the mounted routes.
+
+It wires; it does not decide. Anything with a policy of its own — how a
+password is checked, what a cursor means, who may read a message — belongs in
+the module that owns it, so that this file stays a readable list of what the
+server is made of.
 """
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from . import db
+from .config import load_config
 from .errors import install_error_handlers
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
 from .routes import health
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # Deferred to ASGI startup rather than run at import time: `load_config()`
+    # raises if config.yaml does not exist yet, and importing this module must
+    # not depend on an operator having created one already.
+    db.init_db(load_config().db_path)
+    yield
 
 
 def create_app() -> FastAPI:
@@ -18,7 +35,13 @@ def create_app() -> FastAPI:
     # on would put their routes in the endpoint list this file exports, and
     # a second contract surface on a publicly reachable hub (architecture §4)
     # that nothing here asks for.
-    app = FastAPI(title="jarvis-app hub", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="jarvis-app hub",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=_lifespan,
+    )
     install_error_handlers(app)
     app.add_middleware(MaxRequestSizeMiddleware, max_bytes=MAX_REQUEST_BYTES)
     app.include_router(health.router, prefix="/v1", tags=["health"])
