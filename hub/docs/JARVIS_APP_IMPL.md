@@ -13,7 +13,7 @@ docs/CONTRACT.md  the wire contract — generated from the Pydantic models, neve
 scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 ```
 
-**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` and `PROVENANCE_DRAFT.md` hold the file-level verdicts and the per-phase import sheets. They are scaffolding: they live until the **last import lands** (M5), then they are deleted — which is why every phase's provenance below carries the *substance* rather than a citation. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
+**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` holds the file-level verdicts and the per-phase import sheet. It is scaffolding: it lives until the **last import lands** (M5), then it is deleted — which is why every phase's provenance below carries the *substance* rather than a citation. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
 
 The bias throughout is **import late**. A file arrives in the phase that consumes it, not in a staging area — because a large import nothing can run is how salvaged code rots into a new design unnoticed.
 
@@ -54,7 +54,11 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 **The Pydantic models are the contract, and `docs/CONTRACT.md` is generated from them** — JSON Schema plus the endpoint list, emitted by a script in this phase and regenerated on every change. It is a build artifact: **never hand-edited**, and checked in so Track B can read it without running the hub. This is what keeps the contract in one place instead of three; the architecture doc holds the *reasoning*, the models hold the *shape* (architecture §5).
 
-**`/v1/health` reports `contract_version` — a tripwire, not a version negotiation.** Nothing supports two versions of anything (architecture §7c). This exists so that a hub and an agent built against different contracts *say so* rather than failing mysteriously in three weeks: the agent compares at startup and logs loudly. Three lines, and it is the detector for the exact failure class that has already bitten this plan once.
+**`/v1/health` reports `contract_version` — a tripwire, not a version negotiation.** Nothing supports two versions of anything (architecture §7c). This exists so that a hub and an agent built against different contracts *say so* rather than failing mysteriously in three weeks: the agent compares at startup and logs loudly. It is the detector for the exact failure class that has already bitten this plan once.
+
+**It is a hash of the generated contract, and nobody bumps it.** Derive it from `CONTRACT.md` as it is emitted — change a model, the contract regenerates, the hash moves. There is nothing to remember and nothing to forget, and it cannot drift from the models because it *is* them. A hand-bumped integer would be the same ceremony §7c refuses everywhere else, and it would be wrong the first time someone changed a model without touching it. The hash also has **no ordering**, which makes a compatibility ramp (`if version < 3 …`) unwriteable rather than merely forbidden.
+
+The **client** reads the same field, but not yet — that comparison lands at A7, when the app becomes something you no longer rebuild by reflex.
 
 **Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. No version field on either. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
 
@@ -153,21 +157,31 @@ Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
 
 *Verify:* register a manifest, query it, get results back within the timeout; a non-answering agent yields a clean timeout error rather than a hang.
 
-### A7 — Hub migrations *(the last MVP phase — it gates MVP-done)*
+### A7 — Ready for continuous development *(the last MVP phase — it gates MVP-done)*
 
-A migration tool, baselined against the schema as it stands the day this runs, plus the convention that every later schema change ships a migration. Nothing more.
+Everything until now assumes **change happens before use**. Schema changed? Delete the file. Contract changed? Rebuild the APK. Deploy broke? Nothing was running anyway.
 
-**Why last, and why not optional.** Everything before this is wipe-and-recreate, freely and without ceremony — because until the app can notify you, Telegram is still the real channel and the hub holds nothing you would miss (architecture §7c). **M-push is what flips that**, and it is the milestone immediately before this one. So the first day the app is real is the first day a wipe costs you a conversation, and the hub is the *sole* store — there is no Telegram mirror to recover from.
+This phase inverts that. **M-push is the moment it inverts** — until the app can notify you, Telegram is the real channel and the hub holds nothing you would miss (architecture §7c); after it, the app *is* the channel. So the first day the app is real is the first day change has to survive contact with something you depend on. Three things follow, and they are one idea.
 
-Nothing accrues by waiting: a migration tool baselines against whatever the schema is when it is switched on, so the dev-time churn needs no history and leaves no debt. That is the entire reason this is cheap here and would have been ceremony at A1.
+**1. Hub migrations.** A migration tool, baselined against the schema as it stands the day this runs, plus the convention that every later schema change ships one.
 
-**The client does not get this, ever.** Room is a cache; the hub is the source of truth and the client re-syncs by cursor. A wipe costs `last_read_id` and — in a window seconds wide, since the outbox flushes on connectivity and an app update requires being online — an unflushed queued send. Named and accepted (architecture §7c), not engineered around.
+Nothing accrues by waiting — a tool baselines against whatever the schema *is* when it is switched on, so the dev-time churn needs no history and leaves no debt. That is exactly why this is cheap here and would have been ceremony at A1.
 
-*Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. That is the whole test, and it is the one that matters.
+**The client never gets this.** Room is a cache; the hub is the source of truth and the client re-syncs by cursor. A wipe costs `last_read_id` and — in a window seconds wide, since the outbox flushes on connectivity and an app update requires being online — an unflushed queued send. Named and accepted (architecture §7c), not engineered around.
+
+**2. The client staleness tripwire.** The app reads `contract_version` from `/v1/health` (A1 serves it) and compares it against the contract it was **built** against. Mismatch → *"Update the app."*
+
+It fires on every connect, not just at onboarding: the skew appears **after** pairing, not during it. Until now the app failing on a contract change was self-explanatory — you are the person who changed it, thirty seconds ago. Once the app is real, a hub deploy happens and nobody is thinking about the APK, and the old client throws 422s at a user hunting a bug that does not exist. §7b: that is an app lying about its own limitations.
+
+**It is not a compatibility ramp, and it structurally cannot become one.** The version is a **hash of the generated contract** — nothing to bump, nothing to remember, and it cannot drift from reality because it *is* reality. A hash has no ordering, so `if (clientVersion < 3) { … }` is unwriteable. The schema does the work a rule would otherwise have to.
+
+**3. Redeploy is one command.** §7c *requires* the hub and the agent to redeploy together on every contract change. If that is a fifteen-minute manual dance, you will quietly stop doing it — and then you are preserving compatibility by *avoidance*, which is precisely the failure §7c exists to prevent. **A rule that is expensive to obey is a rule that gets disobeyed**, and §7c is the load-bearing rule of this design.
+
+*Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. Point an app built against the old contract at the new hub and confirm it says *"Update the app"* rather than failing. Deploy both sides with one command.
 
 ### A-deploy (runs in parallel with the phases above)
 
-New LXC + systemd unit + **Tailscale Funnel** (uvicorn binds loopback; Funnel publishes it at a public `*.ts.net` HTTPS URL); add the LXC to the existing vzdump backup job and perform **one restore drill**. No Caddy, no port forward, no later HTTPS cutover — Funnel *is* the TLS terminator, from day one.
+New LXC + systemd unit + **Tailscale Funnel** (uvicorn binds loopback; Funnel publishes it at a public `*.ts.net` HTTPS URL); add the LXC to the existing vzdump backup job and perform **one restore drill**. Those backups **leave the host** — which matters more here than for a typical container, because the hub is the *sole* store of the transcript (architecture §4): a host failure that took the backups with it would take every conversation. No Caddy, no port forward, no later HTTPS cutover — Funnel *is* the TLS terminator, from day one.
 
 Two prerequisites bite before any of this, and neither is a shell command:
 

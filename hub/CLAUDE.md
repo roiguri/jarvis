@@ -10,7 +10,7 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 | `docs/JARVIS_APP_IMPL.md` | The *how* — every phase: what it builds, what it **starts from**, how it is **verified** | The build spec |
 | `docs/JARVIS_APP_CHECKLIST.md` | Progress and ordering **only** | The one place progress is recorded |
 | `docs/APP_CHANNEL_PLAN.md` | Track B — the agent-side adapter, which lives in the **`jarvis-agent`** repo | Track B's spec |
-| `docs/SALVAGE.md` · `docs/PROVENANCE_DRAFT.md` | Which files of the old app survive, and why. **§0 of SALVAGE overrides the rest of it** | Scaffolding — deleted after the last import (M5) |
+| `docs/SALVAGE.md` | Which files of the old app survive, and why — the deltas (§1), the no-delta zones (§2), and the **per-phase import sheet** (§4) | Scaffolding — deleted after the last import (M5) |
 
 **The old app is at `../jarvis_app`.** An archive: read it, never edit it. About a third survives; the rest was built for an architecture we deliberately inverted.
 

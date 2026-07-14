@@ -11,7 +11,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 ## Stage 0 — Scaffold
 
 - [x] **S0** Repo skeleton · CI · both test harnesses run · empty app launches
-  - [x] **S0.0** Doc fix — PROVENANCE §Stage 0 realigned to IMPL
+  - [x] **S0.0** Doc fix — the salvage sheet's Stage 0 realigned to IMPL
   - [x] **S0.1** Backend scaffold — package · `pyproject` · `ruff` · `conftest` · CI python job
   - [x] **S0.2** Android scaffold — Gradle project · manifests · theme + assets · empty `MainActivity` · StrictMode
   - [x] **S0.3** CI android job · phase Verify · close — *CI green on both jobs, on a runner.*
@@ -55,7 +55,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [ ] **A4** `PushSender` + Firebase project setup
 - [ ] **M-push** FCM tickle → sync → local notification
-- [ ] **A7** Hub migrations — *gates MVP-done; wipe-and-recreate until here*
+- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy*
 
 ---
 

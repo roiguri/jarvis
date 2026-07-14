@@ -7,7 +7,7 @@ description: Port code from the old app at ../jarvis_app into jarvis-app. Use wh
 
 The old app is at `../jarvis_app` — an archive. Read it; never edit it.
 
-`docs/SALVAGE.md` holds the verdicts (**§0 overrides the rest**). The phase's *Starts from* in IMPL says what this slice takes. `CLAUDE.md` holds the rules, including what an imported comment may carry.
+`docs/SALVAGE.md` holds the verdicts: **§4 is the per-phase import sheet** — start at your phase's entry — and §1's deltas are the vetoes behind every call it makes. The phase's *Starts from* in IMPL says what this slice takes. `CLAUDE.md` holds the rules, including what an imported comment may carry.
 
 ## Your sin is keeping
 
