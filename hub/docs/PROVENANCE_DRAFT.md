@@ -6,127 +6,106 @@ be written from nothing, what to read first, and a rough effort fraction. Verdic
 SALVAGE.md's TAKE/ADAPT/DROP/READ calls; §0's corrections and the D1–D22 veto rules are load-bearing
 and cited by number. Where SALVAGE and a fresh read of v1 code disagreed, it's flagged inline.
 
-**Reading order note.** Stage 0 is new — it does not exist as a phase in JARVIS_APP_IMPL.md today.
-M0 ("Audit & strip", currently inside Checklist Stage 2) is dissolved into it; see the M0 section
-below for the line-by-line accounting.
+**Reading order note.** Stage 0 now exists as a phase in JARVIS_APP_IMPL.md, and **IMPL's Stage 0
+is the one that governs** — it is the build spec; this file is scaffolding (CLAUDE.md's authority
+table). This section was written against an earlier, much larger Stage 0 and has been cut back to
+match: IMPL shrank it to *a scaffold and nothing else*, on the rule that **nothing is imported into
+a phase that the phase cannot immediately run**. M0 ("Audit & strip") is still dissolved — but into
+the *milestones*, not into Stage 0; see the M0 section for the line-by-line accounting.
 
 **No host identifiers appear below** (C6) — v1's config/deployment paths are named, not their values.
 
 ---
 
-## Stage 0 — Import & scaffold *(new, precedes A1)*
+## Stage 0 — Scaffold *(precedes A1)*
 
-Purpose: a repo that builds, tests green, and gives every later phase somewhere to hang code —
-nothing more. The bias is deliberately toward *less*: a file goes here only if more than one later
-phase depends on it, or it's part of the Android UI/theme layer that M0 keeps wholesale regardless
-of which milestone eventually wires it up. Everything single-phase — including several clean,
-zero-delta TAKEs — is imported by the phase that needs it, not staged early. The failure mode this
-guards against is a giant, uncompilable, half-wired blob that nothing can be tested against.
+**Scope, per IMPL:** the repo builds and both test harnesses run. Nothing else. Half a day.
+
+The earlier draft of this section imported the SQLite discipline, `errors.py`, `config.py`, the
+`cli.py` shell, `export_schemas.py`, `schema_guard.py` and the whole ~30-file Android UI layer here.
+**That is no longer the plan, and the reason is the point:** an import that no phase in flight can
+run is not salvage, it is ballast — a large, half-wired blob nothing tests, which is precisely how
+salvaged code rots into a new design unnoticed. Every one of those files has now been moved to *the
+phase that consumes it* (A1 for the backend infrastructure, M1/M2/M3 for the screens), where someone
+is actually looking at it and running it. `schema_guard.py` is not moved but **dropped** — C4.
+
+**A file arrives in the phase that runs it.** That is the whole rule this section now obeys.
 
 ### Backend
 
-**Import**
-- `backend/jarvis_app_backend/messages/db.py:151-190` — `connect()`/`transaction()`/`init_db()`
-  SQLite discipline: `busy_timeout=5000` set **before** `journal_mode=WAL` (order is load-bearing —
-  switching to WAL takes a brief EXCLUSIVE lock, so a racing boot dies without the timeout first),
-  `foreign_keys=ON` (needed later for A4's `ON DELETE CASCADE`), `BEGIN IMMEDIATE` for writers.
-  Schema-independent; every phase that touches SQLite (A1, A3, A4, A5, A6, A7) needs this.
-- `backend/jarvis_app_backend/schema_guard.py`, minus `adopt_unstamped` (§4.9-E4: it's a bridge for
-  a pre-guard v1 database, and no v2 database can ever be in that state — dead on arrival, §7c
-  vetoes it) and its 3 matching tests. `PRAGMA user_version` stamping under one `BEGIN IMMEDIATE`
-  transaction; generic, contract-independent. Every schema-touching phase through A7 depends on it.
-- `backend/jarvis_app_backend/errors.py` — `install_error_handlers`/`ApiException`/
-  `_error_response` machinery, and specifically `_SAFE_ERROR_KEYS` stripping Pydantic's `input` key
-  (D15: it echoes the submitted value — for a "missing field" error that's the whole request body,
-  password included). Every route in every phase renders through this.
-- `spec/export_schemas.py` mechanism + its CI `--check` drift gate (§2.4) — model-agnostic; brought
-  in now even though it has nothing to export until A1 supplies models. `.github/workflows/ci.yml`'s
-  lint → drift-check → pytest shape comes with it (ADAPT: drop the `-e ./spec/agent_protocol -e
-  ./stub_agent` install lines — D1).
-- `ruff.toml` — generic, only the isort first-party list changes later.
-- `backend/jarvis_app_backend/cli.py` — the entry-point/subcommand-dispatch skeleton and the
-  password-**prompted**-never-`argv` discipline ("a password on the command line lands in shell
-  history and, while the process runs, in `ps` output"). The domain subcommands
-  (`create-user`/`print-qr`/`list-devices`/`revoke-device`) wait for A1's auth/db schema; `AGENT_TOKEN`
-  generation waits for A2. Stage 0 imports the shell they attach to, not the commands themselves.
+**Import:** none. Nothing v1 has can be *run* by a scaffold.
 
 **Adapt**
-- `config.py` — bring the skeleton now (`extra="forbid"` discipline, storage-path pattern,
-  `public_base_url`), with `AgentConfig` and the `agents` list stripped on the way in (D1/D11) rather
-  than imported and later deleted. `MIN_CLIENT_VERSION` is left out pending §3.2/§4.9-E6's ruling.
+- `ruff.toml` — generic (TAKE); only the isort `known-first-party` list changes, and it shrinks: the
+  three v1 packages it names (`jarvis_app_protocol`, `jarvis_agent_protocol`, `jarvis_stub_agent`)
+  are all D1 casualties or have no v2 counterpart.
+- `.github/workflows/ci.yml` — the lint → test shape is TAKE. The install lines lose
+  `-e ./spec/agent_protocol -e ./stub_agent` (D1), and **the schema-drift step does not come yet**:
+  it has nothing to export until A1 supplies models, and IMPL puts the exporter and its `--check`
+  gate in that phase for exactly that reason. The Android job likewise drops `assembleRelease` here
+  — R8 has nothing to shrink in an empty app, and a release build that proves nothing is ceremony.
 
 **Fresh**
-- A real `conftest.py`. v1's is 100% DROP — every fixture builds an `AgentClient`/`AgentConfig`
-  (D1) — so this is authored new: a temp-SQLite-per-test fixture and a test-client fixture, shaped
-  like v1's (temp db, isolated app instance) but with none of its content. This is "the test
-  harness" the brief asks for, and it's the one Stage-0 backend item with no v1 body to import.
-- `backend/` package skeleton, `pyproject.toml`, `docs/CONTRACT.md` placeholder (generated, not
-  hand-written, from A1 onward), `scripts/` directory for `fake_agent.py` (A2).
+- `backend/` package skeleton and `pyproject.toml`. Not an adaptation of v1's: `httpx` was pulled in
+  for `agent_client.py`'s **outbound** calls (D1) and does not survive as a runtime dependency, and
+  both protocol packages are gone.
+- A real `conftest.py`. v1's is 100% DROP — every fixture that matters builds an
+  `AgentClient`/`AgentConfig(base_url, shared_secret)`, which is the boundary v2 inverts. The
+  *shape* (temp SQLite per test, isolated app instance) is the only thing that carries over, and the
+  fixtures are authored new. This is the "test harness runs" half of Stage 0's bar, and the one
+  backend item with no v1 body behind it.
 
-**Read first**
-- `schema_guard.py:140-148` + `test_concurrent_processes_can_init_the_same_fresh_database` — 8 real
-  processes over 6 rounds pin that create-and-stamp must be one transaction, learned from two
-  booting workers making the guard refuse a brand-new database. Same race applies to whatever lock
-  A7's migration runner eventually takes.
-
-**Effort:** not a phase with a fresh-build fraction — it's pure infrastructure import. Everything in
-it is schema-independent, so none of it is thrown away or reworked by later deltas.
+**Read first:** nothing. The reads that matter (`db.py`'s ordering discipline, `errors.py`'s
+`input`-key strip, `schema_guard`'s one-transaction race) belong to the phases that write the code
+they warn about — A1 and A7.
 
 ### Android
 
-**The strip (M0's core act — see the M0 section for the full accounting).** Delete the *content* of
-`data/chat/`, `data/cache/`, `data/auth/`, `data/connect/`, `data/session/`, `data/network/*Api*`,
-and `AppContainer.kt`'s wiring (D1–D18: every type in these is rebuilt). Two narrow carve-outs
-survive the strip because they're generic and carry no API-model coupling:
-`data/network/Connectivity.kt` (a plain `ConnectivityManager` wrapper) and the two `domain/` files
-below.
+**There is no strip.** M0's "delete the data layer" instruction presupposed an in-place refactor of
+v1. This is a fresh repo: nothing is ever deleted here, only *chosen*. The strip is a non-event, and
+the audit that came with it is re-homed onto the files themselves, as they land (below).
 
-**Import**
-- The full §2.9 TAKE list — no delta touches any of it: `ui/components/*` (9 files),
-  `ui/menu/{AppsEmptyState,MenuPanelScreen,MenuViewModel}.kt`,
-  `ui/onboarding/welcome/WelcomeScreen.kt`,
-  `ui/onboarding/signin/{SignInScreen,SignInViewModel}.kt`,
-  `ui/onboarding/connect/{ConnectConfirmScreen,ConnectConfirmViewModel,ConnectUrlScreen}.kt`,
-  `ui/chat/{MessageTime,ThreadRows}.kt`, `ui/richtext/MessageDirection.kt`, `ui/splash/MarkFlight.kt`,
-  `ui/theme/{Color,Theme,Type}.kt`, both manifests + `network_security_config.xml`, `res/values/*`,
-  the mipmaps, the root Gradle files. These land now regardless of which milestone later wires them
-  up, because M0's mandate was binary (keep UI layer / delete data layer), not milestone-by-milestone.
-- `domain/RetryCountdown.kt`, `domain/UrlValidator.kt` — zero delta, no data-layer coupling.
-- `data/network/Connectivity.kt` — generic; needed later for the kept action-path offline preflight
-  (D9's TAKE-as-pattern half, M5).
-- `app/build.gradle.kts`, `gradle/libs.versions.toml` — existing wiring is TAKE. **Do not** add
-  WorkManager, Paging 3, a markdown library, Firebase, Coil, or `okhttp-eventsource` here — none
-  exist in v1 (confirmed absent by grep), and each lands with the phase that needs it (M2, M2.5,
-  A4/M-push, M4, M2 respectively).
+**Import — theme and assets, the one exception IMPL grants.** They are needed by whichever screen
+lands first, they couple to nothing, and they give the app its own face on day one:
+- `ui/theme/{Color,Theme,Type}.kt` — the `JarvisColors` composition-local (`ARCH §9` names this
+  mechanism and makes it binding), the light scheme, the `sp` type scale over the bundled variable
+  font.
+- `res/values/{colors,themes}.xml`, `res/font/nunito_sans.ttf`, the mipmaps — the launch window and
+  the launcher icon. `res/values/strings.xml` does **not** come: it is 60-odd strings of onboarding
+  and sign-in copy, which is screen copy, not theme. It lands with the screens (M1).
+- Both manifests + `debug/res/xml/network_security_config.xml` (cleartext to loopback, debug only —
+  release stays TLS-only, `ARCH §4`).
+- The root Gradle files. `gradle/libs.versions.toml` carries **only what Stage 0 compiles** — Room,
+  okhttp, nav, DataStore, serialization and their test doubles re-enter with the milestone that
+  references them. (And, per IMPL: WorkManager, Paging 3, a markdown library, Coil, Firebase and
+  `okhttp-eventsource` exist in neither repo and arrive with M2/M2.5/M4/A4.)
 
 **Adapt**
-- `ui/navigation/{Destinations,JarvisNavHost}.kt` — strip the `agentId`/`agentName` params threaded
-  through three `navigate()` calls (D11) now, so the graph compiles and screens are reachable. Real
-  onboarding logic behind it is still M1's job.
-- `MainActivity.kt` — splash-gating, `singleTask` pairing-link consumption, mark-flight
-  orchestration are TAKE; retype now against a stub `AppContainer` so the app actually launches.
-- `AppContainer.kt` — content is DROP (every wired type is rebuilt per-phase); the `by lazy`
-  DI-bag-over-Hilt idiom is kept as the shape later phases refill.
+- `applicationId` / `namespace` — v1's embeds a username (`com.‹username›.jarvis`), which never goes
+  into git (C6, and the global rule). Renamed to a neutral reverse-DNS on the way across; free now,
+  an uninstall-and-reinstall once the app is on a phone.
+- `MainActivity.kt` — v1's is splash-gating, `singleTask` pairing-link consumption and mark-flight
+  orchestration over a live `AppContainer`, none of which exists yet. Stage 0's is an empty themed
+  activity plus StrictMode in debug. **The real one is imported at M1**, with the session repository
+  and nav graph that give it something to gate on.
 
-**Fresh**
-- Nothing structural — Stage 0 Android is entirely import/adapt/delete, no new capability.
+**Fresh:** nothing structural. An empty activity and a StrictMode block.
 
-**Read first**
-- Nothing v1-specific beyond what's already folded into the Import/Adapt notes above.
+**Deferred out of here, deliberately** — each to the milestone that first renders it, which is when
+the quality bars are actually checkable against a running screen:
+- `ui/navigation/{Destinations,JarvisNavHost}.kt` (agent-field strip, D11), `ui/components/*`,
+  `ui/onboarding/*`, `ui/menu/*`, `ui/splash/MarkFlight.kt`, `domain/{RetryCountdown,UrlValidator}.kt`,
+  `AppContainer.kt`'s `by lazy` DI idiom → **M1**.
+- `ui/chat/*`, `data/network/Connectivity.kt` → **M2** (and Connectivity's real consumer is M5's
+  action-path preflight — D9).
+- `ui/richtext/MessageDirection.kt` → **M2.5**.
+- The audit's three touch-target violations (`ChatInputBar`'s 38 dp send button, `ChatComponents`'
+  42 dp hamburger, `MenuPanelScreen`'s 44 dp back button) → fixed **as those files land**, per IMPL's
+  *"the bars apply to imported files at the moment they are imported"*. The 42 hardcoded-`fontSize`
+  uses across 17 files are correctly in `sp` (cosmetic, not an accessibility bug) and are not a
+  blocker for any milestone.
 
-**Effort:** bounded, not a fresh-build fraction. SALVAGE's own estimate for the old M0 scope was
-"~1 day. `AppContainer.kt` deleted wholesale; only 5 of ~40 UI files need logic surgery." Of those
-five (`ChatViewModel`, `Destinations`, `JarvisNavHost`, `ConnectViewModel`, `ConnectVerifyScreen`),
-only `Destinations`/`JarvisNavHost` belong in Stage 0 — they need only a field-strip to compile.
-`ConnectViewModel`/`ConnectVerifyScreen` need M1's data layer to mean anything, and `ChatViewModel`
-needs M2's (Room/Paging3/outbox) — both are deferred to those phases, not done here.
-
-**Also fix here (mechanical, cheap, audited once rather than per-milestone):** the 3 touch-target
-violations (`ChatInputBar`'s 38 dp send button, `ChatComponents`' 42 dp hamburger, `MenuPanelScreen`'s
-44 dp back button — all `minimumInteractiveComponentSize()` or padding fixes) and wiring StrictMode
-into debug builds (currently absent). The 42 hardcoded-`fontSize` violations across 17 files are
-flagged but not fixed here — they're correctly in `sp` (no accessibility bug today), so fixing them
-is cosmetic cleanup, not a blocker; leave for whichever milestone next touches each file.
+**Effort:** half a day, and honest about being half a day.
 
 ---
 
@@ -152,8 +131,24 @@ is cosmetic cleanup, not a blocker; leave for whichever milestone next touches e
 - `routes/messages.py:35-40` — connection-per-request generator, schema-independent.
 - `tools/make_pairing_qr.py` — verified to take an opaque URL string, not call `pairing.pairing_url()`
   directly, so D11 doesn't reach it.
-- `cli.py` domain subcommands: `user create`/`user list`/`user reset-password`/`user disable`/
-  `device list`/`device revoke --all-for-user`/`info qr` — attach to Stage 0's CLI shell now.
+- `cli.py` — **the whole thing lands here**, shell and commands together: the entry-point/subcommand
+  dispatch skeleton, the password-**prompted**-never-`argv` discipline ("a password on the command
+  line lands in shell history and, while the process runs, in `ps` output"), and the domain
+  subcommands `user create`/`user list`/`user reset-password`/`user disable`/`device list`/
+  `device revoke --all-for-user`/`info qr`. The shell was going to be staged at Stage 0; it isn't —
+  a CLI with no commands is a shell nothing can run.
+- `messages/db.py:151-190` — `connect()`/`transaction()`/`init_db()` SQLite discipline:
+  `busy_timeout=5000` set **before** `journal_mode=WAL` (the order is load-bearing — switching to WAL
+  takes a brief EXCLUSIVE lock, and a racing boot dies without the timeout already in place),
+  `foreign_keys=ON` (A4's `ON DELETE CASCADE` needs it), `BEGIN IMMEDIATE` for writers.
+  Schema-independent, and A1 is the first phase with a database to open.
+- `errors.py` — `install_error_handlers`/`ApiException`/`_error_response`, and specifically
+  `_SAFE_ERROR_KEYS` stripping Pydantic's `input` key (D15: it echoes the submitted value — for a
+  "missing field" error that is the whole request body, password included).
+- `spec/export_schemas.py`'s mechanism + its CI `--check` drift gate (§2.4) — A1 is where models
+  first exist to export, which is why IMPL puts the exporter and the gate in this phase.
+- **Not `schema_guard.py`** — dropped outright (C4). A schema change is a wipe-and-recreate; there is
+  no version to stamp and nothing to bump.
 
 **Adapt**
 - `auth/db.py` — `fcm_token` column moves out entirely to A4's `push_registrations` table (D17).
@@ -166,7 +161,10 @@ is cosmetic cleanup, not a blocker; leave for whichever milestone next touches e
   premise (D22): trust `X-Forwarded-For` only when `tailscale-funnel-request: ?1` is present, else
   peer address — v1's "nothing untrusted is co-tenant" justification dies with the split container.
   **Do not** "fix" `def signin` being sync — deliberate (§2.1 caveat 2), Starlette threadpools it.
-- `errors.py` (imported at Stage 0) — A1 wires it in: nest the body under `"error"`, stop the
+- `config.py` — the skeleton (`extra="forbid"` discipline, storage-path pattern, `public_base_url`),
+  with `AgentConfig` and the `agents` list stripped on the way in (D1/D11) rather than imported and
+  later deleted. `MIN_CLIENT_VERSION` is left out pending §3.2/§4.9-E6's ruling.
+- `errors.py` — nest the body under `"error"`, stop the
   422→400 remap (v2 wants field-level 422s), move `retry_after_s` from a header into the body (D15).
 - `messages/db.py:330-387` `get_page` — strip ULID resolution (D7: cursors are already ints), strip
   `agent_id` scoping (D11).
@@ -220,9 +218,11 @@ is cosmetic cleanup, not a blocker; leave for whichever milestone next touches e
   by adding a sleep" comment on the negative assertion. Read before anyone re-adds a client-visible
   sortable string id anywhere in v2.
 
-**Effort:** ~40% of fresh, per SALVAGE's own count — but that number now assumes Stage 0 already
-delivered the SQLite discipline, `schema_guard`, `errors` machinery, and `export_schemas`; A1's own
-remaining work is auth wiring (imported, low-risk) plus every contract model (100% fresh — the
+**Effort:** ~40% of fresh, per SALVAGE's own count — and that number now has to cover the shared
+backend infrastructure too (SQLite discipline, `errors` machinery, `export_schemas`, the CLI, the
+`config` skeleton), which an earlier draft staged at Stage 0 and IMPL moved here: this is the first
+phase that can *run* any of it. All of it is import-and-wire rather than design. A1's own remaining
+work is auth wiring (imported, low-risk) plus every contract model (100% fresh — the
 model *shapes* save nothing, only field-level facts like caps and the `LenientMessageAdapter`
 pattern do) plus the SSE hub and bot-adjacent plumbing (fresh). `app.py` and `routes/health.py` are
 cheaper to write than edit down.
@@ -234,8 +234,8 @@ cheaper to write than edit down.
 **Import:** none. Confirmed: no long-poll, no `offset`, no `bot_updates` anywhere in v1 (grep over
 `backend/` returns nothing) — D1 inverts the whole direction this phase assumes.
 
-**Adapt:** none — `cli.py`'s shell (Stage 0) gets a new `AGENT_TOKEN` subcommand, but the command
-itself is new content on old plumbing, not an adaptation of an existing command.
+**Adapt:** none — `cli.py`'s shell (imported at A1) gets a new `AGENT_TOKEN` subcommand, but the
+command itself is new content on old plumbing, not an adaptation of an existing command.
 
 **Fresh:** hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted),
 bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`, `AGENT_TOKEN` generation (32 random
@@ -349,8 +349,9 @@ than reinventing" when this stage arrives). It defers itself; nothing to extract
 
 **Import / Adapt:** none directly usable. `schema_guard.py`'s stamping pattern is the closest
 relative but solves a different problem (refuse to boot on a mismatch, not carry a schema forward),
-and its one migration-shaped piece (`adopt_unstamped`) is being trimmed as dead code at Stage 0
-(C4/§4.9-E4) rather than carried into this phase.
+and its one migration-shaped piece (`adopt_unstamped`) is dropped outright (C4/§4.9-E4) rather than
+carried into this phase — it is a bridge for a pre-guard v1 database, and no v2 database can ever be
+in that state.
 
 **Fresh:** the migration tool itself, baselined against whatever A1–A6 have accumulated by the time
 this phase runs (per IMPL: "nothing accrues in the meantime").
@@ -390,26 +391,30 @@ work is the split-container security argument and a fresh backup/restore drill.
 
 ## Android milestones
 
-### M0 — dissolved into Stage 0
+### M0 — dissolved into the milestones
 
-M0's two stated actions — "inventory the existing app; keep theme/screens/components" and "delete
-networking + old backend bindings" — are both now Stage 0's Android half, verbatim. Cross-check
+M0's two stated actions were "inventory the existing app; keep theme/screens/components" and "delete
+networking + old backend bindings". Both are gone as a *phase*, and not into Stage 0: **there is no
+strip** (this is a fresh repo — nothing is deleted, only chosen), and the screens land with the
+milestones that run them. What survives of M0 is its inventory, which is this document. Cross-check
 against what M0 was scoped to find, to confirm nothing is lost:
 
 | M0 finding | Where it landed |
 |---|---|
-| `AppContainer.kt` deleted wholesale | Stage 0 — done in the strip |
-| ~30 zero-delta UI/theme files (§2.9) | Stage 0 — imported wholesale |
-| `Destinations`/`JarvisNavHost` need a field-strip | Stage 0 — done (D11 strip) |
-| `ConnectViewModel`/`ConnectVerifyScreen` need surgery | **Not** Stage 0 — needs M1's data layer to mean anything; deferred to M1 |
-| `ChatViewModel` needs surgery | **Not** Stage 0 — needs M2's Room/Paging3/outbox; deferred to M2 |
-| Quality-bar audit: 0 hardcoded-colour violations | Stage 0 — confirmed, nothing to fix |
-| Quality-bar audit: 42 hardcoded-`fontSize` violations/17 files | Stage 0 — flagged, not fixed (correctly in `sp`, cosmetic only) |
-| Quality-bar audit: 3 touch-target violations | Stage 0 — fixed (mechanical) |
-| StrictMode absent | Stage 0 — wired in |
-| Landscape already handled deliberately | Stage 0 — confirmed, nothing to do |
+| `AppContainer.kt` deleted wholesale | Nowhere — there is nothing to delete. Its `by lazy` DI-bag idiom is re-created at M1 |
+| ~30 zero-delta UI/theme files (§2.9) | Split: theme + assets at Stage 0; every screen with the milestone that renders it (M1/M2/M2.5/M3) |
+| `Destinations`/`JarvisNavHost` need a field-strip | **M1** — the strip is trivial, but a nav graph with no screens behind it runs nothing |
+| `ConnectViewModel`/`ConnectVerifyScreen` need surgery | **M1** — needs its data layer to mean anything |
+| `ChatViewModel` needs surgery | **M2** — needs Room/Paging 3/outbox |
+| Quality-bar audit: 0 hardcoded-colour violations | Confirmed by the audit; nothing to fix, ever |
+| Quality-bar audit: 42 hardcoded-`fontSize` violations/17 files | Flagged, not fixed — correctly in `sp`, so cosmetic, not an accessibility bug. Left to whichever milestone next touches each file |
+| Quality-bar audit: 3 touch-target violations | Fixed **as those three files land** (M1's menu, M2's chat) — per IMPL, the bars apply to a file at the moment it is imported |
+| StrictMode absent | **Stage 0** — wired into debug builds |
+| Landscape already handled deliberately | Confirmed; nothing to do |
 
-Nothing from the old M0 scope is unaccounted for.
+Nothing from the old M0 scope is unaccounted for. The change from the earlier draft is *when*, not
+*whether*: the audit's fixes ride with the files rather than in a sweep of a phase that runs none of
+them.
 
 ---
 
@@ -452,7 +457,11 @@ Nothing from the old M0 scope is unaccounted for.
   under D1).
 - `ui/onboarding/connect/ConnectViewModel.kt` — verify/retry/hold-across-rotation control flow is
   TAKE; `verified()`'s mapping off agent fields is gutted, `Verified` shrinks to `{baseUrl}`.
-- `MainActivity.kt`, `Destinations`/`JarvisNavHost` — finish the wiring Stage 0 stubbed.
+- `MainActivity.kt` (splash-gating, `singleTask` pairing-link consumption, mark-flight
+  orchestration — zero protocol coupling, retyped against this milestone's container) and
+  `Destinations`/`JarvisNavHost` (strip the `agentId`/`agentName` params threaded through three
+  `navigate()` calls — D11). Stage 0 leaves an empty activity behind, not a stub of these: they
+  arrive **here**, with the session repository that gives them something to gate on.
 
 **Fresh:** none structural — this milestone is unusually salvage-heavy.
 
@@ -553,8 +562,8 @@ doesn't need rediscovering — only its body needs writing.
 
 ### M3 — Chat surface polish
 
-**Import:** `ui/chat/{MessageTime,ThreadRows}.kt` (day pills) — already staged at Stage 0, consumed
-here.
+**Import:** `ui/chat/{MessageTime,ThreadRows}.kt` (day pills) — zero delta, imported here, where
+they are first rendered.
 
 **Adapt**
 - `ui/chat/ChatScreen.kt` — reverse-layout/sticky-pill/landscape-keyboard logic is real engineering
@@ -710,7 +719,7 @@ chip-driving reducer looks like in shape," nothing transfers by name.
 **Fresh:** everything — the Menu Apps section reading `/v1/apps`, first app views (memory browser,
 fitness).
 
-**Read first:** `ui/menu/AppsEmptyState.kt` (already imported at Stage 0) as the honest-UX template
+**Read first:** `ui/menu/AppsEmptyState.kt` (imported at M1, with the menu panel) as the honest-UX template
 for what this milestone replaces; `spec/data_apis/README.md` as a forward pointer with nothing to
 extract yet.
 
@@ -721,7 +730,7 @@ extract yet.
 ### M9 — Settings + dark theme
 
 **Import / Adapt:** the theming **mechanism** — `JarvisColors` via `staticCompositionLocalOf`
-(already imported at Stage 0) — is a genuine swap target, not a refactor, because the quality-bar
+(imported at Stage 0 — the one thing that was) — is a genuine swap target, not a refactor, because the quality-bar
 audit found **0 hardcoded-colour violations** across the whole UI tree. The actual dark **values**
 are ADAPT-not-TAKE: `Theme.kt:87-94` explicitly marks them "deliberately not hand-tuned — do not
 treat these values as the dark palette," so this milestone has to design a palette, not lightly
@@ -733,7 +742,8 @@ edit one.
 recover, only a stand-in to replace.
 
 **Effort:** mostly fresh (the screen); the theming swap itself is close to free, and is close to
-free *specifically because* MVP held the theme-token bar (Stage 0 confirmed it, M9 collects on it).
+free *specifically because* MVP held the theme-token bar (v1's audit found 0 violations; each
+milestone holds the bar on the files it imports, and M9 collects on it).
 
 ---
 
@@ -800,7 +810,7 @@ Verified against SALVAGE.md's file-level inventory and a fresh read of the v1 co
 |---|---|---|
 | A2, A4, A5, A6 | ~100% fresh | **Confirmed.** Zero v1 code; A5/M5 do have real *design* prior art (§3.4/§3.3) worth reading even though no code ports. |
 | A3 | ~100% fresh | **Not quite.** Two of four v1 caps are settled, reusable values (50 MB cap, mime allowlist) — small, but real, and the plan's own effort table already says ~90%, not ~100%. |
-| M3 | ~100% fresh | **Not quite.** Day pills / `ThreadRows` are a genuine, zero-delta TAKE (already staged at Stage 0). The unread model, slash menu, and long-press menu are the ~90% that's actually fresh. |
+| M3 | ~100% fresh | **Not quite.** Day pills / `ThreadRows` are a genuine, zero-delta TAKE. The unread model, slash menu, and long-press menu are the ~90% that's actually fresh. |
 | M4, M6, M-push | ~100% fresh | **Confirmed**, independently, by grep — no partial implementation, no spec-only trace, in any of the three. |
 | M5 | ~100% fresh | **Confirmed for code.** Two open contract decisions (`form` taxonomy, `destructive`) have real, considered v1 prior art — doesn't reduce the build, does shorten the design conversation. |
 
