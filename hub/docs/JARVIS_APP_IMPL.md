@@ -28,6 +28,8 @@ The bias throughout is **import late**. A file arrives in the phase that consume
 
 **Nothing is imported here that a phase cannot immediately run.** Not the auth package, not the SQLite discipline, not a single screen. Theme and resources are the one exception — they are needed by whichever screen lands first, couple to nothing, and give the app its own face from day one.
 
+**The splash is not part of that exception, and it goes to M1.** The old app's launch theme needs `androidx.core:core-splashscreen`, and the only thing that calls `installSplashScreen()` is the startup routing that reads the persisted session and decides which screen to open on — which is M1's, and does not exist before it. A splash held on a condition nothing computes is a dependency nothing exercises. Stage 0's window background is what keeps the cold start from flashing meanwhile.
+
 **This is not a strip. There is nothing to strip.** The old plan's M0 said *"keep the UI, delete the data layer"* — an instruction that made sense only while the assumption was an in-place refactor of the old app. We are building in a **fresh repo**, so nothing is ever deleted; things are only *chosen*. M0 is gone, not moved.
 
 **And a screen cannot arrive before its data layer.** Compose screens couple to view-models, which couple to repositories — so a screen imported early doesn't compile, and a screen imported early *against a stub* is worse: it compiles, runs nothing, is tested by nothing, and sits that way for two stages until someone finally wires it. That is exactly the large-import-nothing-can-run failure this plan warns about, and it is the reason the import is spread across the phases rather than pooled here.
@@ -198,13 +200,17 @@ Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; 
 
 **The device token is wrapped with an Android Keystore key**, and the app sets `allowBackup=false`. `EncryptedSharedPreferences` is deprecated, but the replacement for it is not *nothing*: DataStore alone is a cleartext file, and this is a long-lived bearer token on a hub that is reachable from the internet (architecture §4). It is not a read-only credential — it can **send messages**, which is to say it can drive an agent holding shell and filesystem tools. So: Keystore-wrapped ciphertext in DataStore (~40 lines, no new dependency, the key never leaves the secure element), and no backup path it can be lifted out of.
 
-**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its existing intent filter. Manual URL entry is the fallback.
+**No in-app QR scanner: the phone's own camera app is the scanner.** It reads the `print-qr` code and opens `jarvisapp://connect?base_url=…`, which the app receives via its intent filter. Manual URL entry is the fallback.
+
+**The manifest grows up here.** Stage 0 ships it bare — no permissions, no intent filter, default launch mode — because every one of those is an affordance for code that does not exist yet (§7b, applied to a manifest). This milestone adds all three, and they are one mechanism, not three: `INTERNET` + `ACCESS_NETWORK_STATE` (the first code that talks to the hub), the `jarvisapp://` intent filter (the pairing link), and `launchMode="singleTask"` — without which a link tapped while the app is running stacks a **second** activity, and a second nav graph, on top of the live one.
 
 **`print-qr` emits `base_url` and nothing else** — no agent identity on the wire or in the QR: the app hardcodes "Jarvis" (architecture §4, *Agent-agnostic*, and §10).
 
 **`jarvisapp://connect` ships in MVP** and is *not* part of the deferred deep-link work (§10) — that covers `jarvisapp://chat` and `jarvisapp://app/…`, the in-app routes. Confusing the two would silently kill onboarding-by-QR.
 
 Plus the **menu panel and sign-out** — the account surface pairs with sign-in, and you must be able to sign out. This is *not* the Settings screen (Stage 9); the menu renders its Apps section and an account footer, and no Settings row at all until there is one.
+
+**The splash lands here too — it is this milestone's only new dependency** (`androidx.core:core-splashscreen`, which the old app already carries). It is here rather than at Stage 0 because it exists to *hold the first frame until startup routing knows where to go*, and this is the milestone that builds that routing: the session is read (a Keystore decrypt and a DataStore read, a few milliseconds) before the first screen is chosen, so a signed-in user never sees Welcome flash past. Two rules come with it, both learned in the old app: the launch theme must **not** set `windowSplashScreenAnimatedIcon` — letting the platform default to the adaptive launcher icon is what renders the mark on its documented 240 dp canvas, which the welcome screen reproduces exactly — and the splash's window background must equal the Compose background, or the cold start flashes.
 
 **Starts from — ~25% of a fresh build, the biggest client win in the plan.**
 

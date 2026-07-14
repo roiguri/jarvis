@@ -70,9 +70,11 @@ lands first, they couple to nothing, and they give the app its own face on day o
 - `ui/theme/{Color,Theme,Type}.kt` — the `JarvisColors` composition-local (`ARCH §9` names this
   mechanism and makes it binding), the light scheme, the `sp` type scale over the bundled variable
   font.
-- `res/values/{colors,themes}.xml`, `res/font/nunito_sans.ttf`, the mipmaps — the launch window and
-  the launcher icon. `res/values/strings.xml` does **not** come: it is 60-odd strings of onboarding
-  and sign-in copy, which is screen copy, not theme. It lands with the screens (M1).
+- `res/values/{colors,themes}.xml`, `res/font/nunito_sans.ttf`, the mipmaps — the window background
+  and the launcher icon. **`themes.xml` arrives minus its launch theme**, which needs
+  `core-splashscreen` and the startup routing that calls it → M1. `res/values/strings.xml` does
+  **not** come at all: it is 60-odd strings of onboarding and sign-in copy, which is screen copy,
+  not theme. It lands with the screens (M1).
 - Both manifests + `debug/res/xml/network_security_config.xml` (cleartext to loopback, debug only —
   release stays TLS-only, `ARCH §4`).
 - The root Gradle files. `gradle/libs.versions.toml` carries **only what Stage 0 compiles** — Room,
@@ -457,6 +459,13 @@ them.
   under D1).
 - `ui/onboarding/connect/ConnectViewModel.kt` — verify/retry/hold-across-rotation control flow is
   TAKE; `verified()`'s mapping off agent fields is gutted, `Verified` shrinks to `{baseUrl}`.
+- `res/values/themes.xml`'s launch theme (`Theme.JarvisApp.Starting`, parent `Theme.SplashScreen`)
+  and the `androidx.core:core-splashscreen` dependency behind it — deliberately **not** taken at
+  Stage 0, because `installSplashScreen()`'s only caller is the startup routing below, and a splash
+  gated on a condition nothing computes is a dependency nothing exercises. Keep the old app's note
+  with it: never set `windowSplashScreenAnimatedIcon` (the platform default renders the mark on its
+  240 dp canvas, which the welcome screen matches), and the splash background must equal the Compose
+  background or the cold start flashes.
 - `MainActivity.kt` (splash-gating, `singleTask` pairing-link consumption, mark-flight
   orchestration — zero protocol coupling, retyped against this milestone's container) and
   `Destinations`/`JarvisNavHost` (strip the `agentId`/`agentName` params threaded through three
