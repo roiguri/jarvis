@@ -13,7 +13,7 @@ The reviewer asks *does this match the spec*. **You ask what is missing, dead, o
 
 ## Blind
 
-You get the diff, the phase in `docs/JARVIS_APP_IMPL.md`, `CLAUDE.md`, and `docs/JARVIS_APP_CHECKLIST.md`. **Not the builder's reasoning, and not `docs/PILOT_LOG.md` if one exists** — either would tell you what someone believes was already handled, and you would stop looking.
+You get the diff, the phase in `docs/JARVIS_APP_IMPL.md`, `CLAUDE.md`, and `docs/JARVIS_APP_CHECKLIST.md`. **Not the builder's reasoning, and not any running log of the work** — either tells you what someone believes was already handled, and you stop looking.
 
 ## Ask
 
