@@ -42,6 +42,8 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 - **Hash off the loop, with bounded concurrency** — `run_in_threadpool` (argon2-cffi releases the GIL in its C extension, so this is real parallelism), behind a **small semaphore**. Not the default pool: anyio's is 40 threads, and at argon2's default 64 MiB per hash that is 2.5 GB of RAM the LXC does not have. The naive fix for the CPU problem is a memory problem.
 - **Pin the argon2 parameters explicitly**, and size them against the box: `memory_cost × max concurrent hashes` is RAM you must actually own.
 
+**`MAX_REQUEST_BYTES` — a safety valve, not a restriction.** The hub currently has no ceiling at all on the size of a body it will read, and it is on the public internet. Set it **just above the attachment cap** (A3), so it never touches a legitimate upload and only ever catches the 10 GB body that comes from a bug or an attacker. It is not the mechanism that makes large uploads safe — streaming is (A3) — it is the thing that stops an unbounded one.
+
 *Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id. Then, with an SSE stream and a bot long-poll both open, hammer `/v1/auth/login` with bad passwords — **neither stalls**, and the rate limiter starts refusing before the CPU notices.
 
 ### A2 — Bot API + fake agent
@@ -64,9 +66,13 @@ It also ships the **markdown torture-test message** — bold, nested list, GFM t
 
 ### A3 — Attachments + voice
 
-Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allowlist enforced server-side. No `waveform` — deferred (architecture §10).
+Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allowlist enforced server-side. No `waveform` — deferred (architecture §10).
 
-*Verify:* upload an OGG/Opus clip with `duration_ms`, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope.
+**Stream the upload to disk. Never buffer it.** This is the phase the single-worker rule (architecture §4) was written for. Ten attachments at 50 MB each is not a problem *unless* the body is read into memory on the event loop — at which point it is 500 MB of RAM and a stalled hub, and every SSE stream and bot long-poll stops with it. Streamed to disk, off the loop, the same ten uploads are ordinary I/O. **The fix for big uploads is a correct upload path, not a stricter limit.**
+
+**The 50 MB cap is config, not a constant.** It is a *product* decision — what the user may send — and there is exactly one user, on his own hardware. Wanting to send a 200 MB video should be a line in a config file, not a code change. (M12 already notes that 50 MB rejects most real phone video.) Distinct from A1's `MAX_REQUEST_BYTES`, which is a safety valve and sits above it.
+
+*Verify:* upload an OGG/Opus clip with `duration_ms`, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope. Then the one that matters: **upload several large attachments concurrently while an SSE stream and a bot long-poll are open — neither stalls, and hub memory does not track upload size.**
 
 ### A4 — Push
 
@@ -95,6 +101,18 @@ Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
 **Open — decide here: `GET /v1/apps/{id}/query` should probably be `POST`.** As specified it is a mutating, blocking, body-carrying call behind a GET. POST is the obvious answer, but nothing is built yet and the manifest schema (deferred until the first real app forces it) will constrain the shape anyway — so settle it with the rest of the apps design rather than in isolation.
 
 *Verify:* register a manifest, query it, get results back within the timeout; a non-answering agent yields a clean timeout error rather than a hang.
+
+### A7 — Hub migrations *(the last MVP phase — it gates MVP-done)*
+
+A migration tool, baselined against the schema as it stands the day this runs, plus the convention that every later schema change ships a migration. Nothing more.
+
+**Why last, and why not optional.** Everything before this is wipe-and-recreate, freely and without ceremony — because until the app can notify you, Telegram is still the real channel and the hub holds nothing you would miss (architecture §7c). **M-push is what flips that**, and it is the milestone immediately before this one. So the first day the app is real is the first day a wipe costs you a conversation, and the hub is the *sole* store — there is no Telegram mirror to recover from.
+
+Nothing accrues by waiting: a migration tool baselines against whatever the schema is when it is switched on, so the dev-time churn needs no history and leaves no debt. That is the entire reason this is cheap here and would have been ceremony at A1.
+
+**The client does not get this.** Room is a cache — the hub is the source of truth and the client re-syncs by cursor — so a client wipe costs `last_read_id` and any queued send, and nothing else. It stays on destructive migration indefinitely (architecture §7c).
+
+*Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. That is the whole test, and it is the one that matters.
 
 ### A-deploy (runs in parallel with the phases above)
 
@@ -286,7 +304,7 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** B0 → A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
+**Build order:** B0 → A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

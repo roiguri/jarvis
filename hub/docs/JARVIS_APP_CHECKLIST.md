@@ -46,6 +46,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 - [ ] **A4** `PushSender` + Firebase project setup
 - [ ] **M-push** FCM tickle → sync → local notification
+- [ ] **A7** Hub migrations — *gates MVP-done; wipe-and-recreate until here*
 
 ---
 

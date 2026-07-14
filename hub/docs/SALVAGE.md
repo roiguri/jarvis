@@ -988,6 +988,389 @@ one is on the wrong side of the line. Either give it a producer or cut it.
 
 ---
 
+## §4. Inventory — the per-file verdicts
+
+**What this section is:** the output of a classification pass over every tracked file in v1, run as
+seven parallel subsystem passes against §1's deltas and §2's no-delta zones. §1–§3 are the *lens*;
+this is the *result*. Where a file's verdict and a delta appear to disagree, the delta wins and the
+disagreement is recorded in §4.9 rather than resolved silently.
+
+**Evidence standard.** Every subsystem ran its tests. **Backend: 180 tests green** (auth 43,
+messages/history/read 78, infra 59, agent-protocol/agent-client 21). **Android: 131 tests green
+across 19 suites** (one Gradle module, so this run covers both the data and UI passes). No verdict
+below rests on reading alone. v1 was not edited; `git status` is clean.
+
+**Verdict meanings.** TAKE = comes across essentially as-is · ADAPT = survives, but a named delta
+changes it · DROP = a delta vetoes it, or v2 has no place for it · READ = do not port, but read
+before writing the replacement, because it encodes a lesson that cost someone real thought.
+
+### §4.0 Summary
+
+**Counts.** ~170 classified units across ~150 files (several files split — `db.py`, `widgets.py`,
+`dependencies.py` and `JsonHttp.kt` each hold parts with different fates, and are counted per part):
+
+| Verdict | Count | Share |
+|---|---|---|
+| TAKE | ~62 | 36% |
+| ADAPT | ~60 | 35% |
+| DROP | ~60 | 35% |
+| READ | ~22 | (overlaps — a DROP'd file can still be a READ) |
+
+**The largest TAKEs, in order of what they save:**
+
+1. **`auth/` — six files verbatim** (`passwords.py`, `tokens.py`, `throttle.py`, `ratelimit.py`,
+   `__init__.py`, `test_passwords.py`), backed by 43 green tests over code no delta touches. §2.1
+   holds: this is the strongest salvage in the repo. The argon2 sizing, the bounded-hash semaphore,
+   the username-oracle defence and the constant-time token compare are all pieces of reasoning a
+   fresh build would rediscover by making the same mistakes first.
+2. **`spec/export_schemas.py` + the CI drift gate** (§2.4) — the exact mechanism `IMPL A1` asks for
+   by name ("CONTRACT.md is generated… never hand-edited"). Verified live: a tampered schema file
+   was caught by `--check` (exit 1), restored, clean (exit 0). It doesn't care what models it points
+   at, so it is a straight TAKE on day one of A1.
+3. **`schema_guard.py`** (§2.2) — 171 lines, contract-independent, minus one trim (§4.9-E4).
+4. **The deployment layer** (§2.8) — the hardened systemd unit, loopback bind, Funnel publish flow,
+   and the three off-tailnet measurements. `A-deploy` re-verifies these rather than re-earns them.
+5. **`ui/` — ~30 files** (§2.9), including `MessageDirection.kt` (§2.7, surrogate-pair-safe bidi,
+   8 green tests) and `SecureTokenStore.kt` (§2.10, Keystore-wrapped token — already built, though
+   `IMPL M1` specifies it as if from scratch).
+
+**The largest DROPs:**
+
+- **The agent boundary — 14 files, zero survivors.** `agent_client.py`, all of `stub_agent/`, all of
+  `spec/agent_protocol/`. Not because it is broken (21 tests pass) but because **D1 inverts the
+  direction the entire subsystem assumes.**
+- **The run — `relay.py` entire, `routes/messages.py`'s send path, the `idempotency` table and every
+  function over it.** D2. Measured: **~33 of `test_messages.py`'s 45 tests (73%) are run-lifecycle
+  tests.** That fraction *is* D2's blast radius, quantified.
+- **`spec/app_protocol`'s models** — the 9-kind envelope union, the ULID id namespaces, `fcm.py`,
+  the interactions union, `ReadMark`. D4/D5/D7/D10/D12/D21.
+- **`data/chat/`** — `MessagesApi`, `ChatEvent`, `SseParser`. D3: the send is no longer a stream.
+
+**Revised effort per v2 phase.** This is the estimate the plan should be rewritten from.
+
+| Phase | Salvage | Revised cost |
+|---|---|---|
+| **A1** | **Large.** Auth verbatim; `schema_guard`, `errors`, `cli`, `export_schemas` near-verbatim; `get_page` + the SQLite connect/transaction discipline transfer with mechanical edits | **~40% of fresh.** The "boring but easy to get subtly wrong" 60% of the phase is already written. The *models* save nothing — build them fresh. `app.py` and `routes/health.py` are cheaper to rewrite than to edit down |
+| **A2** | **None.** No long-poll, no `offset`, no `bot_updates` anywhere in v1 | **100% of fresh**, plus net-new work the plan hasn't costed: `AGENT_TOKEN` generation (32 random bytes, never logged) is a **new CLI subcommand** — v1's `shared_secret` was operator-typed into a YAML file. `fake_agent.py` inherits **no code** from `stub_agent/`, only three design ideas (chief: the `STUB_THINK_DELAY` knob, which is already `IMPL A2`'s required slow-turn mode) |
+| **A3** | **Values only** — the 50 MB cap and the mime allowlist are settled numbers (D14) | ~90% of fresh. See §4.9-E7: the *total-request* cap is missing from v2 entirely |
+| **A4** | **None** (D21 — nothing in v1 sends a push) | 100% of fresh |
+| **A5** | **None** — but §3.4's prior art is real (see §4.9-E8) | 100% of fresh |
+| **A6** | **None** (`spec/data_apis/` is empty by design) | 100% of fresh |
+| **A-deploy** | **Near-total.** Unit, Funnel flow, and the three measurements | **~20% of fresh** — re-verify, re-point at a split topology (D22), delete the co-tenant stub-agent unit |
+| **M0** | Real work, but bounded | **~1 day.** `AppContainer.kt` is deleted wholesale; only **5 of ~40 UI files** need logic surgery (`ChatViewModel`, `Destinations`, `JarvisNavHost`, `ConnectViewModel`, `ConnectVerifyScreen`) |
+| **M1** | **Close to free** — the biggest Android win | **~25% of fresh.** `SecureTokenStore` is correct and untouched by any delta; the whole onboarding flow (welcome → URL → confirm → verify → sign-in) is TAKE or field-strip-only; `SessionRepository`'s write-new-before-revoke-old ordering arrives with a 5-case test suite |
+| **M2** | **The costliest phase.** D2/D3/D7/D8/D9/D18 all land on `data/chat/` and `data/cache/` at once | **~85% of fresh.** Nothing in `data/chat/` survives as code. Paging 3 and the WorkManager outbox are both net-new dependencies. What survives is *design certainty*: `MessageCache.adoptLocked` is ARCH §5's *Send-reconciliation* paragraph, already built and tested against adversarial non-sorting ids |
+| **M2.5** | **Design, not code** | **~60% of fresh.** `MessageDirection.kt` is free and hard to rewrite. `RichText.kt`'s **body** is a DROP (it is a bare `Text()`); its **role** — one component every block's prose routes through — is M2.5's architecture, already wired at every call site |
+| **M3** | **Less than the plan assumes** | **~90% of fresh.** ⚠️ **v1 has no unread UI at all** — no divider, no jump-FAB, no `last_read_id`. ARCH §6c is a **new build**, not a salvage. Day pills and `ThreadRows` are TAKE |
+| **M4 / M5 / M6 / M-push** | **None** (D21) | 100% of fresh |
+| **M9** | **Dark palette is a swap, not a refactor** | Confirmed by audit: **0 hardcoded-colour violations** across the whole UI tree |
+
+**Quality-bar audit** (`IMPL`'s standing bars, which M0 is asked to enforce):
+
+- **Hardcoded colour: 0 violations.** Every screen goes through `MaterialTheme.colorScheme` or
+  `LocalJarvisColors`. **The bar is fully held**, which is what keeps M9 a swap.
+- **Hardcoded `fontSize`: 42 violations across 17 files.** All are correctly in `sp`, so the
+  accessibility failure the bar exists to prevent *does not currently occur* — but the literals sit
+  in composables instead of `Typography`. The bar is not held on its letter.
+- **Touch targets: 3 violations** — `ChatInputBar`'s send button (38 dp), `ChatComponents`'
+  hamburger (42 dp), `MenuPanelScreen`'s back button (44 dp). All mechanical fixes.
+- **StrictMode: absent.** A clean gap for M0 to fill.
+- **Landscape: already handled deliberately**, not merely "doesn't crash".
+
+### §4.1 — backend/ auth *(43 tests green)*
+
+| File | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `auth/passwords.py` | **TAKE** | §2.1. RFC 9106 profile-2 params pinned; `verify_dummy()` closes the username-oracle timing gap (~0 ms vs ~75 ms) | A1 |
+| `auth/tokens.py` | **TAKE** | §2.1. 256-bit `secrets.token_bytes`, BLAKE2b at rest, `compare_digest` | A1 |
+| `auth/throttle.py` | **TAKE** | §2.1. `IMPL A1`'s "small semaphore" almost word-for-word, incl. the identical 40-thread × 64 MiB → 2.5 GB arithmetic | A1 |
+| `auth/ratelimit.py` | **TAKE** | §2.1. The limiter is IP-agnostic; only its *caller* changes (D22). Its docstring records why a global ceiling was tried and was wrong — one attacker could lock out every real user | A1 |
+| `auth/dependencies.py` | **TAKE** (`require_device`, `AuthContext`, `auth_conn`) / **DROP** (`optional_device`) | §2.1 covers the bearer check. But `optional_device` exists *only* to serve v1's auth-optional health endpoint — **D16 deletes its only caller.** §2.1 blanket-TAKEs this file; that is slightly too generous | A1 |
+| `auth/__init__.py` | **TAKE** | Trivial re-export | A1 |
+| `auth/db.py` | **ADAPT** | **D17:** `fcm_token` is a *column on `devices`*; it becomes its own `push_registrations` table with `ON DELETE CASCADE`. **D7 (import breakage):** mints `device_id` via the dropped `jarvis_app_protocol.ids` — but see §4.9-E1, D7's veto does **not** actually reach device ids. Also §4.9-E5 | A1, A4 |
+| `routes/auth.py` | **ADAPT** | Logic is §2.1's no-delta core, unchanged. **D17:** `signin`→`login`, `signout`→`logout`; `fcm_token` leaves the request body. **D11:** delete `agent_id`/`agent_name` from `SignInResponse`. **D22:** the client-IP derivation's stated premise ("acceptable only because nothing untrusted is co-tenant here") **dies with the split container** — trust XFF only when `tailscale-funnel-request: ?1` is present, else peer address. *Do not "fix"* `def signin` being sync — that is deliberate (§2.1 caveat 2) | A1 |
+| `tests/test_auth.py` | **ADAPT** | Assertions transfer; endpoint paths, the agent fields, and the XFF fixture change | A1 |
+| `tests/test_passwords.py` | **TAKE** | No delta touches `passwords.py` | A1 |
+
+### §4.2 — backend/ messages + db + relay + read *(78 tests green; ~73% are run-lifecycle)*
+
+| File | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `messages/db.py:1-24` | **READ** | **The `seq`-not-`message_id` ordering rule**, with the measured number: 49.7% inversions on same-millisecond ULID pairs. D7 makes this structural; the docstring explains why it must stay that way | A1 |
+| `db.py:53-140` (schema) | **DROP** | Every column vetoed: `idempotency` (D2), `kind`/`payload_json`/`schema_version` (D4/D6), `agent_id`/`thread_id` (D11), ULID `message_id` (D7), `read_marks` (D10) | — |
+| `db.py:82-98` | **READ + ADAPT** | §2.6. Records *why* idempotency uniqueness must be a **database constraint**, not a convention: v1 shipped it as a convention, and a TTL purge let a next-day retry persist the user's words twice under one key | A1 |
+| `db.py:151-170` `connect()` | **TAKE** | §2.3. `busy_timeout=5000` **before** `journal_mode=WAL` — the order is load-bearing and was learned from a real racing-boot failure | A1 |
+| `db.py:173-190` `transaction()` | **TAKE** | §2.3. `BEGIN IMMEDIATE` — the loser of a write race waits instead of dying mid-transaction | A1 |
+| `db.py:193-209` `init_db()` | **TAKE** | schema_guard integration pattern | A1 |
+| `db.py:274-291` `find_message_by_client_request` | **ADAPT — promoted, not renamed** | In v1 this is the *fallback* once the 24 h idempotency row is purged. **D2 deletes everything stacked above it, so this becomes v2's entire idempotency mechanism** — ARCH §5's "idempotent replay returns the existing row" *is* this function, called directly. Not obvious as salvage until you see what D2 removes | A1 |
+| `db.py:330-387` `get_page` | **ADAPT — best-preserved logic in the backend** | D7 strips the ULID-resolution step (cursors are already ints); D11 strips `agent_id` scoping. Everything else transfers: the `limit+1` probe for `has_more`, since/before mutual exclusion, and the non-obvious rule that **`has_more` means different things for `since` vs `before`** | A1 |
+| `db.py:427-583` (idempotency fns) | **DROP** | D2 verbatim: `run_id`, run status, retryability, staleness | — |
+| `db.py:491-557` `is_retryable` docstring | **READ** | The second half of the double-execution-hazard lesson: *why you must check `live` before consulting any clock* — "a run may legitimately still be thinking at minute six with nobody watching it" | informs ARCH §7 |
+| `db.py:586-647` (`read_marks`) | **DROP** | D10 | — |
+| `db.py:600-618` `set_read_mark` docstring | **READ** | The monotonicity rule, stated at the storage layer. v2 restates it in ARCH §6c for Room. The invariant moved location; it did not change | M3 |
+| `db.py` — `insert_message`, `get_message_row`, `count_run_replies`, `UnknownCursorError`, `last_message_id`, `messages_for_run` | **DROP** | D2/D4/D6/D7/D11/D16 | — |
+| `messages/relay.py` (377 lines, whole file) | **DROP** | D2 + D3 veto everything: `start_run`, `_run_and_persist`, `stream_queue`, `replay_run` | — |
+| `relay.py:1-63` (module docstring) | **READ** | "The run is not the response" — cancelling the generator when the phone drops used to tear down the agent connection **mid-tool-call**. This is the argument for D1+D3 combined | informs ARCH §7 |
+| `relay.py:199-234, 254-288` | **READ** | **`abandoned` vs `failed` vs `done`, ordered by "is it safe to run this command again?"** The best account in either repo of the double-execution hazard. ARCH §7 accepts a *different* trade — read this before anyone "improves" §7 | informs ARCH §7 |
+| `routes/messages.py:35-40` | **TAKE** | Connection-per-request generator, schema-independent | A1 |
+| `routes/messages.py:43-244` (send path) | **DROP** | D1, D2 (the four-branch replay/retry/orphan/fresh dispatch exists *only* to make runs idempotent), D3 (`StreamingResponse`), D4, D7, D11, D14 | — |
+| `routes/messages.py:70-73` | **READ (concept)** | Direct ancestor of ARCH §5's "at least one of text/attachments/blocks must be present" | A1 |
+| `routes/messages.py:247-295` `get_messages` | **ADAPT** | D7 (cursors are ints), D11 (no `agent_id` scoping). Handler shape maps directly onto `GET /v1/messages?since_id\|before_id&limit` | A1 |
+| `routes/read.py` (71 lines) | **DROP** | D10 | — |
+| `routes/read.py:42-49` | **READ** | "The marker never moves backwards… a device that lost the race learns where the marker really is" — ARCH §6c's `max(last_read_id, id)`, pre-argued | M3 |
+| `tests/test_messages.py` (1357 lines) | **DROP** | ~33/45 tests are run-lifecycle. No target survives D2/D3 | — |
+| `test_messages.py::test_history_order_survives_same_millisecond_ulids` | **READ** | The receipt for the ULID-inversion bug. Moot as a test (D7), load-bearing as evidence | A1 |
+| `tests/test_history.py` (373 lines) | **ADAPT — best-preserved test file** | Cursor-pagination semantics are a direct template for A1's tests. 3 tests DROP (D16's lost `last_message_id` anchor) | A1 |
+| `tests/test_read.py` | **DROP** (file), **READ** (3 tests) | The monotonicity invariant as executable examples — a good template for the Room DAO tests | M3 |
+
+### §4.3 — the agent boundary *(21 tests green; 14 files, 14 DROPs)*
+
+Every file is DROP under **D1**. Recorded individually so no one goes looking: `agent_client.py` ·
+`stub_agent/jarvis_stub_agent/{agent,__init__}.py` · `stub_agent/pyproject.toml` ·
+`spec/agent_protocol/jarvis_agent_protocol/{__init__,confirmations,events,info,proactive,run}.py` ·
+its `schemas/*.json` (8) and `examples/*.json` (5) · `spec/agent_protocol/pyproject.toml` ·
+`spec/tests/test_agent_protocol.py` · `backend/tests/test_agent_client.py`.
+
+Stacked vetoes worth noting: `events.py` also dies to D3 (wrong event names), D5 (9 message
+variants) and D6 (`schema_version`); `run.py` also to D2 (`run_id`), D12 (`RunInteraction`) and D14
+(`Attachment.url`); `info.py` also to D6 (`supported_kinds`).
+
+**Never wired up — confirmed by reading `app.py` (mounts only health/auth/messages/read) and
+grepping `backend/`:** `proactive.py` (specifies `/internal/agent/v1/proactive` — **zero route**),
+`confirmations.py` (backend side **never implemented**), and the interactions route
+(**never mounted**). A spec'd-but-unbuilt module is a DROP, not a starting point.
+
+**`GET /v1/events` has no v1 counterpart — confirmed.** v1's only SSE is the *response body* of
+`POST /v1/messages` (D3). There is no persistent, agent-independent stream anywhere in v1.
+Collapsing v1's two chained SSE hops into v2's long-poll + independent stream **is not a refactor of
+v1's code; it is a different graph.** Nobody should go looking for a starting point here.
+
+**READ — the four lessons (the only value this subsystem carries):**
+
+1. **`stub_agent`'s `STUB_THINK_DELAY` knob is already `IMPL A2`'s required slow-turn mode.** A2
+   names the exact failure it solves ("an echo bot answers instantly, so ✓✓ and the reply arrive
+   together *whether or not the code is correct*"). Copy the shape.
+2. **The keyword-triggered demo-content pattern** (`agent.py:82-102`) — one small fixture exercising
+   three code paths without branching sprawl. `fake_agent.py` needs exactly this bundle.
+3. **`confirmations.py` holds v1's considered answer to the §3.4 hole** — see §4.9-E8.
+4. **`events.py`'s "producer sends the minimum, receiver enriches"** independently validates v2's
+   Bot API split (agent posts `{text, blocks?, …}`; hub stamps `id`/`created_at`/`delivered_at`).
+
+**`fake_agent.py` inherits no code from `stub_agent/`** — transport, auth direction and framing are
+all inverted (server → long-poll client). It inherits three design decisions and nothing else.
+
+### §4.4 — backend/ infrastructure *(59 tests green)*
+
+| File | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `schema_guard.py` | **TAKE**, minus one trim | §2.2. Verified: `test_concurrent_processes_can_init_the_same_fresh_database` spawns 8 real processes over 6 rounds and pins that create-and-stamp must be **one `BEGIN IMMEDIATE` transaction** — because two workers booting together once made the guard refuse a *brand-new* database. Best-earned lesson in the subsystem. Trim: §4.9-E4 | A1 |
+| `cli.py` (246 lines) | **TAKE**, one ADAPT | §2.5. Passwords prompted, never in `argv` ("a password on the command line lands in shell history and, while the process runs, in `ps` output"). ADAPT: `info qr` drops `agent_id`/`agent_name` and the `--agent` flag (D11). **Net-new, not a port:** `IMPL A2`'s `AGENT_TOKEN` generation | A1, A2 |
+| `errors.py` | **ADAPT** | D15: TAKE `install_error_handlers`/`ApiException`/`_error_response`; body nests under `"error"`; `_validation_handler` stops remapping 422→400; `retry_after_s` moves from a header into the body. **Verified, and must not regress:** `_SAFE_ERROR_KEYS` strips Pydantic's `input` key — which echoes the *submitted value* back, and for a "missing field" error that is the entire request body, **password included.** v2's field-level 422s make this *more* exposed, not less | A1 |
+| `config.py` | **ADAPT** | D1/D11: strip `AgentConfig` and the whole `agents` list. `MIN_CLIENT_VERSION` → §4.9-E6. Survives: the `extra="forbid"` discipline, the storage paths, a `public_base_url` for `print-qr` | A1 |
+| `pairing.py` | **ADAPT** | D11 names this file: `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` | A1 |
+| `app.py` | **DROP** | D1 (`agent_clients` dict), D2 (`active_runs` + the lifespan drain built around it), D11. What remains is boilerplate *shape*, not logic — cheaper to write fresh | A1 |
+| `routes/health.py` | **DROP** | D16: `Depends(optional_device)`, a live agent call, and `agent_id`/`agent_name`/`supported_kinds`/`min_client_version`/`last_message_id` — every element individually vetoed. Endpoint name and role survive; no code does | A1 |
+| `tests/conftest.py` | **DROP** | Every fixture that matters constructs an `AgentClient` / `AgentConfig(base_url, shared_secret)` — D1 verbatim. A new harness must be authored around v2's bot-API test double | A1 |
+| `tests/test_health.py` | **DROP** | Asserts exactly the vetoed shape | — |
+| `tests/test_cli.py` | **TAKE** | Doesn't touch `agents`/`AgentConfig` | A1 |
+| `tests/test_schema_guard.py` | **TAKE**, minus 3 tests | The 3 dropped tests go with the `adopt_unstamped` trim (§4.9-E4) | A1 |
+| `tests/test_errors.py` | **ADAPT** | Builds its own inline app; harness ports as-is. `test_validation_errors_never_echo_the_submitted_input` **must not lose fidelity** | A1 |
+| `tests/{test_config,test_cli_info_qr,test_pairing}.py` | **ADAPT** | The agent-shaped half dies with `AgentConfig`; the rest ports | A1 |
+| `backend/pyproject.toml` | **ADAPT** | Drop `jarvis-agent-protocol` (D1). Re-justify `httpx` as test-only — it was pulled in for `agent_client.py`'s outbound calls | A1 |
+| `backend/config.{example,dev}.yaml` | **DROP** | 100% built around the `agents:` list (D1/D11) | A1 |
+| `ruff.toml` | **TAKE** | Generic; only the isort first-party list changes | — |
+| `.github/workflows/ci.yml` | **ADAPT** | §2.4 mechanism is TAKE (lint → schema-drift → pytest). The install step's `-e ./spec/agent_protocol -e ./stub_agent` lines go (D1) | A1 |
+| `tools/make_pairing_qr.py` | **TAKE** | Verified: takes an **opaque URL string**, does *not* call `pairing.pairing_url()` — so D11 does not reach it | A1/M1 |
+| `tools/{frame_stats,generate_icon_art,make_launcher_icon}.py` | **TAKE** | Orthogonal to every delta | — |
+| `docs/DEPLOYMENT.md` — systemd unit + Funnel flow | **TAKE** | §2.8. Hardened unit (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`), loopback bind, one worker | A-deploy |
+| `docs/DEPLOYMENT.md` — the three measurements | **READ** | Funnel does not buffer SSE (~929 ms spacing, measured off-tailnet) · Funnel overwrites a forged XFF · one hostname resolves two ways with different headers per path. **The first is the single assumption v2's whole design collapses without.** D22: the co-tenant stub-agent unit disappears, and the runbook's prose explaining *why co-tenancy was safe* must be rewritten, not just its diagram | A-deploy |
+
+### §4.5 — spec/ app_protocol + the export mechanism *(50 tests green; drift gate verified live)*
+
+| File / model | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `spec/export_schemas.py` | **TAKE** | §2.4. **Demonstrated, not asserted:** a tampered `widgets-text.schema.json` was caught by `--check` (exit 1); restored; clean (exit 0). Handles both drift *and* stale-schema detection. Zero contract-specific code | A1 |
+| `messages.py:35` `Role = Literal["user","assistant"]` | **TAKE (value)** | §3.6 **resolved by deletion** — `system` is gone from v2, so v1's own two-value enum is now exactly right and needs no change at all | A1 |
+| `endpoints.py:19-35` (caps + mime allowlist) | **TAKE (values)** | D14: "settled numbers, not open questions." But see §4.9-E7 | A3 |
+| `endpoints.py` `UserInfo` | **TAKE** | No delta touches it | A1 |
+| `ids.py` `DeviceId` + `new_ulid()` | **TAKE (pattern)** | **D7's veto does not reach device ids** — see §4.9-E1 | A1 |
+| `messages.py` — the 9-way union, `SCHEMA_VERSION`, `thread_id`/`agent_id` | **DROP** | D4 (one widget per message), §7c (versioning), D11 | A1 |
+| `messages.py` `LenientMessageAdapter` / `UnknownMessage` | **ADAPT (pattern, re-aimed)** | D6's explicit exception: a callable `Discriminator` routing an unrecognised tag to a `Tag`-annotated catch-all. v2 needs exactly this **at block level** for the unknown-kind chip. Tested and working (`test_one_unknown_kind_does_not_sink_a_history_page`) | A1, M5 |
+| `widgets.py` `CardPayload` | **ADAPT** | D5: card keeps its prose (ARCH §5 matches v1's shape 1:1). `image_url` → an attachment id (D14). **It gains no `v`** — the SALVAGE text promising one is stale | M5 |
+| `widgets.py` `FormFieldType`/`FormField`/`FormPayload` | **ADAPT — pending a human decision** | v1's full answer to the §3.3 hole — see §4.9-E9 | M5 |
+| `widgets.py` `ConfirmationPayload` | **ADAPT** | `callback_id` survives verbatim. `description` and `destructive` are vetoed **by name** (D5). Gains `state: null\|confirmed\|cancelled\|expired`, which has no v1 model to adapt from (D13) | A1, M5 |
+| `widgets.py` `ChoiceOption` | **ADAPT (absorbed)** | Becomes the element shape of `buttons.options`; `id` → `action_id` | M5 |
+| `widgets.py` `Action` | **ADAPT** | `link` vetoed by name (D5, deep links deferred). `id` → `action_id`. **`destructive` is *not* vetoed on a card** — see §4.9-E3 | M5 |
+| `widgets.py` — `WidgetPayload.sensitive`, `TextPayload`, `Image/Audio/File`, `ListPayload`, `ChoicePayload`, the 9-kind taxonomy | **DROP** | D5 (`sensitive`, `waveform`, `transcript` all named); D4/D19 (`format` discriminator gone); D14 (media is attachments); `list` has no counterpart; `choice`'s `question` is the prose v2 forbids | A1 |
+| `interactions.py` (the union) | **DROP** | D12: three typed endpoints → one flat `/v1/actions` | A5 |
+| `interactions.py:7-9` | **READ** | **Strict inbound, lenient outbound** — "server is strict here; leniency is only for server→client traffic." The same asymmetry ARCH §5 states independently | A1, A5 |
+| `endpoints.py` `SignInRequest`/`SignInResponse` | **ADAPT** | D17 (rename, drop `fcm_token`), D11 (drop agent fields) | A1 |
+| `endpoints.py` `SendMessageForm` | **ADAPT — bigger than a rename** | D4 (`client_request_id`→`client_msg_id`, add `client_ts`, `attachment_ids?`) **and D14 — the transport itself changes**, from a multipart form with inline attachment parts to a plain JSON POST referencing pre-uploaded ids | A1 |
+| `endpoints.py` `MessagesPage` | **ADAPT** | `has_more` survives; cursors become ints (D7). The **lenient-page-parse principle** (one bad row must not sink 49 others) is worth restating for the new reader | A1 |
+| `endpoints.py` `HealthResponse` | **ADAPT** | D16: drop five fields; `protocol_version` → `contract_version` (a tripwire, not a negotiation). `server_time` is **unmentioned either way in ARCH §5** — a small open call | A1 |
+| `endpoints.py` `ApiError` | **ADAPT** | D15: flat → nested under `"error"`; `retry_after_s` moves header → body | A1 |
+| `endpoints.py` `ReadMarkRequest`/`ReadMark`, `ConfirmationDecision`, `FcmTokenUpdateRequest` | **DROP** | D10, D13, D17 | — |
+| `fcm.py` (whole file) | **DROP** | D21, explicitly *even as unbuilt spec*: v1's `FcmData` carries `agent_id`/`thread_id`/`kind`/`preview`/`deep_link` and a content-bearing `FcmNotification`. v2's push is a content-free `{"type":"sync"}` tickle | — |
+| `ids.py` `MessageId`/`RunId`/`ConfirmationId`/`MediaId`, `ThreadId` | **DROP** | D7 (these become integers), D11 | A1 |
+| `ids.py` `ClientRequestId` | **ADAPT (rename)** | §2.6 → `ClientMsgId`, same UUIDv4 pattern | A1 |
+| `test_app_protocol.py:121-156` (the ULID sort tests) | **READ — highest-value item in this subsystem** | Pins, with a measured number and a *"do NOT fix this by adding a sleep"* comment on the negative assertion, the exact bug D7 retires. **Read before anyone re-adds a client-visible sortable string id anywhere in v2** | A1 |
+| `spec/tests/test_examples.py` | **DROP** (tests) / **READ** (docstring) | Why `text_user.json` exists: **a user message is the only kind carrying a non-null `client_request_id`**, and the client's whole reconciliation rule turns on telling that apart from an assistant's explicit `null`. Load-bearing for M2 | M2 |
+| `test_app_protocol.py` (union/kind tests), `examples/**`, `spec/app_protocol/__init__.py` | **DROP** | Fixtures and tests for dead shapes (D4/D5/D12/D21) | — |
+| `spec/README.md` | **DROP** / **READ** (packaging sections) | The versioning prose is stale (§7c), but the packaging discipline — JSON Schema as the portable non-Python artifact — is worth restating | A1 |
+| `spec/data_apis/README.md` | **READ** | Out of scope until A6/M8; ARCH §9 already says the sub-apps design is "worth reading rather than reinventing" when that stage arrives | A6/M8 |
+
+### §4.6 — android/ data + network *(covered by the 131-test Android run)*
+
+| File | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `data/session/SecureTokenStore.kt` | **TAKE** | §2.10. Keystore AES-GCM key wraps the token; ciphertext + IV in DataStore; decrypt failure → `null`, never a crash. **`IMPL M1` specifies this as if from scratch — it is already built.** Note: no unit test exists (Keystore resists unit-testing), so this TAKE rests on §2.10 and code quality, not on test evidence | M1 |
+| `domain/RetryCountdown.kt` | **TAKE** | No delta; v2 still wants the 429 countdown (ARCH §5) | M1 |
+| `domain/UrlValidator.kt` | **TAKE** | No delta; manual URL entry remains the pairing fallback | M1 |
+| `data/network/Connectivity.kt` | **TAKE** | Generic. Needed for the *kept* action-path preflight (D9's other half) | M1, M2 |
+| `data/session/SessionRepository.kt` | **ADAPT** | D11 strips the agent fields. **The ordering logic is untouched and is the salvage**: write-new-before-revoke-old; only clear the cache on a genuine *identity* change, not on every re-auth; capture-previous-before-overwrite so a crash mid-swap cannot strand a half-state. Arrives with a 5-case suite incl. hostile-pairing-link protection | M1 |
+| `data/session/ConnectionStore.kt` | **ADAPT** | D11: drop `agentId`/`agentName`; keep `baseUrl`/`userId`/`displayName`/`deviceId` | M1 |
+| `data/connect/ConnectPayload.kt` | **ADAPT** | §2.10 / D11: strip the agent params from the deep link, keep `base_url` | M1 |
+| `data/connect/ConnectResult.kt` | **ADAPT** | The `Ok`/`NotJarvis`/`Unreachable`/`Timeout`/`Offline` taxonomy survives. **`AgentDown` has no v2 counterpart** — D1 kills the hub→agent health call that produced it, and liveness detection is deferred (ARCH §10) | M1 |
+| `data/connect/HealthApi.kt` | **ADAPT** | D16: the call shape survives; the type it decodes does not | M1 |
+| `data/connect/HealthModels.kt` | **DROP** | D16: six of eight fields are vetoed by name | M1 |
+| `data/auth/AuthApi.kt` | **ADAPT** | D17: route renames | M1 |
+| `data/auth/AuthModels.kt` | **ADAPT** | D17 (`fcmToken` leaves `SignInRequest`), D11 (agent fields leave `SignInResponse`) | M1 |
+| `data/auth/SignInResult.kt` | **ADAPT** | The mapping rules (generic 401, `account_disabled`, 429→countdown, 503→busy) match ARCH §5 closely and port near-verbatim — but **D15 moves `retry_after_s` from an HTTP header into the nested error body**, so the plumbing feeding it changes even though its own logic does not | M1 |
+| `data/network/NetworkOutcome.kt` | **ADAPT** | The sealed hierarchy is untouched; `ApiError` nesting changes (D15) | M1, M2 |
+| `data/network/JsonHttp.kt` | **ADAPT** (`JsonHttp`) / **TAKE** (`HttpClientFactory.create`) / **DROP** (`HttpClientFactory.streaming`) | The streaming variant exists solely to retime the client for a per-send SSE response (`callTimeout(0)`, 5-min read timeout sized to the old agent-turn timeout). **D3 kills it**, and `IMPL M2` uses `okhttp-eventsource` for the standing stream | M1, M2 |
+| `data/model/Message.kt` | **ADAPT** | **`Role` (USER/ASSISTANT) is a TAKE-in-place** — with `system` gone from v2, v1's enum needs no change. Everything else changes: `id: String`→Int (D7), agent/thread stripped (D11), `schemaVersion` gone (D6), `kind`+`payload` → `text`+`blocks[]`+`attachments[]` (D4/D5) | M2 |
+| `data/model/MessageCodec.kt` | **ADAPT** | D6 names its unknown-kind fallback as v2's wanted mechanism, **re-aimed from message to block level**. **READ the `strOrNull` docstring:** `JsonNull.content` is the 4-character *string* `"null"`, not Kotlin `null` — so every assistant reply once shared one `client_request_id` and silently merged into a single cache row. `MessageCodecContractTest` decodes the *spec's own* canonical examples, which is what caught it. **This bug class recurs the moment a block-level decoder is hand-written the same way** | M2, A1 |
+| `data/cache/MessageCache.kt` | **ADAPT — the strongest single piece of client salvage** | §2.6 / D18 name `adoptLocked` by name. Its rule — *same client-minted id ⇒ same message; adopt the canonical id; never insert a duplicate* — **is ARCH §5's *Send-reconciliation* paragraph, already built and already tested against adversarial non-sorting ids** (13 cases). The one-Mutex-serializes-every-writer discipline and the FAILED-survives-every-wipe invariant carry forward. What changes: the rename, and **D7 retires the entire reason the `position`/arrival-order counter exists** — a genuine simplification, not just an edit. Paging 3 wants a `PagingSource`, not a hand-rolled window | M2 |
+| `data/cache/MessageDao.kt` | **ADAPT** | Same fate: the discipline in its comments is right ("nothing here orders by serverId"), but it needs int ids, a now-valid `ORDER BY id` (D7), and a `PagingSource`-shaped query set | M2 |
+| `data/cache/CachedMessage.kt` | **ADAPT** | D7 (`serverId` → Int), D4 (`payloadJson` → text/blocks/attachments), **D8 — and this is a meaning change, not a rename**: v1's third state is *failure*; v2's is *delivery*. `FAILED` survives only for hub **rejections**, not for offline (D9 now queues) | M2 |
+| `data/cache/ChatDatabase.kt` | **ADAPT** | D18: `fallbackToDestructiveMigration(dropAllTables = true)` must go — Room is now the source of truth. **This runs straight into the §3.1 hole (§4.9-E10).** READ regardless: the `PRAGMA incremental_vacuum` bug (`execSQL` throws on any statement returning rows) bricked the app silently until the first bulk delete, then permanently on every cold start | M2, §3.1 |
+| `data/chat/ChatRepository.kt` | **READ** (+ two DROP carve-outs) | **The highest-value READ on the client, and easy to skip because the file looks like an obvious rewrite target.** `sync()`/`catchUp()`/`loadOlder()`/`recoverFromLostAnchor()` are a fully-worked, 18-test answer to a problem **v2 still has**: telling "nothing happened since last look" apart from "the server's history was rebuilt out from under us" — which both read as a null anchor and *were once conflated*. **Read before designing M2's Paging-3 `RemoteMediator`.** DROP: `send()` (D3) and `markRead()` (D10) | M2 |
+| `data/chat/HistoryApi.kt` | **ADAPT** | `page()` survives with int cursors (D7). **`anchor()` is DROP** — D16 removes the `last_message_id` field it reads. Worth knowing: this made the common sync case cost **zero rows**, and v2 has no field for it (D16 flags this as an accepted regression, not a bug) | M2 |
+| `data/chat/MessagesApi.kt` | **DROP** | D3: its entire job is reading SSE frames off the send response. **But its offline preflight is D9's TAKE-as-pattern half** — point whoever builds M5's `POST /v1/actions` client at this file | M2 (DROP); pattern → M5 |
+| `data/chat/ChatEvent.kt` | **DROP** | D3 (v1's six event names exist nowhere in v2's catalog) + D20 (`RunStarted(runId)` is parsed and **never consumed** — the handle for a resume endpoint that was never built and that v2 explicitly rejects) | M2 |
+| `data/chat/SseParser.kt` | **DROP** | D3 — **and this contradicts SALVAGE's own text.** See §4.9-E2 | M2 |
+
+### §4.7 — android/ UI + theme *(131 tests green across 19 suites)*
+
+**TAKE (~30 files), no delta touches them.** `ui/components/*` (all 9) · `ui/menu/{AppsEmptyState,
+MenuPanelScreen,MenuViewModel}.kt` · `ui/onboarding/connect/{ConnectConfirmScreen,
+ConnectConfirmViewModel,ConnectUrlScreen}.kt` · `ui/onboarding/signin/{SignInScreen,SignInViewModel}.kt`
+· `ui/onboarding/welcome/WelcomeScreen.kt` · `ui/chat/{MessageTime,ThreadRows}.kt` ·
+`ui/richtext/MessageDirection.kt` · `ui/splash/MarkFlight.kt` · `ui/theme/{Color,Theme,Type}.kt` ·
+both manifests + `network_security_config.xml` · `res/values/*` · the mipmaps · the root Gradle files.
+
+**Two priors the audit overturned, both by reading the field lists rather than trusting the doc:**
+`MenuViewModel` has **zero** agent-id knowledge (its `displayName` comes from the session), and
+`StatusChip`/`ConnectConfirmScreen` are **already D11-clean**. §2.9 is confirmed, not merely assumed.
+
+| File | Verdict | Justification | Feeds |
+|---|---|---|---|
+| `ui/chat/ChatViewModel.kt` | **ADAPT — heaviest file in the subsystem** | `dispatch()`/`Transient.reduce(ChatEvent)` drives a per-send SSE stream — **pure D2/D3, gone entirely.** `renderable()`'s `"[unsupported message: $kind]"` is **D5/D6's chip in embryo**: DROP as written (message-level `kind` is gone, D4), **READ as a pattern** — re-aim it to block level for M5. `onNewestSeen()`→`markRead()` is a server POST D10 kills. `retry()` reusing the client id is D9's *action*-path survivor, DROP on the message path (the outbox retries). `sendState` is D8 — **a different third state, not a rename** | M2, M5 |
+| `ui/chat/ChatScreen.kt` | **ADAPT** | Reverse-layout / sticky-pill / landscape-keyboard logic is real engineering and is TAKE. But the hand-rolled scroll-threshold pagination is what Paging 3 replaces (D18), and `onNewestSeen()` posts to the endpoint D10 deletes. ⚠️ **v1 has no unread-divider UI at all** — ARCH §6c's pinned divider and jump-FAB are **new work** | M2, M3 |
+| `ui/chat/ChatComponents.kt` | **ADAPT** | Top bar / MessageRow / DayDivider are §2.9 keeps. `SendFailedFooter`'s "no retry, ever" is D9's *message* side, which v2 reverses. `WorkingChip`'s **visual** is TAKE-the-shape for M7; its **plumbing** (a per-send stream) is DROP | M2, M7 |
+| `ui/chat/ChatInputBar.kt` | **ADAPT** | §2.11's honest-UX exemplar (no `/` hint, no `+`/mic until they do something). No protocol coupling. Carries one quality-bar defect: a 38 dp send button | M2 |
+| `ui/richtext/RichText.kt` | **DROP** (body) / **READ** (role) | D19: the body is a bare `Text()` and its KDoc references the dead `format` field. **Its role — one component, every block's prose routes through it, direction resolved before rendering — is precisely M2.5's architecture, and every call site already routes through it.** That is the salvage | M2.5 |
+| `ui/navigation/{Destinations,JarvisNavHost}.kt` | **ADAPT** | D11: `agentId`/`agentName` are threaded through three `navigate()` calls and three destinations. The route *graph* is exactly `IMPL M1`'s flow — TAKE the shape | M1 |
+| `ui/onboarding/connect/ConnectVerifyScreen.kt` | **ADAPT** | D16, as D16 itself rules ("survives in name and role… ADAPT, not DROP"). The 4-way error taxonomy + tailored copy is a strong TAKE-the-shape; the `AgentDown` branch is **DROP** (D1 — no "agent down but hub up" state can exist any more) | M1 |
+| `ui/onboarding/connect/ConnectViewModel.kt` | **ADAPT** | D16+D11: the verify/retry/hold-across-rotation control flow is TAKE; `verified()`'s mapping off the agent fields is gutted. `Verified` shrinks to `{baseUrl}` (the app hardcodes "Jarvis") | M1 |
+| `MainActivity.kt` | **ADAPT** | Splash-gating, singleTask pairing-link consumption, mark-flight orchestration — all TAKE, zero protocol coupling. ADAPT only for mechanical retyping against the rebuilt container | M0, M1 |
+| `AppContainer.kt` | **DROP** (content) / **READ** (pattern) | **This is the file `IMPL M0`'s "delete networking + old backend bindings" targets.** Every type it wires is rebuilt by D1–D18; zero surviving lines. The `by lazy` DI-bag-over-Hilt idiom is worth keeping as an idiom | M0 |
+| `app/build.gradle.kts`, `gradle/libs.versions.toml` | **ADAPT** | Existing wiring is TAKE. **Confirmed absent by grep and all net-new:** WorkManager (D9/D18), Paging 3 (D18), a markdown library (D19), Firebase (A4), Coil (M4), `okhttp-eventsource` (D3) | M2, M2.5, M4, M-push |
+| `test/.../{StartDestinationTest,ConnectViewModelTest}.kt` | **ADAPT** | Assert the doomed agent fields (D11/D16); the fake-API-and-assert-transition pattern survives | M1 |
+| `test/.../{MessageTimeTest,ThreadRowsTest,SignInViewModelTest,MessageDirectionTest}.kt` | **TAKE** | No assertion touches an agent field | M1, M2, M2.5, M3 |
+
+### §4.8 — Cross-subsystem reconciliation
+
+Two files were claimed by two subagents. Both resolved without conflict:
+
+- **`.github/workflows/ci.yml`** — the spec pass called it TAKE (judging the schema-drift *step*, §2.4);
+  the infra pass called it ADAPT (judging the *whole file*, which also installs
+  `./spec/agent_protocol` and `./stub_agent`, two packages D1 deletes). **ADAPT is the correct
+  granularity and subsumes the TAKE.**
+- **`ConnectPayload.kt` / `ChatViewModel.kt`** — sit on the data/UI seam. Both passes agreed
+  (ADAPT / ADAPT), for the same deltas (D11 / D2+D3+D5+D8+D10).
+
+### §4.9 — Escalations: where the delta list may be wrong, and what it does not cover
+
+**These are surfaced, not resolved.** The delta list may well have errors, and quietly working
+around one is the worst outcome available. Each of these needs a human ruling.
+
+**E1 — D7's veto does not reach `DeviceId`, and two subsystems hit this independently.**
+D7's rule names *"a message / run / media / confirmation id"* — all four of which need sort or
+cursor semantics. A **device id has neither**: it never orders, never paginates, never appears in a
+cursor. Nothing in ARCH or IMPL says device ids become integers. But `auth/db.py` mints
+`device_id = new_ulid("d_")` from the package D1 drops, so **"the ULID package is dropped" would
+silently break `create_device`.** Both the auth and spec passes flagged this rather than dropping by
+association. *Ruling needed: keep a prefixed-ULID device id (and give it a home), or make it an
+integer too?*
+
+**E2 — D3 says `SseParser.kt` "survives as a *shape*." It does not.**
+`IMPL M2` names **`okhttp-eventsource`** as the SSE client for the standing `/v1/events` connection —
+a maintained library, not a hand-rolled parser. So there is no v2 role for the parser to be adapted
+*into*. Its generic SSE-grammar knowledge (blank-line dispatch, multi-line data joins, CRLF
+stripping) is real and correct — and is exactly what the library exists to get right. **This is a
+phantom-salvage claim: small, but the kind that has someone porting a file into a slot that does not
+exist.** *Recommend: strike the "survives as a shape" note from D3's blast radius.*
+
+**E3 — D5's veto does not reach `Action.destructive` on a `card`.**
+D5 kills prose on `confirmation`/`buttons`, because prose there lets a question be asked twice. But
+on a **card action**, `destructive` is a *styling* flag, not a place a question can live — and v2's
+`card` spec does not forbid it. The veto, read literally, does not reach it. *Ruling needed.*
+
+**E4 — a §7c violation the delta list does not cover: `schema_guard.py`'s `adopt_unstamped`.**
+§2.2 blanket-TAKEs the file. But `adopt_unstamped` (plus 3 tests) exists **solely** to onboard a
+*pre-guard* v1 database that predates the module. v2 ships the guard from A1 commit one, so no v2
+database can ever be "tables present, version 0." **Carrying it forward is dead code on arrival —
+exactly what §7c vetoes** ("no dead code preserving an option we no longer use"). *Recommend: trim it.*
+
+**E5 — a second §7c candidate with no delta ID: `auth/db.py`'s `expires_at`.**
+`expires_at TEXT, -- always NULL in v1; forward-compat for guest mode`. **No guest mode is planned
+anywhere in v2.** By §7c's own standard — *"every field is one somebody currently reads"* — this is
+on the wrong side of the line. But **no delta covers it**, and the auth pass declined to invent one.
+*Ruling needed: drop the column?*
+
+**E6 — `MIN_CLIENT_VERSION` was resolved as DROP, but §3.2 parks it as a human decision.**
+The infra pass reasoned that §7c blesses *tripwires* (`contract_version`) but not *negotiation*, and
+`MIN_CLIENT_VERSION` is negotiation — so, DROP. **That reasoning is sound**, and the pass flagged
+that it was pre-making a call that §3.2 explicitly reserves for a human. The open question §3.2
+raises stands: **there is currently no way for the hub to tell an old APK to stop.** The unknown-block
+chip covers a *block*, not a breaking change to the envelope, the auth flow, or the cursor semantics.
+*Ruling needed.*
+
+**E7 — §3.5, sharpened: the missing cap is the one the single-worker hub most needs.**
+v1 enforced four numbers. v2 carries two: the per-attachment **50 MB** cap and the mime allowlist
+(ARCH §4, matching v1). `IMPL M4`'s "up to 10 attachments" is stated as a **client-side composer**
+limit. So the **hub-side count cap** and — the important one — **`MAX_REQUEST_BYTES` (v1: 100 MB)**
+are unstated. **Ten 50 MB attachments is a 500 MB request against a hub that runs one uvicorn
+worker**, where ARCH §4 says the event loop *is* the server. *Decide the server-side bound.*
+
+**E8 — §3.4 has real prior art, and it is in a file that is otherwise a DROP.**
+`spec/agent_protocol/.../confirmations.py` holds v1's considered answers: **`expires_in_seconds: int
+= 300`** (agent-set TTL, `gt=0`), **`outcome: Literal["confirmed","cancelled","expired"]`** (expiry
+is a first-class outcome, not inferred), and — the other half — **`ConfirmationPayload.destructive:
+bool = True`** (assume dangerous unless told otherwise) against `Action.destructive: bool = False`.
+v2's `confirmation` block currently carries **neither a TTL nor a danger flag**, and ARCH §7 names
+this exact surface as the phishing target (*"Post as Jarvis, `confirmation` blocks included"*).
+*Losing the destructive-styling signal deserves to be a decision, not an omission.*
+
+**E9 — §3.3: v1's `form` taxonomy is complete, tested, and sitting right there.**
+`FormFieldType = Literal["text","number","select","toggle","date","time"]`; `FormField{id, label,
+type, required, placeholder, options, default}`; `options` required for `select` and meaningless
+otherwise; `default: Any` deliberately untyped, its runtime type following `type`, with renderers
+coercing. Verified against a real example (a "log a workout set" form). **M5 cannot be built without
+inventing this**, and adopting it is a *contract* decision, not a rendering detail.
+
+**E10 — §3.1 is not a deferred hole any more; it blocks M2 and A1.**
+v1's own graduation trigger — *"graduate to real ordered migrations the first time a database holds
+something you would be upset to lose"* — **is met on day one of v2, on both sides at once.** The hub
+is now the *sole* store of the transcript (ARCH §4: no Telegram mirroring, no backfill), and Room is
+now the *source of truth* for read state and drafts (ARCH §6c) — so `fallbackToDestructiveMigration`
+would silently discard the only copy of what you have read. **`ChatDatabase.kt` cannot be written at
+M2 without this decision, and no v2 doc names a migration story.** ARCH §10 defers migrations with a
+trigger; **the trigger has already fired.**
+
+---
+
 ## Appendix — a note on v1's own diagnosis
 
 `jarvis_app/docs/11-BACKEND-REDESIGN.md` ("the backend is a channel, not a runtime") independently
