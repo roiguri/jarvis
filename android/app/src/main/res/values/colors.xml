@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The one colour that must exist outside Compose. Compose reads
+         ui/theme/Color.kt; this is here only for the pre-Compose launch window and
+         the launcher icon's background layer. It must stay equal to the Compose
+         background (Color.kt's `Background`), or the app flashes on cold start. -->
+    <color name="warm_cream">#F8F4ED</color>
+</resources>

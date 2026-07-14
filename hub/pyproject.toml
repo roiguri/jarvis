@@ -1,0 +1,19 @@
+[project]
+name = "jarvis-app-backend"
+version = "0.1.0"
+description = "The hub: the Android client's server, and the surface jarvis-agent long-polls."
+requires-python = ">=3.11"
+
+# Nothing here imports FastAPI, uvicorn or Pydantic yet. A dependency nothing
+# imports is ballast; each is declared by the change that first needs it.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["jarvis_app_backend*"]

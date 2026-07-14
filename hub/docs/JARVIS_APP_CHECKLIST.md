@@ -10,7 +10,13 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 ## Stage 0 — Scaffold
 
-- [ ] **S0** Repo skeleton · CI · both test harnesses run · empty app launches
+- [x] **S0** Repo skeleton · CI · both test harnesses run · empty app launches
+  - [x] **S0.0** Doc fix — PROVENANCE §Stage 0 realigned to IMPL
+  - [x] **S0.1** Backend scaffold — package · `pyproject` · `ruff` · `conftest` · CI python job
+  - [x] **S0.2** Android scaffold — Gradle project · manifests · theme + assets · empty `MainActivity` · StrictMode
+  - [x] **S0.3** CI android job · phase Verify · close — *CI has never run: no remote yet. Its commands pass locally; the pipeline itself is proven by the first push, not before.*
+
+Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it runs. They go when it closes. What each means, and what closes it: IMPL.
 
 ## Stage 1 — Hub foundations
 

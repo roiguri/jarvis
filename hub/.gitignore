@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# The hub's runtime storage: the SQLite file and the attachment blobs. Rebuilt on
+# start, never committed.
+backend/storage/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
