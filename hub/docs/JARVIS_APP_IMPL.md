@@ -13,7 +13,7 @@ docs/CONTRACT.md  the wire contract — generated from the Pydantic models, neve
 scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 ```
 
-**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` and `PROVENANCE_DRAFT.md` hold the file-level verdicts and the per-phase import sheets; both are scaffolding and both are deleted once Stage 0 lands. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
+**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` and `PROVENANCE_DRAFT.md` hold the file-level verdicts and the per-phase import sheets. They are scaffolding: they live until the **last import lands** (M5), then they are deleted — which is why every phase's provenance below carries the *substance* rather than a citation. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
 
 The bias throughout is **import late**. A file arrives in the phase that consumes it, not in a staging area — because a large import nothing can run is how salvaged code rots into a new design unnoticed.
 
@@ -384,7 +384,7 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** **Stage 0** → B0 → A1 → A2 → M1–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
+**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

@@ -1,0 +1,32 @@
+# jarvis-app
+
+A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegram as the way Roi talks to Jarvis. The plan is finished and heavily reviewed. **This file is the ambient truth every agent needs. The build loop lives in the skills — they cite these rules and never restate them.**
+
+## The documents
+
+| Doc | Holds | Authority |
+|---|---|---|
+| `docs/JARVIS_APP_ARCHITECTURE.md` | The *what and why* — locked decisions (§4), the contract (§5), accepted risks (§7), standing principles (§7b, §7c), deferred work (§10) | **Highest.** Code that disagrees with it is wrong until a human says otherwise |
+| `docs/JARVIS_APP_IMPL.md` | The *how* — every phase: what it builds, what it **starts from**, how it is **verified** | The build spec |
+| `docs/JARVIS_APP_CHECKLIST.md` | Progress and ordering **only** | The one place progress is recorded |
+| `docs/APP_CHANNEL_PLAN.md` | Track B — the agent-side adapter, which lives in the **`jarvis-agent`** repo | Track B's spec |
+| `docs/SALVAGE.md` · `docs/PROVENANCE_DRAFT.md` | Which files of the old app survive, and why. **§0 of SALVAGE overrides the rest of it** | Scaffolding — deleted after the last import (M5) |
+
+**The old app is at `../jarvis_app`.** An archive: read it, never edit it. About a third survives; the rest was built for an architecture we deliberately inverted.
+
+**`docs/CONTRACT.md` is generated from the Pydantic models. Never hand-edit it.**
+
+## Rules that do not bend
+
+- **No backward compatibility** (§7c). No migrations before A7, no API or DB versioning, no dead code keeping an old option alive. **A schema change means: delete the database file.** It is rebuilt on start.
+- **Never carry a field nothing reads.** Four were cut from the contract for exactly this.
+- **Never commit a hostname, IP, tailnet name, container ID, or username** — not in code, comments, docs, or commit messages. Placeholders only. The old app has at least one container ID in a source comment: **scrub imported files on the way across.**
+- **Nothing blocking or CPU-bound on the event loop** (§4). One uvicorn worker means the loop *is* the server — stall it and every SSE stream and every long-poll stalls with it.
+- **Honest UX** (§7b): never ship a feature that has to lie about its own limitations.
+- **Android quality bars, applied to a file as it is imported**: theme tokens (no hardcoded colour) · `sp` typography · touch targets ≥ 48 dp · landscape doesn't break · StrictMode in debug.
+
+## Stop and ask — never decide, never work around
+
+The plan is wrong · a decision is needed the docs don't answer · the contract must change · anything touching security · a new dependency · **an imported file's tests fail** (that means the salvage verdict was wrong — say so, don't fix it up).
+
+**A doc that silently drifts from the code is how the last plan ended up pinned to a contract that no longer existed.** When the plan is wrong: fix the doc first, in its own commit, then write the code.
