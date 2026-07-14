@@ -78,7 +78,11 @@ Verified against Slack / Telegram / Matrix / Discord / Anthropic primary docs:
 
 ## 5. Shared Contract v1
 
-Source of truth: `docs/CONTRACT.md` + Pydantic models in the `jarvis-app` repo; jarvis-agent pins the version in its `docs/architecture/APP_CHANNEL.md`.
+**Canonical: the hub's Pydantic models.** `docs/CONTRACT.md` is **generated** from them (A1) — JSON Schema plus the endpoint list — so it cannot drift from the code by construction. It is never hand-edited.
+
+**This section is not the spec.** It is the *argument* — why `text` is markdown with no discriminator, why affordance-only blocks carry no prose, why `text` cannot be a fallback, why `v` sits on the block. The shapes below are illustrative, and where they and the models disagree, **the models are right**. Keeping the reasoning here and the shape in code is what stops there being three copies of the contract, which is how the last drift happened.
+
+**Skew is detectable, not hoped-for.** `GET /v1/health` reports `contract_version`; the agent reads it at startup and logs a warning on mismatch (it does not hard-fail — the hub's strict validation already rejects bad payloads with a 422; this exists so a *silent* skew has a voice).
 
 ### Message (persistent unit; `id` = cursor)
 
@@ -162,7 +166,7 @@ Widget resolution = agent PATCHes the message (`blocks[].state`) → `message_up
 
 ### Client API (`Bearer <device_token>`)
 
-- `GET /v1/health` — unauthenticated, identifiable shape (onboarding "verify server" step)
+- `GET /v1/health` — unauthenticated, identifiable shape (onboarding "verify server" step); reports `contract_version`
 - `POST /v1/auth/login {username, password, device_name}` — argon2id; 401 generic ("username or password incorrect"); 429 + `retry_after_s` for the countdown UI · `POST /v1/auth/logout`
 - `GET /v1/messages?since_id|before_id&limit` — cursor pagination both directions
 - `POST /v1/messages {client_msg_id, client_ts, text, attachment_ids?}` — idempotent replay returns the existing row

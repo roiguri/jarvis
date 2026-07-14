@@ -2,7 +2,7 @@
 
 Progress + ordering only. **What** each item means: **[JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md)**. **Why**: **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)**.
 
-Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)) and appear only to show where they interleave.
+Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)) and appear only to show where they interleave — they are tracked there, not here.
 
 **Legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 
@@ -12,39 +12,40 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 - [ ] **A1** Core store + client API + SSE
 - [ ] **A2** Bot API + `fake_agent.py`
-- [ ] **A-deploy** LXC + systemd + Tailscale + vzdump backup + restore drill *(parallel, any time from A1)*
+- [ ] **A-deploy** LXC + systemd + Funnel + vzdump backup + restore drill *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent
 
 - [ ] **M0** Audit & strip
 - [ ] **M1** Onboarding + menu panel + sign-out
 - [ ] **M2** Plain chat
-- [ ] **M2.5** Rich text + bidi — the markdown renderer every later milestone calls
+- [ ] **M2.5** Rich text + bidi
 
 ## Stage 3 — Real agent joins
 
-- [ ] **B1** Agent adapter: text round-trip + media inbound · concurrent poll loop *(Track B)*
-- [ ] **B1.5** Cross-device continuity: sibling-thread chat injection *(Track B)*
+- [ ] **B1** Agent adapter: text round-trip *(Track B)*
+- [ ] **B1.5** Cross-device continuity *(Track B)*
 - [ ] **B3** Proactive fan-out: heartbeat + reminders reach the phone *(Track B)*
-- [ ] Backend-down drill — hub stopped: reminders still reach Telegram, agent backs off, backlog drains
+- [ ] Backend-down drill
 
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [ ] **M3** Chat surface polish — date pills · unread divider · backfill · long-press menu (copy / share) · `/` slash menu
-- [ ] **M4** Attachments + voice (client) — picker (photos / files / camera) · tap-to-record voice · image viewer · audio player
+- [ ] **M3** Chat surface polish
+- [ ] **M4** Attachments + voice (client)
+- [ ] **B1.6** Media inbound *(Track B)*
 
 ## Stage 5 — Widgets & confirmations
 
-- [ ] **A5** Actions endpoint + block-state re-validation + `block_kind` stamping
+- [ ] **A5** Actions endpoint
 - [ ] **M5** Blocks renderer + action POSTs
-- [ ] **B2** Confirmations: fan-out UI + typed action routing *(Track B)*
-- [ ] **B4** Rich payloads: `OutboundReply` / `send_rich` / first workout card *(Track B)*
+- [ ] **B2** Confirmations *(Track B)*
+- [ ] **B4** Rich payloads + first workout card *(Track B)*
 
 ## Stage 6 — Push
 
-- [ ] **A4** `PushSender` interface (Noop / FCM / ntfy)
-- [ ] **M-push** FCM data tickle → sync → local notification · `POST_NOTIFICATIONS` request · one `messages` channel · grouping · suppress while chat foregrounded
+- [ ] **A4** `PushSender` + Firebase project setup
+- [ ] **M-push** FCM tickle → sync → local notification
 
 ---
 
@@ -58,45 +59,39 @@ Below the line is **post-MVP: planned, will be built.** That is a different bin 
 
 ## Stage 7 — Streaming *(post-MVP)*
 
-- [ ] **B5** Streaming chips: `turn_events` pub/sub → `/bot/v1/events` *(Track B)*
-- [ ] **M7** Tool-activity chip UI + **"Jarvis is thinking" indicator** (concept settled; how it's driven is undecided)
+- [ ] **B5** Streaming chips *(Track B)*
+- [ ] **M7** Tool-activity chips + "Jarvis is thinking" indicator
 
 ## Stage 8 — Finding things & apps *(post-MVP)*
 
-- [ ] **M6** Search overlay + starred messages
+- [ ] **M6** Search + starred messages
 - [ ] **A6** Apps registry + query relay
-- [ ] **B6** Agent answers `app_query` below the LLM *(Track B)*
-- [ ] **M8** Apps section + first app views (memory browser, fitness)
+- [ ] **B6** Agent answers `app_query` *(Track B)*
+- [ ] **M8** Apps section + first app views
 
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
-- [ ] **M9** Settings screen (Appearance · Data/cache · About · a row linking to Android's notification settings) + **dark theme**
-
-*(Sign-out is not here — it ships at M1, inside MVP.)*
+- [ ] **M9** Settings screen + dark theme
 
 ## Stage 10 — Notification polish *(post-MVP)*
 
-- [ ] **M10** Inline reply (`RemoteInput`) · mark-read action · `confirmations` channel split
+- [ ] **M10** Inline reply · mark-read · `confirmations` channel split
 
 ## Stage 11 — OS integrations *(post-MVP)*
 
-- [ ] **M11** Share target (`ACTION_SEND`) · Quick Settings tile
-
-*(Home-screen widget is deferred — architecture §10.)*
+- [ ] **M11** Share target · Quick Settings tile
 
 ## Stage 12 — Video playback *(post-MVP)*
 
-- [ ] **M12** Inline video player + the attachment-cap story *(MVP renders video as a file chip)*
+- [ ] **M12** Inline video player + the attachment-cap story
 
 ---
 
 ## Standing gates (every phase)
 
-- [ ] Hub: contract tests green (pytest + curl scripts)
-- [ ] Android: milestone demoed against `fake_agent.py` before the real stack
-- [ ] Android: **no hardcoded colour** — everything through theme tokens, so the dark palette (M9) is a swap and not a refactor
-- [ ] Android: **text sizes in `sp`, defined in `Typography`** — never a hardcoded `fontSize` in a composable, or the app ignores the user's font-size setting
-- [ ] Android: **touch targets ≥ 48 dp** — Material3 components do this for free; hand-rolled tappables need `minimumInteractiveComponentSize()` or padding
-- [ ] Android: **landscape doesn't crash or clip the composer** — not a designed experience, just "doesn't break"
-- [ ] Android: **StrictMode in debug builds** — names main-thread disk/network I/O at the moment it is written, not months later as mystery jank
+The bars themselves are defined in IMPL (*Standing quality bars*, and each phase's *Verify*). These are just the boxes.
+
+- [ ] Hub: contract tests green
+- [ ] Android: demoed against `fake_agent.py` before the real stack
+- [ ] Android: quality bars held — theme tokens · `sp` typography · 48 dp targets · landscape · StrictMode
 - [ ] Track B phases: Telegram regression + gateway conformance review before merge

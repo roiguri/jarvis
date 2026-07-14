@@ -58,13 +58,15 @@ Updates are `{update_id, type: "message"|"action"|"app_query", ...}`. **Action u
 
 ## Phases
 
-- **B0 — Contract pin + doc.** New `docs/architecture/APP_CHANNEL.md` (adapter mapping, contract version, degraded-mode, the two ABC exceptions below); update GATEWAY.md tables.
+- **B0 — Contract pin + doc.** New `docs/architecture/APP_CHANNEL.md` (adapter mapping, contract version, degraded-mode, the two ABC exceptions below); update GATEWAY.md tables. **The pin is against something real:** Track A generates `docs/CONTRACT.md` from its Pydantic models and reports `contract_version` on `GET /v1/health`, so B0 records the version the adapter was written against, and `HubClient` **logs a warning on mismatch at startup**. It does not hard-fail — the hub's strict validation already 422s a bad payload; this exists so a *silent* skew has a voice.
 
-- **B1 — Channel: text round-trip + media inbound.** New `gateway/channels/app/`: `client.py` (`HubClient` on httpx: get_updates/send_message/edit_message/upload/download/post_event/set_commands; `HubUnavailable` on 5xx), `channel.py` (`AppChannel(Channel)`, name="app"), `router.py` (long-poll loop → download attachments → `media_cache.save` → `InboundMessage(thread_id=f"app_{owner}")` → shared `on_message` → reply; **hub-down = log once + backoff 1→60 s forever; Telegram/heartbeat unaffected**), `media_cache.py` (copy the Telegram pattern). Factory: `build_app_stack(...)`. main.py: build if `APP_HUB_URL` set, `create_task(router.run())`, publish slash commands. Slash commands + history logging work for free (channel-agnostic).
+- **B1 — Channel: text round-trip.** New `gateway/channels/app/`: `client.py` (`HubClient` on httpx: get_updates/send_message/edit_message/upload/download/post_event/set_commands; `HubUnavailable` on 5xx), `channel.py` (`AppChannel(Channel)`, name="app"), `router.py` (long-poll loop → `InboundMessage(thread_id=f"app_{owner}")` → shared `on_message` → reply; **hub-down = log once + backoff 1→60 s forever; Telegram/heartbeat unaffected**). Factory: `build_app_stack(...)`. main.py: build if `APP_HUB_URL` set, `create_task(router.run())`, publish slash commands. Slash commands + history logging work for free (channel-agnostic).
 
   **The poll loop must be concurrent** — fetch in one task, advance the offset as soon as the batch is in hand and re-poll immediately; feed a queue; drain it with **one** consumer that runs the turns. This is PTB's fetcher/dispatcher split, so it is the shape the agent already has on Telegram, not a new one. A serial `poll → process → poll` blinds the agent to anything arriving mid-turn *and* collapses the app's ✓✓ tick into the reply, because the ack **is** the next poll. But do *not* spawn a task per update either: that would overlap same-user turns, the failure mode accepted-but-not-implemented-against above. **On SIGTERM, drain**: stop fetching, finish what is queued, then exit — updates are acked on receipt, so anything fetched and unfinished is already gone from the hub, and a deploy is the most frequent restart there is. Full reasoning: JARVIS_APP_IMPL.md, *Sync points with Track B*, and ARCH §7.
 
 - **B1.5 — Cross-device continuity (sibling-thread chat injection; promoted 2026-07-12 from the parked open item).** Unlike heartbeat↔chat, telegram↔app is the *same person switching devices mid-conversation* — daily-log lag means "as I said a minute ago" fails on day one, so this ships with B1, not later. Reuse the existing live log-injection mechanism in `build_system_prompt`: user-scope prompts additionally inject today's chat from the sibling user thread (among prefixes `telegram_`/`app_`, filter to the thread that is *not* the current one), bounded by the same start-of-Israel-day window and per-entry cap as the existing slices.
+
+- **B1.6 — Media inbound (lands in Stage 4, with A3 + M4).** `router.py` gains: download attachments via `HubClient` → `media_cache.save` → attach to the `InboundMessage` (Gemini reads voice and images natively; the agent echoes the transcription). New `media_cache.py`, copying the Telegram pattern. **Deliberately not part of B1:** the hub has no attachments until A3 and the app cannot send any until M4, both a stage later — so written inside B1 this code would be unexercisable at the moment it was written, and "B1 done" would mean two different things depending on who was asked. It ships when there is media to feed it.
 
 - **B2 — Confirmations.** `AppConfirmationUI` (confirmation block send / PATCH outcome / expire; `message_id↔callback_id` map). New `gateway/confirmation/fanout.py` — `FanoutConfirmationUI([telegram, app])`: prompt fans out, raises only if ALL fail; first resolve wins (store already handles the loser); `edit_outcome`/`expire` fan out to **all** UIs so the losing channel's prompt updates too (verified: the store already calls `ui.expire` on TTL sweep, store.py:211 — the hook exists). One shared `InMemoryConfirmationStore` wired to the fan-out UI; its second constructor arg — the verbatim-outcome fallback channel (store.py:35, used only when `on_outcome` is unwired, store.py:178) — becomes the B3 `FanoutChannel`, not the bare Telegram channel. **Action routing is a typed switch on the update's `block_kind`** (stamped by the hub): `"confirmation"` → `store.resolve(callback_id, confirmed)`, below the LLM, exactly like a Telegram inline-button callback; every other or unknown kind falls through to the B4 synthesized turn (fail-safe default — new interactive kinds land in the LLM path until explicitly registered). The switch doubles as an extensible below-LLM dispatch table: future block kinds needing deterministic no-LLM resolution (e.g. a card "refresh" re-query, a reminder "snooze") register a handler alongside `confirmation`, same altitude as slash commands and B6 `app_query` answering. Known v1 asymmetry: `on_confirmation_outcome` (main.py:102) still acks on the telegram thread — origin-thread routing is a flagged follow-up.
 
@@ -80,17 +82,9 @@ Updates are `{update_id, type: "message"|"action"|"app_query", ...}`. **Action u
 
 ## Sync points & build order
 
-| Capability | Track A ([JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md)) | Track B (this doc) |
-|---|---|---|
-| First round-trip w/ real agent | A1+A2 | B1 |
-| Heartbeat/reminders on phone | A1–A2 (+A4 background) | B3 |
-| First confirmation on phone | A5 + M5 | B2 |
-| Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | B1 |
-| First workout card | A5 + M5 | B4 |
-| Streaming chips | A2 + M7 | B5 |
-| Apps section | A6 + M8 | B6 |
+**Owned by [JARVIS_APP_IMPL.md](JARVIS_APP_IMPL.md) → *Sync points with Track B*** — the capability table and the cross-track build order live there, and this doc links rather than copies. They were duplicated once, and the copies drifted (this one had lost M2.5, the MVP marker, and the whole tail) — which is the entire argument for a link.
 
-Order: A1 → A2 → M0–M2 (against fake_agent) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push → B5+M7 → M6 → A6/B6/M8.
+What Track B needs to know about the ordering: **B1 lands as early as possible** (right after the Android client can talk to `fake_agent`), so every later phase is exercised against the real agent rather than a stand-in. **B1.6** waits for Stage 4, because there is no media before A3 + M4.
 
 ## Verification
 

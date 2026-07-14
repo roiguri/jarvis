@@ -25,7 +25,11 @@ No `v` column on `messages`: the version lives on each **block** (architecture �
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 
-**Contract note — the taxonomy.** The Pydantic models are the enforcement point and `fake_agent` doubles as the example set, so this lands here, not at a client milestone. `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`** — no `table` or `code` (markdown), and no `document`/`image`/`audio`/`file` (attachments). The hub rejects unknown kinds. See the architecture doc, §5.
+**The Pydantic models are the contract, and `docs/CONTRACT.md` is generated from them** — JSON Schema plus the endpoint list, emitted by a script in this phase and regenerated on every change. It is a build artifact: **never hand-edited**, and checked in so Track B can read it without running the hub. This is what keeps the contract in one place instead of three; the architecture doc holds the *reasoning*, the models hold the *shape* (architecture §5).
+
+**`/v1/health` reports `contract_version`.** Three lines, and it is the detector for a hub/agent skew that would otherwise be silent — the exact failure class that has already bitten this plan once.
+
+**Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**, each carrying its own `v`; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
 
 **Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
@@ -68,6 +72,8 @@ Multipart upload, disk store, `duration_ms` passthrough, 50 MB cap and mime allo
 
 `PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env.
 
+**Firebase setup is part of this phase, not an assumption behind it.** Create the project, register the Android app, put `google-services.json` in the client, and get a service-account credential onto the hub LXC. It is an afternoon with an **external dependency** (a Google console, not a shell), so it is named here rather than discovered at M-push with the client already waiting on it. `NoopSender` is what keeps everything else unblocked meanwhile.
+
 **Fired on `message_created` — but not for the user's own messages.** That event fires for `role: "user"` too (it is what the app's send-reconciliation listens for), so pushing on it unfiltered means your phone tickles itself every time you type, syncs, and offers you a notification for the sentence you just wrote. Push only for `role != "user"`; the client also declines to notify for its own messages, because two cheap guards on a silly failure are worth more than one. (When a second device exists, the *tickle* should still reach it so it syncs — but it must never notify you about your own text. Additive; nothing here forecloses it.)
 
 **A push registration belongs to a device, and dies with it.** `push_registrations` hangs off `devices` with a cascading delete, so **logout and `revoke-device` clean up on their own** — no unregister endpoint, because the two paths that should do the cleaning already exist. Otherwise a revoked phone keeps getting woken by tickles it can no longer act on, and the table grows a row per sign-in forever.
@@ -106,6 +112,17 @@ Two prerequisites bite before any of this, and neither is a shell command:
 ## Android milestones
 
 Keep the existing Compose UI/design layer; rebuild everything beneath it.
+
+### Standing quality bars — every Android milestone
+
+Not a milestone; a floor that each one is held to. They live here because they are *requirements*, and the checklist only tracks whether they were met.
+
+- **No hardcoded colour** — everything through theme tokens (the existing `JarvisColors` composition-local). This is what makes the dark palette (M9) a swap and not a refactor, so it is binding on MVP even though the payoff is post-MVP (architecture §9).
+- **Text sizes in `sp`, defined in `Typography`** — never a hardcoded `fontSize` in a composable, or the app quietly ignores the user's font-size setting. Which is the kind of accessibility failure nobody reports; they just stop using it.
+- **Touch targets ≥ 48 dp** — Material3 components do this for free; hand-rolled tappables need `minimumInteractiveComponentSize()` or padding.
+- **Landscape doesn't crash or clip the composer.** Not a designed experience — just "doesn't break".
+- **StrictMode in debug builds** — it names main-thread disk and network I/O at the moment it is written, rather than months later as mystery jank with no author.
+- **Demoed against `fake_agent` first, the real stack second.** Every milestone. The fake is the fast loop and the one that can be made to misbehave on purpose.
 
 ### M0 — Audit & strip
 Inventory the existing app; keep theme/screens/components; delete networking + old backend bindings.
@@ -181,10 +198,7 @@ Blocks slot into the message container below `text` and `attachments` (architect
 
 **Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
 
-### M6 — Search + starred messages *(post-MVP)*
-Server FTS search overlay, and **starred messages**. They ship together because they are two halves of one problem: search is retrieval by *recall*, stars are retrieval by *foresight* — finding a thing again when you can't remember its words (architecture §9). The slash menu moved to M3 (MVP) and the browsable `+` command sheet is deferred (§10), so those are not here.
-
-**Open — decide here: where a star lives.** Client-local in Room (like `last_read_id`, no contract surface, dies with the install) or hub-side (an endpoint and a column, survives a reinstall — which is arguably the entire point of marking something you intend to find later). Nothing above needs the answer, so it is not being decided now; it is decided when this milestone is built.
+**Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
 
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification. Body = the message's markdown stripped to plain text (see M2.5), or — since `text` is optional (architecture §5) — synthesised from what the message *does* carry: "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation". Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
@@ -205,6 +219,11 @@ Four things ship with it, and nothing more:
 **— MVP line —** Everything above ships before anything below. See architecture §8.
 
 ---
+
+### M6 — Search + starred messages *(post-MVP)*
+Server FTS search overlay, and **starred messages**. They ship together because they are two halves of one problem: search is retrieval by *recall*, stars are retrieval by *foresight* — finding a thing again when you can't remember its words (architecture §9). The slash menu moved to M3 (MVP) and the browsable `+` command sheet is deferred (§10), so those are not here.
+
+**Open — decide here: where a star lives.** Client-local in Room (like `last_read_id`, no contract surface, dies with the install) or hub-side (an endpoint and a column, survives a reinstall — which is arguably the entire point of marking something you intend to find later). Nothing above needs the answer, so it is not being decided now; it is decided when this milestone is built.
 
 ### M7 — Streaming chips + thinking indicator *(post-MVP)*
 Tool-activity chip driven by the ephemeral events; `agent_message_final` tears it down.
@@ -241,7 +260,7 @@ Inline video: a player in the message container, and a fullscreen viewer. It shi
 
 ## Sync points with Track B
 
-Track B phases (B1–B6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**.
+Track B phases (B0–B6, including B1.5 and B1.6) are defined in **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)**. **This section owns the capability table and the build order**; the Track B plan links here rather than keeping a copy, because the copy is what drifted.
 
 **One structural requirement on B1: the poll loop must be concurrent.** Poll `/bot/v1/updates` in one task, run turns in another — never a serial `poll → process → poll`. This is how PTB already works on Telegram (the fetcher never waits for a handler), so it is the shape the agent has, not a new one.
 
@@ -254,14 +273,15 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Capability | Track A | Track B |
 |---|---|---|
 | First round-trip w/ real agent | A1+A2 | B1 |
+| Continuity across Telegram ↔ app mid-conversation | — | B1.5 |
 | Heartbeat/reminders on phone | A1–A2 (+A4 background) | B3 |
+| Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | **B1.6** |
 | First confirmation on phone | A5 + M5 | B2 |
-| Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | B1 |
 | First workout card | A5 + M5 | B4 |
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B3 → A3/M3/M4 → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11.
+**Build order:** B0 → A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 
