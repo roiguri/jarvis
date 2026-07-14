@@ -21,6 +21,14 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 1 — Hub foundations
 
 - [ ] **A1** Core store + client API + SSE
+  - [x] **A1.0** Doc fix — the messages timestamps, and each table lands with the phase that reads it
+  - [ ] **A1.1** App boots · error envelope · `MAX_REQUEST_BYTES` · `/v1/health` + `contract_version` · generated `CONTRACT.md` + CI drift gate
+  - [ ] **A1.2** The store — SQLite discipline + `users` / `devices` / `messages`
+  - [ ] **A1.3** Login + the CLI that mints a user — argon2id off the loop, rate-limited before the hash
+  - [ ] **A1.4** Messages — the contract models, the idempotent send, cursor history
+  - [ ] **A1.5** SSE hub + `GET /v1/events` · phase Verify · close
+
+Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a1.md](plans/a1.md), which is deleted on merge.
 - [ ] **A2** Bot API + `fake_agent.py`
 - [ ] **A-deploy** LXC + systemd + Funnel + vzdump backup + restore drill *(parallel, any time from A1)*
 
