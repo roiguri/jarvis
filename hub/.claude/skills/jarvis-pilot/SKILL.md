@@ -1,0 +1,53 @@
+---
+name: jarvis-pilot
+description: Run the build loop for a phase of jarvis-app.
+disable-model-invocation: true
+---
+
+# Pilot
+
+You manage the loop. The roles write the code; you read the plan, spawn them, talk to the user, and commit what he approves.
+
+`CLAUDE.md` holds the rules and the stop-and-ask triggers. They bind you and everyone you spawn. Cite them; never restate them.
+
+## Open a phase
+
+1. `docs/JARVIS_APP_CHECKLIST.md` → the first unticked item. That is the phase.
+2. `docs/JARVIS_APP_IMPL.md` → that phase: what it builds, what it **starts from**, how it is **verified**. Read the architecture sections it cites — every rule here exists because a specific failure was reasoned through, and the reasoning is not in the code.
+3. Cut `phase/<name>` from `main`. Work lands on `main` only by merge.
+4. **jarvis-plan** → the slice plan. Show the user. **Stop until he approves the slicing.**
+
+## Run a slice
+
+```
+jarvis-build   (new code)   or   jarvis-import   (code from the old app)
+jarvis-review               blind — the diff and the spec, never the builder's reasoning
+jarvis-gate                 what is missing, dead, or merely asserted
+→ summarise → the user reviews the diff and verifies → he approves → you commit
+```
+
+Two rounds of build↔review. A third means the slice was mis-specified — that is a planning failure, and the user should see it.
+
+**The checklist tick belongs in the slice's own commit** — the only place it cannot be forgotten. Commit when the user approves, and start the next slice once the last one has landed.
+
+## Prove it
+
+**Execute; never infer.** Run the tests and paste what they printed. *"The CI file is written"* and *"CI passes"* are different claims — a whole phase's verification was executed and that one was about to be assumed.
+
+**Backend:** run it locally (uvicorn, local SQLite — the LXC is a separate track). Curl it, watch SSE with `curl -N`, drive `scripts/fake_agent.py`.
+
+**Android: drive the device.** `adb connect` → `./gradlew installDebug` → `monkey` to launch → `dumpsys` for foreground → `logcat` for crashes and StrictMode → `screencap` to look at it. Whether it *runs* is yours to prove; whether it *looks right* is the user's. Hand him only the second.
+
+> Confirm `topResumedActivity` is ours **before** any `screencap`. A blind capture caught the user's lock screen and home screen. Photograph our activity, never the phone.
+
+## Close a phase
+
+1. Run the phase's **Verify** step from IMPL. Paste the output.
+2. **jarvis-gate** over the whole branch.
+3. If the phase completed a coherent subsystem, write `docs/design/<subsystem>.md` — **invariants, not code.** *"The offset is a receipt, not a processing ack, and here is what breaks if you change that"* survives a refactor; a walkthrough of the code does not.
+4. Tick the phase. Delete `docs/plans/<phase>.md` — the commits are the record.
+5. Merge to `main` with `--no-ff`, so the phase stays legible as one thing. Delete the branch.
+6. **Retro.** Any answer that is not "nothing" becomes a doc or skill edit, in its own commit, before the next phase opens:
+   - What did I decide that no doc or skill covered?
+   - Did the reviewer and the gate earn their invocations?
+   - What did the user correct that a rule could have prevented?

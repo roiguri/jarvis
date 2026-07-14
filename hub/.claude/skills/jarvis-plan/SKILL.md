@@ -1,0 +1,48 @@
+---
+name: jarvis-plan
+description: Slice a phase of jarvis-app into vertical slices and write docs/plans/<phase>.md. Use when opening a phase, before any code.
+---
+
+# Plan
+
+Turn one phase of `docs/JARVIS_APP_IMPL.md` into slices the user can approve. You write no code.
+
+## Read
+
+The phase in IMPL — what it builds, what it **starts from**, how it is **verified** — and the architecture sections it cites. If the phase imports, also `docs/SALVAGE.md` (**§0 overrides the rest**) and `docs/PROVENANCE_DRAFT.md`.
+
+**Two docs describing the same phase differently is a finding, not a puzzle.** IMPL is the build spec and wins (`CLAUDE.md`). Make fixing the stale doc **slice zero**, ahead of any code — a doc that reads like an instruction sheet and isn't true is how this project last went wrong.
+
+## A slice is vertical
+
+It ends with something that **runs** and something that is **tested**. Not "write the models" then "write the routes": a slice that cannot be exercised cannot be reviewed.
+
+One sitting, one commit. A slice that needs its own branch was two slices.
+
+For each, in `docs/plans/<phase>.md`:
+
+- **Goal** — one sentence.
+- **Files** — what it touches.
+- **Done-when** — the command that closes it. `pytest -k idempotency`, not "works correctly".
+- **Observable** — what someone can see once it lands. A scaffold legitimately shows nothing; say so rather than inventing something.
+
+## Size it by what it touches, not by what it is
+
+**A doc fix is sized by its citations.** Scope it by grepping the *claim* across every doc, not by opening the section. One stale section looked like a paragraph and was fifteen edits, because everything downstream had come to cite it.
+
+**A deletion is sized by what it orphans.** Enumerate what exists *only* in the thing you are removing, before you remove it. One file was named nowhere else and would have dropped silently out of the plan.
+
+**An import is sized by its comments.** Scrubbing an imported file's pointers to a repo that isn't here takes longer than the code around it. Every time.
+
+## Keep it live
+
+Append to the plan doc as the phase runs:
+
+- **Decisions taken** that no doc answered — candidates for a doc edit at the retro.
+- **Deferrals raised**, and the phase they went to. A deferral reaches the receiving phase's doc **before the slice lands**.
+
+The file is deleted when the phase merges.
+
+## Finish
+
+Show the user the slice plan and stop. He approves the slicing before anyone writes code.
