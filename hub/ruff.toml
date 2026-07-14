@@ -1,0 +1,25 @@
+# Lint config for backend/ (and scripts/, from A2).
+line-length = 100
+target-version = "py311"
+
+exclude = [".venv", "android"]
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes (unused imports/vars)
+    "I",   # import sorting
+    "UP",  # pyupgrade
+    "B",   # bugbear
+]
+ignore = [
+    "E501",  # line length is enforced by the formatter, not the linter
+    "B008",  # FastAPI's Depends()/Header() in defaults is the documented idiom
+]
+
+[lint.per-file-ignores]
+# Re-exports: the package's public surface is the point.
+"**/__init__.py" = ["F401"]
+
+[lint.isort]
+known-first-party = ["jarvis_app_backend"]

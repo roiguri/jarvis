@@ -1,0 +1,21 @@
+[project]
+name = "jarvis-app-backend"
+version = "0.1.0"
+description = "The hub: the Android client's server, and the surface jarvis-agent long-polls."
+requires-python = ">=3.11"
+
+# Empty, deliberately, and it is the honest state of a scaffold. Nothing here
+# imports FastAPI, uvicorn or Pydantic yet, and a dependency nothing imports is
+# the same ballast an unexercised import is. They arrive at A1, with the first
+# route and the first model that need them.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["jarvis_app_backend*"]

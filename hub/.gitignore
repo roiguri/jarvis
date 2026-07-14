@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# The hub's runtime storage: the SQLite file, and from A3 the attachment blobs.
+# A schema change is a wipe-and-recreate (architecture §7c) — this directory is
+# rebuilt on start, and never committed.
+backend/storage/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
