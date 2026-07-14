@@ -8,6 +8,10 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 ---
 
+## Stage 0 — Scaffold
+
+- [ ] **S0** Repo skeleton · CI · both test harnesses run · empty app launches
+
 ## Stage 1 — Hub foundations
 
 - [ ] **A1** Core store + client API + SSE
@@ -16,7 +20,6 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 ## Stage 2 — Android on the fake agent
 
-- [ ] **M0** Audit & strip
 - [ ] **M1** Onboarding + menu panel + sign-out
 - [ ] **M2** Plain chat
 - [ ] **M2.5** Rich text + bidi

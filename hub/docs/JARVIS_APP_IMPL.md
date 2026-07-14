@@ -2,16 +2,39 @@
 
 **What this doc is:** the *how* — what each phase builds, in what order, and how each one is proven. Design rationale, the contract, and locked decisions live in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** and are not restated here. Progress tracking lives in **[JARVIS_APP_CHECKLIST.md](JARVIS_APP_CHECKLIST.md)**.
 
-**Status:** approved plan, not started (2026-07-12).
+**Status:** approved, reviewed, not started. The code is built **in this repo** — its history is the design record, and the four docs stay next to what they describe. (Renaming it is a five-second job for whenever the `-v2` suffix starts to grate.)
 
-**Repo layout** (`jarvis-app`):
+**Repo layout:**
 
 ```
 backend/          FastAPI hub; systemd unit in a new sibling LXC
-android/          single-module Kotlin/Compose (structure after ntfy-android, chat UI after Jetchat)
-docs/CONTRACT.md  the wire contract — Pydantic models are the enforcement point
+android/          single-module Kotlin/Compose
+docs/CONTRACT.md  the wire contract — generated from the Pydantic models, never hand-edited
 scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 ```
+
+**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` and `PROVENANCE_DRAFT.md` hold the file-level verdicts and the per-phase import sheets; both are scaffolding and both are deleted once Stage 0 lands. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
+
+The bias throughout is **import late**. A file arrives in the phase that consumes it, not in a staging area — because a large import nothing can run is how salvaged code rots into a new design unnoticed.
+
+---
+
+## Stage 0 — Scaffold
+
+**The repo builds and both test harnesses run. Nothing else.** Half a day, and honest about being half a day.
+
+- **Backend:** package skeleton, `pyproject.toml`, `ruff.toml`, the CI pipeline (lint → pytest), and a `conftest.py` fixture shape written fresh — every fixture in the old suite builds an agent client, which is the boundary this design inverts.
+- **Android:** the Gradle project, the manifest, theme and resources, and a `MainActivity` that launches an empty app. StrictMode in debug builds.
+
+**Nothing is imported here that a phase cannot immediately run.** Not the auth package, not the SQLite discipline, not a single screen. Theme and resources are the one exception — they are needed by whichever screen lands first, couple to nothing, and give the app its own face from day one.
+
+**This is not a strip. There is nothing to strip.** The old plan's M0 said *"keep the UI, delete the data layer"* — an instruction that made sense only while the assumption was an in-place refactor of the old app. We are building in a **fresh repo**, so nothing is ever deleted; things are only *chosen*. M0 is gone, not moved.
+
+**And a screen cannot arrive before its data layer.** Compose screens couple to view-models, which couple to repositories — so a screen imported early doesn't compile, and a screen imported early *against a stub* is worse: it compiles, runs nothing, is tested by nothing, and sits that way for two stages until someone finally wires it. That is exactly the large-import-nothing-can-run failure this plan warns about, and it is the reason the import is spread across the phases rather than pooled here.
+
+**Add no dependencies.** WorkManager, Paging 3, a markdown library, Coil, Firebase, `okhttp-eventsource` — none exist in the old app, and each arrives with the milestone that needs it.
+
+*Verify:* `pytest` runs clean (against nothing), Gradle builds, the app installs and opens to an empty screen. That is the whole bar.
 
 ---
 
@@ -46,6 +69,20 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 **`MAX_REQUEST_BYTES` — a safety valve, not a restriction.** The hub currently has no ceiling at all on the size of a body it will read, and it is on the public internet. Set it **just above the attachment cap** (A3), so it never touches a legitimate upload and only ever catches the 10 GB body that comes from a bug or an attacker. It is not the mechanism that makes large uploads safe — streaming is (A3) — it is the thing that stops an unbounded one.
 
+**Starts from — roughly 40% of a fresh build. This phase owns the backend foundation, because it is the first that can run it.**
+
+- **Import — the shared infrastructure, which lands here rather than in a staging phase.** Two pieces are hard-won and would be easy to rebuild subtly wrong:
+  - **SQLite connect/transaction discipline.** `busy_timeout` is set **before** `journal_mode=WAL` — the order is load-bearing, because switching to WAL takes a brief exclusive lock and a racing boot dies without the timeout already in place. Plus `foreign_keys=ON` (A4's cascade needs it) and `BEGIN IMMEDIATE` for writers.
+  - **The error envelope**, and specifically the part that strips Pydantic's `input` key from validation errors. That key **echoes the value that failed** — and for a *missing field* error, the value is the entire request body, password included. It matters more once 422s carry field-level detail, not less.
+
+  Also the schema-export script and its CI drift gate, which arrive now because now is when there is finally something to export.
+
+  **No `schema_guard`.** A schema change is a wipe-and-recreate — no stamp table, no version constant, nothing to bump. Its concurrency lesson survives for A7 though: create-and-stamp must be **one transaction**, or two booting processes make the guard reject a brand-new database.
+- **Import — the auth package, verbatim:** argon2id with pinned parameters, the bounded-hash semaphore (the 2.5 GB arithmetic above is *already in its comments*), a dummy-verify that closes the username-timing oracle, transparent hash upgrade on sign-in, 256-bit tokens hashed at rest with constant-time compare. Also the cursor-pagination probe (`limit+1`, and the rule that "has more" means different things paging forward vs back), the idempotency lookup, and the CLI. The QR tool takes an opaque URL, so it survives untouched.
+- **Adapt.** Every contract model — the *shapes* save nothing, only the field-level facts do. Cursors lose their ULID resolution and become plain integers. `agent_id` is stripped from everything it was threaded through. The health endpoint is rewritten rather than edited down (every field it returns was vetoed). `app.py` likewise: what it wires up is dead weight.
+- **Fresh.** Every table. The SSE hub and `GET /v1/events` — the old app's *only* SSE was the response body of a send, so there is no standing, agent-independent stream to adapt from. `POST /v1/messages` as a plain POST returning a row.
+- **Read first — one of these is a bug the new code can inherit.** Idempotency uniqueness must be a **database constraint, not a convention**: the old app shipped it as a convention with a 24-hour TTL purge, and a next-day retry duplicated a message under the same key. `client_msg_id UNIQUE` plus retention-forever closes it structurally — *if the constraint is actually declared*. Also read the ordering discipline (with its measured 49.7% inversion rate on same-millisecond ids) before anyone reintroduces a sortable string id anywhere.
+
 *Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id. Then, with an SSE stream and a bot long-poll both open, hammer `/v1/auth/login` with bad passwords — **neither stalls**, and the rate limiter starts refusing before the CPU notices.
 
 ### A2 — Bot API + fake agent
@@ -64,6 +101,10 @@ Ship `scripts/fake_agent.py`: echoes messages, sends a demo confirmation block, 
 
 It also ships the **markdown torture-test message** — bold, nested list, GFM table, fenced code with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English sentence, and an RTL table — which is what M2.5 is verified against. Written once here, it costs that milestone nothing.
 
+**Starts from — nothing. This phase is 100% new, and it is the real work of Stage 1.** There is no long-poll, no `offset`, no update queue anywhere in the old app: it inverted this boundary, and the hub called *out* to the agent. Everything here is written from scratch. Note that **`AGENT_TOKEN` generation is net-new too** — the old shared secret was typed into a config file by hand, which is a materially different threat model from a 32-byte secret the CLI mints and never logs. It is easy to mistake for a port; it isn't one.
+
+*Read first:* the old stub agent's think-delay knob (an instant echo bot makes ✓✓-versus-reply concurrency bugs invisible — the slow-turn mode above is that idea, not that code), and its keyword-triggered demo content: one small fixture exercising several paths without branching sprawl. `fake_agent`'s demo bundle should be that shape.
+
 *Verify:* two-terminal curl round-trip (app-side POST → bot-side long-poll returns it → bot send → SSE delivers). With the fake agent in **slow-turn** mode: `delivered_at` flips on the bot's **next** poll — while the turn is still running — with a `message_updated` on the client stream seconds *before* the reply. Replay is now two tests, because the unacked window is milliseconds and can't be hit by hand: (a) **agent restart** — stop the agent, POST two messages, restart it, both arrive on its first poll; (b) **hub restart** — with no agent connected, POST two messages, restart the hub, the queued updates survive and are delivered when an agent connects.
 
 ### A3 — Attachments + voice
@@ -73,6 +114,10 @@ Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allow
 **Stream the upload to disk. Never buffer it.** This is the phase the single-worker rule (architecture §4) was written for. Ten attachments at 50 MB each is not a problem *unless* the body is read into memory on the event loop — at which point it is 500 MB of RAM and a stalled hub, and every SSE stream and bot long-poll stops with it. Streamed to disk, off the loop, the same ten uploads are ordinary I/O. **The fix for big uploads is a correct upload path, not a stricter limit.**
 
 **The 50 MB cap is config, not a constant.** It is a *product* decision — what the user may send — and there is exactly one user, on his own hardware. Wanting to send a 200 MB video should be a line in a config file, not a code change. (M12 already notes that 50 MB rejects most real phone video.) Distinct from A1's `MAX_REQUEST_BYTES`, which is a safety valve and sits above it.
+
+**The hub bounds the attachment count too, not just the client.** "Up to 10 attachments" is currently a *composer* limit (M4) — a rule the client politely follows. The hub must enforce its own, or the limit is advisory and the only thing standing between it and an unbounded message is an APK we also wrote.
+
+**Starts from — ~90% fresh.** Only values survive: the **50 MB cap and the mime allowlist** were reached independently by both designs, so they are settled numbers rather than open questions. Every line of upload and fetch code is new — the old transport inlined attachment parts into the send, which the pre-upload-then-reference design replaces outright. *Read first:* the old route's literal `400 "Attachments are not supported yet"` stub, which confirms there is no partial implementation to go looking for.
 
 *Verify:* upload an OGG/Opus clip with `duration_ms`, reference it from a message, fetch it back with the device token; oversized and disallowed-mime uploads get the error envelope. Then the one that matters: **upload several large attachments concurrently while an SSE stream and a bot long-poll are open — neither stalls, and hub memory does not track upload size.**
 
@@ -87,6 +132,8 @@ Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allow
 **A push registration belongs to a device, and dies with it.** `push_registrations` hangs off `devices` with a cascading delete, so **logout and `revoke-device` clean up on their own** — no unregister endpoint, because the two paths that should do the cleaning already exist. Otherwise a revoked phone keeps getting woken by tickles it can no longer act on, and the table grows a row per sign-in forever.
 
 **High priority, not normal.** A normal-priority data message can be held indefinitely in Doze; high priority punches through. This is one field, and it is the difference between a reminder arriving at 18:00 and at 19:40.
+
+**Starts from — nothing.** No Firebase anywhere in the old app; its only trace is a column that was never written to, and a spec'd-but-unbuilt push model of the *wrong shape* — content-bearing, where this one is a data-only tickle. Nothing to port, nothing to read.
 
 *Verify:* with `NoopSender`, the send path is unaffected; with `FcmSender`, a data tickle lands on the device and triggers a sync (paired with M-push) — including with the app swiped away and its process not running.
 
@@ -112,7 +159,7 @@ A migration tool, baselined against the schema as it stands the day this runs, p
 
 Nothing accrues by waiting: a migration tool baselines against whatever the schema is when it is switched on, so the dev-time churn needs no history and leaves no debt. That is the entire reason this is cheap here and would have been ceremony at A1.
 
-**The client does not get this.** Room is a cache — the hub is the source of truth and the client re-syncs by cursor — so a client wipe costs `last_read_id` and any queued send, and nothing else. It stays on destructive migration indefinitely (architecture §7c).
+**The client does not get this, ever.** Room is a cache; the hub is the source of truth and the client re-syncs by cursor. A wipe costs `last_read_id` and — in a window seconds wide, since the outbox flushes on connectivity and an app update requires being online — an unflushed queued send. Named and accepted (architecture §7c), not engineered around.
 
 *Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. That is the whole test, and it is the one that matters.
 
@@ -144,8 +191,7 @@ Not a milestone; a floor that each one is held to. They live here because they a
 - **StrictMode in debug builds** — it names main-thread disk and network I/O at the moment it is written, rather than months later as mystery jank with no author.
 - **Demoed against `fake_agent` first, the real stack second.** Every milestone. The fake is the fast loop and the one that can be made to misbehave on purpose.
 
-### M0 — Audit & strip
-Inventory the existing app; keep theme/screens/components; delete networking + old backend bindings.
+**These apply to imported files at the moment they are imported.** There is no Stage 0 sweep — a file is brought up to the bar by the milestone that brings it in, which is when someone is actually looking at it. The old app is already clean on colour; it has three touch targets under 48 dp and no StrictMode, and its font sizes are correctly in `sp` (so cosmetic, not an accessibility bug).
 
 ### M1 — Onboarding + account surface
 Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; `/v1/health` verify with the design's full error taxonomy) → sign-in (429 countdown, generic error copy).
@@ -160,10 +206,28 @@ Welcome → connect (QR carrying `{server_url}` from `print-qr`, or manual URL; 
 
 Plus the **menu panel and sign-out** — the account surface pairs with sign-in, and you must be able to sign out. This is *not* the Settings screen (Stage 9); the menu renders its Apps section and an account footer, and no Settings row at all until there is one.
 
+**Starts from — ~25% of a fresh build, the biggest client win in the plan.**
+
+- **Import.** The Keystore token store is **already built**, correctly, with the same reasoning this doc arrived at independently — 256-bit AES-GCM key in `AndroidKeyStore`, ciphertext in DataStore, a decrypt failure returning null rather than crashing. The whole onboarding flow shape comes over, and with it a security property worth keeping *deliberately* rather than by accident: **a confirm screen before any credential is typed, because a pairing payload can name any host in the world.** The no-in-app-scanner decision and the `jarvisapp://` intent filter are likewise already there.
+- **Adapt.** Session handling is the real salvage: write-the-new-token-before-revoking-the-old, clear the cache only on an *identity* change rather than on every re-auth, capture-before-overwrite. It arrives with a five-case suite including hostile-pairing-link protection. The error taxonomy for the connect screen survives nearly whole — minus its `AgentDown` branch, which cannot exist any more: the hub no longer calls the agent, so "hub up, agent down" is not a state the client can observe (liveness is deferred, architecture §10).
+- **Import — the screens too, not just the data behind them.** This is the first milestone with any UI, so the app shell, navigation graph and onboarding screens arrive here, wired to a real data layer on the day they land. Nothing sits stubbed.
+- **Fresh.** Structurally, nothing.
+
+Each imported file is brought up to the standing quality bars **as it lands** (touch targets, `sp` typography) — checked when someone is actually looking at the file, rather than swept once in a phase that isn't running any of it.
+
 ### M2 — Plain chat
 Room as source of truth + Paging 3. WorkManager outbox. okhttp-eventsource SSE, foreground-only; since-cursor refetch on connect, then attach.
 
 **Three delivery states, WhatsApp-shaped:** clock (queued on device, no server `id`) → ✓ (hub accepted, `id` but no `delivered_at`) → ✓✓ (`delivered_at` set, arriving via `message_updated`). ✓✓ means the agent **received** it, not that it answered — so it lands within a moment of the send, long before the reply. Plus a failed state with a retry affordance for sends the hub rejects. `client_ts` is stamped at compose time and sent with the message.
+
+**Starts from — ~85% fresh, the costliest client milestone.** Six deltas land on the data layer at once and nothing in it survives as code. What *does* survive is design certainty, and one live landmine.
+
+- **Adapt.** The message cache's reconciliation rule — *same client-minted id means same message; adopt the canonical id; never insert a duplicate* — is **already the send-reconciliation paragraph in architecture §5, already built and already tested against 13 adversarial cases.** Take it. Delete its arrival-order counter entirely: the id is monotonic now, so the reason it existed is gone, not merely renamed. The delivery-state enum changes *meaning*, not just names — the old third state was *failure*, this one is *delivery*, and failure now means only a hub rejection, because offline queues instead of failing.
+- **Room stays destructive forever** (architecture §7c) — it is a cache of hub state and re-syncs by cursor.
+- **Import.** The chat screen and its components arrive **here**, with the data layer that makes them work — reverse layout, sticky day pill, and the landscape-keyboard handling, all real engineering. Its hand-rolled scroll pagination does not come: Paging 3 supersedes it.
+- **Fresh.** Paging 3, the WorkManager outbox, the `okhttp-eventsource` client, and the three-tick logic driven by `message_updated`.
+- **Read first — the highest-value read on the client, and the easiest to skip** because the file looks like an obvious rewrite target: the old sync/catch-up/recover routines (18 tests) are a fully-worked answer to telling *"nothing happened since I last looked"* apart from *"the server's history was rebuilt underneath me."* Read it **before** designing the Paging 3 `RemoteMediator`, not after.
+- **Two bugs the old code already paid for.** A JSON-null helper once returned the four-character string `"null"` instead of a null — and every assistant reply briefly shared one client id and merged into a single cache row. And a `PRAGMA incremental_vacuum` issued through the wrong Room call threw on any statement returning rows: it bricked the app silently until the first bulk delete, then permanently on every cold start.
 
 *Verify:* airplane-mode → sends sit at clock, deliver on reconnect, and reconcile onto the existing row (no duplicates); with `fake_agent` in **slow-turn** mode, ✓✓ appears while it is still "thinking", seconds before the reply (against an instant echo this test cannot fail, so it must not be run that way — A2); stop the agent and confirm sends stall at ✓.
 
@@ -177,6 +241,8 @@ Two constraints from the architecture doc: tolerate incomplete markdown (so stre
 
 **Cache the parsed markdown per message** (keyed on message id). Re-parsing on every recomposition is the one performance trap in this milestone, and it turns a long chat into a slideshow.
 
+**Starts from — ~60% fresh.** The bidi resolver is **imported free**, and it would be easy to get subtly wrong from scratch: it walks code points rather than UTF-16 units, so a surrogate-pair emoji doesn't derail the direction of the paragraph it opens. The renderer's *placement* is also already right — one shared component that every block's prose routes through, direction resolved before rendering, and every call site already using it. Only the body underneath is missing: the old one is a bare text call whose own comment admits the renderer was future work, and no markdown library was ever a dependency. So this milestone writes the renderer into a socket that already exists.
+
 *Verify:* `fake_agent`'s torture-test message renders correctly on device — every markdown feature, plus Hebrew, mixed Hebrew/English, and an RTL table.
 
 ### M3 — Chat surface polish
@@ -186,12 +252,16 @@ Date pills, `before_id` backfill, and the **unread model** (architecture §6c): 
 
 **The `/` slash menu**, populated from `GET /v1/commands` — typed, filtered as you go. It ships in MVP because Telegram has it, and losing it is a regression. Never a hardcoded list: the agent declares its own commands, or a swapped-in agent would show Jarvis's and none would work. `fake_agent` (A2) declares a couple so this is testable. The *browsable* `+` command sheet over the same list is deferred (§10).
 
+**Starts from — ~90% fresh, despite appearances.** Day pills and thread rows come over free. But **the unread model is entirely new** — the old app has no divider, no jump-FAB, no read cursor of any kind — and so are the long-press menu and the slash menu. Two things invert rather than port: its hand-rolled scroll pagination is superseded by M2's Paging 3, and its send-failed footer said *"no retry, ever"*, which is the opposite of what a queue means.
+
 **Open — decide here: when does the menu refresh?** The agent can re-declare its commands at any time (`POST /bot/v1/commands`) — on restart, on deploy, on a config change. Nothing connects that to the app: no SSE event announces it, and no refetch point is specified. So the menu can offer commands the agent has dropped, or miss ones it just gained. This bites harder than it looks, because the list is agent-declared *by design* — a menu that silently lags the agent undermines the very reason it isn't baked into the APK.
 
 ### M4 — Attachments + voice
 Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
 
 **Sending:** the `+` sheet offers **Android Photo Picker** (no storage permission), **SAF file picker**, and **camera capture** (`CAMERA` + `FileProvider`) — up to 10 attachments, thumbnail strip with per-item remove.
+
+**Starts from — nothing, and the reason is worth keeping.** The old app shipped *zero* attachment or voice UI, deliberately: its composer carries no `+` and no mic, with the comment *"this project does not ship affordances that do nothing."* That is §7b, written by someone else, and it governs this milestone's own open decision below — **a tap that appears to do nothing while a 40 MB file downloads is exactly the failure that rule exists to prevent.**
 
 **Voice notes: tap to record, tap to stop, X to discard.** Not hold-and-slide (§10) — tap-to-toggle is simpler to build and better for dictating a long thought. 5-minute cap.
 
@@ -225,6 +295,10 @@ Blocks slot into the message container below `text` and `attachments` (architect
 
   **Prior art, worth starting from rather than reinventing:** the previous app carried `destructive` as a field on *both* a card's `Action` and on the confirmation payload — and defaulted it to **`True`**, i.e. *assume dangerous unless told otherwise*. That default is an argument, not just a value: it says the failure of forgetting the flag should be an over-warning, never an under-warning. Decide with the renderer in hand, and decide the whole `confirmation` field set at the same time — this is the moment that block is actually designed.
 
+**Starts from — 100% fresh as code, but not as design.** The interaction route was never mounted, and confirmations used a dedicated bidirectional protocol with no PATCH-shaped analogue, so nothing ports. Two patterns re-aim, though: the old *"unsupported message"* fallback is exactly this milestone's unknown-block chip, moved from message level to block level; and the composer's offline pre-flight — refuse to send, never touch the network — is **dropped on the message path** (which now queues) and **kept verbatim on the action path**, which is precisely the asymmetry architecture §4 argues for.
+
+For the two open decisions above, there is considered prior art rather than a blank page: the old app had a complete, tested form-field taxonomy (text / number / select / toggle / date / time, with required, placeholder, options and default), built against a real "log a workout set" example. Read it before inventing one blind.
+
 **Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
 
 ### M-push (after A4) — *last MVP milestone*
@@ -236,6 +310,8 @@ Four things ship with it, and nothing more:
 - **One channel** (`messages`). Android requires at least one; a channel's behaviour is owned by the user in system settings, so we build no UI for it. The `confirmations` split is Stage 10 — adding a channel later is free, and the failure mode of not splitting is benign (a missed confirmation just times out and the agent doesn't act).
 - **Grouping** (`setGroup`) so a chatty heartbeat collapses to "Jarvis · 5 messages" instead of stacking twelve entries in the shade.
 - **In-app suppression** — no OS notification while the chat is foregrounded, and foregrounding cancels any already posted. SSE already delivered it; buzzing the phone you are looking at is noise.
+
+**Starts from — nothing, confirmed.** No notification code exists in the old app beyond a single comment referring to *"the FCM that never arrived."* Designed for, never touched.
 
 **Notifications never write read state** (architecture §6c). Dismissing one leaves the message unread — no delete-intent that marks read. The shade is a view of unread, not its store.
 
@@ -308,7 +384,7 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** B0 → A1 → A2 → M0–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
+**Build order:** **Stage 0** → B0 → A1 → A2 → M1–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

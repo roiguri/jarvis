@@ -7,9 +7,9 @@
 - **[JARVIS_APP_CHECKLIST.md](JARVIS_APP_CHECKLIST.md)** — ordered task list, progress tracking only.
 - **[APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md)** — Track B, the agent-side adapter that lives in `jarvis-agent`.
 
-**Repo:** a new **`jarvis-app`** repo — `backend/` (FastAPI hub) + `android/` (Kotlin/Compose client) + `docs/CONTRACT.md`. Nothing in Track A lands in `jarvis-agent`.
+**Repo:** this one — `backend/` (FastAPI hub) + `android/` (Kotlin/Compose client) + `docs/`. Nothing in Track A lands in `jarvis-agent`.
 
-**Design source of truth:** Claude Design project *"Jarvis Android app design brief"* (`9e8f2146-d1f6-48ed-9511-d23fdf626786`) — chat + widgets, content types A–M, onboarding, dates/unread, search overlay, slash menu, add-sheet, voice recording. A partial Kotlin app implementing this design exists; its **UI layer is kept**, its current backend/data layer is deleted and replanned from scratch.
+**Design source of truth:** Claude Design project *"Jarvis Android app design brief"* (`9e8f2146-d1f6-48ed-9511-d23fdf626786`) — chat + widgets, content types A–M, onboarding, dates/unread, search overlay, slash menu, add-sheet, voice recording. A previous app implementing this design was built; its **UI layer is kept** and its data layer is rebuilt, along with roughly a third of the hub. What survives, what changes, and why is in the implementation plan, per phase.
 
 ---
 
@@ -290,7 +290,9 @@ Two things are *not* violations of it, and the distinction is worth holding:
 
 Nothing accrues in the meantime — a migration tool baselines against whatever the schema is on the day it is switched on, so the dev-time churn needs no history and leaves no debt.
 
-**The two sides are not symmetric, and only one needs this.** The hub is the *sole* store of the transcript — no Telegram mirroring, no backfill (§4) — so a hub wipe is irreversible. Room is a **cache**: the hub is the source of truth and the client re-syncs by cursor, so a client wipe costs `last_read_id` and any queued send, and nothing else. **Room stays on destructive migration indefinitely.** Giving it a migration story would be paying for a guarantee it does not need.
+**The two sides are not symmetric, and only one needs this.** The hub is the *sole* store of the transcript — no Telegram mirroring, no backfill (§4) — so a hub wipe is irreversible, and that is what A7 exists for.
+
+**Room never gets migrations, in development or after.** It is a cache: the hub is the source of truth and the client re-syncs by cursor, so a wipe costs `last_read_id` (everything reads unread once) and, in the narrowest of windows, an unflushed queued send. That window is seconds wide — the outbox flushes on connectivity, and installing an app update requires being online — so the loss is named here and accepted rather than engineered around. Buying a client migration story would be paying ceremony for a guarantee the client does not need, while the side holding the irreplaceable data pays none.
 
 ## 8. The MVP line
 
