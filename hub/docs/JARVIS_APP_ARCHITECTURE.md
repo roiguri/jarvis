@@ -121,8 +121,6 @@ This is Telegram's `sendMessage(text, reply_markup=…)`: text renders, buttons 
 
 It is also why `text` **cannot** double as a fallback for an unknown block: a fallback would have to restate the block's content, which is precisely what we just made impossible. Instead — **unknown block** (unknown kind, or `v` > client) renders a quiet *"Update the app to see this"* chip in its place, and the rest of the message still renders.
 
-**Notification body**: `text` when present, otherwise synthesised from what is there — "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation".
-
 **Render order is not contract.** The default is `text` → `attachments` → `blocks`, but nothing about it goes on the wire: the agent never sees it and the hub never enforces it. It is purely how the client stacks three things it already holds — so varying it by type later (images above their caption, WhatsApp-style, while blocks stay last) is a layout change in one file, with no migration and no coordination with Track B. Pick one; stay unfixated. Interleaving (text, image, text, image) is the only thing the fixed order forbids, and the escape hatch is free: send two messages.
 
 ### Text
@@ -136,7 +134,7 @@ Two rules the renderer must hold from day one:
 
 Link schemes are allowlisted — **`http` and `https` only**; anything else renders as inert text. (Not `jarvisapp`: deep links are deferred, and permitting a scheme nothing handles would ship a link that does nothing when tapped. The allowlist grows the day a router exists to receive it.)
 
-The push-notification body is the message's markdown **stripped to plain text client-side**, at the point the notification is constructed after sync — no server-side derivation, no extra field on the wire.
+**The notification body is derived here, and only here.** It is the message's markdown **stripped to plain text client-side**, at the point the notification is constructed after sync — no server-side derivation, no extra field on the wire. And since `text` is optional, a message that has none gets a body synthesised from whatever it *does* carry: "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation".
 
 ### Blocks
 
@@ -259,7 +257,7 @@ Three consequences for the UI:
   3. **Silently eat your messages** — the subtle one. Polling with a higher `offset` *acks*, and acked updates are **deleted** (§5), so an attacker consumes your messages before the agent ever sees them. You get ✓✓ and silence — a failure the bullet above establishes has *no recovery path*.
 
   This is tolerable only because the token is a high-entropy secret living on two machines we own, so **two conditions are part of the decision, not optional hygiene**: generate it with real entropy (32 random bytes, never a memorable string), and keep it out of logs, backups, and anything that leaves the host. **Brute force is not the threat; leak is.** The remedy is cheap and deliberately not taken now — §10.
-- **Outbound media notifications to the app**: Telegram-only until attachments + client media land (the agent's `FanoutChannel` skips unsupported kinds) — confirm that's acceptable.
+*(Agent-side flags — the ABC exceptions, confirmation broadcast, outbound media reaching the app only once A3+M4 land — live in [APP_CHANNEL_PLAN.md](APP_CHANNEL_PLAN.md), which owns them. This section holds only what the architecture itself accepts.)*
 
 ## 7b. The standing principle
 

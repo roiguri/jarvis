@@ -51,9 +51,7 @@ Items are listed in build order. `(B)` items belong to Track B ([APP_CHANNEL_PLA
 
 # ═══ MVP LINE ═══
 
-**Stages 1–6 are the MVP.** The bar is everything Telegram does today. Nothing below ships before everything above.
-
-Below the line is **post-MVP: planned, will be built.** That is a different bin from **deferred** (architecture §10 — *not* planned, may never be built). Don't blur them.
+**Stages 1–6 are the MVP.** Nothing below ships before everything above. Below the line is **post-MVP** — planned, and a different bin from *deferred* (architecture §8).
 
 ---
 

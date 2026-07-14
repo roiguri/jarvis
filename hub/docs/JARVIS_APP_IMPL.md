@@ -201,7 +201,7 @@ Blocks slot into the message container below `text` and `attachments` (architect
 **Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
 
 ### M-push (after A4) — *last MVP milestone*
-FCM data-message → sync → local notification. Body = the message's markdown stripped to plain text (see M2.5), or — since `text` is optional (architecture §5) — synthesised from what the message *does* carry: "📷 Photo", "🎤 Voice message", "Jarvis needs your confirmation". Tapping it opens the chat at the bottom, not at the message — deep links are deferred (architecture §10).
+FCM data-message → sync → local notification, with the body built client-side per architecture §5 (*Text*) — M2.5's renderer already owns the markdown-to-plain-text strip. Tapping it opens the chat at the bottom, not at the message: deep links are deferred (architecture §10).
 
 Four things ship with it, and nothing more:
 
@@ -238,13 +238,13 @@ The Settings screen — Appearance, Data (cache size, clear), About (version, ag
 
 Sign-out is *not* here; it ships at M1. Change-password is deferred (the CLI is the recovery channel).
 
-Cheap only if MVP holds the line: **all colour goes through theme tokens, never hardcoded** (architecture §9). Then dark is a palette swap rather than a refactor.
+This is a palette swap rather than a refactor **only because MVP held the theme-token bar** — see *Standing quality bars*. If it didn't, this milestone is where that bill arrives.
 
 ### M10 — Notification polish *(post-MVP)*
 Where everything post-MVP about notifications collects:
 
 - **Inline reply** (`RemoteInput` → `BroadcastReceiver` → `POST /v1/messages`) — answer Jarvis from the shade without opening the app. Pure client work over the existing endpoint; no contract change.
-- **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale. It is a genuine read *intent*, so it may advance `last_read_id` — but the write is **monotonic** (`max(last_read_id, id)`, so a stale notification tapped an hour late can't rewind read state) and a grouped notification carries the **newest** id, so marking it read clears the whole group. Dismissal still writes nothing (architecture §6c).
+- **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale. This is the second surface that may advance `last_read_id`, and it is bound by the same rules as the first: architecture §6c, in full. Dismissal is *not* one of them.
 - **The channel split** — a `confirmations` channel at max importance, once Jarvis's real notification habits are known and it's clear which messages deserve to break through Do Not Disturb.
 
 ### M11 — OS integrations *(post-MVP)*
