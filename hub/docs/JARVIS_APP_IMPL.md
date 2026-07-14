@@ -44,9 +44,11 @@ The bias throughout is **import late**. A file arrives in the phase that consume
 
 ### A1 — Core store + client API + SSE
 
-Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, meta JSON, client_ts, delivered_at, ts)`, `messages_fts` (FTS5 triggers), `bot_updates(id, type, payload, acked)`, `attachments`, `push_registrations(device_id FK → devices, ON DELETE CASCADE)`, `apps`.
+Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, client_msg_id UNIQUE, role, text, blocks JSON, meta JSON, client_ts, delivered_at, created_at, updated_at)`.
 
-No version column anywhere, and `role` is `user|assistant` only (architecture §5, §7c). `push_registrations` hangs off the device on purpose — see A4.
+**A table arrives with the phase that reads it, and not before.** `bot_updates` is A2's, `attachments` A3's, `push_registrations` A4's, `apps` A6's, and `messages_fts` M6's — each named in its own phase below. §7c is what makes this free: before A7 a schema change is a wipe-and-recreate, so a table costs one line of DDL on the day something finally selects from it. A table nothing reads is the schema's version of a field nothing reads, and the reason to refuse it is the same one: it is a claim the system cannot cash, and it gets no test, because there is nothing to assert about it. The one A1 pays for this is that `foreign_keys=ON` cannot be proven by a cascade until A4 — A1 asserts the pragma is set, A4 asserts it bites.
+
+No version column anywhere, and `role` is `user|assistant` only (architecture §5, §7c). `messages.blocks` is a column, not a table, and it lands here **with the full block taxonomy** — see the contract note below; the models are the contract and A1 is where they are generated from.
 
 **A schema change is a wipe-and-recreate. There is no schema version to bump** — no stamp table, no guard, nothing to remember (architecture §7c). Delete the file; it is rebuilt on start. This holds until **A7**, which is where a database that finally holds something you'd miss gets migrations instead. The honest cost meanwhile: forget to delete it and you meet a confusing `no such column` rather than a clear instruction — accepted, and the reason the rule is written down here rather than assumed.
 
@@ -62,7 +64,7 @@ The **client** reads the same field, but not yet — that comparison lands at A7
 
 **Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. No version field on either. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
 
-**Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
+**Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. **`attachments` joins the models at A3**, with the table and the upload endpoints: a hub that cannot store an attachment cannot check an `attachment_id` against anything, so carrying the field here would mean shipping one whose only possible behaviour is refusal. The rule is written now and gains its third branch then. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
 **Single uvicorn worker only** — the in-memory SSE fan-out and the long-poll `Condition` both break under multiple workers. Which means the event loop is the whole server (architecture §4), and login is where that bites.
 
@@ -78,7 +80,7 @@ The **client** reads the same field, but not yet — that comparison lands at A7
 **Starts from — roughly 40% of a fresh build. This phase owns the backend foundation, because it is the first that can run it.**
 
 - **Import — the shared infrastructure, which lands here rather than in a staging phase.** Two pieces are hard-won and would be easy to rebuild subtly wrong:
-  - **SQLite connect/transaction discipline.** `busy_timeout` is set **before** `journal_mode=WAL` — the order is load-bearing, because switching to WAL takes a brief exclusive lock and a racing boot dies without the timeout already in place. Plus `foreign_keys=ON` (A4's cascade needs it) and `BEGIN IMMEDIATE` for writers.
+  - **SQLite connect/transaction discipline.** `busy_timeout` is set **before** `journal_mode=WAL` — the order is load-bearing, because switching to WAL takes a brief exclusive lock and a racing boot dies without the timeout already in place. Plus `foreign_keys=ON` and `BEGIN IMMEDIATE` for writers. The pragma comes across whole because it is per-connection discipline, not a feature: it is set here and it is *exercised* at A4, whose cascade SQLite would otherwise ignore in silence.
   - **The error envelope**, and specifically the part that strips Pydantic's `input` key from validation errors. That key **echoes the value that failed** — and for a *missing field* error, the value is the entire request body, password included. It matters more once 422s carry field-level detail, not less.
 
   Also the schema-export script and its CI drift gate, which arrive now because now is when there is finally something to export.
@@ -86,12 +88,14 @@ The **client** reads the same field, but not yet — that comparison lands at A7
   **No `schema_guard`.** A schema change is a wipe-and-recreate — no stamp table, no version constant, nothing to bump. Its concurrency lesson survives for A7 though: create-and-stamp must be **one transaction**, or two booting processes make the guard reject a brand-new database.
 - **Import — the auth package, verbatim:** argon2id with pinned parameters, the bounded-hash semaphore (the 2.5 GB arithmetic above is *already in its comments*), a dummy-verify that closes the username-timing oracle, transparent hash upgrade on sign-in, 256-bit tokens hashed at rest with constant-time compare. Also the cursor-pagination probe (`limit+1`, and the rule that "has more" means different things paging forward vs back), the idempotency lookup, and the CLI. The QR tool takes an opaque URL, so it survives untouched.
 - **Adapt.** Every contract model — the *shapes* save nothing, only the field-level facts do. Cursors lose their ULID resolution and become plain integers. `agent_id` is stripped from everything it was threaded through. The health endpoint is rewritten rather than edited down (every field it returns was vetoed). `app.py` likewise: what it wires up is dead weight.
-- **Fresh.** Every table. The SSE hub and `GET /v1/events` — the old app's *only* SSE was the response body of a send, so there is no standing, agent-independent stream to adapt from. `POST /v1/messages` as a plain POST returning a row.
+- **Fresh.** The `users`, `devices` and `messages` tables. The SSE hub and `GET /v1/events` — the old app's *only* SSE was the response body of a send, so there is no standing, agent-independent stream to adapt from. `POST /v1/messages` as a plain POST returning a row.
 - **Read first — one of these is a bug the new code can inherit.** Idempotency uniqueness must be a **database constraint, not a convention**: the old app shipped it as a convention with a 24-hour TTL purge, and a next-day retry duplicated a message under the same key. `client_msg_id UNIQUE` plus retention-forever closes it structurally — *if the constraint is actually declared*. Also read the ordering discipline (with its measured 49.7% inversion rate on same-millisecond ids) before anyone reintroduces a sortable string id anywhere.
 
 *Verify:* curl login → POST message → `curl -N /v1/events` shows `message_created`; double-POST the same `client_msg_id` returns the same id. Then, with an SSE stream and a bot long-poll both open, hammer `/v1/auth/login` with bad passwords — **neither stalls**, and the rate limiter starts refusing before the CPU notices.
 
 ### A2 — Bot API + fake agent
+
+**Table: `bot_updates(id, type, payload, acked)`** — created here, by the only phase that reads it.
 
 Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted), bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`.
 
@@ -115,6 +119,8 @@ It also ships the **markdown torture-test message** — bold, nested list, GFM t
 
 ### A3 — Attachments + voice
 
+**Table: `attachments`** — created here. **And the contract grows here too:** `attachment_ids` on `POST /v1/messages`, and `attachments[]` on the message. A1 ships neither, because until this phase there is nowhere to store the bytes an id would point at, and the only thing the hub could do with an `attachment_id` is refuse it (architecture §7b, and the standing rule against a field nothing reads). `CONTRACT.md` regenerates, `contract_version` moves, and both repos redeploy — which is the §7c posture, not an exception to it.
+
 Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allowlist enforced server-side. No `waveform` — deferred (architecture §10).
 
 **Stream the upload to disk. Never buffer it.** This is the phase the single-worker rule (architecture §4) was written for. Ten attachments at 50 MB each is not a problem *unless* the body is read into memory on the event loop — at which point it is 500 MB of RAM and a stalled hub, and every SSE stream and bot long-poll stops with it. Streamed to disk, off the loop, the same ten uploads are ordinary I/O. **The fix for big uploads is a correct upload path, not a stricter limit.**
@@ -135,7 +141,7 @@ Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allow
 
 **Fired on `message_created` — but not for the user's own messages.** That event fires for `role: "user"` too (it is what the app's send-reconciliation listens for), so pushing on it unfiltered means your phone tickles itself every time you type, syncs, and offers you a notification for the sentence you just wrote. Push only for `role != "user"`; the client also declines to notify for its own messages, because two cheap guards on a silly failure are worth more than one. (When a second device exists, the *tickle* should still reach it so it syncs — but it must never notify you about your own text. Additive; nothing here forecloses it.)
 
-**A push registration belongs to a device, and dies with it.** `push_registrations` hangs off `devices` with a cascading delete, so **logout and `revoke-device` clean up on their own** — no unregister endpoint, because the two paths that should do the cleaning already exist. Otherwise a revoked phone keeps getting woken by tickles it can no longer act on, and the table grows a row per sign-in forever.
+**A push registration belongs to a device, and dies with it.** `push_registrations(device_id FK → devices, ON DELETE CASCADE)` is created here, and it is where A1's `foreign_keys=ON` stops being a pragma and starts being load-bearing: **SQLite ignores `ON DELETE CASCADE` in silence without it**, so the test that a deleted device takes its registrations with it is the first one that can actually fail. It hangs off `devices` with a cascading delete, so **logout and `revoke-device` clean up on their own** — no unregister endpoint, because the two paths that should do the cleaning already exist. Otherwise a revoked phone keeps getting woken by tickles it can no longer act on, and the table grows a row per sign-in forever.
 
 **High priority, not normal.** A normal-priority data message can be held indefinitely in Doze; high priority punches through. This is one field, and it is the difference between a reminder arriving at 18:00 and at 19:40.
 
@@ -150,6 +156,8 @@ Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allow
 *Verify:* tap-equivalent curl against a live confirmation block → agent (or fake agent) sees an action update carrying `block_kind`; a second tap on the now-resolved block → structured stale error with current state.
 
 ### A6 — Apps registry + query relay
+
+**Table: `apps`** — created here.
 
 Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
 
@@ -344,6 +352,11 @@ Four things ship with it, and nothing more:
 ---
 
 ### M6 — Search + starred messages *(post-MVP)*
+
+**Table: `messages_fts` (FTS5 + triggers), and `GET /v1/search` — the hub half of this milestone, built here.** Nothing before this reads an index, so nothing before this builds one.
+
+**This is the one table whose move is not free, and it is worth being plain about.** M6 is post-MVP, therefore **after A7**, therefore the schema is no longer wipe-and-recreate: creating the index is a **migration**, and the triggers only fire on future writes — so it needs a one-time `INSERT INTO messages_fts(messages_fts) VALUES('rebuild')` to backfill everything A1–A6 accumulated. That is one migration and one command, and it is precisely the work A7 exists to make routine (architecture §7c: migrations are §7c's life-support, not an exception to it). The alternative — carrying an empty index and its triggers through six phases that never query it — buys nothing but an untested table, and would have to be right on the first try with no test that could tell us otherwise.
+
 Server FTS search overlay, and **starred messages**. They ship together because they are two halves of one problem: search is retrieval by *recall*, stars are retrieval by *foresight* — finding a thing again when you can't remember its words (architecture §9). The slash menu moved to M3 (MVP) and the browsable `+` command sheet is deferred (§10), so those are not here.
 
 **Open — decide here: where a star lives.** Client-local in Room (like `last_read_id`, no contract surface, dies with the install) or hub-side (an endpoint and a column, survives a reinstall — which is arguably the entire point of marking something you intend to find later). Nothing above needs the answer, so it is not being decided now; it is decided when this milestone is built.

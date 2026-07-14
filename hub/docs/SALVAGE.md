@@ -725,7 +725,7 @@ isn't there, and so "v1 already had X" is never asserted from a v1 *doc*.
 | v2 surface | v2 cite | v1 status (code) |
 |---|---|---|
 | Bot API (`/bot/v1/updates`, `messages`, `attachments`, `events`, `commands`, `apps`) | `ARCH §5`; `IMPL A2` | **Nothing.** No long-poll, no `offset`, no `bot_updates`. |
-| FTS5 search + `GET /v1/search` | `ARCH §5`; `IMPL A1`, `M6` | **Nothing.** No FTS5, no `MATCH`, no search route (grep over `backend/`). Deliberate: `ui/chat/ChatComponents.kt:171-173`. |
+| FTS5 search + `GET /v1/search` | `ARCH §5`; `IMPL M6` | **Nothing.** No FTS5, no `MATCH`, no search route (grep over `backend/`). Deliberate: `ui/chat/ChatComponents.kt:171-173`. |
 | Slash menu: `GET /v1/commands` / `POST /bot/v1/commands` | `ARCH §5`; `IMPL M3` | **Nothing.** Deliberate: `ui/chat/ChatInputBar.kt:52-53`. |
 | Push: `PushSender`, `push_registrations`, data-only tickle | `IMPL A4`, `M-push` | **Nothing sends.** Only a `devices.fcm_token` column (`auth/db.py:41`) and spec models (`spec/.../fcm.py`). No Firebase dependency in the APK at all. |
 | Attachments store (`POST/GET /v1/attachments`) | `IMPL A3` | **Nothing.** Explicitly 400'd (`routes/messages.py:52-57`). |
@@ -824,7 +824,7 @@ violations ("never carry a field nothing reads"), and both are **DROP**:
 `ARCH §4` says "SQLite (WAL)" and stops. v1 has the details, each with the bug that caused it:
 
 - `messages/db.py:168-169` and `auth/db.py:69-71` — `PRAGMA busy_timeout=5000` **before** `journal_mode=WAL`, and the order is load-bearing: *switching to WAL takes a brief EXCLUSIVE lock*, so without the timeout first, a racing boot dies on it (observed for real — `messages/db.py:159-167`).
-- `auth/db.py:71` — `PRAGMA foreign_keys=ON`. **v2 needs this**: `IMPL A1`'s `push_registrations` relies on `ON DELETE CASCADE`, which SQLite **silently ignores** unless this pragma is set per-connection.
+- `auth/db.py:71` — `PRAGMA foreign_keys=ON`. **v2 needs this**: `IMPL A4`'s `push_registrations` relies on `ON DELETE CASCADE`, which SQLite **silently ignores** unless this pragma is set per-connection. The pragma is part of A1's connect discipline; the table that depends on it arrives at A4, which is therefore the first phase where a test of it can fail.
 - `messages/db.py:181-184` — `BEGIN IMMEDIATE` to take the write lock up front, so the loser of a race waits instead of dying mid-transaction.
 - Two databases, not one — `auth.sqlite` and `messages.sqlite`, *"different lifetimes, different backup policies, and different blast radii"* (`messages/db.py:1-4`).
 
@@ -1095,11 +1095,11 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - `pairing.py` — `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` (D11). `tests/{test_config,test_cli_info_qr,test_pairing}.py` — the agent-shaped half dies with `AgentConfig`; the rest ports.
 - `backend/pyproject.toml` — drop `jarvis-agent-protocol` (D1); re-justify `httpx` as test-only.
 - `.github/workflows/ci.yml` — the schema-drift step joins the pipeline here.
-- Contract models, in `spec/.../`: `SignInRequest`/`SignInResponse` (D17 rename + D11 field drop) · `SendMessageForm` (**bigger than a rename** — D4 renames `client_request_id`→`client_msg_id` and adds `client_ts`, and **D14 changes the transport itself**, from a multipart form with inline attachment parts to a plain JSON POST referencing pre-uploaded `attachment_ids`) · `MessagesPage` (`has_more` survives; cursors become ints — D7) · `HealthResponse` (D16: drop five fields; `protocol_version`→`contract_version`) · `ApiError` (D15: nest under `"error"`) · `ids.py` `ClientRequestId`→`ClientMsgId`, same UUIDv4 pattern (§2.5).
+- Contract models, in `spec/.../`: `SignInRequest`/`SignInResponse` (D17 rename + D11 field drop) · `SendMessageForm` (**bigger than a rename** — D4 renames `client_request_id`→`client_msg_id` and adds `client_ts`, and **D14 changes the transport itself**, from a multipart form with inline attachment parts to a plain JSON POST. The `attachment_ids` field D14 replaces it with does **not** arrive here: it lands at A3 with the `attachments` table and the upload endpoints, since a hub with nowhere to put the bytes can only refuse the id — `IMPL A3`) · `MessagesPage` (`has_more` survives; cursors become ints — D7) · `HealthResponse` (D16: drop five fields; `protocol_version`→`contract_version`) · `ApiError` (D15: nest under `"error"`) · `ids.py` `ClientRequestId`→`ClientMsgId`, same UUIDv4 pattern (§2.5).
 - `spec/.../messages.py` `LenientMessageAdapter` / `UnknownMessage` — D6's named exception: a callable `Discriminator` routing an unrecognised tag to a `Tag`-annotated catch-all. **Re-aimed from message-level to block-level** for the unknown-block chip. Tested and working (`test_one_unknown_kind_does_not_sink_a_history_page`).
 
 **Fresh**
-- Every table: `messages`, `messages_fts` (FTS5 triggers), `bot_updates`, `attachments`, `push_registrations`, `apps` (D2/D4/D6/D7/D10/D11/D21).
+- The tables A1 actually reads: `users`, `devices`, `messages` (D2/D4/D6/D7/D10/D11/D21). The rest of `IMPL:47`'s old list now lands with the phase that reads it — `bot_updates` → A2, `attachments` → A3, `push_registrations` → A4, `apps` → A6, `messages_fts` → M6.
 - The SSE hub: per-connection asyncio queues, 15 s keepalive, `GET /v1/events`. v1's only SSE is the *response body* of `POST /v1/messages` (D3); there is no standing, agent-independent stream to adapt from, and `message_created` / `message_updated` have no v1 counterpart at all (D21). **Collapsing v1's two chained SSE hops into v2's long-poll + independent stream is not a refactor of v1's code; it is a different graph.**
 - `POST /v1/messages` as a plain POST returning the created row (D3's transport flip).
 - `app.py` — cheaper to write fresh than edit down: everything it wires (`agent_clients` dict, `active_runs`, the lifespan drain built around it) is D1/D2 dead weight.
@@ -1137,7 +1137,8 @@ pass) but because D1 inverts the direction the entire subsystem assumes. `proact
 the interactions route were **never wired up at all** — a spec'd-but-unbuilt module is a DROP, not a starting
 point.
 
-**Fresh:** hanging `GET /bot/v1/updates` (`asyncio.Condition`), ack-by-offset (acked rows deleted), bot send +
+**Fresh:** the `bot_updates` table (created here — A1 no longer carries it), hanging `GET /bot/v1/updates`
+(`asyncio.Condition`), ack-by-offset (acked rows deleted), bot send +
 PATCH, `/bot/v1/events` relay, `/bot/v1/commands`, `AGENT_TOKEN` generation (32 random bytes, CLI-minted, never
 logged — §2.4), and `scripts/fake_agent.py` in full (echo, demo confirmation, tool chips, slow-turn mode,
 markdown torture-test message, command declarations).
@@ -1167,7 +1168,9 @@ corroboration, not as configuration.
 **Adapt:** none. The multipart-with-inline-attachment-parts transport (`endpoints.py:80-93`) is replaced
 outright by pre-upload-then-reference; no shape survives.
 
-**Fresh:** `POST /v1/attachments` streaming straight to disk (never buffered — this is the phase the
+**Fresh:** the `attachments` table and the contract's `attachment_ids` / `attachments[]` fields (both created
+here, not at A1 — a hub with nowhere to store bytes could only refuse the id it was handed).
+`POST /v1/attachments` streaming straight to disk (never buffered — this is the phase the
 single-worker rule was written for), `GET /v1/attachments/{id}` with device-token auth, the disk-store layout,
 `duration_ms` passthrough.
 
@@ -1217,8 +1220,8 @@ envelope + current state, so the app can re-render), `block_kind` stamping on th
 
 **Import / Adapt: none.** `spec/data_apis/` is empty by design — one `README.md`, no implementation.
 
-**Fresh:** everything — `app_query` enqueue, `/bot/v1/apps/{id}/results` await-with-timeout, the manifest
-registration surface.
+**Fresh:** everything — the `apps` table (created here), `app_query` enqueue,
+`/bot/v1/apps/{id}/results` await-with-timeout, the manifest registration surface.
 
 **Read first:** `spec/data_apis/README.md` — not a spec but a forward pointer (`ARCH §9` already says the
 sub-apps design is *"worth reading rather than reinventing"* when this stage arrives). It defers itself; there
@@ -1461,7 +1464,7 @@ one governing rule (*notifications never write read state*) is `ARCH §6c`'s own
 
 | Milestone | Salvage | Read first | Effort |
 |---|---|---|---|
-| **M6 — Search + starred** | **None.** No FTS5, no `MATCH`, no search route in `backend/`; no starred concept in the Android tree (D21) | `ChatComponents.kt:171-173` — v1 explicitly declines to show a search box over a partial index. An honest-UX absence (§2.10), not an oversight | 100% fresh |
+| **M6 — Search + starred** | **None.** No FTS5, no `MATCH`, no search route in `backend/`; no starred concept in the Android tree (D21). **This milestone now builds the hub half too** — the `messages_fts` table, its triggers, and `GET /v1/search` (`IMPL M6`), which A1 no longer carries | `ChatComponents.kt:171-173` — v1 explicitly declines to show a search box over a partial index. An honest-UX absence (§2.10), not an oversight | 100% fresh, **plus a migration**: M6 is post-A7, so creating the index is a migration + a one-time FTS5 `rebuild` to backfill the messages A1–A6 accumulated |
 | **M7 — Streaming chips** | `ChatComponents.kt`'s **`WorkingChip`**: its **visual** (shape, animation) is TAKE-the-shape; its **plumbing** is DROP — it was built around a per-send stream (D3) and must be re-wired to the ephemeral events on the standing `/v1/events` | v1's SSE handling in `ChatViewModel` — event names `status\|tool_call\|tool_result\|message\|done\|error`, **none of which exist in v2's catalog**. Useful only as *"what a chip-driving reducer looks like in shape"*; nothing transfers by name | Mostly fresh; the chip's visual is the one carryover. The *"Jarvis is thinking"* indicator is a design conversation as much as a build (`IMPL M7`) |
 | **M8 — Apps** | **None.** `spec/data_apis/` is empty by design | `ui/menu/AppsEmptyState.kt` (imported at M1) as the honest-UX template for what this replaces; `spec/data_apis/README.md` as a forward pointer with nothing to extract yet | 100% fresh |
 | **M9 — Settings + dark theme** | The theming **mechanism** — `JarvisColors` via `staticCompositionLocalOf`, imported at Stage 0 — is a genuine **swap target**, and it is one *specifically because* the quality-bar audit found **0 hardcoded-colour violations** across the whole UI tree (§2.8). The dark **values** are not salvage | `Theme.kt:87-94` — *"deliberately not hand-tuned — do not treat these values as the dark palette."* There is no dark-palette design to recover, only a stand-in to replace | Mostly fresh (the Settings screen; v1 has none). The theme swap is close to free, and MVP is what paid for it |
