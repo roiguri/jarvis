@@ -39,6 +39,9 @@ jobs:
       - name: Test
         run: pytest backend/tests -q
 
+      - name: Contract drift
+        run: python scripts/export_contract.py --check
+
   android:
     name: Android (unit tests + debug APK)
     runs-on: ubuntu-latest

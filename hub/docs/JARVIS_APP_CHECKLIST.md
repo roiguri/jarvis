@@ -22,7 +22,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [ ] **A1** Core store + client API + SSE
   - [x] **A1.0** Doc fix — the messages timestamps, and each table lands with the phase that reads it
-  - [ ] **A1.1** App boots · error envelope · `MAX_REQUEST_BYTES` · `/v1/health` + `contract_version` · generated `CONTRACT.md` + CI drift gate
+  - [x] **A1.1** App boots · error envelope · `MAX_REQUEST_BYTES` · `/v1/health` + `contract_version` · generated `CONTRACT.md` + CI drift gate
   - [ ] **A1.2** The store — SQLite discipline + `users` / `devices` / `messages`
   - [ ] **A1.3** Login + the CLI that mints a user — argon2id off the loop, rate-limited before the hash
   - [ ] **A1.4** Messages — the contract models, the idempotent send, cursor history

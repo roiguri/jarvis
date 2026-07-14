@@ -4,12 +4,18 @@ version = "0.1.0"
 description = "The hub: the Android client's server, and the surface jarvis-agent long-polls."
 requires-python = ">=3.11"
 
-# Nothing here imports FastAPI, uvicorn or Pydantic yet. A dependency nothing
-# imports is ballast; each is declared by the change that first needs it.
-dependencies = []
+dependencies = [
+    "fastapi>=0.110,<0.140",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "uvicorn[standard]>=0.27",
+]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
 
 [build-system]
 requires = ["setuptools>=68"]
