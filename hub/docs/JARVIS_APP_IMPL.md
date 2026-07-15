@@ -193,12 +193,16 @@ It fires on every connect, not just at onboarding: the skew appears **after** pa
 
 New LXC + systemd unit + **Tailscale Funnel** (uvicorn binds loopback; Funnel publishes it at a public `*.ts.net` HTTPS URL); add the LXC to the existing vzdump backup job and perform **one restore drill**. Those backups **leave the host** — which matters more here than for a typical container, because the hub is the *sole* store of the transcript (architecture §4): a host failure that took the backups with it would take every conversation. No Caddy, no port forward, no later HTTPS cutover — Funnel *is* the TLS terminator, from day one.
 
+**Uvicorn's own proxy-header trust must be disabled** (`--no-proxy-headers`, or an emptied `--forwarded-allow-ips`) — non-negotiable, not a tuning choice. Uvicorn defaults to trusting `127.0.0.1` as a proxy and rewriting `request.client` from `X-Forwarded-For` before the app ever runs; since Funnel proxies to uvicorn's loopback socket, the peer is always `127.0.0.1`, so that default silently pre-empts `routes/auth.py`'s `_client_ip()` (A1.3c) — the login rate limiter's Funnel-header check never gets a say, because the "peer address" it falls back to is already the forged `X-Forwarded-For` value. This cannot be fixed in app code once the scope's client has been rewritten (architecture §6); it is fixed here, in the unit that starts uvicorn.
+
 Two prerequisites bite before any of this, and neither is a shell command:
 
 - **MagicDNS and HTTPS certificates must be enabled for the tailnet** in the Tailscale admin console. Funnel needs both. Deployment therefore begins in a browser, not at a prompt.
 - **`tailscaled` needs `/dev/net/tun`, which an unprivileged LXC does not have.** Either grant the device to the container, or run `tailscaled --tun=userspace-networking`.
 
 *Verify:* the restore drill actually boots a working hub from a backup. Then, **from off-tailnet** (force public DNS so MagicDNS cannot shortcut over the tailnet): `/v1/health` answers over HTTPS, and — the one that matters — **an SSE stream flushes events promptly through the public edge rather than arriving in a buffered clump.** Proxy buffering is the failure that would quietly gut the whole design, so it is checked on the real path, not assumed. The agent's long-poll is not at risk here and needs no equivalent test: it resolves over MagicDNS and never crosses Funnel (architecture §6).
+
+**And, against the real deployed server, not `ASGITransport`:** hit `/v1/auth/login` with a forged `X-Forwarded-For` and no `tailscale-funnel-request` header and confirm it lands in the peer-address bucket, not the forged one — a repeat from the forged IP must still be refused as if from the true peer. `ASGITransport` has no uvicorn layer to defeat, so it cannot catch uvicorn shipping with proxy-header trust on; only a real server proves it's off.
 
 ---
 

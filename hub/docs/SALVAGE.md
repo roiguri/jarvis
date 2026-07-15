@@ -952,6 +952,16 @@ never had, which `ARCH §7` accepts and `ARCH §10` proposes closing with the `t
 check. That check is a **direct application of v1's own measurement #3.** Re-verify measurement #1 on the new
 split topology; do not assume it carries.
 
+**A third thing changes, and it is a REJECT, not a TAKE: the `--forwarded-allow-ips 127.0.0.1` flag on the
+unit's `ExecStart` line does not transfer.** V1 pinned it deliberately (`DEPLOYMENT.md:163-167`) so uvicorn's
+own proxy-header rewrite would supply the client IP, on the premise that "nothing untrusted is co-tenant" made
+trusting the loopback peer safe. D22 kills that premise, and v2 inverts the mechanism to match: the app itself
+(`routes/auth.py`'s `_client_ip()`, A1.3c) decides XFF trust by checking `tailscale-funnel-request: ?1`, and it
+can only be the sole authority if uvicorn's own rewrite is off. Carrying v1's flag forward verbatim would
+silently hand uvicorn back the decision the A1.3c limiter exists to take away from it, on every request,
+Funnel-fronted or not — the exact forgery the slice closes. `ARCH §6` now records this as the sole-authority
+rule, and `IMPL A-deploy` owns the corrected unit (proxy-header trust off) and the against-a-real-server verify.
+
 ### §2.8 — The Android UI / design layer
 
 `ARCH §4`: *"Existing Kotlin app | **Keep UI/design layer**; rebuild data/network from scratch."* The layer is
@@ -1274,7 +1284,11 @@ the posture this phase exists to retire.
 
 **Import:** `docs/DEPLOYMENT.md`'s **systemd unit** — `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`,
 `ProtectHome`, non-root user — the loopback bind, the Funnel publish flow, and the implicit one-worker default
-(v1 pins no `--workers` flag). TAKE: re-verify, don't re-earn (§2.7).
+(v1 pins no `--workers` flag). TAKE: re-verify, don't re-earn (§2.7). **Do not carry `--forwarded-allow-ips
+127.0.0.1`** — v1 pinned it so uvicorn would supply the client IP from a trusted loopback peer; v2 needs the
+opposite (uvicorn's proxy-header trust OFF), because the app itself must be the sole authority deciding when
+`X-Forwarded-For` is trustworthy (`ARCH §6`; A1.3c's rate limiter is defeated otherwise). REJECT that one flag,
+TAKE the rest.
 
 **Adapt:** the **topology itself**. The hub moves to its own sibling LXC (D22) rather than sharing the agent's
 host, so the runbook's prose arguing that co-tenancy was safe has to be **rewritten, not just its diagram** —
