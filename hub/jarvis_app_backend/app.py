@@ -14,6 +14,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from . import db
+from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
+from .auth.throttle import HashThrottle
 from .config import load_config
 from .errors import install_error_handlers
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
@@ -44,6 +46,15 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     app.add_middleware(MaxRequestSizeMiddleware, max_bytes=MAX_REQUEST_BYTES)
+    # Process-lifetime, not per-request: a login flood must be seen as one
+    # attacker across every request, not reset each time a handler runs. Set
+    # here rather than in the lifespan, which `ASGITransport`-based tests never
+    # execute.
+    app.state.rate_limiter = RateLimiter()  # per username (primary)
+    app.state.ip_rate_limiter = RateLimiter(
+        max_failures=MAX_IP_FAILURES
+    )  # per client IP (secondary)
+    app.state.hash_throttle = HashThrottle()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     return app

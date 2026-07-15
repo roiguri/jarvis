@@ -14,6 +14,25 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _reset_login_limiters():
+    """`app` (`jarvis_app_backend.app`) is a module-level singleton created
+    once at import, so its rate limiters and hash throttle are process
+    lifetime — which is exactly what a real deployment needs (a login flood
+    must be seen as one attacker across every request) and exactly what a test
+    session must not inherit (one test's failed logins would otherwise trip
+    another test's limiter). Give every test a clean bucket.
+    """
+    from jarvis_app_backend.app import app
+    from jarvis_app_backend.auth.ratelimit import MAX_IP_FAILURES, RateLimiter
+    from jarvis_app_backend.auth.throttle import HashThrottle
+
+    app.state.rate_limiter = RateLimiter()
+    app.state.ip_rate_limiter = RateLimiter(max_failures=MAX_IP_FAILURES)
+    app.state.hash_throttle = HashThrottle()
+    yield
+
+
 @pytest.fixture
 def storage_dir(tmp_path: Path) -> Path:
     """The hub's storage root: the SQLite file, and the attachment blobs."""
