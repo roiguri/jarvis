@@ -20,7 +20,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 1 — Hub foundations
 
-- [ ] **A1** Core store + client API + SSE
+- [x] **A1** Core store + client API + SSE
   - [x] **A1.0** Doc fix — the messages timestamps, and each table lands with the phase that reads it
   - [x] **A1.1** App boots · error envelope · `MAX_REQUEST_BYTES` · `/v1/health` + `contract_version` · generated `CONTRACT.md` + CI drift gate
   - [x] **A1.2** The store — SQLite discipline + `users` / `devices` / `messages`
