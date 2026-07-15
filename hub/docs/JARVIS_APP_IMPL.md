@@ -204,6 +204,8 @@ Two prerequisites bite before any of this, and neither is a shell command:
 
 **And, against the real deployed server, not `ASGITransport`:** hit `/v1/auth/login` with a forged `X-Forwarded-For` and no `tailscale-funnel-request` header and confirm it lands in the peer-address bucket, not the forged one — a repeat from the forged IP must still be refused as if from the true peer. `ASGITransport` has no uvicorn layer to defeat, so it cannot catch uvicorn shipping with proxy-header trust on; only a real server proves it's off.
 
+**Also settle the one XFF assumption A1.3c could not verify off-tailnet.** `_client_ip()` reads the **rightmost** `X-Forwarded-For` entry — the only non-forgeable one *if* Funnel appends its observed client IP to the right of any client-supplied value (the standard proxy convention, and what makes the choice correct whether Funnel appends or overwrites). Confirm that against the real edge: send a request **through Funnel** carrying a client-prepended `X-Forwarded-For: 9.9.9.9, <anything>` and confirm the limiter buckets by Funnel's appended real client IP, **not** the client's `9.9.9.9`. If Funnel turns out to *prepend* rather than append, `_client_ip` picks the wrong end and the choice flips — which is exactly why this is a real-edge check, not a unit test.
+
 ---
 
 ## Android milestones
