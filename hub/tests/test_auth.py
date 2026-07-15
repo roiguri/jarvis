@@ -97,8 +97,8 @@ async def test_malformed_login_never_echoes_the_password(client):
 
 
 async def test_login_rejects_an_fcm_token_field():
-    """v2's request has no `fcm_token` field (it moves to its own push table,
-    A4) — extra="forbid" on LoginRequest must actually reject it, not ignore it."""
+    """The login request has no `fcm_token` field — push registration is a
+    separate surface — and extra="forbid" must reject it, not quietly ignore it."""
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:

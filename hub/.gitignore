@@ -10,6 +10,14 @@ __pycache__/
 # start, never committed.
 backend/storage/
 
+# The operator's local config. Holds `public_base_url` — a `*.ts.net` host
+# identifier that must never land in git (CLAUDE.md). It lives on the box, not
+# in the repo; nothing here reads a committed one.
+backend/config.yaml
+config.yaml
+*.local.yaml
+.env
+
 # Android
 android/.gradle/
 android/build/
