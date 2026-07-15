@@ -9,8 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   user_id        TEXT PRIMARY KEY,
   display_name   TEXT,
   password_hash  TEXT,
-  created_at     TEXT NOT NULL,
-  disabled_at    TEXT
+  created_at     TEXT NOT NULL
 );
 
 -- token_hash is the credential lookup key; device_id is a prefixed ULID

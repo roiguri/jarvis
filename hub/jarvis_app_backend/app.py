@@ -17,7 +17,7 @@ from . import db
 from .config import load_config
 from .errors import install_error_handlers
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import health
+from .routes import auth, health
 
 
 @asynccontextmanager
@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
     app.add_middleware(MaxRequestSizeMiddleware, max_bytes=MAX_REQUEST_BYTES)
     app.include_router(health.router, prefix="/v1", tags=["health"])
+    app.include_router(auth.router, prefix="/v1", tags=["auth"])
     return app
 
 

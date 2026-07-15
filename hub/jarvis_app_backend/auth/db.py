@@ -1,4 +1,4 @@
-"""Queries over the `users` table.
+"""Queries over the `users` and `devices` tables.
 
 Schema and connection discipline live one level up, in `jarvis_app_backend.db`
 and `schema.sql` — this module only reads and writes rows, against whatever
@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 import sqlite3
 from datetime import UTC, datetime
+
+from ..ids import new_ulid
 
 # Identity is intentionally NOT opaque: `user_id` is the username itself, not
 # a generated key. That is legible at the personal scale this runs at, and an
@@ -50,3 +52,47 @@ def create_user(
 
 def get_user(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+
+
+def set_password_hash(conn: sqlite3.Connection, user_id: str, password_hash: str) -> None:
+    """Overwrite the stored hash — login's transparent-upgrade path on a
+    weaker-than-current hash."""
+    conn.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (password_hash, user_id))
+
+
+# ---------------------------------------------------------------- devices
+
+
+def create_device(
+    conn: sqlite3.Connection,
+    user_id: str,
+    token_hash: bytes,
+    device_name: str | None,
+) -> str:
+    device_id = new_ulid("d_")
+    conn.execute(
+        "INSERT INTO devices (device_id, user_id, token_hash, device_name, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (device_id, user_id, token_hash, device_name, utcnow()),
+    )
+    return device_id
+
+
+def get_device_by_token_hash(conn: sqlite3.Connection, token_hash: bytes) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM devices WHERE token_hash = ?", (token_hash,)).fetchone()
+
+
+def touch_device(conn: sqlite3.Connection, device_id: str) -> None:
+    """Stamp `last_seen_at`. The guard calls this only after a request has
+    passed every check, so it records the last *accepted* use — a revoked or
+    rejected attempt never reaches it and leaves no trace here.
+    """
+    conn.execute("UPDATE devices SET last_seen_at = ? WHERE device_id = ?", (utcnow(), device_id))
+
+
+def revoke_device(conn: sqlite3.Connection, device_id: str) -> bool:
+    cur = conn.execute(
+        "UPDATE devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL",
+        (utcnow(), device_id),
+    )
+    return cur.rowcount > 0

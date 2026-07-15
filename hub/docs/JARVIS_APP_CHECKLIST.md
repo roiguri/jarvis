@@ -25,7 +25,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **A1.1** App boots · error envelope · `MAX_REQUEST_BYTES` · `/v1/health` + `contract_version` · generated `CONTRACT.md` + CI drift gate
   - [x] **A1.2** The store — SQLite discipline + `users` / `devices` / `messages`
   - [x] **A1.3a** Passwords + tokens (verbatim) + `create-user`
-  - [ ] **A1.3b** Login + logout + `require_device` — *ships unprotected; A1.3c is what closes it*
+  - [x] **A1.3b** Login + logout + `require_device` — *ships unprotected; A1.3c is what closes it*
   - [ ] **A1.3c** The limiter — before the hash, on an IP that cannot be forged
   - [ ] **A1.3d** `list-devices` · `revoke-device` · `print-qr`
   - [ ] **A1.4** Messages — the contract models, the idempotent send, cursor history

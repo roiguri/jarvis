@@ -1,0 +1,39 @@
+"""Device identifiers: prefixed ULIDs.
+
+Message ids are a server-monotonic integer (the sync cursor), not a ULID — a
+prefixed ULID does not sort within a millisecond, which is exactly the bug
+that rules it out for anything ordered. A device id never orders, never
+paginates, and never appears in a cursor, so that argument does not reach it:
+it stays a prefixed ULID, self-describing in logs (`d_...`).
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Annotated
+
+from pydantic import StringConstraints
+
+# Crockford base32: no I, L, O, or U (excluded to avoid transcription errors).
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+ULID_BODY = r"[0-9A-HJKMNP-TV-Z]{26}"
+
+DeviceId = Annotated[str, StringConstraints(pattern=rf"^d_{ULID_BODY}$")]
+
+
+def new_ulid(prefix: str = "") -> str:
+    """Mint a prefixed ULID: 48-bit millisecond timestamp + 80 random bits.
+
+    Lexicographic sort approximates chronological sort only *across*
+    milliseconds — within one, the low 80 bits are random, so two ids minted
+    in the same millisecond sort by coin flip. That is why nothing ordered
+    (messages, cursors) uses this; a device id has no such use and needs none.
+    """
+    value = (int(time.time() * 1000) << 80) | int.from_bytes(os.urandom(10), "big")
+    chars = [""] * 26
+    for i in range(25, -1, -1):
+        chars[i] = CROCKFORD[value & 0x1F]
+        value >>= 5
+    return prefix + "".join(chars)
