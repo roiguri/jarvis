@@ -109,3 +109,30 @@ async def test_retry_after_s_travels_in_the_body_not_a_header(error_client):
     assert resp.status_code == 429
     assert "retry-after" not in resp.headers
     assert resp.json()["error"]["retry_after_s"] == 12
+
+
+async def test_the_runtime_envelope_matches_the_contract_model(error_client):
+    """`ApiError` is what `CONTRACT.md` publishes as the error shape, but the
+    hub builds the actual body by hand in `_error_response`. Nothing else pins
+    the two together, so a field renamed on one side would drift silently and
+    Track B would validate against a shape the hub never sends. Validate a real
+    body of each kind against the model."""
+    from jarvis_app_backend.errors import ApiError, ApiException
+
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise ApiException(429, "rate_limited", "Too many.", retry_after_s=7)
+
+    @app.post("/echo")
+    async def echo(widget: Widget) -> dict:
+        return {}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        for resp in (await c.get("/boom"), await c.post("/echo", json={}), await c.get("/nope")):
+            # Raises if the runtime body has drifted from the documented shape.
+            ApiError.model_validate(resp.json())

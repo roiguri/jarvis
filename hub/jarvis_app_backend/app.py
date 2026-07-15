@@ -19,7 +19,7 @@ from .auth.throttle import HashThrottle
 from .config import load_config
 from .errors import install_error_handlers
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import auth, health
+from .routes import auth, health, messages
 
 
 @asynccontextmanager
@@ -57,6 +57,7 @@ def create_app() -> FastAPI:
     app.state.hash_throttle = HashThrottle()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
+    app.include_router(messages.router, prefix="/v1", tags=["messages"])
     return app
 
 

@@ -22,6 +22,17 @@ ULID_BODY = r"[0-9A-HJKMNP-TV-Z]{26}"
 
 DeviceId = Annotated[str, StringConstraints(pattern=rf"^d_{ULID_BODY}$")]
 
+# Minted by the CLIENT, not this module: the idempotency key for POST
+# /v1/messages. The pattern checks UUID *shape* (lowercase hex, dashed), not
+# the version nibble — nothing here parses the version, because the key is
+# opaque: it never orders, never appears in a cursor, and only reconciles a
+# replay onto the row it already produced. Shape is enough to reject garbage;
+# meaning it would need is meaning nothing reads.
+ClientMsgId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+]
+
 
 def new_ulid(prefix: str = "") -> str:
     """Mint a prefixed ULID: 48-bit millisecond timestamp + 80 random bits.
