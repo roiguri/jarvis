@@ -13,6 +13,12 @@ from datetime import UTC, datetime
 
 from .models import Message
 
+# GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
+# silently rather than rejected: the cap is the store's business, and a
+# client asking for more history than it may have is not making an error.
+DEFAULT_PAGE_LIMIT = 50
+MAX_PAGE_LIMIT = 200
+
 _INSERT = (
     "INSERT INTO messages "
     "(client_msg_id, role, text, blocks, meta, client_ts, delivered_at, created_at, updated_at) "
@@ -79,6 +85,71 @@ def insert_message(
     row = get_message(conn, cur.lastrowid)
     assert row is not None  # the row we just inserted, in the same connection
     return row
+
+
+def get_page(
+    conn: sqlite3.Connection,
+    *,
+    since_id: int | None = None,
+    before_id: int | None = None,
+    limit: int = DEFAULT_PAGE_LIMIT,
+) -> tuple[list[sqlite3.Row], bool]:
+    """A page of history, oldest-first, plus whether more exist beyond it.
+
+    Three modes, and `has_more` always points the way the caller is
+    *travelling* — read that twice, because it means different things in
+    each direction:
+
+    - no cursor: the newest `limit` rows (the initial load). `has_more`
+      means there is older history below this page.
+    - `before_id=`: the `limit` rows older than that id. `has_more` means
+      older still.
+    - `since_id=`: the `limit` rows newer than that id (catch-up).
+      `has_more` here means the caller is still behind — there is more
+      *newer* history above this page, not more below it. Treating the flag
+      as one thing regardless of direction scrolls the wrong way.
+
+    Rows come back oldest-first regardless of which direction they were
+    fetched in, since that is the order they render in and reversing a page
+    is done exactly once, here — not by every caller.
+
+    `id` is already the server-monotonic sort key (architecture §3), so
+    unlike a mint-order-unstable identifier there is nothing to resolve a
+    cursor *into* first: `since_id`/`before_id` bound the same column they
+    compare against.
+    """
+    limit = max(1, min(limit, MAX_PAGE_LIMIT))
+    # Ask for one more row than will be returned. Its presence answers
+    # `has_more` for the cost of one extra row, instead of a second
+    # COUNT(*) over the whole table.
+    probe = limit + 1
+
+    if since_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM messages WHERE id > ? ORDER BY id ASC LIMIT ?",
+            (since_id, probe),
+        ).fetchall()
+        has_more = len(rows) == probe
+        rows = rows[:limit]
+    elif before_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?",
+            (before_id, probe),
+        ).fetchall()
+        has_more = len(rows) == probe
+        # Drop the probe BEFORE reversing: it is the oldest row fetched, so
+        # it sits at the end here and at the HEAD once reversed. Reverse
+        # first and the slice keeps the probe and drops a real row instead.
+        rows = list(reversed(rows[:limit]))
+    else:
+        rows = conn.execute(
+            "SELECT * FROM messages ORDER BY id DESC LIMIT ?",
+            (probe,),
+        ).fetchall()
+        has_more = len(rows) == probe
+        rows = list(reversed(rows[:limit]))
+
+    return rows, has_more
 
 
 def message_from_row(row: sqlite3.Row) -> Message:

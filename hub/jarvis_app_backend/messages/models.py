@@ -190,6 +190,17 @@ class Message(BaseModel):
 
 
 @contract_model
+class MessagesPage(BaseModel):
+    """`GET /v1/messages`'s response shape. Cursors are plain integers — the
+    message `id` itself — so there is no separate anchor id to carry
+    alongside the page; a caller pages on from `items[0].id` /
+    `items[-1].id` directly."""
+
+    items: list[Message]
+    has_more: bool
+
+
+@contract_model
 class SendMessageRequest(BaseModel):
     """`POST /v1/messages`'s body. `client_msg_id` is the idempotency key —
     a replay returns the row it already produced rather than a new one."""
