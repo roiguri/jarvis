@@ -811,13 +811,18 @@ tightening the policy cannot lock out an existing account. `auth/ratelimit.py`'s
    one-worker rule by a different route than `IMPL A1`'s `run_in_threadpool`. Both are correct; **do not "fix"
    it.**
 
-Two fields on `auth/db.py` do not survive, and neither is covered by a delta — both are `ARCH §7c`
-violations ("never carry a field nothing reads"), and both are **DROP**:
+Two fields on `auth/db.py` do not survive on `ARCH §7c` grounds ("never carry a field nothing reads"), and a
+third does not survive on a separate ground — a decision reopened, not an oversight — all three **DROP**:
 
 - **`fcm_token`** — a column on `devices`, which D17 normalises into its own table.
 - **`expires_at`** (`auth/db.py`: *"always NULL in v1; forward-compat for guest mode"*) — **and the check
   that reads it**: `dependencies.py` branches on it for every authenticated request, a branch that can never
   fire. No guest mode is planned anywhere in v2. Device tokens do not expire; they are revoked by CLI.
+- **`disabled_at`** (on `users`) — v1's `set_user_disabled()` and its `user disable` CLI command are
+  **multi-user machinery**: account disable/enable is deferred, not merely unbuilt (`ARCH §10`) — this hub
+  is single-user, so there is nobody to disable. Drop the column, `set_user_disabled()`, the
+  `disabled_at is not None` guard in `routes/auth.py` and `auth/dependencies.py`, and the `account_disabled`
+  error code. Device-level cutoff still exists via `revoke-device`.
 
 ### §2.2 — SQLite discipline
 
@@ -873,8 +878,14 @@ terminal via `segno`, plus the URL). It also gets a detail right that is easy to
 while the process runs, in `ps` output"* (`cli.py:5-9,37-57`), with `--password` surviving as an explicit,
 warned opt-in.
 
-**Verdict: TAKE**, with one ADAPT: `info qr` builds its payload from `pairing.py:16-29`, which carries
-`agent_id` and `agent_name` — both **must go** (D11). v2's QR carries `base_url` and nothing else.
+**Verdict: TAKE the commands `IMPL A1` actually asks for**, with one ADAPT: `info qr` builds its payload from
+`pairing.py:16-29`, which carries `agent_id` and `agent_name` — both **must go** (D11). v2's QR carries
+`base_url` and nothing else.
+
+**`user disable` is DROP, not TAKE — correcting this section's own earlier verdict.** It reads as included
+above only because v1 has it and nothing here carved it out; it does not come across. Account disable/enable
+is deferred (`ARCH §10`): this hub is single-user, so there is nobody to disable. Neither `set_user_disabled()`
+nor the `disabled_at` column it writes belongs in v2 (§2.1).
 
 **Not a port, and easy to mistake for one:** `IMPL A2`'s `AGENT_TOKEN` generation. v1's `shared_secret` was
 operator-typed into a YAML file; v2's is 32 random bytes the CLI mints and never logs. Different threat model,
@@ -1086,8 +1097,8 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - **Not `schema_guard.py`** (§2.2) — dropped outright. A schema change is a wipe-and-recreate; there is no version to stamp and nothing to bump. Its concurrency lesson goes to A7, not here.
 
 **Adapt**
-- `auth/db.py` — `fcm_token` moves out entirely to A4's `push_registrations` table (D17). **`expires_at` is dropped, and so is the branch in `dependencies.py` that reads it** (§2.1 — a column never written, for a feature that does not exist). Device-id minting stays a prefixed ULID (D7).
-- `routes/auth.py` — `signin`→`login`, `signout`→`logout` (D17); drop `agent_id`/`agent_name` from `SignInResponse` (D11); drop `fcm_token` from the request body (D17). Client-IP derivation changes premise (D22): trust `X-Forwarded-For` **only** when `tailscale-funnel-request: ?1` is present, else the peer address — v1's "nothing untrusted is co-tenant" justification dies with the split container. **Do not "fix"** `def signin` being sync (§2.1 caveat 3).
+- `auth/db.py` — `fcm_token` moves out entirely to A4's `push_registrations` table (D17). **`expires_at` is dropped, and so is the branch in `dependencies.py` that reads it** (§2.1 — a column never written, for a feature that does not exist). **`disabled_at` and `set_user_disabled()` are dropped too** — account disable/enable is deferred, not merely unbuilt (`ARCH §10`); this hub is single-user, so there is nobody to disable, and device-level cutoff still exists via `revoke-device`. Device-id minting stays a prefixed ULID (D7).
+- `routes/auth.py` — `signin`→`login`, `signout`→`logout` (D17); drop `agent_id`/`agent_name` from `SignInResponse` (D11); drop `fcm_token` from the request body (D17). Client-IP derivation changes premise (D22): trust `X-Forwarded-For` **only** when `tailscale-funnel-request: ?1` is present, else the peer address — v1's "nothing untrusted is co-tenant" justification dies with the split container. **Do not "fix"** `def signin` being sync (§2.1 caveat 3). **Drop the `disabled_at` check and the `account_disabled` error** — same deferral (`ARCH §10`).
 - `config.py` — keep the skeleton (`extra="forbid"` discipline, storage-path pattern, `public_base_url` for `print-qr`); strip `AgentConfig` and the whole `agents` list on the way in (D1/D11) rather than importing and later deleting. `MIN_CLIENT_VERSION` does not come — DROP as code, and see §3 for the question that leaves open.
 - `errors.py` — nest the body under `"error"`, stop the 422→400 remap (v2 wants field-level 422s), move `retry_after_s` from a header into the body (D15). `tests/test_errors.py` builds its own inline app and ports as-is; **`test_validation_errors_never_echo_the_submitted_input` must not lose fidelity.**
 - `messages/db.py:330-387` `get_page` — strip ULID resolution (D7: cursors are already ints), strip `agent_id` scoping (D11).
@@ -1301,7 +1312,7 @@ split-container security argument and a fresh backup/restore drill.
 - `data/connect/ConnectResult.kt` — the `Ok`/`NotJarvis`/`Unreachable`/`Timeout`/`Offline` taxonomy survives. **`AgentDown` has no v2 counterpart** — D1 kills the hub→agent health call that produced it, so "hub up, agent down" is not a state the client can observe (liveness is deferred, `ARCH §10`).
 - `data/connect/HealthApi.kt` — the call shape survives; the type it decodes does not (D16). `data/connect/HealthModels.kt` is a **DROP**: six of its eight fields are vetoed by name.
 - `data/auth/{AuthApi,AuthModels}.kt` — route renames (D17); `fcmToken` leaves the request, agent fields leave the response (D11).
-- `data/auth/SignInResult.kt` — the mapping rules (generic 401, `account_disabled`, 429→countdown, 503→busy) match `ARCH §5` closely and port near-verbatim in logic — but **D15 moves `retry_after_s` from an HTTP header into the nested error body**, so the plumbing feeding it changes.
+- `data/auth/SignInResult.kt` — the mapping rules (generic 401, 429→countdown, 503→busy) match `ARCH §5` closely and port near-verbatim in logic — but **D15 moves `retry_after_s` from an HTTP header into the nested error body**, so the plumbing feeding it changes. **Drop the `account_disabled` branch** — account disable/enable is deferred (`ARCH §10`), the hub never produces that error code, and the client has nothing to map it from.
 - `data/network/{NetworkOutcome,JsonHttp}.kt` — the sealed outcome hierarchy is untouched; `ApiError` nesting changes (D15). `JsonHttp` and `HttpClientFactory.create` are TAKE; **`HttpClientFactory.streaming` is DROP** (D3 kills the reason it exists — M2 uses `okhttp-eventsource`).
 - `ui/onboarding/connect/ConnectVerifyScreen.kt` — D16 rules this ADAPT, not DROP: the endpoint survives in name and role. The 4-way error taxonomy + tailored copy is a strong TAKE-the-shape; the `AgentDown` branch is DROP.
 - `ui/onboarding/connect/ConnectViewModel.kt` — the verify/retry/hold-across-rotation control flow is TAKE; `verified()`'s mapping off the agent fields is gutted, and `Verified` shrinks to `{baseUrl}` (the app hardcodes "Jarvis"). Its test, and `StartDestinationTest`, assert the doomed agent fields (D11/D16) — the fake-API-and-assert-transition *pattern* survives.
