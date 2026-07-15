@@ -15,21 +15,27 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _reset_login_limiters():
+def _reset_process_state():
     """`app` (`jarvis_app_backend.app`) is a module-level singleton created
-    once at import, so its rate limiters and hash throttle are process
-    lifetime — which is exactly what a real deployment needs (a login flood
-    must be seen as one attacker across every request) and exactly what a test
-    session must not inherit (one test's failed logins would otherwise trip
-    another test's limiter). Give every test a clean bucket.
+    once at import, so everything on `app.state` is process lifetime — the
+    rate limiters, the hash throttle, and the SSE hub. That is exactly what a
+    real deployment needs (a login flood is one attacker across every request;
+    a subscriber outlives one request) and exactly what a test session must not
+    inherit (one test's failed logins tripping another's limiter, or a stale
+    subscriber receiving another test's events). Give every test clean state.
     """
     from jarvis_app_backend.app import app
     from jarvis_app_backend.auth.ratelimit import MAX_IP_FAILURES, RateLimiter
     from jarvis_app_backend.auth.throttle import HashThrottle
+    from jarvis_app_backend.events import EventHub
 
     app.state.rate_limiter = RateLimiter()
     app.state.ip_rate_limiter = RateLimiter(max_failures=MAX_IP_FAILURES)
     app.state.hash_throttle = HashThrottle()
+    # Same module-level-singleton reasoning as the limiters above: a
+    # subscriber left over from a previous test must not receive this test's
+    # events, or be counted against this test's own leak check.
+    app.state.event_hub = EventHub()
     yield
 
 

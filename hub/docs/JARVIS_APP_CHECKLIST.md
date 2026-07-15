@@ -30,7 +30,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **A1.3d** `list-devices` · `revoke-device` · `print-qr`
   - [x] **A1.4a** The contract + the idempotent send — models · `POST /v1/messages` · composition rules
   - [x] **A1.4b** The history — `GET /v1/messages` cursor pagination both directions
-  - [ ] **A1.5** SSE hub + `GET /v1/events` · phase Verify · close
+  - [x] **A1.5** SSE hub + `GET /v1/events` · phase Verify · close
 
 Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a1.md](plans/a1.md), which is deleted on merge.
 - [ ] **A2** Bot API + `fake_agent.py`

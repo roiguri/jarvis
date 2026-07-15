@@ -2,14 +2,17 @@
 history, cursor-paginated in both directions.
 
 Send is idempotent on `client_msg_id`: replaying the same key returns the
-row already stored rather than creating a second one (architecture §5).
+row already stored rather than creating a second one (architecture §5), and
+only a genuinely new row publishes a `message_created` event — a replay must
+not hand a subscriber a second copy of something it already saw.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
+from starlette.concurrency import run_in_threadpool
 
 from .. import db
 from ..auth.dependencies import AuthContext, auth_conn, require_device
@@ -27,16 +30,17 @@ router = APIRouter()
 
 
 @router.post("/messages", response_model=Message, status_code=status.HTTP_201_CREATED)
-def send_message(
+async def send_message(
     body: SendMessageRequest,
+    request: Request,
     ctx: AuthContext = Depends(require_device),
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
-    with db.transaction(conn):
-        existing = find_message_by_client_request(conn, body.client_msg_id)
-        if existing is not None:
-            row = existing
-        else:
+    def _write() -> tuple[sqlite3.Row, bool]:
+        with db.transaction(conn):
+            existing = find_message_by_client_request(conn, body.client_msg_id)
+            if existing is not None:
+                return existing, False
             row = insert_message(
                 conn,
                 client_msg_id=body.client_msg_id,
@@ -46,7 +50,20 @@ def send_message(
                 meta={"source": "user"},
                 client_ts=body.client_ts,
             )
-    return message_from_row(row)
+            return row, True
+
+    # SQLite is blocking, and this can wait on `BEGIN IMMEDIATE`'s write lock
+    # for as long as `busy_timeout` allows — off the loop, same as every other
+    # database-touching handler (architecture §4).
+    row, is_new = await run_in_threadpool(_write)
+    message = message_from_row(row)
+    if is_new:
+        # Back on the loop, having returned from `run_in_threadpool` — the one
+        # place `EventHub.publish` may touch its subscriber queues.
+        request.app.state.event_hub.publish(
+            {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
+        )
+    return message
 
 
 @router.get("/messages", response_model=MessagesPage)

@@ -18,8 +18,9 @@ from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
 from .auth.throttle import HashThrottle
 from .config import load_config
 from .errors import install_error_handlers
+from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import auth, health, messages
+from .routes import auth, events, health, messages
 
 
 @asynccontextmanager
@@ -55,9 +56,14 @@ def create_app() -> FastAPI:
         max_failures=MAX_IP_FAILURES
     )  # per client IP (secondary)
     app.state.hash_throttle = HashThrottle()
+    # Same process-lifetime reasoning as the limiters above: every SSE
+    # subscriber and every `message_created` publish must reach the one
+    # registry, not a fresh one per request.
+    app.state.event_hub = EventHub()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
+    app.include_router(events.router, prefix="/v1", tags=["events"])
     return app
 
 
