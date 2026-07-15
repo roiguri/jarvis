@@ -96,3 +96,9 @@ def revoke_device(conn: sqlite3.Connection, device_id: str) -> bool:
         (utcnow(), device_id),
     )
     return cur.rowcount > 0
+
+
+def list_devices(conn: sqlite3.Connection, user_id: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM devices WHERE user_id = ? ORDER BY created_at", (user_id,)
+    ).fetchall()

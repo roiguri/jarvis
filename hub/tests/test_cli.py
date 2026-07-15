@@ -1,8 +1,4 @@
-"""Admin CLI. Exercised against a temp storage dir, never the real one.
-
-`create-user` only — `print-qr`, `list-devices` and `revoke-device` arrive
-with the slices that need a device to operate on.
-"""
+"""Admin CLI. Exercised against a temp storage dir, never the real one."""
 
 from __future__ import annotations
 
@@ -12,6 +8,7 @@ from argon2 import PasswordHasher
 from jarvis_app_backend import cli, db
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
+from jarvis_app_backend.auth.tokens import hash_token
 
 PASSWORD = "a sufficiently long password"
 
@@ -97,3 +94,121 @@ def test_duplicate_user_rejected(storage, monkeypatch):
 def test_invalid_usernames_rejected(storage, monkeypatch, bad):
     with pytest.raises(SystemExit, match="must match"):
         run(storage, "create-user", bad, password=PASSWORD, monkeypatch=monkeypatch)
+
+
+# ---------------------------------------------------------------- list-devices
+
+
+def test_list_devices_reports_none_for_a_fresh_user(storage, monkeypatch, capsys):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    assert run(storage, "list-devices", "testuser") == 0
+    assert "(no devices)" in capsys.readouterr().out
+
+
+def test_list_devices_shows_a_device_and_its_last_seen(storage, monkeypatch, capsys):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    device_id = auth_db.create_device(conn, "testuser", hash_token("tok-1"), "Pixel 10 Pro")
+    conn.close()
+
+    assert run(storage, "list-devices", "testuser") == 0
+    out = capsys.readouterr().out
+    assert device_id in out
+    assert "Pixel 10 Pro" in out
+    assert "active" in out
+    assert "never" in out  # last_seen_at is unset until the guard touches it
+
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    auth_db.touch_device(conn, device_id)
+    conn.close()
+
+    assert run(storage, "list-devices", "testuser") == 0
+    out = capsys.readouterr().out
+    assert "never" not in out
+
+
+# ---------------------------------------------------------------- revoke-device
+
+
+def test_revoke_device_marks_it_revoked(storage, monkeypatch, capsys):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    device_id = auth_db.create_device(conn, "testuser", hash_token("tok-1"), None)
+    conn.close()
+
+    assert run(storage, "revoke-device", device_id) == 0
+    assert f"revoked {device_id}" in capsys.readouterr().out
+
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    row = auth_db.get_device_by_token_hash(conn, hash_token("tok-1"))
+    conn.close()
+    assert row["revoked_at"] is not None
+
+
+def test_revoke_unknown_device_errors(storage, monkeypatch):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    with pytest.raises(SystemExit, match="no active device"):
+        run(storage, "revoke-device", "d_doesnotexist")
+
+
+def test_revoking_twice_is_rejected_the_second_time(storage, monkeypatch):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    device_id = auth_db.create_device(conn, "testuser", hash_token("tok-1"), None)
+    conn.close()
+
+    assert run(storage, "revoke-device", device_id) == 0
+    with pytest.raises(SystemExit, match="no active device"):
+        run(storage, "revoke-device", device_id)
+
+
+# ---------------------------------------------------------------- print-qr
+
+
+@pytest.fixture
+def configured(storage, monkeypatch):
+    """A config.yaml next to `storage`, with a public_base_url set."""
+    import pathlib
+
+    storage_path = pathlib.Path(storage)
+    storage_path.mkdir(parents=True, exist_ok=True)
+    config_file = storage_path.parent / "config.yaml"
+    config_file.write_text(
+        f"storage_dir: {storage_path}\npublic_base_url: https://box.example.ts.net\n"
+    )
+    monkeypatch.setenv("JARVIS_APP_CONFIG", str(config_file))
+    return storage
+
+
+def test_print_qr_prints_a_scannable_block_and_the_url(configured, capsys):
+    assert cli.main(["print-qr"]) == 0
+    out = capsys.readouterr().out
+    assert "jarvisapp://connect?base_url=https%3A%2F%2Fbox.example.ts.net" in out
+    # The QR render is ANSI block art — full-block or half-block characters,
+    # not prose. Its presence (not its exact pixels) is what a terminal test
+    # can pin.
+    assert "█" in out or "▀" in out
+
+
+def test_print_qr_base_url_override_wins_over_config(configured, capsys):
+    assert cli.main(["print-qr", "--base-url", "https://override.example.ts.net"]) == 0
+    assert "base_url=https%3A%2F%2Foverride.example.ts.net" in capsys.readouterr().out
+
+
+def test_print_qr_without_a_config_file_errors(storage, monkeypatch):
+    monkeypatch.setenv("JARVIS_APP_CONFIG", f"{storage}/does-not-exist.yaml")
+    with pytest.raises(SystemExit, match="config not found"):
+        cli.main(["print-qr"])
+
+
+def test_print_qr_without_a_public_base_url_errors(storage, monkeypatch):
+    import pathlib
+
+    storage_path = pathlib.Path(storage)
+    storage_path.mkdir(parents=True, exist_ok=True)
+    config_file = storage_path.parent / "config.yaml"
+    config_file.write_text(f"storage_dir: {storage_path}\n")
+    monkeypatch.setenv("JARVIS_APP_CONFIG", str(config_file))
+
+    with pytest.raises(SystemExit, match="does not know its own public address"):
+        cli.main(["print-qr"])

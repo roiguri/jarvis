@@ -27,7 +27,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **A1.3a** Passwords + tokens (verbatim) + `create-user`
   - [x] **A1.3b** Login + logout + `require_device` — *ships unprotected; A1.3c is what closes it*
   - [x] **A1.3c** The limiter — before the hash, on an IP that cannot be forged
-  - [ ] **A1.3d** `list-devices` · `revoke-device` · `print-qr`
+  - [x] **A1.3d** `list-devices` · `revoke-device` · `print-qr`
   - [ ] **A1.4** Messages — the contract models, the idempotent send, cursor history
   - [ ] **A1.5** SSE hub + `GET /v1/events` · phase Verify · close
 
