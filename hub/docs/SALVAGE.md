@@ -887,6 +887,12 @@ above only because v1 has it and nothing here carved it out; it does not come ac
 is deferred (`ARCH §10`): this hub is single-user, so there is nobody to disable. Neither `set_user_disabled()`
 nor the `disabled_at` column it writes belongs in v2 (§2.1).
 
+**`user reset-password` is DEFERRED too, not TAKE — same kind of correction.** A1.3d ships only
+`list-devices` / `revoke-device` / `print-qr`; no CLI command sets a password. It is the *intended*
+recovery channel (`ARCH §10`), just not built yet: until it exists, a forgotten password is recovered
+by recreating the account, which `ARCH §10` and `IMPL` had previously (and wrongly) implied was
+already covered by "the admin CLI."
+
 **Not a port, and easy to mistake for one:** `IMPL A2`'s `AGENT_TOKEN` generation. v1's `shared_secret` was
 operator-typed into a YAML file; v2's is 32 random bytes the CLI mints and never logs. Different threat model,
 new subcommand, no v1 body behind it.
@@ -1099,7 +1105,6 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - `messages/db.py:330-387` `get_page` — the `limit+1` has-more probe, since/before mutual exclusion, and the non-obvious rule that **`has_more` means different things for `since` vs `before`**. The best-preserved logic in the backend (ADAPT below).
 - `routes/messages.py:35-40` — connection-per-request generator, schema-independent.
 - `cli.py` — **the whole thing lands here**, shell and commands together (§2.4). A CLI with no commands is a shell nothing can run.
-- `tools/make_pairing_qr.py` — verified to take an **opaque URL string**, not to call `pairing.pairing_url()`, so D11 does not reach it.
 - `spec/export_schemas.py` + its CI `--check` drift gate (§2.3) — A1 is where models first exist to export.
 - `spec/.../endpoints.py` `UserInfo`; `spec/.../messages.py:35` `Role = Literal["user","assistant"]` — **TAKE as values.** With `system` cut from v2, v1's two-value enum is now exactly right and needs no change.
 - `spec/.../ids.py` `new_ulid()` + the `d_` `DeviceId` pattern — D7's veto **does not reach device ids**; keep the generator, delete only the `msg_` path.
@@ -1113,7 +1118,7 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - `errors.py` — nest the body under `"error"`, stop the 422→400 remap (v2 wants field-level 422s), move `retry_after_s` from a header into the body (D15). `tests/test_errors.py` builds its own inline app and ports as-is; **`test_validation_errors_never_echo_the_submitted_input` must not lose fidelity.**
 - `messages/db.py:330-387` `get_page` — strip ULID resolution (D7: cursors are already ints), strip `agent_id` scoping (D11).
 - `routes/messages.py:247-295` `get_messages` — same two strips. The handler shape maps directly onto `GET /v1/messages?since_id|before_id&limit`.
-- `pairing.py` — `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` (D11). `tests/{test_config,test_cli_info_qr,test_pairing}.py` — the agent-shaped half dies with `AgentConfig`; the rest ports.
+- `pairing.py` — `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` (D11). `tests/{test_config,test_cli_info_qr,test_pairing}.py` — the agent-shaped half dies with `AgentConfig`; the rest ports. **Not imported: `tools/make_pairing_qr.py`** — verified to take an opaque URL string, not to call `pairing.pairing_url()`, so D11 does not reach it either way, but it does not come across regardless: it is the branded/printed-card PNG tool (opencv-python + numpy + Pillow, plus a hand-drawn emblem asset that never crossed to v2), deferred (`ARCH §10`). `print-qr`'s scannable QR renders via `segno` instead, and that part does ship at A1.3d.
 - `backend/pyproject.toml` — drop `jarvis-agent-protocol` (D1); re-justify `httpx` as test-only.
 - `.github/workflows/ci.yml` — the schema-drift step joins the pipeline here.
 - Contract models, in `spec/.../`: `SignInRequest`/`SignInResponse` (D17 rename + D11 field drop) · `SendMessageForm` (**bigger than a rename** — D4 renames `client_request_id`→`client_msg_id` and adds `client_ts`, and **D14 changes the transport itself**, from a multipart form with inline attachment parts to a plain JSON POST. The `attachment_ids` field D14 replaces it with does **not** arrive here: it lands at A3 with the `attachments` table and the upload endpoints, since a hub with nowhere to put the bytes can only refuse the id — `IMPL A3`) · `MessagesPage` (`has_more` survives; cursors become ints — D7) · `HealthResponse` (D16: drop five fields; `protocol_version`→`contract_version`) · `ApiError` (D15: nest under `"error"`) · `ids.py` `ClientRequestId`→`ClientMsgId`, same UUIDv4 pattern (§2.5).

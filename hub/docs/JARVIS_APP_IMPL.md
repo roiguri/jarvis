@@ -380,7 +380,8 @@ Menu Apps section from `/v1/apps`; first app views (memory browser, fitness).
 ### M9 — Settings + dark theme *(post-MVP)*
 The Settings screen — Appearance, Data (cache size, clear), About (version, agent, debug info) — and the **dark palette**. Notification preferences are one row that opens Android's own per-channel settings; that is where the behaviour actually lives.
 
-Sign-out is *not* here; it ships at M1. Change-password is deferred (the CLI is the recovery channel).
+Sign-out is *not* here; it ships at M1. Change-password stays deferred (`ARCH §10`) — recovery today
+is account-recreate, since no CLI `reset-password` exists yet (also deferred, `ARCH §10`).
 
 This is a palette swap rather than a refactor **only because MVP held the theme-token bar** — see *Standing quality bars*. If it didn't, this milestone is where that bill arrives.
 

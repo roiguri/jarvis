@@ -345,7 +345,21 @@ Stages 7–9 of the checklist:
 - Agent display name on `/v1/health` — the app hardcodes "Jarvis"; a swapped-in agent would need an APK rebuild to rename. Additive, so it waits until a second agent is actually real
 - A `format: "plain"` discriminator on `text` — purely additive (absence means markdown), so it costs nothing to defer. Add it only if a real need for literal rendering appears that a code fence can't serve
 - **Message-menu extras** beyond copy + share (M3): multi-select / bulk actions · delete-from-this-device (a local hide of something still on the server — real machinery for a weak promise) · **selecting a span of text inside a message** rather than copying the whole thing
-- **Change password in-app** — needs a hub endpoint, and the admin CLI is already the recovery channel for a single user
+- **A branded, printed pairing QR** (`tools/make_pairing_qr.py`, v1) — a PNG with the Jarvis emblem
+  punched into the middle of the code, for a printed card rather than onboarding. `print-qr` (A1.3d)
+  already prints a real, scannable QR as terminal block-art via `segno` (pure Python, no native
+  deps) — this entry is only the *branded* variant, which needs `opencv-python` + `numpy` + `Pillow`
+  (heavy, native) and a hand-drawn asset (`docs/assets/jarvis-emblem.png`, ~874 KB) that never
+  crossed to v2. **Revisit trigger:** someone actually wants a printed/branded pairing card, at
+  which point the asset ports and the heavy deps are accepted for that purpose alone
+- **A dedicated `reset-password` CLI command.** The intended recovery channel for a forgotten
+  password — and it is not built; A1.3d ships only `list-devices` / `revoke-device` / `print-qr`.
+  Until it exists, a forgotten password is recovered by recreating the account (`create-user`
+  refuses a duplicate, so today that means deleting the user row, or — pre-A7 — wiping the database,
+  which is already the schema-change model, §7c). Cheap only because nothing is in production yet.
+  **Revisit trigger:** A7, where the database stops being free to wipe
+- **Change password in-app** — needs a hub endpoint. Deferred; until `reset-password` (above) exists,
+  recovery is account-recreate, not a CLI command that exists today
 - **Account disable/enable.** A `disabled_at` on a user row would reject every device belonging to it, but this hub is single-user (§4, "one user for now"): there is nobody to disable and no second party who would do the disabling. It is multi-user machinery that arrived by salvage — the old app's `user disable` CLI command does not come across (`SALVAGE.md` §2.1, §2.4). Device-level cutoff still exists via `revoke-device`, so a single user is not left without a way to cut off access. **Revisit trigger: a second person exists** — which §4 already gates
 - **Account deletion / self-serve data wipe.** There is no `DELETE FROM users`, no delete route, no delete command anywhere, and none planned. At one user on his own hardware, "delete my account" is stopping the service and wiping the SQLite file — which is already how a schema change works before A7 (§7c). A real delete path (cascade through messages/attachments/devices, a confirmation step) is multi-user work, or answers a data-retention requirement that does not exist. **Revisit trigger: multi-user, or a genuine retention/erasure requirement**
 - **Composer draft persistence across app death.** ~15 self-contained lines in the composer, no contract or architecture surface, so there is no retrofit cost. Note that `SavedStateHandle` already buys survival across process death *while the task is in recents* — nearly free, and most of the real-world benefit. What is deferred is only true cross-reboot persistence
