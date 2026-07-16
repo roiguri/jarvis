@@ -101,3 +101,20 @@ RestrictSUIDSGID=yes
 [Install]
 WantedBy=multi-user.target
 ```
+
+## Re-verifying the edge from off-tailnet
+
+Invariants 2 and 3 can only be checked from *outside* the tailnet: on it, MagicDNS
+resolves the hub to its `100.x` address and shortcuts past Funnel, so the request never
+crosses the edge that stamps `tailscale-funnel-request` and rewrites `X-Forwarded-For`. A
+dev box that shares a host's Tailscale (WSL under a Windows host, say) counts as *on* the
+tailnet — its `curl` will quietly go direct.
+
+To force the public path without leaving the tailnet: resolve the Funnel host's **public**
+ingress IP through a public resolver — MagicDNS will not return it, so ask over DoH:
+`curl 'https://1.1.1.1/dns-query?name=‹hub›.‹tailnet›.ts.net&type=A' -H 'accept: application/dns-json'`.
+Then pin it: `curl --resolve ‹hub›.‹tailnet›.ts.net:443:‹ingress-ip› https://‹hub›.‹tailnet›.ts.net/…`.
+A `remote_ip` of the public ingress (not `100.x`) confirms the request went over Funnel.
+This is how invariant 3's "re-verify after a Tailscale upgrade" is actually run — and the
+login-limiter checks need distinct usernames per attempt (the per-IP limiter, `20/min`, is
+the one that proves XFF bucketing; the per-username one would trip first and mask it).
