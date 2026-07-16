@@ -97,7 +97,7 @@ The **client** reads the same field, but not yet — that comparison lands at A7
 
 ### A2 — Bot API + fake agent
 
-**Table: `bot_updates(id, type, payload, acked)`** — created here, by the only phase that reads it.
+**Table: `bot_updates(id, type, payload)`** — created here, by the only phase that reads it.
 
 Hanging `GET /bot/v1/updates` (asyncio.Condition), ack-by-offset (acked rows deleted), bot send + PATCH, `/bot/v1/events` relay, `/bot/v1/commands`.
 
