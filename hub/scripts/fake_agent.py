@@ -22,6 +22,9 @@ turn creates is the only thing that makes the tick observable — raise it with
 Confirmations here follow the hub's own block contract (a `confirmation` block
 whose question lives in the message text), not any channel-native widget.
 
+It is dev tooling, not shipped with the hub, so it needs the backend's dev
+extras (which carry `httpx`): `pip install -e ./backend[dev]`.
+
 Run it against a running hub:
     python scripts/fake_agent.py --base-url http://127.0.0.1:8000 --token <AGENT_TOKEN>
 """

@@ -25,7 +25,9 @@ from jarvis_app_backend import db
 from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
+from jarvis_app_backend.bot.db import enqueue_message_update, fetch_and_ack
 from jarvis_app_backend.bot.notifier import UpdateNotifier
+from jarvis_app_backend.messages.db import insert_message
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
@@ -192,6 +194,39 @@ async def test_repolling_past_an_acked_update_emits_nothing_more(
     assert again == []
     assert [e for e in published if e["type"] == "message_updated"] == []
     _ = sent  # the row is already stamped; a re-poll must not re-stamp or re-emit
+
+
+# ------------------------------------------------- durability across a restart
+
+
+def test_a_queued_update_survives_a_hub_restart(db_path):
+    """The queue is durable: an unacked update is an ordinary SQLite row,
+    deleted only on ack, so a hub restart — which re-runs `init_db` — must not
+    drop it. The live phase Verify drives the real process restart; this pins the
+    `CREATE TABLE IF NOT EXISTS` persistence the schema relies on."""
+    db.init_db(db_path)
+    conn = db.connect(db_path)
+    with db.transaction(conn):
+        row = insert_message(
+            conn,
+            client_msg_id=None,
+            role="user",
+            text="survive the restart",
+            blocks=None,
+            meta={"source": "user"},
+            client_ts=None,
+        )
+        enqueue_message_update(conn, row)
+    conn.close()
+
+    db.init_db(db_path)  # what a restart does
+    conn = db.connect(db_path)
+    try:
+        _, updates = fetch_and_ack(conn, 0)
+    finally:
+        conn.close()
+    assert len(updates) == 1
+    assert updates[0]["type"] == "message"
 
 
 # ------------------------------------------------- the waiter (UpdateNotifier)
