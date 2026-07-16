@@ -13,6 +13,8 @@ The phase in IMPL — what it builds, what it **starts from**, how it is **verif
 
 **Two docs describing the same phase differently is a finding, not a puzzle.** IMPL is the build spec and wins (`CLAUDE.md`). Make fixing the stale doc **slice zero**, ahead of any code — a doc that reads like an instruction sheet and isn't true is how this project last went wrong.
 
+**When the correction touches a claim the contract or another phase leans on, it gets an independent conflict check before it lands** — not an inline edit you make and move past. Route it through `/jarvis-amend` (which enumerates what the change collides with) and have a blind reviewer confirm nothing else depends on the old wording. The parts of this plan lean on each other in ways that are not local; a "small" correction to a load-bearing claim is exactly where a silent break hides.
+
 ## A slice is vertical
 
 It ends with something that **runs** and something that is **tested**. Not "write the models" then "write the routes": a slice that cannot be exercised cannot be reviewed.
