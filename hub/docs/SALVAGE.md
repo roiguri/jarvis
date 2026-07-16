@@ -725,7 +725,7 @@ isn't there, and so "v1 already had X" is never asserted from a v1 *doc*.
 | v2 surface | v2 cite | v1 status (code) |
 |---|---|---|
 | Bot API (`/bot/v1/updates`, `messages`, `attachments`, `events`, `commands`, `apps`) | `ARCH §5`; `IMPL A2` | **Nothing.** No long-poll, no `offset`, no `bot_updates`. |
-| FTS5 search + `GET /v1/search` | `ARCH §5`; `IMPL A1`, `M6` | **Nothing.** No FTS5, no `MATCH`, no search route (grep over `backend/`). Deliberate: `ui/chat/ChatComponents.kt:171-173`. |
+| FTS5 search + `GET /v1/search` | `ARCH §5`; `IMPL M6` | **Nothing.** No FTS5, no `MATCH`, no search route (grep over `backend/`). Deliberate: `ui/chat/ChatComponents.kt:171-173`. |
 | Slash menu: `GET /v1/commands` / `POST /bot/v1/commands` | `ARCH §5`; `IMPL M3` | **Nothing.** Deliberate: `ui/chat/ChatInputBar.kt:52-53`. |
 | Push: `PushSender`, `push_registrations`, data-only tickle | `IMPL A4`, `M-push` | **Nothing sends.** Only a `devices.fcm_token` column (`auth/db.py:41`) and spec models (`spec/.../fcm.py`). No Firebase dependency in the APK at all. |
 | Attachments store (`POST/GET /v1/attachments`) | `IMPL A3` | **Nothing.** Explicitly 400'd (`routes/messages.py:52-57`). |
@@ -811,20 +811,25 @@ tightening the policy cannot lock out an existing account. `auth/ratelimit.py`'s
    one-worker rule by a different route than `IMPL A1`'s `run_in_threadpool`. Both are correct; **do not "fix"
    it.**
 
-Two fields on `auth/db.py` do not survive, and neither is covered by a delta — both are `ARCH §7c`
-violations ("never carry a field nothing reads"), and both are **DROP**:
+Two fields on `auth/db.py` do not survive on `ARCH §7c` grounds ("never carry a field nothing reads"), and a
+third does not survive on a separate ground — a decision reopened, not an oversight — all three **DROP**:
 
 - **`fcm_token`** — a column on `devices`, which D17 normalises into its own table.
 - **`expires_at`** (`auth/db.py`: *"always NULL in v1; forward-compat for guest mode"*) — **and the check
   that reads it**: `dependencies.py` branches on it for every authenticated request, a branch that can never
   fire. No guest mode is planned anywhere in v2. Device tokens do not expire; they are revoked by CLI.
+- **`disabled_at`** (on `users`) — v1's `set_user_disabled()` and its `user disable` CLI command are
+  **multi-user machinery**: account disable/enable is deferred, not merely unbuilt (`ARCH §10`) — this hub
+  is single-user, so there is nobody to disable. Drop the column, `set_user_disabled()`, the
+  `disabled_at is not None` guard in `routes/auth.py` and `auth/dependencies.py`, and the `account_disabled`
+  error code. Device-level cutoff still exists via `revoke-device`.
 
 ### §2.2 — SQLite discipline
 
 `ARCH §4` says "SQLite (WAL)" and stops. v1 has the details, each with the bug that caused it:
 
 - `messages/db.py:168-169` and `auth/db.py:69-71` — `PRAGMA busy_timeout=5000` **before** `journal_mode=WAL`, and the order is load-bearing: *switching to WAL takes a brief EXCLUSIVE lock*, so without the timeout first, a racing boot dies on it (observed for real — `messages/db.py:159-167`).
-- `auth/db.py:71` — `PRAGMA foreign_keys=ON`. **v2 needs this**: `IMPL A1`'s `push_registrations` relies on `ON DELETE CASCADE`, which SQLite **silently ignores** unless this pragma is set per-connection.
+- `auth/db.py:71` — `PRAGMA foreign_keys=ON`. **v2 needs this**: `IMPL A4`'s `push_registrations` relies on `ON DELETE CASCADE`, which SQLite **silently ignores** unless this pragma is set per-connection. The pragma is part of A1's connect discipline; the table that depends on it arrives at A4, which is therefore the first phase where a test of it can fail.
 - `messages/db.py:181-184` — `BEGIN IMMEDIATE` to take the write lock up front, so the loser of a race waits instead of dying mid-transaction.
 - Two databases, not one — `auth.sqlite` and `messages.sqlite`, *"different lifetimes, different backup policies, and different blast radii"* (`messages/db.py:1-4`).
 
@@ -873,8 +878,20 @@ terminal via `segno`, plus the URL). It also gets a detail right that is easy to
 while the process runs, in `ps` output"* (`cli.py:5-9,37-57`), with `--password` surviving as an explicit,
 warned opt-in.
 
-**Verdict: TAKE**, with one ADAPT: `info qr` builds its payload from `pairing.py:16-29`, which carries
-`agent_id` and `agent_name` — both **must go** (D11). v2's QR carries `base_url` and nothing else.
+**Verdict: TAKE the commands `IMPL A1` actually asks for**, with one ADAPT: `info qr` builds its payload from
+`pairing.py:16-29`, which carries `agent_id` and `agent_name` — both **must go** (D11). v2's QR carries
+`base_url` and nothing else.
+
+**`user disable` is DROP, not TAKE — correcting this section's own earlier verdict.** It reads as included
+above only because v1 has it and nothing here carved it out; it does not come across. Account disable/enable
+is deferred (`ARCH §10`): this hub is single-user, so there is nobody to disable. Neither `set_user_disabled()`
+nor the `disabled_at` column it writes belongs in v2 (§2.1).
+
+**`user reset-password` is DEFERRED too, not TAKE — same kind of correction.** A1.3d ships only
+`list-devices` / `revoke-device` / `print-qr`; no CLI command sets a password. It is the *intended*
+recovery channel (`ARCH §10`), just not built yet: until it exists, a forgotten password is recovered
+by recreating the account, which `ARCH §10` and `IMPL` had previously (and wrongly) implied was
+already covered by "the admin CLI."
 
 **Not a port, and easy to mistake for one:** `IMPL A2`'s `AGENT_TOKEN` generation. v1's `shared_secret` was
 operator-typed into a YAML file; v2's is 32 random bytes the CLI mints and never logs. Different threat model,
@@ -940,6 +957,16 @@ moves to its **own** LXC (D22), and the **bot API is now public over the same Fu
 never had, which `ARCH §7` accepts and `ARCH §10` proposes closing with the `tailscale-funnel-request` header
 check. That check is a **direct application of v1's own measurement #3.** Re-verify measurement #1 on the new
 split topology; do not assume it carries.
+
+**A third thing changes, and it is a REJECT, not a TAKE: the `--forwarded-allow-ips 127.0.0.1` flag on the
+unit's `ExecStart` line does not transfer.** V1 pinned it deliberately (`DEPLOYMENT.md:163-167`) so uvicorn's
+own proxy-header rewrite would supply the client IP, on the premise that "nothing untrusted is co-tenant" made
+trusting the loopback peer safe. D22 kills that premise, and v2 inverts the mechanism to match: the app itself
+(`routes/auth.py`'s `_client_ip()`, A1.3c) decides XFF trust by checking `tailscale-funnel-request: ?1`, and it
+can only be the sole authority if uvicorn's own rewrite is off. Carrying v1's flag forward verbatim would
+silently hand uvicorn back the decision the A1.3c limiter exists to take away from it, on every request,
+Funnel-fronted or not — the exact forgery the slice closes. `ARCH §6` now records this as the sole-authority
+rule, and `IMPL A-deploy` owns the corrected unit (proxy-header trust off) and the against-a-real-server verify.
 
 ### §2.8 — The Android UI / design layer
 
@@ -1078,7 +1105,6 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - `messages/db.py:330-387` `get_page` — the `limit+1` has-more probe, since/before mutual exclusion, and the non-obvious rule that **`has_more` means different things for `since` vs `before`**. The best-preserved logic in the backend (ADAPT below).
 - `routes/messages.py:35-40` — connection-per-request generator, schema-independent.
 - `cli.py` — **the whole thing lands here**, shell and commands together (§2.4). A CLI with no commands is a shell nothing can run.
-- `tools/make_pairing_qr.py` — verified to take an **opaque URL string**, not to call `pairing.pairing_url()`, so D11 does not reach it.
 - `spec/export_schemas.py` + its CI `--check` drift gate (§2.3) — A1 is where models first exist to export.
 - `spec/.../endpoints.py` `UserInfo`; `spec/.../messages.py:35` `Role = Literal["user","assistant"]` — **TAKE as values.** With `system` cut from v2, v1's two-value enum is now exactly right and needs no change.
 - `spec/.../ids.py` `new_ulid()` + the `d_` `DeviceId` pattern — D7's veto **does not reach device ids**; keep the generator, delete only the `msg_` path.
@@ -1086,20 +1112,20 @@ lazy` DI-bag-over-Hilt idiom is worth re-creating at M1, and nothing else in it 
 - **Not `schema_guard.py`** (§2.2) — dropped outright. A schema change is a wipe-and-recreate; there is no version to stamp and nothing to bump. Its concurrency lesson goes to A7, not here.
 
 **Adapt**
-- `auth/db.py` — `fcm_token` moves out entirely to A4's `push_registrations` table (D17). **`expires_at` is dropped, and so is the branch in `dependencies.py` that reads it** (§2.1 — a column never written, for a feature that does not exist). Device-id minting stays a prefixed ULID (D7).
-- `routes/auth.py` — `signin`→`login`, `signout`→`logout` (D17); drop `agent_id`/`agent_name` from `SignInResponse` (D11); drop `fcm_token` from the request body (D17). Client-IP derivation changes premise (D22): trust `X-Forwarded-For` **only** when `tailscale-funnel-request: ?1` is present, else the peer address — v1's "nothing untrusted is co-tenant" justification dies with the split container. **Do not "fix"** `def signin` being sync (§2.1 caveat 3).
+- `auth/db.py` — `fcm_token` moves out entirely to A4's `push_registrations` table (D17). **`expires_at` is dropped, and so is the branch in `dependencies.py` that reads it** (§2.1 — a column never written, for a feature that does not exist). **`disabled_at` and `set_user_disabled()` are dropped too** — account disable/enable is deferred, not merely unbuilt (`ARCH §10`); this hub is single-user, so there is nobody to disable, and device-level cutoff still exists via `revoke-device`. Device-id minting stays a prefixed ULID (D7).
+- `routes/auth.py` — `signin`→`login`, `signout`→`logout` (D17); drop `agent_id`/`agent_name` from `SignInResponse` (D11); drop `fcm_token` from the request body (D17). Client-IP derivation changes premise (D22): trust `X-Forwarded-For` **only** when `tailscale-funnel-request: ?1` is present, else the peer address — v1's "nothing untrusted is co-tenant" justification dies with the split container. **Do not "fix"** `def signin` being sync (§2.1 caveat 3). **Drop the `disabled_at` check and the `account_disabled` error** — same deferral (`ARCH §10`).
 - `config.py` — keep the skeleton (`extra="forbid"` discipline, storage-path pattern, `public_base_url` for `print-qr`); strip `AgentConfig` and the whole `agents` list on the way in (D1/D11) rather than importing and later deleting. `MIN_CLIENT_VERSION` does not come — DROP as code, and see §3 for the question that leaves open.
 - `errors.py` — nest the body under `"error"`, stop the 422→400 remap (v2 wants field-level 422s), move `retry_after_s` from a header into the body (D15). `tests/test_errors.py` builds its own inline app and ports as-is; **`test_validation_errors_never_echo_the_submitted_input` must not lose fidelity.**
 - `messages/db.py:330-387` `get_page` — strip ULID resolution (D7: cursors are already ints), strip `agent_id` scoping (D11).
 - `routes/messages.py:247-295` `get_messages` — same two strips. The handler shape maps directly onto `GET /v1/messages?since_id|before_id&limit`.
-- `pairing.py` — `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` (D11). `tests/{test_config,test_cli_info_qr,test_pairing}.py` — the agent-shaped half dies with `AgentConfig`; the rest ports.
+- `pairing.py` — `pairing_url(base_url, agent_id, agent_name)` → `pairing_url(base_url)` (D11). `tests/{test_config,test_cli_info_qr,test_pairing}.py` — the agent-shaped half dies with `AgentConfig`; the rest ports. **Not imported: `tools/make_pairing_qr.py`** — verified to take an opaque URL string, not to call `pairing.pairing_url()`, so D11 does not reach it either way, but it does not come across regardless: it is the branded/printed-card PNG tool (opencv-python + numpy + Pillow, plus a hand-drawn emblem asset that never crossed to v2), deferred (`ARCH §10`). `print-qr`'s scannable QR renders via `segno` instead, and that part does ship at A1.3d.
 - `backend/pyproject.toml` — drop `jarvis-agent-protocol` (D1); re-justify `httpx` as test-only.
 - `.github/workflows/ci.yml` — the schema-drift step joins the pipeline here.
-- Contract models, in `spec/.../`: `SignInRequest`/`SignInResponse` (D17 rename + D11 field drop) · `SendMessageForm` (**bigger than a rename** — D4 renames `client_request_id`→`client_msg_id` and adds `client_ts`, and **D14 changes the transport itself**, from a multipart form with inline attachment parts to a plain JSON POST referencing pre-uploaded `attachment_ids`) · `MessagesPage` (`has_more` survives; cursors become ints — D7) · `HealthResponse` (D16: drop five fields; `protocol_version`→`contract_version`) · `ApiError` (D15: nest under `"error"`) · `ids.py` `ClientRequestId`→`ClientMsgId`, same UUIDv4 pattern (§2.5).
+- Contract models, in `spec/.../`: `SignInRequest`/`SignInResponse` (D17 rename + D11 field drop) · `SendMessageForm` (**bigger than a rename** — D4 renames `client_request_id`→`client_msg_id` and adds `client_ts`, and **D14 changes the transport itself**, from a multipart form with inline attachment parts to a plain JSON POST. The `attachment_ids` field D14 replaces it with does **not** arrive here: it lands at A3 with the `attachments` table and the upload endpoints, since a hub with nowhere to put the bytes can only refuse the id — `IMPL A3`) · `MessagesPage` (`has_more` survives; cursors become ints — D7) · `HealthResponse` (D16: drop five fields; `protocol_version`→`contract_version`) · `ApiError` (D15: nest under `"error"`) · `ids.py` `ClientRequestId`→`ClientMsgId`, same UUIDv4 pattern (§2.5).
 - `spec/.../messages.py` `LenientMessageAdapter` / `UnknownMessage` — D6's named exception: a callable `Discriminator` routing an unrecognised tag to a `Tag`-annotated catch-all. **Re-aimed from message-level to block-level** for the unknown-block chip. Tested and working (`test_one_unknown_kind_does_not_sink_a_history_page`).
 
 **Fresh**
-- Every table: `messages`, `messages_fts` (FTS5 triggers), `bot_updates`, `attachments`, `push_registrations`, `apps` (D2/D4/D6/D7/D10/D11/D21).
+- The tables A1 actually reads: `users`, `devices`, `messages` (D2/D4/D6/D7/D10/D11/D21). The rest of `IMPL:47`'s old list now lands with the phase that reads it — `bot_updates` → A2, `attachments` → A3, `push_registrations` → A4, `apps` → A6, `messages_fts` → M6.
 - The SSE hub: per-connection asyncio queues, 15 s keepalive, `GET /v1/events`. v1's only SSE is the *response body* of `POST /v1/messages` (D3); there is no standing, agent-independent stream to adapt from, and `message_created` / `message_updated` have no v1 counterpart at all (D21). **Collapsing v1's two chained SSE hops into v2's long-poll + independent stream is not a refactor of v1's code; it is a different graph.**
 - `POST /v1/messages` as a plain POST returning the created row (D3's transport flip).
 - `app.py` — cheaper to write fresh than edit down: everything it wires (`agent_clients` dict, `active_runs`, the lifespan drain built around it) is D1/D2 dead weight.
@@ -1137,7 +1163,8 @@ pass) but because D1 inverts the direction the entire subsystem assumes. `proact
 the interactions route were **never wired up at all** — a spec'd-but-unbuilt module is a DROP, not a starting
 point.
 
-**Fresh:** hanging `GET /bot/v1/updates` (`asyncio.Condition`), ack-by-offset (acked rows deleted), bot send +
+**Fresh:** the `bot_updates` table (created here — A1 no longer carries it), hanging `GET /bot/v1/updates`
+(`asyncio.Condition`), ack-by-offset (acked rows deleted), bot send +
 PATCH, `/bot/v1/events` relay, `/bot/v1/commands`, `AGENT_TOKEN` generation (32 random bytes, CLI-minted, never
 logged — §2.4), and `scripts/fake_agent.py` in full (echo, demo confirmation, tool chips, slow-turn mode,
 markdown torture-test message, command declarations).
@@ -1167,7 +1194,9 @@ corroboration, not as configuration.
 **Adapt:** none. The multipart-with-inline-attachment-parts transport (`endpoints.py:80-93`) is replaced
 outright by pre-upload-then-reference; no shape survives.
 
-**Fresh:** `POST /v1/attachments` streaming straight to disk (never buffered — this is the phase the
+**Fresh:** the `attachments` table and the contract's `attachment_ids` / `attachments[]` fields (both created
+here, not at A1 — a hub with nowhere to store bytes could only refuse the id it was handed).
+`POST /v1/attachments` streaming straight to disk (never buffered — this is the phase the
 single-worker rule was written for), `GET /v1/attachments/{id}` with device-token auth, the disk-store layout,
 `duration_ms` passthrough.
 
@@ -1217,8 +1246,8 @@ envelope + current state, so the app can re-render), `block_kind` stamping on th
 
 **Import / Adapt: none.** `spec/data_apis/` is empty by design — one `README.md`, no implementation.
 
-**Fresh:** everything — `app_query` enqueue, `/bot/v1/apps/{id}/results` await-with-timeout, the manifest
-registration surface.
+**Fresh:** everything — the `apps` table (created here), `app_query` enqueue,
+`/bot/v1/apps/{id}/results` await-with-timeout, the manifest registration surface.
 
 **Read first:** `spec/data_apis/README.md` — not a spec but a forward pointer (`ARCH §9` already says the
 sub-apps design is *"worth reading rather than reinventing"* when this stage arrives). It defers itself; there
@@ -1260,7 +1289,11 @@ the posture this phase exists to retire.
 
 **Import:** `docs/DEPLOYMENT.md`'s **systemd unit** — `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`,
 `ProtectHome`, non-root user — the loopback bind, the Funnel publish flow, and the implicit one-worker default
-(v1 pins no `--workers` flag). TAKE: re-verify, don't re-earn (§2.7).
+(v1 pins no `--workers` flag). TAKE: re-verify, don't re-earn (§2.7). **Do not carry `--forwarded-allow-ips
+127.0.0.1`** — v1 pinned it so uvicorn would supply the client IP from a trusted loopback peer; v2 needs the
+opposite (uvicorn's proxy-header trust OFF), because the app itself must be the sole authority deciding when
+`X-Forwarded-For` is trustworthy (`ARCH §6`; A1.3c's rate limiter is defeated otherwise). REJECT that one flag,
+TAKE the rest.
 
 **Adapt:** the **topology itself**. The hub moves to its own sibling LXC (D22) rather than sharing the agent's
 host, so the runbook's prose arguing that co-tenancy was safe has to be **rewritten, not just its diagram** —
@@ -1298,7 +1331,7 @@ split-container security argument and a fresh backup/restore drill.
 - `data/connect/ConnectResult.kt` — the `Ok`/`NotJarvis`/`Unreachable`/`Timeout`/`Offline` taxonomy survives. **`AgentDown` has no v2 counterpart** — D1 kills the hub→agent health call that produced it, so "hub up, agent down" is not a state the client can observe (liveness is deferred, `ARCH §10`).
 - `data/connect/HealthApi.kt` — the call shape survives; the type it decodes does not (D16). `data/connect/HealthModels.kt` is a **DROP**: six of its eight fields are vetoed by name.
 - `data/auth/{AuthApi,AuthModels}.kt` — route renames (D17); `fcmToken` leaves the request, agent fields leave the response (D11).
-- `data/auth/SignInResult.kt` — the mapping rules (generic 401, `account_disabled`, 429→countdown, 503→busy) match `ARCH §5` closely and port near-verbatim in logic — but **D15 moves `retry_after_s` from an HTTP header into the nested error body**, so the plumbing feeding it changes.
+- `data/auth/SignInResult.kt` — the mapping rules (generic 401, 429→countdown, 503→busy) match `ARCH §5` closely and port near-verbatim in logic — but **D15 moves `retry_after_s` from an HTTP header into the nested error body**, so the plumbing feeding it changes. **Drop the `account_disabled` branch** — account disable/enable is deferred (`ARCH §10`), the hub never produces that error code, and the client has nothing to map it from.
 - `data/network/{NetworkOutcome,JsonHttp}.kt` — the sealed outcome hierarchy is untouched; `ApiError` nesting changes (D15). `JsonHttp` and `HttpClientFactory.create` are TAKE; **`HttpClientFactory.streaming` is DROP** (D3 kills the reason it exists — M2 uses `okhttp-eventsource`).
 - `ui/onboarding/connect/ConnectVerifyScreen.kt` — D16 rules this ADAPT, not DROP: the endpoint survives in name and role. The 4-way error taxonomy + tailored copy is a strong TAKE-the-shape; the `AgentDown` branch is DROP.
 - `ui/onboarding/connect/ConnectViewModel.kt` — the verify/retry/hold-across-rotation control flow is TAKE; `verified()`'s mapping off the agent fields is gutted, and `Verified` shrinks to `{baseUrl}` (the app hardcodes "Jarvis"). Its test, and `StartDestinationTest`, assert the doomed agent fields (D11/D16) — the fake-API-and-assert-transition *pattern* survives.
@@ -1461,7 +1494,7 @@ one governing rule (*notifications never write read state*) is `ARCH §6c`'s own
 
 | Milestone | Salvage | Read first | Effort |
 |---|---|---|---|
-| **M6 — Search + starred** | **None.** No FTS5, no `MATCH`, no search route in `backend/`; no starred concept in the Android tree (D21) | `ChatComponents.kt:171-173` — v1 explicitly declines to show a search box over a partial index. An honest-UX absence (§2.10), not an oversight | 100% fresh |
+| **M6 — Search + starred** | **None.** No FTS5, no `MATCH`, no search route in `backend/`; no starred concept in the Android tree (D21). **This milestone now builds the hub half too** — the `messages_fts` table, its triggers, and `GET /v1/search` (`IMPL M6`), which A1 no longer carries | `ChatComponents.kt:171-173` — v1 explicitly declines to show a search box over a partial index. An honest-UX absence (§2.10), not an oversight | 100% fresh, **plus a migration**: M6 is post-A7, so creating the index is a migration + a one-time FTS5 `rebuild` to backfill the messages A1–A6 accumulated |
 | **M7 — Streaming chips** | `ChatComponents.kt`'s **`WorkingChip`**: its **visual** (shape, animation) is TAKE-the-shape; its **plumbing** is DROP — it was built around a per-send stream (D3) and must be re-wired to the ephemeral events on the standing `/v1/events` | v1's SSE handling in `ChatViewModel` — event names `status\|tool_call\|tool_result\|message\|done\|error`, **none of which exist in v2's catalog**. Useful only as *"what a chip-driving reducer looks like in shape"*; nothing transfers by name | Mostly fresh; the chip's visual is the one carryover. The *"Jarvis is thinking"* indicator is a design conversation as much as a build (`IMPL M7`) |
 | **M8 — Apps** | **None.** `spec/data_apis/` is empty by design | `ui/menu/AppsEmptyState.kt` (imported at M1) as the honest-UX template for what this replaces; `spec/data_apis/README.md` as a forward pointer with nothing to extract yet | 100% fresh |
 | **M9 — Settings + dark theme** | The theming **mechanism** — `JarvisColors` via `staticCompositionLocalOf`, imported at Stage 0 — is a genuine **swap target**, and it is one *specifically because* the quality-bar audit found **0 hardcoded-colour violations** across the whole UI tree (§2.8). The dark **values** are not salvage | `Theme.kt:87-94` — *"deliberately not hand-tuned — do not treat these values as the dark palette."* There is no dark-palette design to recover, only a stand-in to replace | Mostly fresh (the Settings screen; v1 has none). The theme swap is close to free, and MVP is what paid for it |

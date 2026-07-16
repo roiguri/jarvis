@@ -214,6 +214,8 @@ Hub runs in a **new sibling LXC** on the same Proxmox host as jarvis-agent: Fast
 - **Only the phone's SSE crosses the public edge.** The agent is a sibling on the same host, so its long-poll resolves over MagicDNS and never traverses Funnel — Funnel idle timeouts cannot cut a 25 s hanging `GET /bot/v1/updates`.
 - **The client IP arrives differently on each path**, which is a trap for the rate limiter, not a curiosity. The Funnel path carries a trustworthy `X-Forwarded-For` (the edge overwrites any client-supplied value) and the header `tailscale-funnel-request: ?1`. The tailnet path carries **no `X-Forwarded-For` at all** — so a limiter that trusts the header unconditionally can be walked straight past by a forged one. Trust `X-Forwarded-For` *only* when the Funnel header is present; otherwise use the peer address (A1).
 
+**The app must be the sole authority on that trust — which makes it a deployment setting, not only an app-code guarantee.** Uvicorn ships its own proxy-header handling (`proxy_headers=True`, trusted-proxy list `127.0.0.1` by default), and it runs *before* any application code sees the request. Funnel (and the tailnet path too) always proxies to uvicorn's loopback socket, so the peer is always `127.0.0.1` — which means uvicorn's own middleware rewrites `request.client` from `X-Forwarded-For` on *every* request, Funnel header present or not, before the app's own Funnel-gated check ever runs. A request that forges `X-Forwarded-For` and omits the Funnel header would already be laundered by the time it reaches the app: the "peer address" it falls back to is the forged value, and nothing in the handler can tell the difference — the true peer is gone from the scope. So uvicorn's proxy-header trust must be off in production (A-deploy); the app cannot compensate for it once the rewrite has happened.
+
 ---
 
 ## 6b. Background delivery
@@ -343,7 +345,23 @@ Stages 7–9 of the checklist:
 - Agent display name on `/v1/health` — the app hardcodes "Jarvis"; a swapped-in agent would need an APK rebuild to rename. Additive, so it waits until a second agent is actually real
 - A `format: "plain"` discriminator on `text` — purely additive (absence means markdown), so it costs nothing to defer. Add it only if a real need for literal rendering appears that a code fence can't serve
 - **Message-menu extras** beyond copy + share (M3): multi-select / bulk actions · delete-from-this-device (a local hide of something still on the server — real machinery for a weak promise) · **selecting a span of text inside a message** rather than copying the whole thing
-- **Change password in-app** — needs a hub endpoint, and the admin CLI is already the recovery channel for a single user
+- **A branded, printed pairing QR** (`tools/make_pairing_qr.py`, v1) — a PNG with the Jarvis emblem
+  punched into the middle of the code, for a printed card rather than onboarding. `print-qr` (A1.3d)
+  already prints a real, scannable QR as terminal block-art via `segno` (pure Python, no native
+  deps) — this entry is only the *branded* variant, which needs `opencv-python` + `numpy` + `Pillow`
+  (heavy, native) and a hand-drawn asset (`docs/assets/jarvis-emblem.png`, ~874 KB) that never
+  crossed to v2. **Revisit trigger:** someone actually wants a printed/branded pairing card, at
+  which point the asset ports and the heavy deps are accepted for that purpose alone
+- **A dedicated `reset-password` CLI command.** The intended recovery channel for a forgotten
+  password — and it is not built; A1.3d ships only `list-devices` / `revoke-device` / `print-qr`.
+  Until it exists, a forgotten password is recovered by recreating the account (`create-user`
+  refuses a duplicate, so today that means deleting the user row, or — pre-A7 — wiping the database,
+  which is already the schema-change model, §7c). Cheap only because nothing is in production yet.
+  **Revisit trigger:** A7, where the database stops being free to wipe
+- **Change password in-app** — needs a hub endpoint. Deferred; until `reset-password` (above) exists,
+  recovery is account-recreate, not a CLI command that exists today
+- **Account disable/enable.** A `disabled_at` on a user row would reject every device belonging to it, but this hub is single-user (§4, "one user for now"): there is nobody to disable and no second party who would do the disabling. It is multi-user machinery that arrived by salvage — the old app's `user disable` CLI command does not come across (`SALVAGE.md` §2.1, §2.4). Device-level cutoff still exists via `revoke-device`, so a single user is not left without a way to cut off access. **Revisit trigger: a second person exists** — which §4 already gates
+- **Account deletion / self-serve data wipe.** There is no `DELETE FROM users`, no delete route, no delete command anywhere, and none planned. At one user on his own hardware, "delete my account" is stopping the service and wiping the SQLite file — which is already how a schema change works before A7 (§7c). A real delete path (cascade through messages/attachments/devices, a confirmation step) is multi-user work, or answers a data-retention requirement that does not exist. **Revisit trigger: multi-user, or a genuine retention/erasure requirement**
 - **Composer draft persistence across app death.** ~15 self-contained lines in the composer, no contract or architecture surface, so there is no retrofit cost. Note that `SavedStateHandle` already buys survival across process death *while the task is in recents* — nearly free, and most of the real-world benefit. What is deferred is only true cross-reboot persistence
 - **Network-state banners.** Dropped rather than deferred-with-intent: the delivery ticks are the signal. Accepted consequence — opening the app with no network shows stale history and no warning; you find out when you send
 - **Hide-previews setting** ("New message from Jarvis" instead of content). With the per-message `sensitive` flag dropped, this is the whole preview-privacy story — so accept the consequence: **MVP notifications show message content on the lock screen.** On an owner-locked phone that is fine. Stage 10 is its natural home if it ever stops being fine

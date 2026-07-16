@@ -1,0 +1,72 @@
+"""The FastAPI application factory: the error envelope, the request-size
+valve, the lifespan that opens the database, and the mounted routes.
+
+It wires; it does not decide. Anything with a policy of its own — how a
+password is checked, what a cursor means, who may read a message — belongs in
+the module that owns it, so that this file stays a readable list of what the
+server is made of.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from . import db
+from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
+from .auth.throttle import HashThrottle
+from .config import load_config
+from .errors import install_error_handlers
+from .events import EventHub
+from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
+from .routes import auth, events, health, messages
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # Deferred to ASGI startup rather than run at import time: `load_config()`
+    # raises if config.yaml does not exist yet, and importing this module must
+    # not depend on an operator having created one already.
+    db.init_db(load_config().db_path)
+    yield
+
+
+def create_app() -> FastAPI:
+    # FastAPI's own interactive docs are a second, framework-generated
+    # rendering of the contract `docs/CONTRACT.md` already is — leaving them
+    # on would put their routes in the endpoint list this file exports, and
+    # a second contract surface on a publicly reachable hub (architecture §4)
+    # that nothing here asks for.
+    app = FastAPI(
+        title="jarvis-app hub",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=_lifespan,
+    )
+    install_error_handlers(app)
+    app.add_middleware(MaxRequestSizeMiddleware, max_bytes=MAX_REQUEST_BYTES)
+    # Process-lifetime, not per-request: a login flood must be seen as one
+    # attacker across every request, not reset each time a handler runs. Set
+    # here rather than in the lifespan, which `ASGITransport`-based tests never
+    # execute.
+    app.state.rate_limiter = RateLimiter()  # per username (primary)
+    app.state.ip_rate_limiter = RateLimiter(
+        max_failures=MAX_IP_FAILURES
+    )  # per client IP (secondary)
+    app.state.hash_throttle = HashThrottle()
+    # Same process-lifetime reasoning as the limiters above: every SSE
+    # subscriber and every `message_created` publish must reach the one
+    # registry, not a fresh one per request.
+    app.state.event_hub = EventHub()
+    app.include_router(health.router, prefix="/v1", tags=["health"])
+    app.include_router(auth.router, prefix="/v1", tags=["auth"])
+    app.include_router(messages.router, prefix="/v1", tags=["messages"])
+    app.include_router(events.router, prefix="/v1", tags=["events"])
+    return app
+
+
+# A module-level instance: what `uvicorn jarvis_app_backend.app:app` serves,
+# and what `contract.py` reads the mounted route list off.
+app = create_app()

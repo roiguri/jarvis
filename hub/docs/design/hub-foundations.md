@@ -1,0 +1,125 @@
+# Hub foundations — invariants
+
+What phase A1 established, written as the rules a later change must not quietly break.
+Not a code walkthrough — the code is in `backend/`, and its commit history is the record.
+Each item is a constraint, why it holds, and **what breaks if you change it**. Where the story
+continues in a later phase, that is marked.
+
+The single fact under most of these: **one uvicorn worker, so the event loop *is* the server**
+(architecture §4). Nothing blocking or CPU-bound may run on it, because a single stall stalls every
+SSE stream, every send, and every future bot long-poll at once — they are all parked on the same loop.
+
+---
+
+## Identity and ordering
+
+**The message `id` is the cursor, and it is a server-monotonic integer — never a sortable string.**
+Every ordering, every page, every SSE `id:` is this integer. The old app used a ULID and measured a
+**49.7% inversion rate on same-millisecond pairs** — the low bits are random, so two ids minted in
+the same millisecond sort by coin flip. *Break it* — reintroduce a client-visible sortable string id
+anywhere ordered — and history pagination and stream ordering corrupt silently, passing every test
+that doesn't happen to mint two ids in one millisecond. Device ids stay prefixed ULIDs on purpose:
+they never order, never paginate, never appear in a cursor, so the argument does not reach them.
+
+**`client_msg_id` is an opaque reconciliation key, not a parsed value.** It is validated for UUID
+*shape*, not version — nothing reads the version nibble, so requiring one would be a claim nothing
+cashes. Its only jobs are to be unique and to match a replay onto the row it already produced.
+
+## Idempotency
+
+**`client_msg_id UNIQUE` is the entire idempotency mechanism — a database constraint, not a
+convention.** There is no idempotency ledger, no TTL, no retry table (all deleted with the run
+abstraction). A replay returns the existing row. `BEGIN IMMEDIATE` serialises writers so the
+check-then-insert cannot race — a 25-way concurrent POST of one key produces exactly one row — and
+the UNIQUE constraint is the structural backstop underneath. *Break it* — make idempotency a
+convention with a purge, as the old app did — and a next-day retry duplicates a message under the
+same key, which is the exact bug this closes.
+
+## Pagination
+
+**`has_more` is directional — it means a different thing each way, and that is not a bug to
+"simplify" away.** Paging forward (`since_id`): "you are still behind, there is newer history above
+you." Paging back (`before_id`): "there is older history below." The `before_id` and no-cursor paths
+fetch newest-first and **drop the `limit+1` probe row *before* reversing** — reverse first and the
+slice keeps the probe and discards a real row instead. `since_id` and `before_id` together is a 422:
+combining them would need the two cursors to agree which end `limit` counts from, and nothing needs a
+second set of semantics to get right. The limit is capped; an oversized request is clamped, not
+refused (the cap is the hub's protection, not a rule the caller broke).
+
+## The contract
+
+**Strict in, lenient out — two separate adapters over the same block kinds, never unified.** Inbound
+(`POST /v1/messages`) an unrecognised block `kind` is a **422**: agent bugs surface loudly rather than
+degrading to plain text, which is the one place they get caught. On the read side an unrecognised kind
+decodes to a placeholder, so a block written by a newer agent than this hub knows does not sink the
+whole message an older client is rendering. Unify them and you lose one or the other: either typos get
+swallowed, or one new kind blanks an old client's message.
+
+**Affordance blocks carry no prose — structurally, not by rule.** `buttons` and `confirmation` have no
+`title`/`prompt`/`body` field and set `extra="forbid"`, so a question has exactly one home (the
+message's `text`) and *cannot* be asked twice. This is a schema making a bad state unrepresentable
+rather than a convention the agent is trusted to follow. Add a prose field "for convenience" and the
+question can render twice, which is precisely what the shape forbids.
+
+**At least one of `text` / `blocks` must be present**, and empty string / empty list count as absent.
+`attachments` is not in the contract yet — a hub with nowhere to store bytes could only refuse an
+attachment id, so the field and its third composition branch arrive with the attachments table.
+
+**No version field, on the message or any block.** Versioning pays off only if two versions ship at
+once, and nothing here does. The degradation path rides on the narrower, honest trigger — an unknown
+`kind` — which is physics (a phone cannot update in the same instant as the server), not a
+compatibility hedge.
+
+**`contract_version` is a hash of the generated contract, and nobody bumps it.** It is derived from
+`docs/CONTRACT.md` as emitted, so it cannot drift from the models — it *is* them. It has no ordering,
+which makes a compatibility ramp (`if version < 3`) unwriteable rather than merely forbidden. Make it
+a hand-bumped integer and it is wrong the first time someone changes a model without touching it. The
+CI drift gate regenerates the contract and fails if the checked-in copy disagrees; the generator
+**raises** rather than emitting an empty contract if it finds no endpoints, because a gate that can
+pass on nothing is noise.
+
+## Keeping the loop free
+
+**argon2 never runs on the event loop, and the rate limiter runs before it.** Login is expensive by
+design, so a synchronous verify on the loop would let an unauthenticated caller freeze every stream by
+guessing passwords. The hash runs off the loop (a sync handler in the threadpool, or
+`run_in_threadpool`) behind a **bounded** semaphore — `memory_cost × max concurrent hashes` is RAM the
+box must own, so the bound does not move. The limiter refuses **before** any hash, so a rejected
+attempt costs nothing; that is what turns a flood from slower into pointless. A successful login resets
+the per-username bucket but **never** the per-IP one, so an attacker holding one valid account cannot
+clear their own spray counter.
+
+**The client IP the limiter keys on is derived, and the derivation has a deployment precondition the
+app cannot enforce alone.** Trust `X-Forwarded-For` only behind the `tailscale-funnel-request: ?1`
+header, and read the **rightmost** entry (the only one a client cannot forge with one trusted proxy in
+front) — correct whether Funnel appends or overwrites. But uvicorn's own `proxy_headers` default
+rewrites `request.client` from XFF *before the app runs*, and Funnel proxies from loopback, so that
+default silently pre-empts the whole derivation. **Production uvicorn must run with proxy-header trust
+off** — recorded in `IMPL` A-deploy, verified against the real edge there, because `ASGITransport` has
+no uvicorn layer to catch it.
+
+**The SSE fan-out evicts, it never back-pressures.** `publish` pushes with `put_nowait` and, on a full
+bounded queue, drops that subscriber rather than awaiting it — one client that stopped reading costs
+itself its stream, not every other stream waiting on the publisher to return. A subscriber's queue is
+always freed on disconnect (removed in a `finally`, cancellation included), or the fan-out feeds a
+leaked queue forever. The send publishes `message_created` only **after** its threadpool write returns
+— back on the loop, the one place an asyncio queue may be touched — and only for a genuinely new row,
+so a replay is one event, not two.
+
+**The stream is standing, agent-independent, foreground-only, and never resumes mid-stream.** Reconnect
+is refetch-then-attach (architecture §6): a dropped stream is gone, not indexed for `Last-Event-ID`
+replay. This is a different graph from the old app, whose only SSE was the response body of a send.
+
+## What A1 defines but does not yet produce
+
+**`delivered_at` and `message_updated` are in the contract, written by A2.** The column and the field
+exist, and the client will read them for the ✓✓ receipt, but the thing that stamps `delivered_at` is
+the agent's ack off `/bot/v1/updates` — the bot API, which A1 does not build. The ack means
+*received, not processed* (architecture §5), and the reasoning for that lives with the bot API when it
+lands. A1 established the shape; it did not wire the producer.
+
+**Five tables are deliberately absent.** `bot_updates` (A2), `attachments` (A3), `push_registrations`
+(A4), `apps` (A6), `messages_fts` (M6) each arrive with the phase that reads them — a table nothing
+reads is the schema's version of a field nothing reads. The one foreign key A1 *does* have
+(`devices.user_id → users ON DELETE CASCADE`) is what proves `foreign_keys=ON` bites, since SQLite
+ignores the cascade in silence without it.

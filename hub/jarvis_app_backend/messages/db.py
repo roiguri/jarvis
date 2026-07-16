@@ -1,0 +1,175 @@
+"""Queries over the `messages` table.
+
+Schema and connection discipline live in `jarvis_app_backend.db` and
+`schema.sql` — this module only reads and writes rows, against whatever
+connection its caller hands it.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+
+from .models import Message
+
+# GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
+# silently rather than rejected: the cap is the store's business, and a
+# client asking for more history than it may have is not making an error.
+DEFAULT_PAGE_LIMIT = 50
+MAX_PAGE_LIMIT = 200
+
+_INSERT = (
+    "INSERT INTO messages "
+    "(client_msg_id, role, text, blocks, meta, client_ts, delivered_at, created_at, updated_at) "
+    "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)"
+)
+
+
+def utcnow() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def find_message_by_client_request(
+    conn: sqlite3.Connection, client_msg_id: str
+) -> sqlite3.Row | None:
+    """Has this `client_msg_id` already been stored?
+
+    With no idempotency ledger and no expiry, `client_msg_id UNIQUE` on the
+    `messages` table *is* the entire idempotency mechanism: this is the read
+    half of it, and "idempotent replay returns the existing row" (architecture
+    §5) is this function, called directly by the send route rather than
+    behind a fallback for an index row that has since expired.
+    """
+    return conn.execute(
+        "SELECT * FROM messages WHERE client_msg_id = ?", (client_msg_id,)
+    ).fetchone()
+
+
+def get_message(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+
+
+def insert_message(
+    conn: sqlite3.Connection,
+    *,
+    client_msg_id: str | None,
+    role: str,
+    text: str | None,
+    blocks: list[dict] | None,
+    meta: dict,
+    client_ts: str | None,
+) -> sqlite3.Row:
+    """Insert a new row and return it.
+
+    Callers on the idempotent send path must check
+    `find_message_by_client_request` first, inside the same `db.transaction` —
+    `BEGIN IMMEDIATE` takes the write lock up front, so a second request
+    racing on the same `client_msg_id` waits behind the first rather than
+    both reaching this insert.
+    """
+    now = utcnow()
+    cur = conn.execute(
+        _INSERT,
+        (
+            client_msg_id,
+            role,
+            text,
+            json.dumps(blocks) if blocks is not None else None,
+            json.dumps(meta),
+            client_ts,
+            now,
+            now,
+        ),
+    )
+    row = get_message(conn, cur.lastrowid)
+    assert row is not None  # the row we just inserted, in the same connection
+    return row
+
+
+def get_page(
+    conn: sqlite3.Connection,
+    *,
+    since_id: int | None = None,
+    before_id: int | None = None,
+    limit: int = DEFAULT_PAGE_LIMIT,
+) -> tuple[list[sqlite3.Row], bool]:
+    """A page of history, oldest-first, plus whether more exist beyond it.
+
+    Three modes, and `has_more` always points the way the caller is
+    *travelling* — read that twice, because it means different things in
+    each direction:
+
+    - no cursor: the newest `limit` rows (the initial load). `has_more`
+      means there is older history below this page.
+    - `before_id=`: the `limit` rows older than that id. `has_more` means
+      older still.
+    - `since_id=`: the `limit` rows newer than that id (catch-up).
+      `has_more` here means the caller is still behind — there is more
+      *newer* history above this page, not more below it. Treating the flag
+      as one thing regardless of direction scrolls the wrong way.
+
+    Rows come back oldest-first regardless of which direction they were
+    fetched in, since that is the order they render in and reversing a page
+    is done exactly once, here — not by every caller.
+
+    `id` is already the server-monotonic sort key (architecture §3), so
+    unlike a mint-order-unstable identifier there is nothing to resolve a
+    cursor *into* first: `since_id`/`before_id` bound the same column they
+    compare against.
+    """
+    limit = max(1, min(limit, MAX_PAGE_LIMIT))
+    # Ask for one more row than will be returned. Its presence answers
+    # `has_more` for the cost of one extra row, instead of a second
+    # COUNT(*) over the whole table.
+    probe = limit + 1
+
+    if since_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM messages WHERE id > ? ORDER BY id ASC LIMIT ?",
+            (since_id, probe),
+        ).fetchall()
+        has_more = len(rows) == probe
+        rows = rows[:limit]
+    elif before_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?",
+            (before_id, probe),
+        ).fetchall()
+        has_more = len(rows) == probe
+        # Drop the probe BEFORE reversing: it is the oldest row fetched, so
+        # it sits at the end here and at the HEAD once reversed. Reverse
+        # first and the slice keeps the probe and drops a real row instead.
+        rows = list(reversed(rows[:limit]))
+    else:
+        rows = conn.execute(
+            "SELECT * FROM messages ORDER BY id DESC LIMIT ?",
+            (probe,),
+        ).fetchall()
+        has_more = len(rows) == probe
+        rows = list(reversed(rows[:limit]))
+
+    return rows, has_more
+
+
+def message_from_row(row: sqlite3.Row) -> Message:
+    """A stored row as the wire envelope. Blocks decode against the strict
+    `Block` union: every row this function is handed today was itself
+    validated on the way in, by the same strict path (`SendMessageRequest`),
+    so there is nothing here yet for the lenient reader to catch. That reader
+    (`LenientBlockAdapter`) exists for the read paths still to come — a
+    history fetch or a bot-authored message — where a row may hold a `kind`
+    newer than this hub's models.
+    """
+    return Message(
+        id=row["id"],
+        client_msg_id=row["client_msg_id"],
+        role=row["role"],
+        text=row["text"],
+        blocks=json.loads(row["blocks"]) if row["blocks"] is not None else None,
+        meta=json.loads(row["meta"]),
+        client_ts=row["client_ts"],
+        delivered_at=row["delivered_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
