@@ -21,7 +21,7 @@ def _insert_message(conn: sqlite3.Connection, client_msg_id: str | None) -> None
     )
 
 
-def test_init_db_creates_exactly_users_devices_messages(db_path: Path) -> None:
+def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
     db.init_db(db_path)
     conn = db.connect(db_path)
     try:
@@ -30,7 +30,10 @@ def test_init_db_creates_exactly_users_devices_messages(db_path: Path) -> None:
         ).fetchall()
     finally:
         conn.close()
-    assert {r["name"] for r in rows} == {"users", "devices", "messages"}
+    # The exact set of tables the schema declares. A table lands only when a
+    # feature first reads it, so this set grows one table at a time — an
+    # unexpected name here means a table was added before anything reads it.
+    assert {r["name"] for r in rows} == {"users", "devices", "messages", "bot_updates"}
 
 
 def test_messages_table_has_the_impl_column_list(db_path: Path) -> None:

@@ -1,0 +1,74 @@
+"""Queries over the `bot_updates` queue.
+
+The offset is the whole ack protocol (architecture §5). A poll at `offset=N`:
+
+1. stamps `delivered_at` on the messages whose updates sit below N (the ack
+   receipt the client reads as ✓✓);
+2. deletes those updates (acked ⇒ gone; there is no `acked` column, and §7
+   accepts that a crash between ack and turn loses the update);
+3. returns the batch still at or above N.
+
+The delete is what keeps a re-poll from re-delivering: once an update is acked
+it is gone, so the next poll never sees it again (the `delivered_at IS NULL`
+guard in `stamp_delivered` is a second, independent safety, not the mechanism).
+Steps 1–2 are one transaction, so an ack and its deletes commit together;
+`fetch_and_ack` runs them off the event loop (its caller wraps it in a
+threadpool), then publishes `message_updated` for the newly-stamped rows back
+on the loop, where the event hub may be touched.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from .. import db
+from ..messages.db import message_from_row, stamp_delivered
+
+
+def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -> int:
+    """Queue a client message for the agent, returning the new `update_id`.
+
+    Called inside the *same* transaction as the message insert (see the send
+    route), so a message and its update commit together — never one without the
+    other. The payload is the message frozen at enqueue time; the agent reads
+    its text and blocks, and ignores `delivered_at`, which is the client's
+    receipt and not the agent's concern.
+    """
+    payload = json.dumps(message_from_row(message_row).model_dump(mode="json"))
+    cur = conn.execute(
+        "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("message", payload)
+    )
+    return cur.lastrowid
+
+
+def fetch_and_ack(
+    conn: sqlite3.Connection, offset: int
+) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+    """Ack everything below `offset`, then return the batch at or above it.
+
+    Returns `(newly_stamped_messages, updates)`: the message rows this poll
+    freshly stamped `delivered_at` on (for the caller to publish
+    `message_updated`), and the update rows to hand back to the agent. A poll at
+    `offset=0` acks nothing and returns everything.
+    """
+    with db.transaction(conn):
+        # The messages being acked — read their ids off the frozen payloads
+        # before the delete removes them.
+        acked = conn.execute(
+            "SELECT payload FROM bot_updates WHERE id < ? AND type = 'message'", (offset,)
+        ).fetchall()
+        newly_stamped: list[sqlite3.Row] = []
+        for r in acked:
+            message_id = json.loads(r["payload"])["id"]
+            stamped = stamp_delivered(conn, message_id)
+            if stamped is not None:
+                newly_stamped.append(stamped)
+
+        conn.execute("DELETE FROM bot_updates WHERE id < ?", (offset,))
+
+        updates = conn.execute(
+            "SELECT * FROM bot_updates WHERE id >= ? ORDER BY id ASC", (offset,)
+        ).fetchall()
+
+    return newly_stamped, updates

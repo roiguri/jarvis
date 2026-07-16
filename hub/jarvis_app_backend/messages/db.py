@@ -50,6 +50,23 @@ def get_message(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None
     return conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
 
 
+def stamp_delivered(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None:
+    """Record that a message has reached the agent, returning the row when this
+    call is the one that stamped it — or None if it was already delivered.
+
+    `delivered_at IS NULL` makes the stamp idempotent on its own, independent of
+    the caller: a message is stamped at most once, so a caller can emit
+    `message_updated` exactly when a non-None row comes back. Only
+    `delivered_at` is written — the message's content has not changed, so
+    `updated_at` is left alone.
+    """
+    cur = conn.execute(
+        "UPDATE messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL",
+        (utcnow(), message_id),
+    )
+    return get_message(conn, message_id) if cur.rowcount else None
+
+
 def insert_message(
     conn: sqlite3.Connection,
     *,

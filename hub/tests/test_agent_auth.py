@@ -6,10 +6,10 @@ Pins: a valid token passes · a wrong token, and every malformed or missing
 well-formed bearer, so the bot surface is closed rather than open when no token
 is set (architecture §7b).
 
-The guard is exercised directly rather than through a mounted route: A2.1 ships
-no `/bot/v1/*` endpoint yet (A2.2 mounts the first), and `require_agent` reads
-only the request headers and config, so a hand-built `Request` is the whole
-input it needs — the same technique `test_events.py` uses for the stream.
+The guard is exercised directly rather than through a mounted route:
+`require_agent` reads only the request headers and config, so a hand-built
+`Request` is the whole input it needs — the same technique `test_events.py`
+uses for the stream.
 """
 
 from __future__ import annotations
