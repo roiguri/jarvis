@@ -1,0 +1,103 @@
+# Deploy — invariants
+
+How the hub is served and kept alive. **Invariants, not a runbook** — the *why* behind
+each load-bearing choice, so a later change knows what it must not break. Host identifiers
+are placeholders (`‹hub›.‹tailnet›.ts.net`, `‹svc-user›`, `‹port›`, `‹ctid›`); the real
+values live on the box and in gitignored `config.yaml` (CLAUDE.md).
+
+The hub runs on an existing unprivileged LXC that already carried a prior app — its
+Tailscale node, `/dev/net/tun`, and Funnel were reused, not rebuilt. Deploy is a git
+checkout under `/opt/‹hub-dir›`, an editable install into a venv beside it, config and
+storage in the same tree, and one systemd unit.
+
+## 1. Funnel is the TLS terminator; uvicorn binds loopback
+
+The public `https://‹hub›.‹tailnet›.ts.net` URL **is** Tailscale Funnel. It terminates TLS
+at Tailscale's edge and reverse-proxies to `127.0.0.1:‹port›`, where uvicorn listens. No
+Caddy, no port-forward, no HTTPS cutover — Funnel from day one. The listening port is
+**loopback-only and invisible to clients**; its exact number is a spare picked during a
+staged replace and carries no meaning — do not attach any to it.
+
+`tailscale serve` is tailnet-only; **`tailscale funnel`** is what exposes it publicly. They
+are different verbs — `serve` silently drops public exposure.
+
+## 2. Proxy-header trust must be OFF — and it lives in the unit, not the app
+
+`ExecStart` runs uvicorn with **`--no-proxy-headers`**. This is non-negotiable, and it
+cannot be fixed in app code. Because tailscaled always proxies to uvicorn from loopback,
+uvicorn's *peer* is `127.0.0.1` on every request. With proxy-header trust on (uvicorn's
+default, or the prior deploy's `--forwarded-allow-ips 127.0.0.1`), uvicorn rewrites
+`request.client` from `X-Forwarded-For` **before any app code runs** — so a forged XFF
+becomes the "peer address," silently pre-empting `_client_ip`'s Funnel-header gate
+(`routes/auth.py`, architecture §6). Once the ASGI scope's client is laundered, the app
+cannot undo it. So the disable belongs in the unit that starts the process.
+
+**Proven on the real server, not `ASGITransport`:** a request straight at loopback with a
+forged `X-Forwarded-For` and no `tailscale-funnel-request` header buckets the login limiter
+by the real peer (`127.0.0.1`), not the forged value — 20 distinct forged IPs shared one
+bucket and tripped it. `ASGITransport` has no uvicorn layer, so only a live server can
+catch proxy-header trust shipping on.
+
+## 3. XFF is trusted only behind the Funnel header, rightmost entry — and Funnel appends
+
+`_client_ip()` trusts `X-Forwarded-For` **only** when `tailscale-funnel-request: ?1` is
+present, and reads the **rightmost** entry. That is correct only if Funnel *appends* its
+observed client IP to the right of any client-supplied value. **Confirmed against the real
+edge:** a request through Funnel carrying a client-prepended `X-Forwarded-For: 9.9.9.9`
+bucketed by Funnel's appended real client IP — a second request with a different
+client-supplied value hit the *same* bucket, and the loopback bucket stayed untouched
+(proving the header is present and the real IP is used, not a silent loopback fallback).
+**If a future Tailscale release prepends instead, `_client_ip` reads the wrong end and the
+choice flips — re-verify after upgrades.**
+
+## 4. The hub is the sole store of the transcript — backups must leave the host
+
+The hub's SQLite is the *only* copy of every conversation (architecture §4). The code
+redeploys from git in minutes; the data has no second home but its backups. So a scheduled
+vzdump covers the LXC and its archives **leave the host** (off-host sync). A backup is only
+trusted once restored: the **restore drill is deferred to A7** — the first phase with a
+transcript worth losing, where a seeded hub makes the restore meaningful (an empty-DB
+restore proves little). Do not tick that box on trust.
+
+## 5. Deploy is an editable install from a git checkout
+
+The package reads data files (`schema.sql`) **relative to `__file__`**, so it must run from
+its source tree — an **editable** install (`pip install -e`), matching CI. A non-editable
+install drops the data files and the hub crashes on first DB init. Redeploy is therefore
+`git fetch && git checkout && pip install -e && restart`, and the checkout records the
+deployed SHA on the box (what A7's one-command redeploy builds on). The box reads the repo
+through a **read-only deploy key scoped to this one repo**, pinned via per-repo
+`core.sshCommand` so it never offers a different repo's key.
+
+## 6. The unit — hardening and shape
+
+Mirrors the platform's service-hardening baseline, plus a `ReadWritePaths` scoped to the
+storage dir (required because `ProtectSystem=strict` makes the rest of the tree read-only),
+and **no** dependency on any agent service — the agent long-polls *in*; the hub does not
+start it. `Restart=always`, so a killed process returns (verified: killed the worker,
+systemd restarted it, health stayed green).
+
+```ini
+[Unit]
+Description=Jarvis Hub (jarvis-app backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=‹svc-user›
+Group=‹svc-user›
+WorkingDirectory=/opt/‹hub-dir›
+Environment=JARVIS_APP_CONFIG=/opt/‹hub-dir›/config.yaml
+ExecStart=/opt/‹hub-dir›/.venv/bin/uvicorn jarvis_app_backend.app:app --host 127.0.0.1 --port ‹port› --no-proxy-headers
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/‹hub-dir›/storage
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
+```
