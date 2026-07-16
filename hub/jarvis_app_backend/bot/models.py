@@ -10,16 +10,24 @@ a value nothing produces yet would be a kind the agent could never receive.
 `offset = update_id + 1` acks this update and everything below it (architecture
 §5). It is a receipt of receipt, not of processing — the ack means the agent
 *has* the update, never that it finished the turn (§7).
+
+`BotSendRequest` / `BotPatchRequest` are the agent's write path. Send composes
+like the client's `SendMessageRequest` — at least one of `text`/`blocks`, blocks
+validated strict so an agent typo is a loud 422 — but carries `meta` and no
+`client_msg_id` (the agent does not reconcile an optimistic local row).
+`attachment_ids` is absent, not optional: there is nowhere to store bytes yet,
+so `extra="forbid"` turns one in the body into a 422 rather than a field the hub
+silently drops.
 """
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..contract import contract_model
-from ..messages.models import Message
+from ..messages.models import Block, Message, MessageMeta
 
 
 @contract_model
@@ -27,3 +35,41 @@ class BotUpdate(BaseModel):
     update_id: int
     type: Literal["message"]
     message: Message
+
+
+@contract_model
+class BotMessageMeta(MessageMeta):
+    """A bot cannot author a message that claims to come from the user: its
+    `source` is one of the four agent-side origins, never `"user"` — that value
+    is the client send path's, hardcoded there. Narrowing `MessageMeta`'s
+    `source` makes the incoherent `assistant` + `source: "user"` row
+    unrepresentable rather than a rule to remember."""
+
+    source: Literal["agent", "heartbeat", "reminder", "notifier"] = "agent"
+
+
+@contract_model
+class BotSendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = None
+    blocks: list[Block] | None = None
+    # Optional on the wire; a bare send is a plain agent reply, source "agent".
+    meta: BotMessageMeta = Field(default_factory=BotMessageMeta)
+
+    @model_validator(mode="after")
+    def _requires_a_carrier(self) -> BotSendRequest:
+        if not self.text and not self.blocks:
+            raise ValueError("A message needs text or blocks.")
+        return self
+
+
+@contract_model
+class BotPatchRequest(BaseModel):
+    """Replaces a message's blocks — how the agent resolves a live one (a
+    `confirmation` to `confirmed`/`cancelled`/`expired`, a `buttons` `state`).
+    Blocks are validated strict, same as a send."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    blocks: list[Block]

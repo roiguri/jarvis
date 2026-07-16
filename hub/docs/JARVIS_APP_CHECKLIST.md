@@ -37,7 +37,7 @@ Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. Th
   - [x] **A2.1** `AGENT_TOKEN` — mint · `config.agent_token` · `require_agent` guard
   - [x] **A2.2** `bot_updates` + enqueue-on-send + `GET /bot/v1/updates` ack-by-offset
   - [x] **A2.3** The long-poll hang — `asyncio.Condition` · `timeout=25`
-  - [ ] **A2.4** Bot authors messages — `POST` + `PATCH /bot/v1/messages/{id}`
+  - [x] **A2.4** Bot authors messages — `POST` + `PATCH /bot/v1/messages/{id}`
   - [ ] **A2.5** Ephemeral relay `POST /bot/v1/events` + commands (`POST /bot/v1/commands` · `GET /v1/commands`)
   - [ ] **A2.6** `scripts/fake_agent.py` · phase Verify · close
 

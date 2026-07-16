@@ -104,6 +104,26 @@ def insert_message(
     return row
 
 
+def update_message_blocks(
+    conn: sqlite3.Connection, message_id: int, blocks: list[dict]
+) -> sqlite3.Row | None:
+    """Replace an assistant message's blocks, returning the updated row — or
+    None if there is no such assistant message to update.
+
+    Scoped to `role = 'assistant'`: the agent resolves the blocks it authored,
+    and a user message has none to mutate, so a patch aimed at one is a miss
+    (the caller turns that into a 404), never a silent corruption of the wrong
+    row. `updated_at` bumps because the content genuinely changed here — unlike
+    a delivery stamp, which leaves it alone.
+    """
+    now = utcnow()
+    cur = conn.execute(
+        "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ? AND role = 'assistant'",
+        (json.dumps(blocks), now, message_id),
+    )
+    return get_message(conn, message_id) if cur.rowcount else None
+
+
 def get_page(
     conn: sqlite3.Connection,
     *,

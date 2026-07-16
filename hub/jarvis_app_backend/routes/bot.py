@@ -18,14 +18,15 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, status
 from starlette.concurrency import run_in_threadpool
 
 from ..auth.agent import require_agent
 from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
-from ..bot.models import BotUpdate
-from ..messages.db import message_from_row
+from ..bot.models import BotPatchRequest, BotSendRequest, BotUpdate
+from ..errors import ApiException
+from ..messages.db import insert_message, message_from_row, update_message_blocks
 from ..messages.models import Message
 
 router = APIRouter()
@@ -76,3 +77,51 @@ async def get_updates(
         if remaining <= 0:
             return []
         await notifier.wait(seq, remaining)
+
+
+@router.post("/messages", response_model=Message, status_code=status.HTTP_201_CREATED)
+async def bot_send(
+    body: BotSendRequest,
+    request: Request,
+    _: None = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> Message:
+    def _write() -> sqlite3.Row:
+        return insert_message(
+            conn,
+            client_msg_id=None,
+            role="assistant",
+            text=body.text,
+            blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
+            meta=body.meta.model_dump(),
+            client_ts=None,
+        )
+
+    row = await run_in_threadpool(_write)
+    message = message_from_row(row)
+    # Back on the loop: the agent's message reaches the phone as a
+    # message_created, the same event a client send publishes. It is not
+    # enqueued as a bot_update — the agent wrote it; it does not poll for it.
+    request.app.state.event_hub.publish(
+        {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
+    )
+    return message
+
+
+@router.patch("/messages/{message_id}", response_model=Message)
+async def bot_patch(
+    message_id: int,
+    body: BotPatchRequest,
+    request: Request,
+    _: None = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> Message:
+    blocks = [b.model_dump(mode="json") for b in body.blocks]
+    row = await run_in_threadpool(update_message_blocks, conn, message_id, blocks)
+    if row is None:
+        raise ApiException(404, "not_found", "No such message.")
+    message = message_from_row(row)
+    request.app.state.event_hub.publish(
+        {"id": message.id, "type": "message_updated", "data": message.model_dump(mode="json")}
+    )
+    return message
