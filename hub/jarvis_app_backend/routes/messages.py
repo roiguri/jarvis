@@ -66,10 +66,13 @@ async def send_message(
     message = message_from_row(row)
     if is_new:
         # Back on the loop, having returned from `run_in_threadpool` — the one
-        # place `EventHub.publish` may touch its subscriber queues.
+        # place `EventHub.publish` and the notifier may be touched.
         request.app.state.event_hub.publish(
             {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
         )
+        # Wake any agent hanging on `GET /bot/v1/updates`: `_write` enqueued a
+        # bot_update, and it is committed now that the threadpool call returned.
+        await request.app.state.update_notifier.notify()
     return message
 
 

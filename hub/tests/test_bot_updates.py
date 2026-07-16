@@ -6,9 +6,16 @@ update · the surface is agent-only, and a device token is not an agent token ·
 it, stamps `delivered_at` on its message, and emits exactly one `message_updated`
 (the ✓✓) · a re-poll past an already-acked update emits nothing more · an
 idempotent client replay enqueues no second update.
+
+Also the long-poll hang (`UpdateNotifier`): an empty poll waits its `timeout`
+then returns empty · a notify wakes a waiter early · the lost-wakeup guard
+returns at once when a notify already moved the sequence · a hanging poll is
+woken the moment a concurrent send enqueues.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 import httpx
 import pytest
@@ -18,6 +25,7 @@ from jarvis_app_backend import db
 from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
+from jarvis_app_backend.bot.notifier import UpdateNotifier
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
@@ -80,9 +88,14 @@ def _send(client, headers, *, client_msg_id="11111111-1111-4111-8111-11111111111
     return client.post("/v1/messages", json=body, headers=headers)
 
 
-async def _updates(client, agent_headers, offset=None):
-    url = "/bot/v1/updates" if offset is None else f"/bot/v1/updates?offset={offset}"
-    r = await client.get(url, headers=agent_headers)
+async def _updates(client, agent_headers, offset=None, timeout=0):
+    # timeout defaults to 0 so an empty poll returns at once: these tests assert
+    # queue contents, not the hang. The hang/wake behaviour has its own tests
+    # below, which pass an explicit timeout.
+    params = {"timeout": timeout}
+    if offset is not None:
+        params["offset"] = offset
+    r = await client.get("/bot/v1/updates", params=params, headers=agent_headers)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -179,3 +192,59 @@ async def test_repolling_past_an_acked_update_emits_nothing_more(
     assert again == []
     assert [e for e in published if e["type"] == "message_updated"] == []
     _ = sent  # the row is already stamped; a re-poll must not re-stamp or re-emit
+
+
+# ------------------------------------------------- the waiter (UpdateNotifier)
+
+
+async def test_wait_returns_after_the_timeout_when_no_notify_arrives():
+    n = UpdateNotifier()
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    await n.wait(n.sequence(), timeout=0.05)
+    assert loop.time() - start >= 0.05
+
+
+async def test_wait_wakes_on_a_notify_well_before_the_timeout():
+    n = UpdateNotifier()
+    loop = asyncio.get_running_loop()
+    task = asyncio.create_task(n.wait(n.sequence(), timeout=5.0))
+    await asyncio.sleep(0.02)  # let the waiter reach its wait
+    start = loop.time()
+    await n.notify()
+    await asyncio.wait_for(task, timeout=1.0)
+    assert loop.time() - start < 1.0  # woken by the notify, not the 5s timeout
+
+
+async def test_wait_returns_at_once_when_a_notify_already_moved_the_sequence():
+    """The lost-wakeup guard: a notify that lands between a caller reading the
+    sequence and calling `wait` must not be slept through."""
+    n = UpdateNotifier()
+    loop = asyncio.get_running_loop()
+    seq = n.sequence()
+    await n.notify()  # the notify the caller is about to miss
+    start = loop.time()
+    await n.wait(seq, timeout=5.0)  # must see the moved sequence and return now
+    assert loop.time() - start < 0.5
+
+
+# ------------------------------------------------- the hang, end to end
+
+
+async def test_an_empty_poll_hangs_for_its_timeout_then_returns_empty(client, agent_headers):
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    assert await _updates(client, agent_headers, timeout=0.2) == []
+    assert loop.time() - start >= 0.2  # it waited rather than returning at once
+
+
+async def test_a_hanging_poll_is_woken_by_a_concurrent_send(client, auth_headers, agent_headers):
+    loop = asyncio.get_running_loop()
+    poll = asyncio.create_task(_updates(client, agent_headers, timeout=5.0))
+    await asyncio.sleep(0.1)  # let the poll get past its empty fetch and hang
+    start = loop.time()
+    sent = (await _send(client, auth_headers, text="wake up")).json()
+    updates = await asyncio.wait_for(poll, timeout=3.0)
+    assert loop.time() - start < 3.0  # the send woke it, it did not time out
+    assert len(updates) == 1
+    assert updates[0]["message"]["id"] == sent["id"]

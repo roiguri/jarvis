@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from . import db
 from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
 from .auth.throttle import HashThrottle
+from .bot.notifier import UpdateNotifier
 from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
@@ -60,6 +61,9 @@ def create_app() -> FastAPI:
     # subscriber and every `message_created` publish must reach the one
     # registry, not a fresh one per request.
     app.state.event_hub = EventHub()
+    # Likewise one waiter: a hanging bot poll and the send that must wake it
+    # have to meet on the same `asyncio.Condition`, not a per-request one.
+    app.state.update_notifier = UpdateNotifier()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
