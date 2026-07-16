@@ -17,6 +17,16 @@ You manage the loop. The roles write the code; you read the plan, spawn them, ta
 3. Cut `phase/<name>` from `main`. Work lands on `main` only by merge.
 4. **jarvis-plan** → the slice plan. Show the user. **Stop until he approves the slicing.**
 
+## When the phase builds no code
+
+Some phases stand up infrastructure — a server, a backup, a deploy path (A-deploy; the ops-shaped parts of A7). The slice loop does not fit: nothing for **jarvis-build** to write, nothing for **jarvis-review** to read blind, nothing for **jarvis-gate** to find dead. Run a **runbook** in place of *Run a slice*.
+
+- **The plan is a runbook you write, not jarvis-plan's slices.** `docs/plans/<phase>.md`: the sequenced steps, each tagged with *who runs it*. Show the user; stop until he approves.
+- **Split execution by privilege.** Read-only or unprivileged over SSH is yours; anything that changes the host, the hypervisor, or a public edge is the operator's — you write the exact command, he runs it. Security and production cutovers are his by default (CLAUDE.md).
+- **The drill is the test.** There is no suite — verification *is* the drill, run on the real path and pasted, never inferred. *"Configured"* and *"verified"* are different claims.
+
+*Close* is unchanged (invariants doc, tick, merge, retro) — the design doc holds what outlives the box, not a command log.
+
 ## Run a slice
 
 ```
