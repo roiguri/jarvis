@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import db
 from ..auth.dependencies import AuthContext, auth_conn, require_device
+from ..bot.db import enqueue_message_update
 from ..errors import ApiException
 from ..messages.db import (
     DEFAULT_PAGE_LIMIT,
@@ -50,6 +51,12 @@ async def send_message(
                 meta={"source": "user"},
                 client_ts=body.client_ts,
             )
+            # In the same transaction as the insert, so the message and the
+            # agent's copy of it commit together — never a message the agent
+            # will never see, nor an update pointing at a message that rolled
+            # back. Only a genuinely new user message enqueues; a replay above
+            # returns early and adds nothing.
+            enqueue_message_update(conn, row)
             return row, True
 
     # SQLite is blocking, and this can wait on `BEGIN IMMEDIATE`'s write lock
@@ -59,10 +66,13 @@ async def send_message(
     message = message_from_row(row)
     if is_new:
         # Back on the loop, having returned from `run_in_threadpool` — the one
-        # place `EventHub.publish` may touch its subscriber queues.
+        # place `EventHub.publish` and the notifier may be touched.
         request.app.state.event_hub.publish(
             {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
         )
+        # Wake any agent hanging on `GET /bot/v1/updates`: `_write` enqueued a
+        # bot_update, and it is committed now that the threadpool call returned.
+        await request.app.state.update_notifier.notify()
     return message
 
 

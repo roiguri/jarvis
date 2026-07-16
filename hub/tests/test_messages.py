@@ -3,6 +3,8 @@ structural rules) and the history (cursor pagination, both directions)."""
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 from argon2 import PasswordHasher
@@ -98,6 +100,19 @@ async def test_send_with_text_returns_the_created_row(client, auth_headers):
 async def test_send_requires_a_device_token(client):
     r = await _send(client, {}, text="hello")
     assert r.status_code == 401
+
+
+async def test_send_enqueues_a_bot_update_for_the_agent(client, auth_headers, db_path):
+    """The send and the agent's copy of it commit together: one new message,
+    one `bot_updates` row pointing at it. (What the agent then does with the
+    queue is test_bot_updates.py.)"""
+    mid = (await _send(client, auth_headers, text="for the agent")).json()["id"]
+    conn = db.connect(db_path)
+    rows = conn.execute("SELECT type, payload FROM bot_updates").fetchall()
+    conn.close()
+    assert len(rows) == 1
+    assert rows[0]["type"] == "message"
+    assert json.loads(rows[0]["payload"])["id"] == mid
 
 
 async def test_send_with_only_blocks_is_accepted(client, auth_headers):

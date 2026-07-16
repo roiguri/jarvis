@@ -27,6 +27,8 @@ def _reset_process_state():
     from jarvis_app_backend.app import app
     from jarvis_app_backend.auth.ratelimit import MAX_IP_FAILURES, RateLimiter
     from jarvis_app_backend.auth.throttle import HashThrottle
+    from jarvis_app_backend.bot.notifier import UpdateNotifier
+    from jarvis_app_backend.commands import CommandRegistry
     from jarvis_app_backend.events import EventHub
 
     app.state.rate_limiter = RateLimiter()
@@ -36,6 +38,12 @@ def _reset_process_state():
     # subscriber left over from a previous test must not receive this test's
     # events, or be counted against this test's own leak check.
     app.state.event_hub = EventHub()
+    # And a fresh waiter, so a previous test's notify sequence cannot leak into
+    # this one's lost-wakeup guard.
+    app.state.update_notifier = UpdateNotifier()
+    # And an empty menu, so one test's declared commands do not show up in
+    # another's `GET /v1/commands`.
+    app.state.command_registry = CommandRegistry()
     yield
 
 

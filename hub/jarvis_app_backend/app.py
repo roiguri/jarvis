@@ -16,11 +16,13 @@ from fastapi import FastAPI
 from . import db
 from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
 from .auth.throttle import HashThrottle
+from .bot.notifier import UpdateNotifier
+from .commands import CommandRegistry
 from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import auth, events, health, messages
+from .routes import auth, bot, commands, events, health, messages
 
 
 @asynccontextmanager
@@ -60,10 +62,18 @@ def create_app() -> FastAPI:
     # subscriber and every `message_created` publish must reach the one
     # registry, not a fresh one per request.
     app.state.event_hub = EventHub()
+    # Likewise one waiter: a hanging bot poll and the send that must wake it
+    # have to meet on the same `asyncio.Condition`, not a per-request one.
+    app.state.update_notifier = UpdateNotifier()
+    # And one command menu: what the agent declares on `/bot/v1/commands` is what
+    # the client reads on `/v1/commands` — the same in-memory registry.
+    app.state.command_registry = CommandRegistry()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
     app.include_router(events.router, prefix="/v1", tags=["events"])
+    app.include_router(commands.router, prefix="/v1", tags=["commands"])
+    app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])
     return app
 
 

@@ -48,3 +48,16 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
 );
+
+-- The agent's inbox: the hub's queue of updates it long-polls via
+-- GET /bot/v1/updates. id is the offset key — server-monotonic (AUTOINCREMENT,
+-- never reused), same discipline as messages.id. There is no `acked` column:
+-- a poll at offset=N acks everything below N by DELETING it, so the offset is
+-- the entire ack state and the durable receipt lives on messages.delivered_at.
+-- type is only "message" — the one kind the hub enqueues today; payload is the
+-- frozen message the agent reads to run its turn.
+CREATE TABLE IF NOT EXISTS bot_updates (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  type     TEXT NOT NULL,
+  payload  TEXT NOT NULL
+);

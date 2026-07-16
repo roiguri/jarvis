@@ -50,6 +50,23 @@ def get_message(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None
     return conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
 
 
+def stamp_delivered(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None:
+    """Record that a message has reached the agent, returning the row when this
+    call is the one that stamped it — or None if it was already delivered.
+
+    `delivered_at IS NULL` makes the stamp idempotent on its own, independent of
+    the caller: a message is stamped at most once, so a caller can emit
+    `message_updated` exactly when a non-None row comes back. Only
+    `delivered_at` is written — the message's content has not changed, so
+    `updated_at` is left alone.
+    """
+    cur = conn.execute(
+        "UPDATE messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL",
+        (utcnow(), message_id),
+    )
+    return get_message(conn, message_id) if cur.rowcount else None
+
+
 def insert_message(
     conn: sqlite3.Connection,
     *,
@@ -85,6 +102,26 @@ def insert_message(
     row = get_message(conn, cur.lastrowid)
     assert row is not None  # the row we just inserted, in the same connection
     return row
+
+
+def update_message_blocks(
+    conn: sqlite3.Connection, message_id: int, blocks: list[dict]
+) -> sqlite3.Row | None:
+    """Replace an assistant message's blocks, returning the updated row — or
+    None if there is no such assistant message to update.
+
+    Scoped to `role = 'assistant'`: the agent resolves the blocks it authored,
+    and a user message has none to mutate, so a patch aimed at one is a miss
+    (the caller turns that into a 404), never a silent corruption of the wrong
+    row. `updated_at` bumps because the content genuinely changed here — unlike
+    a delivery stamp, which leaves it alone.
+    """
+    now = utcnow()
+    cur = conn.execute(
+        "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ? AND role = 'assistant'",
+        (json.dumps(blocks), now, message_id),
+    )
+    return get_message(conn, message_id) if cur.rowcount else None
 
 
 def get_page(

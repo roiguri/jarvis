@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import re
+
 import pytest
 from argon2 import PasswordHasher
 
@@ -125,6 +128,36 @@ def test_list_devices_shows_a_device_and_its_last_seen(storage, monkeypatch, cap
     assert run(storage, "list-devices", "testuser") == 0
     out = capsys.readouterr().out
     assert "never" not in out
+
+
+# ------------------------------------------------------------ generate-agent-token
+
+
+def _revealed_token(out: str) -> str:
+    """The one token line in the command's output: 32 random bytes as unpadded
+    url-safe base64 is exactly 43 chars from this alphabet."""
+    tokens = [
+        w
+        for line in out.splitlines()
+        for w in [line.strip()]
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", w)
+    ]
+    assert len(tokens) == 1, f"expected exactly one token line, got {tokens!r}\n{out}"
+    return tokens[0]
+
+
+def test_generate_agent_token_reveals_a_32_byte_token(capsys):
+    assert cli.main(["generate-agent-token"]) == 0
+    token = _revealed_token(capsys.readouterr().out)
+    assert len(base64.urlsafe_b64decode(token + "=")) == 32
+
+
+def test_generate_agent_token_is_random_each_time(capsys):
+    assert cli.main(["generate-agent-token"]) == 0
+    first = _revealed_token(capsys.readouterr().out)
+    assert cli.main(["generate-agent-token"]) == 0
+    second = _revealed_token(capsys.readouterr().out)
+    assert first != second
 
 
 # ---------------------------------------------------------------- revoke-device

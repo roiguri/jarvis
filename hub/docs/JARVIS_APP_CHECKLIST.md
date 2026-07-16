@@ -33,7 +33,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **A1.5** SSE hub + `GET /v1/events` · phase Verify · close
 
 Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a1.md](plans/a1.md), which is deleted on merge.
-- [ ] **A2** Bot API + `fake_agent.py`
+- [x] **A2** Bot API + `fake_agent.py` — the agent-facing surface; invariants in [docs/design/hub-bot-api.md](design/hub-bot-api.md)
 - [ ] **A-deploy** LXC + systemd + Funnel + vzdump backup + restore drill *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent

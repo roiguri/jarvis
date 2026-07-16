@@ -1,0 +1,247 @@
+"""A stand-in agent that long-polls the hub, so the app can be built and demoed
+before the real agent's app channel exists.
+
+It is a *client*: it connects out to the hub and polls `GET /bot/v1/updates`,
+exactly as the real agent will. The poll loop is deliberately two tasks over a
+queue — a fetcher that advances the offset the moment a batch is in hand and
+re-polls, and a single consumer that runs turns one at a time. That shape is
+load-bearing, not tidiness: the re-poll is what acks the previous batch (the
+hub's ✓✓), and it must go out *while* a turn is still running, or the tick
+collapses into the reply and a whole class of concurrency bug becomes invisible.
+A serial poll→reply→poll would do exactly that. One consumer, not a task per
+update, so two messages in a row never run their turns at once.
+
+The turn is deliberately dumb — it echoes, and on a keyword it sends a demo
+`card` or `confirmation` block, emits demo tool chips, or renders a markdown
+torture-test message. One small fixture, several paths, no branching sprawl.
+A "think delay" makes each turn take a beat: against an instant echo the ✓✓ and
+the reply arrive together whether or not the hub is correct, so the gap a real
+turn creates is the only thing that makes the tick observable — raise it with
+`--think-delay` for a slow-turn demo.
+
+Confirmations here follow the hub's own block contract (a `confirmation` block
+whose question lives in the message text), not any channel-native widget.
+
+It is dev tooling, not shipped with the hub, so it needs the backend's dev
+extras (which carry `httpx`): `pip install -e ./backend[dev]`.
+
+Run it against a running hub:
+    python scripts/fake_agent.py --base-url http://127.0.0.1:8000 --token <AGENT_TOKEN>
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import os
+import signal
+import sys
+
+import httpx
+
+DEFAULT_BASE_URL = "http://127.0.0.1:8000"
+
+# The hanging poll's wait, matching the hub's own default. A module attribute so
+# a test can shorten it; a live run takes the full value.
+POLL_TIMEOUT_S = 25.0
+
+# How long to wait after a failed poll before retrying, so a persistent error
+# does not spin. A module attribute for the same reason as the timeout above.
+POLL_ERROR_BACKOFF_S = 1.0
+
+# Declared once at startup so the client's slash menu (GET /v1/commands) has
+# something real to show. The names line up with the keywords the turn reacts
+# to, so a tapped command actually does the thing it advertises.
+COMMANDS = [
+    {"name": "card", "description": "Show a demo card"},
+    {"name": "confirm", "description": "Ask a demo confirmation"},
+    {"name": "markdown", "description": "Render the markdown torture test"},
+]
+
+CARD_BLOCK = {
+    "kind": "card",
+    "title": "Signal Lost",
+    "subtitle": "Sci-fi thriller · 2h 04m",
+    "body": "A deep-space relay goes quiet.",
+    "actions": [
+        {"action_id": "add", "label": "Add to watchlist"},
+        {"action_id": "skip", "label": "Not tonight"},
+    ],
+}
+
+CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
+
+# Every renderer-stressing case in one message, so bidi and rich-text rendering
+# has real content to exercise: bold, a nested list, a GFM table, fenced code
+# with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English
+# sentence, and an RTL table.
+MARKDOWN_TORTURE = """\
+**Bold** and a nested list:
+
+- one
+  - one-a
+  - one-b
+- two
+
+| Feature | Status |
+|---------|--------|
+| tables  | yes    |
+| code    | yes    |
+
+```python
+def hello() -> str:
+    return "world"
+```
+
+A [link](https://example.com), then a Hebrew paragraph:
+
+שלום עולם, זה טקסט בעברית שאמור להיות מיושר לימין.
+
+A mixed sentence: the agent said שלום and then carried on in English.
+
+| שם | תפקיד |
+|----|-------|
+| רועי | מפתח |
+| ג'רוויס | עוזר |
+"""
+
+
+async def _get_updates(client: httpx.AsyncClient, offset: int) -> list[dict]:
+    r = await client.get("/bot/v1/updates", params={"offset": offset, "timeout": POLL_TIMEOUT_S})
+    r.raise_for_status()
+    return r.json()
+
+
+async def _bot_send(client: httpx.AsyncClient, body: dict) -> None:
+    r = await client.post("/bot/v1/messages", json=body)
+    r.raise_for_status()
+
+
+async def _emit_chip(client: httpx.AsyncClient, chip_type: str, data: dict) -> None:
+    r = await client.post("/bot/v1/events", json={"type": chip_type, "data": data})
+    r.raise_for_status()
+
+
+async def _declare_commands(client: httpx.AsyncClient) -> None:
+    r = await client.post("/bot/v1/commands", json=COMMANDS)
+    r.raise_for_status()
+
+
+async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float) -> None:
+    text = update["message"].get("text") or ""
+    lowered = text.lower()
+
+    # Tool chips go out during the "thinking" gap, before the reply — the demo
+    # of the ephemeral stream, and what a streaming client renders as activity.
+    if "card" in lowered:
+        await _emit_chip(client, "tool_call_started", {"name": "search_library", "query": text})
+        await _emit_chip(
+            client, "tool_call_result", {"name": "search_library", "ok": True, "summary": "1 hit"}
+        )
+
+    if think_delay:
+        await asyncio.sleep(think_delay)
+
+    if "card" in lowered:
+        body = {"text": "Here's one for tonight:", "blocks": [CARD_BLOCK]}
+    elif "confirm" in lowered:
+        body = {"text": "Delete all your reminders?", "blocks": [CONFIRM_BLOCK]}
+    elif "markdown" in lowered:
+        body = {"text": MARKDOWN_TORTURE}
+    else:
+        body = {"text": f"You said: {text}" if text else "You said nothing at all."}
+
+    await _bot_send(client, body)
+
+
+async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asyncio.Event) -> None:
+    offset = 0
+    while not stop.is_set():
+        try:
+            updates = await _get_updates(client, offset)
+        except Exception as exc:
+            # A dropped connection or a non-2xx on the poll must not silently
+            # kill this task — the consumer would then sit idle forever with no
+            # symptom. Log, back off, and keep polling. (CancelledError is a
+            # BaseException, so a real shutdown still unwinds cleanly.)
+            print(f"fake_agent: poll failed, retrying: {exc}", file=sys.stderr)
+            await asyncio.sleep(POLL_ERROR_BACKOFF_S)
+            continue
+        for update in updates:
+            # Advance and hand off before doing any work: the next poll (which
+            # acks this batch) must not wait behind the turn.
+            offset = update["update_id"] + 1
+            await queue.put(update)
+
+
+async def _consume_loop(client: httpx.AsyncClient, queue: asyncio.Queue, think_delay: float) -> None:
+    while True:
+        update = await queue.get()
+        try:
+            await _run_turn(client, update, think_delay)
+        except Exception as exc:  # one bad turn must not take the agent down
+            print(f"fake_agent: turn failed: {exc}", file=sys.stderr)
+        finally:
+            queue.task_done()
+
+
+async def run(client: httpx.AsyncClient, *, think_delay: float, stop: asyncio.Event) -> None:
+    """Declare commands, then poll and answer until `stop` is set.
+
+    On stop it drains: the fetcher is cancelled (stop fetching, drop any hanging
+    poll — nothing is lost, since anything fetched is already on the queue), the
+    consumer finishes what is queued, and only then does this return.
+    """
+    await _declare_commands(client)
+    queue: asyncio.Queue = asyncio.Queue()
+    fetcher = asyncio.create_task(_fetch_loop(client, queue, stop))
+    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay))
+
+    await stop.wait()
+
+    fetcher.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await fetcher
+    await queue.join()
+    consumer.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await consumer
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="fake_agent")
+    parser.add_argument("--base-url", default=os.environ.get("FAKE_AGENT_BASE_URL", DEFAULT_BASE_URL))
+    parser.add_argument("--token", default=os.environ.get("FAKE_AGENT_TOKEN"))
+    parser.add_argument(
+        "--think-delay",
+        type=float,
+        default=float(os.environ.get("FAKE_AGENT_THINK_DELAY", "0.3")),
+        help="seconds each turn spends 'thinking'; raise it for a slow-turn demo",
+    )
+    return parser.parse_args(argv)
+
+
+async def _main_async(args: argparse.Namespace) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+
+    headers = {"Authorization": f"Bearer {args.token}"}
+    async with httpx.AsyncClient(base_url=args.base_url, headers=headers, timeout=None) as client:
+        print(f"fake_agent: polling {args.base_url} (think-delay {args.think_delay}s)")
+        await run(client, think_delay=args.think_delay, stop=stop)
+    print("fake_agent: drained and stopped")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    if not args.token:
+        sys.exit("error: no agent token (pass --token or set FAKE_AGENT_TOKEN)")
+    asyncio.run(_main_async(args))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
