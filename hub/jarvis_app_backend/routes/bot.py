@@ -24,7 +24,8 @@ from starlette.concurrency import run_in_threadpool
 from ..auth.agent import require_agent
 from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
-from ..bot.models import BotPatchRequest, BotSendRequest, BotUpdate
+from ..bot.models import BotEvent, BotPatchRequest, BotSendRequest, BotUpdate
+from ..commands import Command
 from ..errors import ApiException
 from ..messages.db import insert_message, message_from_row, update_message_blocks
 from ..messages.models import Message
@@ -125,3 +126,26 @@ async def bot_patch(
         {"id": message.id, "type": "message_updated", "data": message.model_dump(mode="json")}
     )
     return message
+
+
+@router.post("/events", status_code=status.HTTP_204_NO_CONTENT)
+async def bot_event(
+    body: BotEvent,
+    request: Request,
+    _: None = Depends(require_agent),
+) -> None:
+    # Ephemeral: fanned to connected client streams and never persisted, so there
+    # is no DB work and no threadpool — just a publish on the loop. The event has
+    # no "id" key, so the stream frames it without an id: line (no cursor).
+    request.app.state.event_hub.publish({"type": body.type, "data": body.data})
+
+
+@router.post("/commands", status_code=status.HTTP_204_NO_CONTENT)
+async def declare_commands(
+    commands: list[Command],
+    request: Request,
+    _: None = Depends(require_agent),
+) -> None:
+    # Replaces the whole menu: the agent posts its full command set, and a later
+    # declaration supersedes this one.
+    request.app.state.command_registry.declare(commands)

@@ -38,7 +38,7 @@ Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. Th
   - [x] **A2.2** `bot_updates` + enqueue-on-send + `GET /bot/v1/updates` ack-by-offset
   - [x] **A2.3** The long-poll hang — `asyncio.Condition` · `timeout=25`
   - [x] **A2.4** Bot authors messages — `POST` + `PATCH /bot/v1/messages/{id}`
-  - [ ] **A2.5** Ephemeral relay `POST /bot/v1/events` + commands (`POST /bot/v1/commands` · `GET /v1/commands`)
+  - [x] **A2.5** Ephemeral relay `POST /bot/v1/events` + commands (`POST /bot/v1/commands` · `GET /v1/commands`)
   - [ ] **A2.6** `scripts/fake_agent.py` · phase Verify · close
 
   Sub-steps are the commits on `phase/a2` — how A2 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a2.md](plans/a2.md), which is deleted on merge.

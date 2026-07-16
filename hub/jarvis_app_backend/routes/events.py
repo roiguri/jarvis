@@ -28,7 +28,12 @@ KEEPALIVE_INTERVAL_S = 15.0
 
 
 def _frame(event: dict[str, Any]) -> str:
-    return f"id: {event['id']}\nevent: {event['type']}\ndata: {json.dumps(event['data'])}\n\n"
+    # A persistent event carries an `id:` — the message id, which is the SSE
+    # resume cursor. An ephemeral one (a tool chip, a stream delta) has none:
+    # there is nothing to resume from, so it is framed without an id: line. The
+    # presence of an "id" key is what separates the two.
+    prefix = f"id: {event['id']}\n" if "id" in event else ""
+    return f"{prefix}event: {event['type']}\ndata: {json.dumps(event['data'])}\n\n"
 
 
 async def _stream(request: Request, hub: EventHub) -> AsyncIterator[str]:
