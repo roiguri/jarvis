@@ -19,11 +19,13 @@ It ends with something that **runs** and something that is **tested**. Not "writ
 
 One sitting, one commit. A slice that needs its own branch was two slices.
 
+**A phase carrying several distinct subtle things is several slices.** Count the things a reviewer must hold in their head at once — a crypto primitive, a state machine, a trust boundary, a pagination rule each count as one — and when a single diff would carry more than one, split it. The security surface least tolerates being skimmed. The send/read line and the primitive/route line are natural cuts.
+
 For each, in `docs/plans/<phase>.md`:
 
 - **Goal** — one sentence.
 - **Files** — what it touches.
-- **Done-when** — the command that closes it. `pytest -k idempotency`, not "works correctly".
+- **Done-when** — a command that **actually selects the tests it names**. Prefer the test file (`pytest .../test_x.py`); a `-k` filter is honest only if the keyword appears in the test names, or it greens on the wrong tests — worse than "works correctly".
 - **Observable** — what someone can see once it lands. A scaffold legitimately shows nothing; say so rather than inventing something.
 
 ## Size it by what it touches, not by what it is

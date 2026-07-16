@@ -30,6 +30,10 @@ Two rounds of build↔review. A third means the slice was mis-specified — that
 
 **The checklist tick belongs in the slice's own commit** — the only place it cannot be forgotten. Commit when the user approves, and start the next slice once the last one has landed.
 
+**Commit with an explicit pathspec — `git commit <the files>`, never a bare `git commit`.** A bare commit takes whatever is staged, so a file left in the index from earlier rides along — and a docs-first commit is exactly where a stray code file must not. Name the paths and the commit can only contain them.
+
+**Summarise before you commit, not after.** The loop is summarise → the user verifies → he approves → you commit. The approval gates the commit; running the two together skips his review.
+
 ## Prove it
 
 **Execute; never infer.** Run the tests and paste what they printed. *"The CI file is written"* and *"CI passes"* are different claims — a whole phase's verification was executed and that one was about to be assumed.

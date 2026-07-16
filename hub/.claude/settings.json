@@ -1,3 +1,16 @@
 {
-  "includeCoAuthoredBy": false
+  "includeCoAuthoredBy": false,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // .tool_response.filePath // empty' | { read -r f; case \"$f\" in */backend/*.py|backend/*.py) ruff format \"$f\" >/dev/null 2>&1;; esac; } 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
 }

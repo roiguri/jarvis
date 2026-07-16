@@ -19,7 +19,7 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 ## Rules that do not bend
 
 - **No backward compatibility** (§7c). No migrations before A7, no API or DB versioning, no dead code keeping an old option alive. **A schema change means: delete the database file.** It is rebuilt on start.
-- **Never carry a field nothing reads.** Four were cut from the contract for exactly this.
+- **Never carry a field — or a table — nothing reads.** Four fields were cut from the contract for exactly this. A table nothing selects from gets no test either — there is nothing to assert about it — so it lands with the phase that first reads it, not before. §7c is what makes that free: before A7 a schema change is a wipe-and-recreate.
 - **Never commit a hostname, IP, tailnet name, container ID, or username** — not in code, comments, docs, or commit messages. Placeholders only. The old app has at least one container ID in a source comment: **scrub imported files on the way across.**
 - **Nothing blocking or CPU-bound on the event loop** (§4). One uvicorn worker means the loop *is* the server — stall it and every SSE stream and every long-poll stalls with it.
 - **Honest UX** (§7b): never ship a feature that has to lie about its own limitations.
