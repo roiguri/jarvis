@@ -20,9 +20,26 @@ TOKEN_BYTES = 32  # 256 bits
 _DIGEST_BYTES = 32
 
 
+def _mint_token() -> str:
+    return base64.urlsafe_b64encode(secrets.token_bytes(TOKEN_BYTES)).rstrip(b"=").decode("ascii")
+
+
 def new_device_token() -> str:
     """Mint a token. Returned to the client exactly once, then never recoverable."""
-    return base64.urlsafe_b64encode(secrets.token_bytes(TOKEN_BYTES)).rstrip(b"=").decode("ascii")
+    return _mint_token()
+
+
+def new_agent_token() -> str:
+    """The bot API's single static credential (architecture §7).
+
+    Same 32-byte entropy as a device token, but a different credential with a
+    different home: it lives in config.yaml (not the `devices` table), guards
+    `/bot/v1/*`, and the CLI mints it and never logs it. Brute force is not the
+    threat here — a 2^256 space cannot be walked — so entropy is the whole
+    defense and there is deliberately no rate limit; leak is the risk the token
+    is minted, not chosen, to bound.
+    """
+    return _mint_token()
 
 
 def hash_token(token: str) -> bytes:

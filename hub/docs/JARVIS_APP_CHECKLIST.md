@@ -34,6 +34,14 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 Sub-steps are the commits on `phase/a1` — how A1 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a1.md](plans/a1.md), which is deleted on merge.
 - [ ] **A2** Bot API + `fake_agent.py`
+  - [x] **A2.1** `AGENT_TOKEN` — mint · `config.agent_token` · `require_agent` guard
+  - [ ] **A2.2** `bot_updates` + enqueue-on-send + `GET /bot/v1/updates` ack-by-offset
+  - [ ] **A2.3** The long-poll hang — `asyncio.Condition` · `timeout=25`
+  - [ ] **A2.4** Bot authors messages — `POST` + `PATCH /bot/v1/messages/{id}`
+  - [ ] **A2.5** Ephemeral relay `POST /bot/v1/events` + commands (`POST /bot/v1/commands` · `GET /v1/commands`)
+  - [ ] **A2.6** `scripts/fake_agent.py` · phase Verify · close
+
+  Sub-steps are the commits on `phase/a2` — how A2 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/a2.md](plans/a2.md), which is deleted on merge.
 - [ ] **A-deploy** LXC + systemd + Funnel + vzdump backup + restore drill *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent

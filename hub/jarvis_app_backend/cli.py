@@ -21,6 +21,7 @@ import segno
 from . import db
 from .auth import db as auth_db
 from .auth.passwords import WeakPasswordError, hash_password
+from .auth.tokens import new_agent_token
 from .config import DEFAULT_STORAGE_DIR, load_config
 from .pairing import pairing_url
 
@@ -128,6 +129,20 @@ def cmd_print_qr(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate_agent_token(args: argparse.Namespace) -> int:
+    token = new_agent_token()
+    # The one-time reveal, like a device token: printed on an explicit command,
+    # never written to a log. This mints only — it does not touch config.yaml,
+    # so a prior token stays live until the operator overwrites it there.
+    print("AGENT_TOKEN (shown once — store it now, it is never recoverable):")
+    print()
+    print(f"  {token}")
+    print()
+    print("Place it in config.yaml as `agent_token: <value>`,")
+    print("and in the agent's own config, verbatim.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jarvis-app")
     parser.add_argument("--storage-dir", help="override the storage directory")
@@ -150,6 +165,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("print-qr")
     p.add_argument("--base-url", help="override config's public_base_url")
     p.set_defaults(func=cmd_print_qr)
+
+    # Mints the bot API credential. Touches neither the database nor config.yaml
+    # — it only reveals a fresh token for the operator to place (§7, print-once).
+    p = sub.add_parser("generate-agent-token")
+    p.set_defaults(func=cmd_generate_agent_token)
 
     return parser
 

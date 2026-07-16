@@ -25,6 +25,15 @@ class Config(BaseModel):
     # rather than being detected, so a host identifier never lands in the repo.
     public_base_url: str | None = None
 
+    # The bot API's single static credential (architecture §7): a 32-byte
+    # secret the CLI mints (`generate-agent-token`) and the operator places
+    # here, guarding every `/bot/v1/*` route. It lives in config.yaml
+    # (gitignored) rather than the database because the agent on the other
+    # machine needs the same value verbatim. Unset ⇒ the bot surface is closed,
+    # not open. Never on the wire, so — like the rest of `Config` — not a
+    # contract model.
+    agent_token: str | None = None
+
     @field_validator("public_base_url")
     @classmethod
     def _strip_public_slash(cls, v: str | None) -> str | None:

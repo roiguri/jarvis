@@ -28,6 +28,16 @@ def test_public_base_url_defaults_to_none():
     assert Config().public_base_url is None
 
 
+def test_agent_token_defaults_to_none():
+    assert Config().agent_token is None
+
+
+def test_agent_token_round_trips_from_yaml(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(f"storage_dir: {tmp_path / 'storage'}\nagent_token: a-placed-token\n")
+    assert load_config(config_file).agent_token == "a-placed-token"
+
+
 def test_db_path_is_derived_from_storage_dir():
     cfg = Config(storage_dir="/tmp/somewhere")
     assert cfg.db_path == cfg.storage_dir / "jarvis.sqlite"
