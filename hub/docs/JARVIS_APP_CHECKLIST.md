@@ -22,7 +22,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [x] **A1** Core store + client API + SSE — the foundations; invariants in [docs/design/hub-foundations.md](design/hub-foundations.md)
 - [x] **A2** Bot API + `fake_agent.py` — the agent-facing surface; invariants in [docs/design/hub-bot-api.md](design/hub-bot-api.md)
-- [ ] **A-deploy** LXC + systemd + Funnel + vzdump backup + restore drill *(parallel, any time from A1)*
+- [x] **A-deploy** LXC + systemd + Funnel + off-host vzdump backup confirmed; **restore drill deferred to A7** — invariants in [docs/design/deploy.md](design/deploy.md) *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent
 
@@ -55,7 +55,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [ ] **A4** `PushSender` + Firebase project setup
 - [ ] **M-push** FCM tickle → sync → local notification
-- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy*
+- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy)*
 
 ---
 
