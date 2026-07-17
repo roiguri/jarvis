@@ -1369,7 +1369,14 @@ in `data/chat/` survives. The chat **screen** comes over (below); the data layer
 - `data/model/Message.kt` — **`Role` (USER/ASSISTANT) is a TAKE-in-place**: with `system` cut from v2, v1's enum needs no change. Everything else changes: `id` String→Int (D7), agent/thread stripped (D11), `schemaVersion` gone (D6), `kind`+`payload` → `text`+`blocks[]`+`attachments[]` (D4/D5).
 - `data/model/MessageCodec.kt` — D6's unknown-kind fallback re-aimed from message to **block** level. It carries a **live landmine, not just a lesson** — see *Read first*.
 - `ui/chat/ChatScreen.kt` — the reverse-layout / sticky-pill / landscape-keyboard logic is real engineering and is TAKE. The hand-rolled scroll-threshold pagination is what Paging 3 replaces (D18); `onNewestSeen()` posts to the endpoint D10 deletes.
-- `ui/chat/ChatComponents.kt` — top bar / `MessageRow` / `DayDivider` are §2.8 keeps. `SendFailedFooter`'s *"no retry, ever"* is D9's *message* side, which v2 reverses: the footer's **logic** inverts, its **visual** survives. `WorkingChip`'s visual is TAKE-the-shape for M7; its plumbing (a per-send stream) is DROP.
+- `ui/splash/MarkFlight.kt` — **lands here, not at M1.5** (deferred from `IMPL M1.5`): it is the flight
+  of the splash mark into the chat top bar, and there is no chat top bar before M2. On the way in, **drop
+  its `SPLASH_MARK_CANVAS` declaration** — M1.2 already extracted that constant to `ui/splash/SplashMark.kt`;
+  reference the existing one rather than redeclaring it in the same package.
+- `ui/chat/ChatComponents.kt` — top bar / `MessageRow` / `DayDivider` are §2.8 keeps. **Drop the
+  `MARK_CANVAS` / `TOP_BAR_START_PADDING` / `TOP_BAR_TITLE_SIZE` declarations** — M1.4 extracted those to
+  `ui/components/TopBarMetrics.kt` so the menu header and the chat top bar share one source; import them
+  from there (the menu already does). `SendFailedFooter`'s *"no retry, ever"* is D9's *message* side, which v2 reverses: the footer's **logic** inverts, its **visual** survives. `WorkingChip`'s visual is TAKE-the-shape for M7; its plumbing (a per-send stream) is DROP.
 - `ui/chat/ChatInputBar.kt` — §2.10's honest-UX exemplar, no protocol coupling. Fix its 38 dp send button on the way in.
 - `ui/chat/ChatViewModel.kt` — **the heaviest file in the subsystem.** `dispatch()` / `Transient.reduce(ChatEvent)` drives a per-send SSE stream: pure D2/D3, gone entirely. `renderable()`'s `"[unsupported message: $kind]"` is **D6's chip in embryo** — DROP as written (message-level `kind` is gone, D4), READ as a pattern, re-aimed to block level for M5. `onNewestSeen()`→`markRead()` is a server POST D10 kills. `retry()` reusing the client id is D9's *action*-path survivor — DROP on the message path (the outbox retries). `sendState` is D8: a different third state, not a rename.
 - Tests: `ThreadRowsTest` is a TAKE.
