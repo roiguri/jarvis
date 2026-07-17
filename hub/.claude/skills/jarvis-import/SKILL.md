@@ -27,6 +27,8 @@ The same test applies to everything else that comes across. A dependency importe
 
 **Emptying a file is not deleting it.** A file whose contents are gone but which something still points at is not gone — it is waiting for the next person to assume it matters. Remove the file *and* its references.
 
+**A shared constant is not a reason to drag a later phase across.** When the file you are importing couples to a *later*-phase file through one small shared thing — a JSON config, a canvas size, three layout metrics — do not import the later file to satisfy it. Extract the shared value into a neutral file this slice owns, point your import at that, and note on the receiving phase's SALVAGE entry that its file must reference the extracted one rather than redeclare it. M1 did this three times (`protocolJson`, `SPLASH_MARK_CANVAS`, the top-bar metrics); each time the alternative was hauling the whole message model / mark-flight / chat top bar forward as ballast.
+
 ## Scrub
 
 Comments come across as part of the import. Carry the substance; drop every pointer to a file, script, doc or milestone that does not exist here.
