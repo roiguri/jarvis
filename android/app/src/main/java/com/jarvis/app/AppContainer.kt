@@ -1,12 +1,20 @@
 package com.jarvis.app
 
 import android.content.Context
+import com.jarvis.app.data.auth.AuthApi
+import com.jarvis.app.data.auth.AuthApiImpl
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
 import com.jarvis.app.data.network.Connectivity
 import com.jarvis.app.data.network.HttpClientFactory
 import com.jarvis.app.data.network.JsonHttp
+import com.jarvis.app.data.session.ConnectionStore
+import com.jarvis.app.data.session.DataStoreConnectionStore
+import com.jarvis.app.data.session.KeystoreTokenStore
+import com.jarvis.app.data.session.SecureTokenStore
+import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.data.session.SessionRepositoryImpl
 
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
@@ -21,4 +29,11 @@ class AppContainer(context: Context) {
     private val jsonHttp by lazy { JsonHttp(httpClient, connectivity) }
 
     val healthApi: HealthApi by lazy { HealthApiImpl(jsonHttp) }
+    val authApi: AuthApi by lazy { AuthApiImpl(jsonHttp) }
+    val connectionStore: ConnectionStore by lazy { DataStoreConnectionStore(appContext) }
+    val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
+
+    val sessionRepository: SessionRepository by lazy {
+        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore)
+    }
 }

@@ -23,3 +23,6 @@ data class ConnectUrl(val prefillUrl: String? = null) : Destination
 
 @Serializable
 data class ConnectVerify(val baseUrl: String) : Destination
+
+@Serializable
+data class SignIn(val baseUrl: String) : Destination

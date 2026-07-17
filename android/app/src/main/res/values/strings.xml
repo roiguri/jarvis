@@ -44,6 +44,20 @@
     <string name="pairing_switch_body">You’re signed in to %1$s. Connecting here will sign this device out of it. You’ll be asked for your password, and nothing changes until you sign in successfully.</string>
     <string name="pairing_switch_connect">Switch server</string>
 
+    <string name="signin_title">Sign in</string>
+    <string name="signin_connected_to">Connected to</string>
+    <string name="signin_lost_connection">Lost connection to</string>
+    <string name="signin_username">Username</string>
+    <string name="signin_password">Password</string>
+    <string name="signin_cta">Sign in</string>
+    <string name="signin_submitting">Signing in…</string>
+    <string name="signin_error_invalid">That username or password is incorrect.</string>
+    <string name="signin_error_network">Couldn’t reach your Jarvis. Check your connection and try again. Your details weren’t sent.</string>
+    <string name="signin_error_busy">The server is busy right now. Try again in a moment.</string>
+    <string name="signin_error_rate_limited">Too many attempts. %1$s</string>
+    <string name="signin_retry_in">Try again in %1$ds</string>
+    <string name="signin_try_again">Try again</string>
+
     <!-- Referenced by JarvisTextField's built-in password Show/Hide toggle. -->
     <string name="field_show">Show</string>
     <string name="field_hide">Hide</string>
