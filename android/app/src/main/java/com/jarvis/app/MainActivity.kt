@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.jarvis.app.ui.navigation.JarvisNavHost
+import com.jarvis.app.ui.navigation.Welcome
 import com.jarvis.app.ui.theme.JarvisTheme
 
 /**
- * The app's single activity.
+ * Hosts the onboarding NavHost.
  *
- * `darkTheme = false` is forced because there is no dark palette — only a
- * placeholder (see Theme.kt). `dynamicColor = false` keeps the wallpaper from
+ * `darkTheme = false` is forced because there is no dark palette yet — only a
+ * placeholder (see Theme.kt); `dynamicColor = false` keeps the wallpaper from
  * repainting the app's own accent.
  */
 class MainActivity : ComponentActivity() {
@@ -22,12 +24,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val container = (application as JarvisApplication).container
         setContent {
             JarvisTheme(darkTheme = false, dynamicColor = false) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
-                ) {}
+                ) {
+                    // TEMP(skeleton): the start is hardcoded to Welcome. Real startup
+                    // routing (resolveStartup -> the right screen) and splash-gating
+                    // land with the shell hardening.
+                    JarvisNavHost(
+                        healthApi = container.healthApi,
+                        startDestination = Welcome,
+                    )
+                }
             }
         }
     }

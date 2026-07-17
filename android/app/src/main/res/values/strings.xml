@@ -4,6 +4,11 @@
 -->
 <resources>
 
+    <string name="welcome_title">Welcome</string>
+    <string name="welcome_subtitle">Your personal Jarvis</string>
+    <string name="welcome_cta">Get started</string>
+    <string name="cd_app_icon">Jarvis</string>
+
     <string name="connect_title">Where is your Jarvis?</string>
     <string name="connect_subtitle">Connect to your home server to continue.</string>
 

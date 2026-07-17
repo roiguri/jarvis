@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- TODO: permissions, the jarvisapp:// intent filter, and launchMode="singleTask"
-         (a pairing link tapped while the app runs must reach the live instance, not
-         stack a second one) — docs/JARVIS_APP_IMPL.md, M1. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- TODO: the jarvisapp:// intent filter and launchMode="singleTask" (a pairing
+         link tapped while the app runs must reach the live instance, not stack a
+         second one) arrive with the shell hardening — docs/JARVIS_APP_IMPL.md, M1. -->
 
     <application
         android:name=".JarvisApplication"
