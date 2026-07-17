@@ -45,7 +45,7 @@ Append to the plan doc as the phase runs:
 - **Decisions taken** that no doc answered — candidates for a doc edit at the retro.
 - **Deferrals raised**, and the phase they went to. A deferral reaches the receiving phase's doc **before the slice lands**.
 
-The file is deleted when the phase merges.
+The file is deleted when the phase merges — but it is **committed to git until then**, and its history stays in `main` after the `--no-ff` merge. So the plan doc obeys every rule the code does (`CLAUDE.md`): **no host identifiers, and no username.** The old app's package name embeds the username — write `com.‹username›.jarvis`, never the real one, exactly as you would in a source file. A placeholder in a plan doc that reads "citing the rule two words later" is how M1 shipped the username into history.
 
 ## Finish
 
