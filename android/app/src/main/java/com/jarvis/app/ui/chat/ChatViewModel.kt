@@ -13,8 +13,10 @@ import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -34,6 +36,7 @@ class ChatViewModel(
     history: HistoryApi,
     session: SessionRepository,
     private val outbox: Outbox,
+    private val eventStream: EventStream,
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
@@ -41,6 +44,20 @@ class ChatViewModel(
         remoteMediator = MessageRemoteMediator(cache, history, session),
         pagingSourceFactory = { cache.pagingSource() },
     ).flow.cachedIn(viewModelScope)
+
+    private var streamJob: Job? = null
+
+    /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
+    fun connect() {
+        if (streamJob?.isActive == true) return
+        streamJob = viewModelScope.launch { eventStream.run() }
+    }
+
+    /** Drop the stream when the chat leaves the foreground; cancelling closes the connection. */
+    fun disconnect() {
+        streamJob?.cancel()
+        streamJob = null
+    }
 
     /** Stage the message at the clock and hand it to the outbox. Blank drafts do nothing. */
     fun send(text: String) {
@@ -69,8 +86,9 @@ class ChatViewModel(
             history: HistoryApi,
             session: SessionRepository,
             outbox: Outbox,
+            eventStream: EventStream,
         ) = viewModelFactory {
-            initializer { ChatViewModel(cache, history, session, outbox) }
+            initializer { ChatViewModel(cache, history, session, outbox, eventStream) }
         }
     }
 }

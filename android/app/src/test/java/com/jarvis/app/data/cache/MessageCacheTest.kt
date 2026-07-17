@@ -60,12 +60,14 @@ class MessageCacheTest {
         role: Role = Role.ASSISTANT,
         clientMsgId: String? = null,
         id: Int = nextId++,
+        deliveredAt: String? = null,
     ) = Message(
         id = id,
         role = role,
         createdAt = "2026-07-11T12:00:00Z",
         text = text,
         clientMsgId = clientMsgId,
+        deliveredAt = deliveredAt,
     )
 
     private suspend fun texts(): List<String> = db.messages().all().map { it.text }
@@ -243,6 +245,14 @@ class MessageCacheTest {
         cache.markQueued("req-1")
 
         assertEquals(SendState.SENT.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `a message already delivered arrives at the double tick, not the single`() = runTest {
+        // History fetched after the fact carries delivered_at, so it must render ✓✓ directly.
+        cache.merge(listOf(serverMessage("water the plants", Role.USER, deliveredAt = "2026-07-11T12:00:01Z")))
+
+        assertEquals(SendState.DELIVERED.name, db.messages().all().single().sendState)
     }
 
     @Test

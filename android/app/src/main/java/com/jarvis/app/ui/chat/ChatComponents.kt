@@ -264,21 +264,29 @@ fun MessageRow(
  */
 @Composable
 private fun DeliveryTick(state: SendState, tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(11.dp)) {
-        val w = size.width
+    // A double tick needs more width than a clock or a single tick; everything else is 11dp.
+    val width = if (state == SendState.DELIVERED) 15.dp else 11.dp
+    Canvas(modifier = modifier.size(width = width, height = 11.dp)) {
         val h = size.height
         val stroke = 1.3.dp.toPx()
+        // A checkmark whose left tip starts at [startDp] from the canvas's left edge.
+        fun tick(startDp: Float) {
+            val x0 = startDp.dp.toPx()
+            drawLine(tint, Offset(x0, h * 0.55f), Offset(x0 + 2.2.dp.toPx(), h * 0.78f), stroke)
+            drawLine(tint, Offset(x0 + 2.2.dp.toPx(), h * 0.78f), Offset(x0 + 6.0.dp.toPx(), h * 0.24f), stroke)
+        }
         when (state) {
             SendState.QUEUED -> {
-                val r = size.minDimension / 2f - stroke
+                val r = h / 2f - stroke
                 drawCircle(color = tint, radius = r, center = center, style = Stroke(stroke))
                 // Minute hand up, hour hand to the right — reads as a clock at 11dp.
                 drawLine(tint, center, Offset(center.x, center.y - r * 0.6f), stroke)
                 drawLine(tint, center, Offset(center.x + r * 0.45f, center.y), stroke)
             }
-            SendState.SENT -> {
-                drawLine(tint, Offset(w * 0.18f, h * 0.55f), Offset(w * 0.42f, h * 0.76f), stroke)
-                drawLine(tint, Offset(w * 0.42f, h * 0.76f), Offset(w * 0.82f, h * 0.28f), stroke)
+            SendState.SENT -> tick(2f)
+            SendState.DELIVERED -> {
+                tick(0.5f)
+                tick(4.5f) // the second tick, overlapped to the right — WhatsApp's ✓✓
             }
             SendState.FAILED -> Unit
         }

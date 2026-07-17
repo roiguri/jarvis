@@ -18,7 +18,7 @@ import kotlinx.serialization.Serializable
  * existed for now lives at the *block* level, and arrives with the blocks it protects.
  *
  * Only the fields this app reads are declared; `ignoreUnknownKeys` drops `blocks`,
- * `meta`, `client_ts`, `delivered_at`, and `updated_at` — none of which is rendered yet.
+ * `meta`, `client_ts`, and `updated_at` — none of which is rendered yet.
  */
 @Serializable
 data class MessageDto(
@@ -27,6 +27,9 @@ data class MessageDto(
     val text: String?,
     @SerialName("client_msg_id") val clientMsgId: String?,
     @SerialName("created_at") val createdAt: String,
+    // Absent until the agent receives the message; the client reads leniently (§5), so a
+    // missing key is the same as a null one here.
+    @SerialName("delivered_at") val deliveredAt: String? = null,
 )
 
 /**
@@ -41,4 +44,5 @@ fun MessageDto.toMessage(): Message = Message(
     createdAt = createdAt,
     text = text ?: "",
     clientMsgId = clientMsgId,
+    deliveredAt = deliveredAt,
 )

@@ -36,6 +36,9 @@ interface MessageCache {
     /** Take one live message from the hub: adopt it into a row we already have, or insert it. */
     suspend fun adopt(message: Message)
 
+    /** Apply a `message_updated`: update the row it names (delivered → ✓✓), or insert if unseen. */
+    suspend fun applyUpdate(message: Message)
+
     /** Merge a page: adopt each message into the row it belongs to, or insert it, in one transaction. */
     suspend fun merge(messages: List<Message>)
 
@@ -137,6 +140,19 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
 
     override suspend fun adopt(message: Message) = writeLock.withLock { adoptLocked(message) }
 
+    override suspend fun applyUpdate(message: Message) = writeLock.withLock {
+        // adoptLocked would *skip* a row it already has (it dedupes); an update must change
+        // it. Delivered is monotonic — a message_updated for something else (a block state,
+        // later) leaves the send state where it was rather than dragging ✓✓ back to ✓.
+        val row = dao.findByServerId(message.id) ?: return@withLock adoptLocked(message)
+        dao.update(
+            row.copy(
+                text = message.text,
+                sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
+            ),
+        )
+    }
+
     /**
      * Merge a page of hub messages in ONE transaction, and that is a UI decision as much
      * as a correctness one. Room's invalidation tracker fires when a transaction
@@ -191,7 +207,7 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
                 staged.copy(
                     serverId = message.id,
                     createdAt = message.createdAt,
-                    sendState = SendState.SENT.name,
+                    sendState = message.deliveredState(),
                 ),
             )
             return
@@ -206,6 +222,11 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         role = if (role == Role.USER) "user" else "assistant",
         text = text,
         createdAt = createdAt,
-        sendState = SendState.SENT.name,
+        sendState = deliveredState(),
     )
+
+    // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live
+    // event and for history fetched after the fact.
+    private fun Message.deliveredState() =
+        if (deliveredAt != null) SendState.DELIVERED.name else SendState.SENT.name
 }

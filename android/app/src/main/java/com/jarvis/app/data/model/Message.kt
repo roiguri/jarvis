@@ -23,6 +23,13 @@ data class Message(
      * double-tap, or in a page synced down days later.
      */
     val clientMsgId: String? = null,
+    /**
+     * When the agent received the message — the ✓✓ signal (§4/§5). Non-null means the
+     * agent has it (not that it answered), and it arrives on a `message_updated` a moment
+     * after the send. Null until then, and null on the app's own inbound view of an
+     * assistant message (nobody delivers Jarvis's words to Jarvis).
+     */
+    val deliveredAt: String? = null,
 )
 
 enum class Role { USER, ASSISTANT }

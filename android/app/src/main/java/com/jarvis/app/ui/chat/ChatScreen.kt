@@ -43,9 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
@@ -84,22 +85,39 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
 
+    // The live SSE connection is foreground-only: open it while the chat is started, drop it
+    // when it stops or leaves composition. onStopOrDispose closing the connection is what
+    // makes it "foreground-only" rather than "forever". The refresh() is §6b ("the sync runs
+    // on every foreground"): it catches history up AND clears a stale "couldn't reach the hub"
+    // error, which a failed RemoteMediator refresh does not re-run on its own.
+    LifecycleStartEffect(Unit) {
+        viewModel.connect()
+        lazyPagingItems.refresh()
+        onStopOrDispose { viewModel.disconnect() }
+    }
+
     // The composer draft. rememberSaveable so it survives a rotation; cross-process-death
     // persistence is deferred (architecture §10).
     var draft by rememberSaveable { mutableStateOf("") }
 
-    // After a send, follow the thread down to the message just posted. A reverse-layout list
-    // does not move itself when a new newest row is inserted below the fold, so without this
-    // the sender's own message lands out of sight. Captured as the item count *before* the
-    // send; the follow fires once the paged list has grown past it. Deliberately not driven
-    // by incoming messages — there are none yet, and when there are, yanking the view is the
-    // wrong thing (§6c, the unread model).
-    var followFromCount by remember { mutableStateOf(-1) }
-    LaunchedEffect(followFromCount) {
-        if (followFromCount < 0) return@LaunchedEffect
-        snapshotFlow { lazyPagingItems.itemCount }.first { it > followFromCount }
-        listState.animateScrollToItem(0)
-        followFromCount = -1
+    // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
+    // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
+    // the jump-to-newest affordance for that case belongs to the unread model (§6c). A
+    // reverse-layout list does not move itself for a new newest row, so this is what makes a
+    // live reply appear rather than sit below the fold.
+    //
+    // The follow flag flips only on a *settled user scroll*, never on a content shift. A plain
+    // "is the newest row visible now" check would read the index a reconnect's backlog merge
+    // had already pushed up and wrongly conclude you had scrolled away — under-reacting exactly
+    // where a burst of missed messages lands while you sit at the bottom.
+    var followBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
+        }
+    }
+    LaunchedEffect(lazyPagingItems.itemCount) {
+        if (followBottom) listState.animateScrollToItem(0)
     }
 
     // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
@@ -365,9 +383,6 @@ fun ChatScreen(
                 value = draft,
                 onValueChange = { draft = it },
                 onSend = {
-                    // Capture the count before the staged row lands, so the follow knows what
-                    // "grew" means.
-                    followFromCount = lazyPagingItems.itemCount
                     viewModel.send(draft)
                     draft = ""
                     // A send that reaches the hub proves it is reachable, so clear any stale

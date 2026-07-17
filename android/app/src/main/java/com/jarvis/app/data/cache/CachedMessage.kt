@@ -57,6 +57,13 @@ enum class SendState {
     SENT,
 
     /**
+     * The **agent** has it — the hub stamped `delivered_at` and told us over the stream.
+     * The double tick, and it means received, not answered: it lands a moment after the
+     * send, long before any reply.
+     */
+    DELIVERED,
+
+    /**
      * The hub rejected it.
      *
      * **These rows are the one thing the cache holds that the hub does not.** A message

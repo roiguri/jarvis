@@ -18,6 +18,7 @@ room = "2.8.4"
 paging = "3.5.0"
 # 2.11.2 is the current stable; 2.12.0 is alpha and not used.
 work = "2.11.2"
+eventsource = "4.3.0"
 # Runs Room (real SQLite) in a plain JVM unit test. The alternative is an instrumented
 # test needing a device, which CI does not have — and a cache whose queries are only
 # ever compiled, never executed, is a cache with untested queries.
@@ -60,6 +61,7 @@ androidx-room-paging = { group = "androidx.room", name = "room-paging", version.
 androidx-paging-runtime = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
 androidx-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+okhttp-eventsource = { group = "com.launchdarkly", name = "okhttp-eventsource", version.ref = "eventsource" }
 # Test-only. TestListenableWorkerBuilder drives a worker's doWork() and
 # WorkManagerTestInitHelper lets the outbox enqueue against a real WorkManager — the only
 # way to prove the KEEP/REPLACE dispatch and the worker's Result mapping, which are the

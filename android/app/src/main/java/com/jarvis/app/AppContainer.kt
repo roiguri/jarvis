@@ -12,6 +12,8 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryApiImpl
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
+import com.jarvis.app.data.events.ChatEventHandler
+import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
@@ -59,4 +61,8 @@ class AppContainer(context: Context) {
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
     val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
     val outbox: Outbox by lazy { Outbox(WorkManager.getInstance(appContext)) }
+
+    val eventStream: EventStream by lazy {
+        EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
+    }
 }

@@ -182,6 +182,7 @@ fun JarvisNavHost(
                     container.historyApi,
                     container.sessionRepository,
                     container.outbox,
+                    container.eventStream,
                 ),
             )
             ChatScreen(viewModel = vm, onOpenMenu = { navController.navigate(Menu) })
