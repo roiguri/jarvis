@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,7 +104,11 @@ fun JarvisTextField(
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (enabled) colors.surface else jarvis.chipBackground)
                 .border(borderWidth, borderColor, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 15.dp),
+                // A fixed content height keeps every field the same size and lets the
+                // password toggle's 48dp touch target sit INSIDE the field rather than
+                // stretching it taller than the fields that have no trailing element.
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (prefix != null) {
