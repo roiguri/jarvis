@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.navigation
 
+import com.jarvis.app.data.session.StartupState
 import kotlinx.serialization.Serializable
 
 /**
@@ -14,11 +15,15 @@ data object Welcome : Destination
 /**
  * Welcome goes straight here: there is no method-choice screen, because there is
  * only one method in the app. The QR path still exists — the phone's own camera
- * scans the pairing code and the deep link lands on a confirm screen — it just
- * isn't a screen we host, and the deep-link route arrives with the shell hardening.
+ * scans the pairing code and the deep link lands on [ConnectConfirm] — it just
+ * isn't a screen we host.
  */
 @Serializable
 data class ConnectUrl(val prefillUrl: String? = null) : Destination
+
+/** A pairing link or scanned QR wants us to use this server. Confirm before trusting it. */
+@Serializable
+data class ConnectConfirm(val baseUrl: String) : Destination
 
 @Serializable
 data class ConnectVerify(val baseUrl: String) : Destination
@@ -28,3 +33,17 @@ data class SignIn(val baseUrl: String) : Destination
 
 @Serializable
 data object Menu : Destination
+
+/**
+ * Where the app opens, decided from persisted state alone before the first frame.
+ *
+ * A known connection with no token (post sign-out, or a pairing interrupted before
+ * sign-in finished) goes straight back to Sign in with the host already filled in:
+ * there is nothing to re-verify and no URL to re-type.
+ */
+fun StartupState.toStartDestination(): Destination = when (this) {
+    StartupState.NeedsOnboarding -> Welcome
+    is StartupState.NeedsSignIn -> SignIn(baseUrl = connection.baseUrl)
+    // Menu is the signed-in landing until there is a chat thread to land in instead.
+    is StartupState.SignedIn -> Menu
+}

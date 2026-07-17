@@ -11,9 +11,13 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- TODO: the launch theme, once startup routing exists to hold it open —
-         docs/JARVIS_APP_IMPL.md, M1. It must NOT set windowSplashScreenAnimatedIcon:
-         the platform default renders the mark on its documented 240 dp canvas, which
-         the welcome screen reproduces exactly, and naming an icon silently breaks
-         that match. Its background must equal the one above. -->
+    <!-- The launch theme. Deliberately does NOT set windowSplashScreenAnimatedIcon:
+         letting the platform default to the adaptive launcher icon is what renders
+         the mark on its documented 240dp canvas, centred on the screen, which
+         WelcomeScreen reproduces exactly. Naming an icon here risks the platform
+         switching to the no-background sizing and silently breaking that match. -->
+    <style name="Theme.JarvisApp.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/warm_cream</item>
+        <item name="postSplashScreenTheme">@style/Theme.JarvisApp</item>
+    </style>
 </resources>

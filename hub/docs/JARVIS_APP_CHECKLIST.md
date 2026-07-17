@@ -31,7 +31,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M1.2** App shell skeleton — `NavHost` + welcome; connect screens reachable on-device
   - [x] **M1.3** Sign-in + session security core — stores · `SessionRepository` swap/revoke · auth · sign-in screen · `ConnectConfirmViewModel`
   - [x] **M1.4** Menu panel + sign-out surface
-  - [ ] **M1.5** Shell hardening + cleanup — splash · deep-link/`singleTask` · startup routing · `TEMP(skeleton)` cleanup · the drill
+  - [x] **M1.5** Shell hardening + cleanup — splash · deep-link/`singleTask` · startup routing · `TEMP(skeleton)` cleanup · the drill
 - [ ] **M2** Plain chat
 - [ ] **M2.5** Rich text + bidi
 
