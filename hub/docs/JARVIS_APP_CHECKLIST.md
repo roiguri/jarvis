@@ -26,16 +26,9 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 2 — Android on the fake agent
 
-- [~] **M1** Onboarding + menu panel + sign-out
-  - [x] **M1.1** Connect — HTTP layer + resolve/confirm/verify a host + screens
-  - [x] **M1.2** App shell skeleton — `NavHost` + welcome; connect screens reachable on-device
-  - [x] **M1.3** Sign-in + session security core — stores · `SessionRepository` swap/revoke · auth · sign-in screen · `ConnectConfirmViewModel`
-  - [x] **M1.4** Menu panel + sign-out surface
-  - [x] **M1.5** Shell hardening + cleanup — splash · deep-link/`singleTask` · startup routing · `TEMP(skeleton)` cleanup · the drill
+- [x] **M1** Onboarding + menu panel + sign-out — invariants in [docs/design/onboarding.md](design/onboarding.md)
 - [ ] **M2** Plain chat
 - [ ] **M2.5** Rich text + bidi
-
-Sub-slices are the commits on `phase/m1` — how M1 is followed while it runs. They go when it closes. What each means, and what closes it: [docs/plans/m1.md](plans/m1.md).
 
 ## Stage 3 — Real agent joins
 
