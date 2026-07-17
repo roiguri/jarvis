@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  app_name is intentionally NOT here: it is supplied as a resValue in build.gradle.kts.
+-->
+<resources>
+
+    <string name="connect_title">Where is your Jarvis?</string>
+    <string name="connect_subtitle">Connect to your home server to continue.</string>
+
+    <string name="url_label">Server URL</string>
+    <string name="url_scheme_prefix">https://</string>
+    <string name="url_help">You’ll find this on your Jarvis setup screen.</string>
+    <string name="url_error_format">That doesn’t look like a valid address.</string>
+    <string name="url_continue">Continue</string>
+
+    <string name="verify_title">Checking your server…</string>
+    <string name="verify_body">Making sure Jarvis is actually there before you sign in.</string>
+    <string name="verify_edit_address">Edit address</string>
+    <string name="verify_try_again">Try again</string>
+    <string name="verify_unreachable_title">Nothing responded</string>
+    <string name="verify_unreachable_body">We couldn’t find anything at this address. Check it for typos. A wrong port or a missing letter is the usual cause.</string>
+    <string name="verify_timeout_title">Your Jarvis isn’t answering</string>
+    <string name="verify_timeout_body">We reached the address, but the server didn’t reply in time. It may be starting up or offline. Give it a moment and try again.</string>
+    <string name="verify_offline_title">You’re offline</string>
+    <string name="verify_offline_body">Your phone isn’t connected to the internet. Reconnect to Wi-Fi or mobile data, then try again.</string>
+    <string name="verify_not_jarvis_title">That’s not a Jarvis server</string>
+    <string name="verify_not_jarvis_body">Something is running at this address, but it didn’t answer like a Jarvis backend. Double-check you copied the right URL.</string>
+
+    <string name="deeplink_confirm_title">Connect to this server?</string>
+    <string name="deeplink_confirm_body">You’ll be asked to sign in with your Jarvis password. Only continue if you recognise this address.</string>
+    <string name="deeplink_confirm_connect">Connect</string>
+    <string name="deeplink_confirm_cancel">Cancel</string>
+
+    <string name="pairing_already_title">You’re already connected</string>
+    <string name="pairing_already_body">This is the server you’re already signed in to, so there’s nothing to do.</string>
+    <string name="pairing_already_continue">Continue</string>
+
+    <string name="pairing_switch_title">Switch to a different server?</string>
+    <string name="pairing_switch_body">You’re signed in to %1$s. Connecting here will sign this device out of it. You’ll be asked for your password, and nothing changes until you sign in successfully.</string>
+    <string name="pairing_switch_connect">Switch server</string>
+
+    <!-- Referenced by JarvisTextField's built-in password Show/Hide toggle. -->
+    <string name="field_show">Show</string>
+    <string name="field_hide">Hide</string>
+
+</resources>

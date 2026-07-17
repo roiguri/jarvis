@@ -27,7 +27,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 2 — Android on the fake agent
 
 - [~] **M1** Onboarding + menu panel + sign-out
-  - [ ] **M1.1** Connect — HTTP layer + resolve/confirm/verify a host + screens
+  - [x] **M1.1** Connect — HTTP layer + resolve/confirm/verify a host + screens
   - [ ] **M1.2** Sign-in + session security core — stores · `SessionRepository` swap/revoke · auth · sign-in screen
   - [ ] **M1.3** Menu panel + sign-out surface
   - [ ] **M1.4** Shell integration — splash-gated routing · nav graph · manifest · welcome · the drill
