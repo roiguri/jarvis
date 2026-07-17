@@ -54,6 +54,8 @@ Two rounds of build↔review. A third means the slice was mis-specified — that
 
 > Confirm `topResumedActivity` is ours **before** any `screencap`. A blind capture caught the user's lock screen and home screen. Photograph our activity, never the phone.
 
+**A UI slice is not verified until the user has looked.** Proving it runs — driven, screencapped, no crash — is only your half. End every UI slice by **leaving the app loaded on the device and handing the user a numbered manual-verification checklist**: one line per reachable screen and state (empty · filled · error · landscape · reduced-motion), covering only what *he* must judge, not what the tests already cover. Then **stop for his pass before you commit** — the looks-right verdict is made against that list, per slice, or it silently drifts to "looked fine." The list is where the real defects surface: the ones that only exist on glass.
+
 ## Close a phase
 
 1. Run the phase's **Verify** step from IMPL. Paste the output.

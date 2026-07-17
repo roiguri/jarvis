@@ -1320,8 +1320,8 @@ split-container security argument and a fresh backup/restore drill.
 - The onboarding flow shape (welcome → connect-url → confirm → verify → sign-in), and the **mandatory confirm-before-credential-entry screen** — *"a payload can name ANY host"* — a real security property `IMPL`'s own text does not name. Keep it deliberately, not by accident.
 - No in-app QR scanner (`JarvisNavHost.kt:87-89` — the phone's own camera scans; the deep link lands on confirm) and the `jarvisapp://` intent filter + `singleTask` launch — already built exactly as `IMPL M1` asks.
 - `domain/RetryCountdown.kt` (v2 still wants the 429 countdown — `ARCH §5`), `domain/UrlValidator.kt` (manual URL entry remains the pairing fallback), `data/network/Connectivity.kt` (generic; its real consumer is M5's action-path preflight — D9). All zero-delta TAKEs.
-- The screens: `ui/components/*` (all 9) · `ui/menu/{AppsEmptyState,MenuPanelScreen,MenuViewModel}.kt` · `ui/onboarding/connect/{ConnectConfirmScreen,ConnectConfirmViewModel,ConnectUrlScreen}.kt` · `ui/onboarding/signin/{SignInScreen,SignInViewModel}.kt` · `ui/onboarding/welcome/WelcomeScreen.kt` · `ui/splash/MarkFlight.kt` · `res/values/strings.xml`. **`MenuViewModel` and `ConnectConfirmScreen` are already D11-clean** — the audit checked the field lists rather than trusting the grep (§2.8).
-- Tests: `{MessageTimeTest,SignInViewModelTest}.kt` — no assertion touches an agent field.
+- The screens: `ui/components/*` · `ui/menu/{AppsEmptyState,MenuPanelScreen,MenuViewModel}.kt` · `ui/onboarding/connect/{ConnectConfirmScreen,ConnectConfirmViewModel,ConnectUrlScreen}.kt` · `ui/onboarding/signin/{SignInScreen,SignInViewModel}.kt` · `ui/onboarding/welcome/WelcomeScreen.kt` · `res/values/strings.xml`. **`MenuViewModel` and `ConnectConfirmScreen` are already D11-clean** — the audit checked the field lists rather than trusting the grep (§2.8). (Actual landing distributed the components across slices by first-consumer, and split `strings.xml` per screen; the sheet's phase-level list is the *what*, not the ordering — that lives in `IMPL`/`docs/plans/m1.md`.) **`ui/splash/MarkFlight.kt` does NOT land in M1 → M2** (the flight has no chat top bar to fly into; M1.5's splash-gating uses only `installSplashScreen()` + the static mark).
+- Tests: `SignInViewModelTest.kt` — no assertion touches an agent field. (**`MessageTimeTest` is NOT M1** — the `MessageTime` util it exercises is a chat-surface concern → M2.)
 - `AppContainer.kt`'s `by lazy` DI-bag-over-Hilt **idiom** (not its content: every type it wires is rebuilt by D1–D18, zero surviving lines).
 
 **Adapt**
@@ -1336,7 +1336,7 @@ split-container security argument and a fresh backup/restore drill.
 - `ui/onboarding/connect/ConnectVerifyScreen.kt` — D16 rules this ADAPT, not DROP: the endpoint survives in name and role. The 4-way error taxonomy + tailored copy is a strong TAKE-the-shape; the `AgentDown` branch is DROP.
 - `ui/onboarding/connect/ConnectViewModel.kt` — the verify/retry/hold-across-rotation control flow is TAKE; `verified()`'s mapping off the agent fields is gutted, and `Verified` shrinks to `{baseUrl}` (the app hardcodes "Jarvis"). Its test, and `StartDestinationTest`, assert the doomed agent fields (D11/D16) — the fake-API-and-assert-transition *pattern* survives.
 - `ui/navigation/{Destinations,JarvisNavHost}.kt` — `agentId`/`agentName` are threaded through three `navigate()` calls and three destinations (D11). The route **graph** is exactly `IMPL M1`'s flow — TAKE the shape.
-- `MainActivity.kt` — splash-gating, `singleTask` pairing-link consumption, mark-flight orchestration: all TAKE, zero protocol coupling; retyped against this milestone's container.
+- `MainActivity.kt` — splash-gating and `singleTask` pairing-link consumption: TAKE, zero protocol coupling; retyped against this milestone's container. **The mark-flight orchestration is stripped → M2** (no chat top bar to fly into); M1's `MainActivity` also gains a `runCatching` guard so a corrupt session store degrades to Welcome rather than crashing the first frame.
 - `res/values/themes.xml`'s launch theme (`Theme.JarvisApp.Starting`) and the `androidx.core:core-splashscreen` dependency behind it — deliberately **not** taken at Stage 0, because `installSplashScreen()`'s only caller is the startup routing this milestone builds. Carry v1's two notes with it: never set `windowSplashScreenAnimatedIcon` (the platform default renders the mark on its 240 dp canvas, which the welcome screen matches), and the splash background must equal the Compose background or the cold start flashes.
 - Quality bars, as these files land: `MenuPanelScreen`'s 44 dp back button → ≥ 48 dp (§2.8).
 
@@ -1353,6 +1353,14 @@ the whole onboarding flow is TAKE-the-shape or field-strip-only.
 in `data/chat/` survives. The chat **screen** comes over (below); the data layer beneath it does not.
 
 **Adapt**
+- `data/session/SessionRepository.kt` — **re-acquire the message cache here** (deferred from `IMPL M1.3`).
+  M1.3 imported it *without* the `messageCache` constructor argument and *without* the identity-based
+  cache-wipe (`sameIdentity` guard + `messageCache.clear()` on a sign-in switch, and `clear()` on
+  sign-out) — there was no cache to clear before M2. Re-add both when `MessageCache` lands: signing in as
+  a different `(server, account)` must wipe the previous thread, and sign-out must wipe everything
+  including unsent rows. `SessionSwitchTest` asserted nothing about the cache, so this arrives untested
+  from M1 — **add the cache-clear assertions with this change** (a different account → cache cleared; a
+  re-sign-in as the same identity → cache kept).
 - `data/cache/MessageCache.kt` — **the strongest single piece of client salvage** (§2.5 / D18). `adoptLocked`'s rule — *same client-minted id ⇒ same message; adopt the canonical id; never insert a duplicate* — **is `ARCH §5`'s *Send-reconciliation* paragraph, already built and already tested against 13 adversarial non-sorting-id cases.** The one-Mutex-serializes-every-writer discipline and the FAILED-survives-every-wipe invariant carry forward. **Delete the `position`/arrival-order counter entirely** — D7 retires the whole reason it exists, not merely its name. Rename `client_request_id`→`client_msg_id`. Feed it via a Paging 3 `PagingSource`, not the hand-rolled window.
 - `data/cache/MessageDao.kt` — keep the *"nothing here orders by `serverId`"* discipline in its comments; it needs int ids, a now-valid `ORDER BY id` (D7), and a `PagingSource`-shaped query set.
 - `data/cache/CachedMessage.kt` — `serverId` String→Int (D7); `payloadJson` → text/blocks/attachments (D4). **D8 is a meaning change, not a rename:** v1's third state is *failure*; v2's is *delivery*. `FAILED` survives only for hub **rejections** — offline now queues (D9).
@@ -1361,7 +1369,14 @@ in `data/chat/` survives. The chat **screen** comes over (below); the data layer
 - `data/model/Message.kt` — **`Role` (USER/ASSISTANT) is a TAKE-in-place**: with `system` cut from v2, v1's enum needs no change. Everything else changes: `id` String→Int (D7), agent/thread stripped (D11), `schemaVersion` gone (D6), `kind`+`payload` → `text`+`blocks[]`+`attachments[]` (D4/D5).
 - `data/model/MessageCodec.kt` — D6's unknown-kind fallback re-aimed from message to **block** level. It carries a **live landmine, not just a lesson** — see *Read first*.
 - `ui/chat/ChatScreen.kt` — the reverse-layout / sticky-pill / landscape-keyboard logic is real engineering and is TAKE. The hand-rolled scroll-threshold pagination is what Paging 3 replaces (D18); `onNewestSeen()` posts to the endpoint D10 deletes.
-- `ui/chat/ChatComponents.kt` — top bar / `MessageRow` / `DayDivider` are §2.8 keeps. `SendFailedFooter`'s *"no retry, ever"* is D9's *message* side, which v2 reverses: the footer's **logic** inverts, its **visual** survives. `WorkingChip`'s visual is TAKE-the-shape for M7; its plumbing (a per-send stream) is DROP.
+- `ui/splash/MarkFlight.kt` — **lands here, not at M1.5** (deferred from `IMPL M1.5`): it is the flight
+  of the splash mark into the chat top bar, and there is no chat top bar before M2. On the way in, **drop
+  its `SPLASH_MARK_CANVAS` declaration** — M1.2 already extracted that constant to `ui/splash/SplashMark.kt`;
+  reference the existing one rather than redeclaring it in the same package.
+- `ui/chat/ChatComponents.kt` — top bar / `MessageRow` / `DayDivider` are §2.8 keeps. **Drop the
+  `MARK_CANVAS` / `TOP_BAR_START_PADDING` / `TOP_BAR_TITLE_SIZE` declarations** — M1.4 extracted those to
+  `ui/components/TopBarMetrics.kt` so the menu header and the chat top bar share one source; import them
+  from there (the menu already does). `SendFailedFooter`'s *"no retry, ever"* is D9's *message* side, which v2 reverses: the footer's **logic** inverts, its **visual** survives. `WorkingChip`'s visual is TAKE-the-shape for M7; its plumbing (a per-send stream) is DROP.
 - `ui/chat/ChatInputBar.kt` — §2.10's honest-UX exemplar, no protocol coupling. Fix its 38 dp send button on the way in.
 - `ui/chat/ChatViewModel.kt` — **the heaviest file in the subsystem.** `dispatch()` / `Transient.reduce(ChatEvent)` drives a per-send SSE stream: pure D2/D3, gone entirely. `renderable()`'s `"[unsupported message: $kind]"` is **D6's chip in embryo** — DROP as written (message-level `kind` is gone, D4), READ as a pattern, re-aimed to block level for M5. `onNewestSeen()`→`markRead()` is a server POST D10 kills. `retry()` reusing the client id is D9's *action*-path survivor — DROP on the message path (the outbox retries). `sendState` is D8: a different third state, not a rename.
 - Tests: `ThreadRowsTest` is a TAKE.

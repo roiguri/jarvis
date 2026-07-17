@@ -26,7 +26,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 2 — Android on the fake agent
 
-- [ ] **M1** Onboarding + menu panel + sign-out
+- [x] **M1** Onboarding + menu panel + sign-out — invariants in [docs/design/onboarding.md](design/onboarding.md)
 - [ ] **M2** Plain chat
 - [ ] **M2.5** Rich text + bidi
 
