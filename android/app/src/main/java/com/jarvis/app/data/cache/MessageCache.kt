@@ -1,0 +1,195 @@
+package com.jarvis.app.data.cache
+
+import androidx.room.withTransaction
+import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.Role
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+
+/**
+ * What the rest of the app may do to the cached thread.
+ *
+ * An interface for the same reason `AuthApi` and `ConnectionStore` are: every consumer
+ * takes it by constructor, so a test builds one with a fake and never needs a database.
+ * The Room implementation is [RoomMessageCache].
+ */
+interface MessageCache {
+    suspend fun isEmpty(): Boolean
+
+    /** The `since_id=` anchor: the newest message the hub knows we have. */
+    suspend fun syncAnchor(): Int?
+
+    /** The `before_id=` cursor: the oldest message we hold that the hub knows about. */
+    suspend fun backCursor(): Int?
+
+    suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage
+    suspend fun markFailed(clientMsgId: String)
+
+    /** Take one live message from the hub: adopt it into a row we already have, or insert it. */
+    suspend fun adopt(message: Message)
+
+    /** Merge a page: adopt each message into the row it belongs to, or insert it, in one transaction. */
+    suspend fun merge(messages: List<Message>)
+
+    /** Drop the history, KEEP the unsent rows. See [RoomMessageCache.resetHistory]. */
+    suspend fun resetHistory()
+
+    /** Everything, including the unsent rows. Sign-out only. */
+    suspend fun clear()
+}
+
+/**
+ * The cached thread, and the only thing allowed to write to it.
+ *
+ * ## Everything goes through one lock, and that is the whole design
+ *
+ * A user scrolling up (a before= page) while a reply arrives over SSE is not an exotic
+ * interleaving — it is Tuesday. Two writers reconciling the same thread at the same
+ * instant is exactly the race the Matrix iOS SDK shipped as a store-corruption bug, and
+ * the fix they landed was brute-force serialisation. So: **one [Mutex], and no public
+ * method that writes without holding it.** The invariant is enforced, not assumed.
+ *
+ * ## Dedupe by identity, never by content
+ *
+ * A message can legitimately arrive twice — once live over SSE, once in the since= page
+ * fetched by a staleness check that fired at the same moment. Both are matched and
+ * merged, never appended twice:
+ *
+ * - a **hub** message by its [CachedMessage.serverId];
+ * - **our own** message by its [CachedMessage.clientMsgId], which is how a row we are
+ *   already showing recognises itself when the hub hands it back wearing its canonical
+ *   name.
+ *
+ * The unique indices on both columns are the backstop: if a code path ever slips past
+ * this class, the insert fails loudly instead of silently doubling a message.
+ */
+class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
+
+    private val dao = db.messages()
+    private val writeLock = Mutex()
+
+    override suspend fun isEmpty(): Boolean = dao.count() == 0
+
+    // ------------------------------------------------------------------ cursors
+
+    override suspend fun syncAnchor(): Int? = dao.newestSynced()?.serverId
+
+    override suspend fun backCursor(): Int? = dao.oldestSynced()?.serverId
+
+    // ------------------------------------------------------------------ sending
+
+    /**
+     * Stage a message the user just sent, before the hub has seen it.
+     *
+     * It has no [CachedMessage.serverId] yet, so the thread ordering keeps it at the
+     * bottom; it adopts a canonical id the moment the hub echoes it back (see [adopt]).
+     */
+    override suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage =
+        writeLock.withLock {
+            val row = CachedMessage(
+                serverId = null,
+                clientMsgId = clientMsgId,
+                role = "user",
+                text = text,
+                // The PHONE's clock, and provisional — [adoptLocked] overwrites it with the
+                // hub's canonical created_at the moment the message is echoed back, so the
+                // phone's clock never becomes the record of when anything happened. A row that
+                // FAILS to send keeps this value for as long as the user leaves it there, so it
+                // cannot be left blank.
+                createdAt = Instant.now().toString(),
+                sendState = SendState.QUEUED.name,
+            )
+            row.copy(localId = dao.insert(row))
+        }
+
+    /**
+     * The send did not get through.
+     *
+     * A no-op if the message has already been adopted, which is not a defensive nicety:
+     * the stream can die *after* the hub echoed the message back, and a message already
+     * in the hub's history must not be relabelled as undelivered just because its reply
+     * was lost.
+     */
+    override suspend fun markFailed(clientMsgId: String) = writeLock.withLock {
+        val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+        if (row.serverId != null) return@withLock
+        dao.update(row.copy(sendState = SendState.FAILED.name))
+    }
+
+    // ------------------------------------------------------------------ receiving
+
+    override suspend fun adopt(message: Message) = writeLock.withLock { adoptLocked(message) }
+
+    /**
+     * Merge a page of hub messages in ONE transaction, and that is a UI decision as much
+     * as a correctness one. Room's invalidation tracker fires when a transaction
+     * *commits*, so a page written row-by-row emits once PER ROW — and the screen renders
+     * the list growing one message at a time, each arrival shoving the previous one
+     * upward. On a cold load of fifty that is fifty emissions and a visible flood. One
+     * transaction, one emission, fifty messages already there.
+     */
+    override suspend fun merge(messages: List<Message>) = writeLock.withLock {
+        db.withTransaction { messages.forEach { adoptLocked(it) } }
+    }
+
+    // ------------------------------------------------------------------ wiping
+
+    /**
+     * The anchor turned out to be meaningless: drop the history and reload from scratch.
+     *
+     * Happens when the hub's history was rebuilt underneath us, so the id we were
+     * paginating from names a message that no longer exists anywhere. The client treats
+     * that as *"my anchor is meaningless"* and silently reloads — not as an error to show
+     * the user, who has nothing to do about it and whose history is intact.
+     *
+     * **The unsent rows survive.** They are the one thing this cache holds that the hub
+     * does not, and dropping them would destroy words the user wrote and no hub ever saw.
+     * That carve-out is easy to forget precisely because "the cache holds nothing unique"
+     * is otherwise exactly true.
+     */
+    override suspend fun resetHistory() = writeLock.withLock { dao.deleteSyncedHistory() }
+
+    /** Sign-out. Everything goes — the next person to use this phone is not this user. */
+    override suspend fun clear() = writeLock.withLock { dao.deleteAll() }
+
+    // ------------------------------------------------------------------ internals
+
+    private suspend fun adoptLocked(message: Message) {
+        // Already have it under its canonical id (a since= page racing the SSE stream
+        // that is already delivering it — ordinary foreground timing, not a corner).
+        dao.findByServerId(message.id)?.let { return }
+
+        // Only a message WE sent can be adopted into a row we are already showing. The
+        // role check is belt and braces on top of the null check, and it is here because
+        // the braces were needed: a decode bug once gave every assistant message the
+        // clientMsgId "null" — the four-character string, from a JSON null read as text —
+        // so every reply shared one identity and each new one adopted the previous one's
+        // row, overwriting its id and swallowing the answer. Nothing about "an assistant
+        // message may adopt a queued row" was ever true, so it is no longer expressible here.
+        val staged = message.clientMsgId
+            ?.takeIf { message.role == Role.USER }
+            ?.let { dao.findByClientMsgId(it) }
+        if (staged != null) {
+            dao.update(
+                staged.copy(
+                    serverId = message.id,
+                    createdAt = message.createdAt,
+                    sendState = SendState.SENT.name,
+                ),
+            )
+            return
+        }
+
+        dao.insert(message.toRow())
+    }
+
+    private fun Message.toRow() = CachedMessage(
+        serverId = id,
+        clientMsgId = clientMsgId,
+        role = if (role == Role.USER) "user" else "assistant",
+        text = text,
+        createdAt = createdAt,
+        sendState = SendState.SENT.name,
+    )
+}

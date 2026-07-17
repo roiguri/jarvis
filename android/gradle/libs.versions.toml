@@ -14,6 +14,16 @@ okhttp = "5.4.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
 datastore = "1.2.1"
+room = "2.8.4"
+# Runs Room (real SQLite) in a plain JVM unit test. The alternative is an instrumented
+# test needing a device, which CI does not have — and a cache whose queries are only
+# ever compiled, never executed, is a cache with untested queries.
+robolectric = "4.16.1"
+# KSP's versioning is plain semver, DECOUPLED from Kotlin's — it is no longer
+# "<kotlin>-<ksp>". 2.3.10 is the release that carries Kotlin 2.4.0 and the AGP-9
+# built-in-Kotlin support; there is no "2.4.x" of KSP, and looking for one finds
+# nothing and wrongly suggests Room is unusable here.
+ksp = "2.3.10"
 
 # Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
 # which ship in every new Android project and which nothing here imports. A catalog
@@ -40,8 +50,15 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# ApplicationProvider — how a Robolectric test hands Room an Android Context.
+androidx-test-core = { group = "androidx.test", name = "core", version = "1.7.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
