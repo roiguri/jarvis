@@ -1,5 +1,6 @@
 package com.jarvis.app.data.cache
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -27,12 +28,19 @@ import androidx.room.Update
 interface MessageDao {
 
     /**
-     * The whole thread in render order. This is the plain ordered read the cache's tests
-     * assert against; the reactive, paged read the UI scrolls is a separate query that
-     * arrives with the chat screen.
+     * The whole thread in render order. The plain ordered read the cache's tests assert
+     * against; the UI scrolls the paged read below instead.
      */
     @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
     suspend fun all(): List<CachedMessage>
+
+    /**
+     * The thread as a Paging source, same order as [all]. Room generates the paged
+     * `PagingSource` and invalidates it on every write, so the list re-queries itself as
+     * the cache changes — an SSE reply, a reconciled send — without the UI re-subscribing.
+     */
+    @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
+    fun pagingSource(): PagingSource<Int, CachedMessage>
 
     // ------------------------------------------------------------------ cursors
     //

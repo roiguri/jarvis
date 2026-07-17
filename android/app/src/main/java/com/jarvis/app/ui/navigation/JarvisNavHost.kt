@@ -16,6 +16,8 @@ import androidx.navigation.toRoute
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.ui.chat.ChatScreen
+import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.menu.MenuPanelScreen
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmScreen
@@ -30,8 +32,9 @@ import com.jarvis.app.ui.onboarding.signin.SignInViewModel
 import com.jarvis.app.ui.onboarding.welcome.WelcomeScreen
 
 /**
- * The onboarding navigation graph. It grows one destination at a time as screens
- * land; this increment carries Welcome, the connect sub-flow, sign-in, and the menu.
+ * The navigation graph. It grows one destination at a time as screens land; this
+ * increment carries Welcome, the connect sub-flow, sign-in, the chat thread (the
+ * signed-in landing), and the menu that opens over it.
  */
 @Composable
 fun JarvisNavHost(
@@ -99,7 +102,7 @@ fun JarvisNavHost(
                 onCancel = { navController.popBackStack() },
                 onContinueToLanding = {
                     // Already signed in to this very server: just go home.
-                    navController.navigate(Menu) {
+                    navController.navigate(Chat) {
                         popUpTo(navController.graph.startDestinationId) { inclusive = true }
                     }
                 },
@@ -154,9 +157,9 @@ fun JarvisNavHost(
                     // This is what makes a credential manager offer to save them;
                     // the content types alone only enable filling.
                     autofillManager?.commit()
-                    // Clears the onboarding stack so back from the menu does not
+                    // Clears the onboarding stack so back from the chat does not
                     // return to sign-in.
-                    navController.navigate(Menu) {
+                    navController.navigate(Chat) {
                         popUpTo(navController.graph.startDestinationId) { inclusive = true }
                     }
                 }
@@ -171,6 +174,17 @@ fun JarvisNavHost(
                 onSubmit = vm::submit,
             )
         }
+        composable<Chat> {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val vm: ChatViewModel = viewModel(
+                factory = ChatViewModel.factory(
+                    container.messageCache,
+                    container.historyApi,
+                    container.sessionRepository,
+                ),
+            )
+            ChatScreen(viewModel = vm, onOpenMenu = { navController.navigate(Menu) })
+        }
         composable<Menu> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val vm: MenuViewModel = viewModel(factory = MenuViewModel.factory(container.sessionRepository))
@@ -178,12 +192,11 @@ fun JarvisNavHost(
 
             LaunchedEffect(state.signedOut) {
                 if (state.signedOut) {
-                    // Pop the current Menu entry inclusive, so back after sign-out does
-                    // not return to it. Popping *to the start destination* (as sign-in
-                    // does) is a no-op here — sign-in already cleared it from the stack,
-                    // so Menu is the only entry left to pop.
+                    // Clear the whole signed-in stack — Menu and the Chat it opened over.
+                    // Popping only Menu would strand Chat, still holding the just-revoked
+                    // session, one back-press from re-appearing.
                     navController.navigate(Welcome) {
-                        popUpTo(Menu) { inclusive = true }
+                        popUpTo(Chat) { inclusive = true }
                     }
                 }
             }

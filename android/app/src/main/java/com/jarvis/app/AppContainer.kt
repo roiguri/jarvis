@@ -3,6 +3,11 @@ package com.jarvis.app
 import android.content.Context
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
+import com.jarvis.app.data.cache.ChatDatabase
+import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.chat.HistoryApi
+import com.jarvis.app.data.chat.HistoryApiImpl
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
@@ -36,4 +41,8 @@ class AppContainer(context: Context) {
     val sessionRepository: SessionRepository by lazy {
         SessionRepositoryImpl(authApi, connectionStore, secureTokenStore)
     }
+
+    private val chatDatabase by lazy { ChatDatabase.open(appContext) }
+    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase) }
+    val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
 }

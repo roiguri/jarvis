@@ -15,6 +15,7 @@ coroutines = "1.11.0"
 junit = "4.13.2"
 datastore = "1.2.1"
 room = "2.8.4"
+paging = "3.5.0"
 # Runs Room (real SQLite) in a plain JVM unit test. The alternative is an instrumented
 # test needing a device, which CI does not have — and a cache whose queries are only
 # ever compiled, never executed, is a cache with untested queries.
@@ -53,6 +54,9 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+androidx-room-paging = { group = "androidx.room", name = "room-paging", version.ref = "room" }
+androidx-paging-runtime = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
+androidx-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 # ApplicationProvider — how a Robolectric test hands Room an Android Context.
 androidx-test-core = { group = "androidx.test", name = "core", version = "1.7.0" }

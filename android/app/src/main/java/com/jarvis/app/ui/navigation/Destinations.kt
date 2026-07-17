@@ -34,6 +34,10 @@ data class SignIn(val baseUrl: String) : Destination
 @Serializable
 data object Menu : Destination
 
+/** The chat thread — the signed-in landing. The menu opens from its top bar. */
+@Serializable
+data object Chat : Destination
+
 /**
  * Where the app opens, decided from persisted state alone before the first frame.
  *
@@ -44,6 +48,5 @@ data object Menu : Destination
 fun StartupState.toStartDestination(): Destination = when (this) {
     StartupState.NeedsOnboarding -> Welcome
     is StartupState.NeedsSignIn -> SignIn(baseUrl = connection.baseUrl)
-    // Menu is the signed-in landing until there is a chat thread to land in instead.
-    is StartupState.SignedIn -> Menu
+    is StartupState.SignedIn -> Chat
 }

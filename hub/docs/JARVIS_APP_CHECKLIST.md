@@ -29,7 +29,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [x] **M1** Onboarding + menu panel + sign-out — invariants in [docs/design/onboarding.md](design/onboarding.md)
 - [~] **M2** Plain chat — slices in [docs/plans/m2.md](plans/m2.md); go when the phase closes
   - [x] **M2.1** Message cache + reconciliation primitive (Room + adopt)
-  - [ ] **M2.2** Paging 3 + chat screen — history displays
+  - [x] **M2.2** Paging 3 + chat screen — history displays
   - [ ] **M2.3** WorkManager outbox — clock→✓, offline queues
   - [ ] **M2.4** `okhttp-eventsource` SSE — ✓✓ + incoming messages
   - [ ] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below

@@ -1,5 +1,6 @@
 package com.jarvis.app.data.cache
 
+import androidx.paging.PagingSource
 import androidx.room.withTransaction
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
@@ -16,6 +17,9 @@ import java.time.Instant
  */
 interface MessageCache {
     suspend fun isEmpty(): Boolean
+
+    /** The thread as a Paging source, for the scrolling list. Room invalidates it on every write. */
+    fun pagingSource(): PagingSource<Int, CachedMessage>
 
     /** The `since_id=` anchor: the newest message the hub knows we have. */
     suspend fun syncAnchor(): Int?
@@ -70,6 +74,8 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
     private val writeLock = Mutex()
 
     override suspend fun isEmpty(): Boolean = dao.count() == 0
+
+    override fun pagingSource(): PagingSource<Int, CachedMessage> = dao.pagingSource()
 
     // ------------------------------------------------------------------ cursors
 
