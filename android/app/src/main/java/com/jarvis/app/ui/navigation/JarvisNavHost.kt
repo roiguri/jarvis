@@ -1,6 +1,5 @@
 package com.jarvis.app.ui.navigation
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.ui.menu.MenuPanelScreen
+import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectUrlScreen
 import com.jarvis.app.ui.onboarding.connect.ConnectVerifyScreen
 import com.jarvis.app.ui.onboarding.connect.ConnectVerifyUiState
@@ -27,7 +28,7 @@ import com.jarvis.app.ui.onboarding.welcome.WelcomeScreen
 
 /**
  * The onboarding navigation graph. It grows one destination at a time as screens
- * land; this increment carries Welcome, the connect sub-flow, and sign-in.
+ * land; this increment carries Welcome, the connect sub-flow, sign-in, and the menu.
  */
 @Composable
 fun JarvisNavHost(
@@ -86,16 +87,17 @@ fun JarvisNavHost(
             val state by vm.state.collectAsStateWithLifecycle()
             val autofillManager = LocalAutofillManager.current
 
-            // TEMP(skeleton): sign-in success has nowhere to go until the menu
-            // exists, so surface it as a toast to give the drive visible feedback.
-            val context = LocalContext.current
             LaunchedEffect(state.phase) {
                 if (state.phase is SignInPhase.Success) {
                     // Tell autofill the credentials worked, BEFORE navigating away.
                     // This is what makes a credential manager offer to save them;
                     // the content types alone only enable filling.
                     autofillManager?.commit()
-                    Toast.makeText(context, "Signed in", Toast.LENGTH_LONG).show()
+                    // Clears the onboarding stack so back from the menu does not
+                    // return to sign-in.
+                    navController.navigate(Menu) {
+                        popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                    }
                 }
             }
 
@@ -106,6 +108,29 @@ fun JarvisNavHost(
                 onPasswordChange = vm::onPasswordChange,
                 onTogglePassword = vm::togglePasswordVisible,
                 onSubmit = vm::submit,
+            )
+        }
+        composable<Menu> {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val vm: MenuViewModel = viewModel(factory = MenuViewModel.factory(container.sessionRepository))
+            val state by vm.state.collectAsStateWithLifecycle()
+
+            LaunchedEffect(state.signedOut) {
+                if (state.signedOut) {
+                    // Pop the current Menu entry inclusive, so back after sign-out does
+                    // not return to it. Popping *to the start destination* (as sign-in
+                    // does) is a no-op here — sign-in already cleared it from the stack,
+                    // so Menu is the only entry left to pop.
+                    navController.navigate(Welcome) {
+                        popUpTo(Menu) { inclusive = true }
+                    }
+                }
+            }
+
+            MenuPanelScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onSignOut = vm::signOut,
             )
         }
     }

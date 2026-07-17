@@ -4,8 +4,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Type-safe navigation routes (kotlinx.serialization, already a project
- * dependency). Grown one destination at a time as screens land; sign-in and the
- * menu arrive in later slices.
+ * dependency). Grown one destination at a time as screens land.
  */
 sealed interface Destination
 
@@ -26,3 +25,6 @@ data class ConnectVerify(val baseUrl: String) : Destination
 
 @Serializable
 data class SignIn(val baseUrl: String) : Destination
+
+@Serializable
+data object Menu : Destination
