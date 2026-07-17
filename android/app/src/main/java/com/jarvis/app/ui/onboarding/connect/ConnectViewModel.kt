@@ -6,10 +6,20 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.data.connect.ConnectResult
 import com.jarvis.app.data.connect.HealthApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/**
+ * A check that fails instantly — a refused connection resolves in a millisecond —
+ * would flash the spinner for a single frame and read as a twitch, not a reload.
+ * Hold the loading state for at least this long so a probe (and a retry) always
+ * looks deliberate. A slow check simply outlasts it.
+ */
+private const val MIN_VISIBLE_LOADING_MS = 500L
 
 /** What the verify screen shows while probing a server and once it settles. */
 sealed interface ConnectVerifyUiState {
@@ -42,7 +52,11 @@ class ConnectViewModel(
     private fun verify() {
         _state.value = ConnectVerifyUiState.Verifying
         viewModelScope.launch {
-            _state.value = when (val result = healthApi.check(baseUrl)) {
+            // Run the probe against a minimum visible beat, concurrently: the state
+            // settles at max(check duration, MIN_VISIBLE_LOADING_MS).
+            val probe = async { healthApi.check(baseUrl) }
+            delay(MIN_VISIBLE_LOADING_MS)
+            _state.value = when (val result = probe.await()) {
                 is ConnectResult.Ok -> ConnectVerifyUiState.Verified(baseUrl)
                 ConnectResult.NotJarvis,
                 ConnectResult.Unreachable,
