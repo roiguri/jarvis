@@ -30,6 +30,9 @@ interface MessageCache {
     suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage
     suspend fun markFailed(clientMsgId: String)
 
+    /** A rejected send, put back in flight by a manual retry. FAILED → QUEUED. */
+    suspend fun markQueued(clientMsgId: String)
+
     /** Take one live message from the hub: adopt it into a row we already have, or insert it. */
     suspend fun adopt(message: Message)
 
@@ -121,6 +124,13 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
         if (row.serverId != null) return@withLock
         dao.update(row.copy(sendState = SendState.FAILED.name))
+    }
+
+    override suspend fun markQueued(clientMsgId: String) = writeLock.withLock {
+        val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+        // Nothing to re-queue once the hub has it — a retry raced the send that got through.
+        if (row.serverId != null) return@withLock
+        dao.update(row.copy(sendState = SendState.QUEUED.name))
     }
 
     // ------------------------------------------------------------------ receiving

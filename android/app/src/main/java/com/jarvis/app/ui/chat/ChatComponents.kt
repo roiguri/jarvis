@@ -1,12 +1,15 @@
 package com.jarvis.app.ui.chat
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.geometry.Size
 import com.jarvis.app.R
+import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -161,9 +167,13 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * are cut, because two signals for one fact is one too many.
  *
  * [role] is [com.jarvis.app.data.cache.CachedMessage.role] — `"user"` or `"assistant"` —
- * not a typed enum: this row renders straight off the cache. Text only, no markdown: the
- * renderer is a later phase, and every message a paged history slice can show has already
- * been accepted by the hub, so [sendState] beyond "sent" has nothing to render yet.
+ * not a typed enum: this row renders straight off the cache. Text only, no markdown — the
+ * renderer is a later phase.
+ *
+ * [sendState] drives the delivery mark under a **user** message: a clock while it is
+ * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
+ * retry" footer if the hub rejected it (FAILED). Null on Jarvis's messages — they carry no
+ * such mark.
  */
 @Composable
 fun MessageRow(
@@ -171,6 +181,8 @@ fun MessageRow(
     text: String,
     modifier: Modifier = Modifier,
     time: String? = null,
+    sendState: SendState? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -210,21 +222,103 @@ fun MessageRow(
             )
         }
 
-        // Under every message, both roles, no role label — a time under an unlabelled row
-        // and no role label anywhere. Repeats are not collapsed.
-        if (time != null) {
-            Text(
-                text = time,
-                fontSize = 11.sp,
-                color = colors.textQuaternary,
-                // Tabular figures, so a column of times does not shimmer as the digits
-                // change width. `.copy` rather than a fresh TextStyle: `Text`'s style
-                // parameter REPLACES LocalTextStyle, which is where the app's font comes
-                // from, so a bare TextStyle here would silently drop it.
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        // A rejected send replaces the timestamp with the retry affordance — the state of
+        // the row IS the failure, so there is nothing else to say about when it was sent.
+        if (isUser && sendState == SendState.FAILED) {
+            SendFailedFooter(onRetry = onRetry)
+        } else if (time != null) {
+            // Under every message, both roles, no role label — the shape says who spoke.
+            // For a user message the delivery mark sits beside the time; Jarvis's has none.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 4.dp, start = 7.dp, end = 7.dp),
-            )
+            ) {
+                Text(
+                    text = time,
+                    fontSize = 11.sp,
+                    color = colors.textQuaternary,
+                    // Tabular figures, so a column of times does not shimmer as the digits
+                    // change width. `.copy` rather than a fresh TextStyle: `Text`'s style
+                    // parameter REPLACES LocalTextStyle, which is where the app's font comes
+                    // from, so a bare TextStyle here would silently drop it.
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
+                if (isUser && sendState != null) {
+                    DeliveryTick(
+                        state = sendState,
+                        tint = colors.textQuaternary,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
         }
+    }
+}
+
+/**
+ * The delivery mark beside a user message's time: a clock while QUEUED, a ✓ once SENT.
+ *
+ * Drawn, not an icon: the clock is not in `material-icons-core`, and the extended set is an
+ * APK-size trap this project refuses (see `libs.versions.toml`). Two small strokes cost
+ * nothing and avoid the dependency. FAILED renders no tick — [SendFailedFooter] stands in.
+ */
+@Composable
+private fun DeliveryTick(state: SendState, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(11.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.3.dp.toPx()
+        when (state) {
+            SendState.QUEUED -> {
+                val r = size.minDimension / 2f - stroke
+                drawCircle(color = tint, radius = r, center = center, style = Stroke(stroke))
+                // Minute hand up, hour hand to the right — reads as a clock at 11dp.
+                drawLine(tint, center, Offset(center.x, center.y - r * 0.6f), stroke)
+                drawLine(tint, center, Offset(center.x + r * 0.45f, center.y), stroke)
+            }
+            SendState.SENT -> {
+                drawLine(tint, Offset(w * 0.18f, h * 0.55f), Offset(w * 0.42f, h * 0.76f), stroke)
+                drawLine(tint, Offset(w * 0.42f, h * 0.76f), Offset(w * 0.82f, h * 0.28f), stroke)
+            }
+            SendState.FAILED -> Unit
+        }
+    }
+}
+
+/**
+ * "Not delivered · Tap to retry", under a message the hub rejected.
+ *
+ * **Only a hub rejection lands here.** Offline does not fail — the outbox holds a queued
+ * send until there is a connection (architecture §4), so "not delivered" means the hub
+ * answered and refused, not that the phone is offline. There is no automatic retry: a
+ * message is a *command*, and one that fires by itself on reconnect acts at a moment nobody
+ * chose. So it waits for a tap — and the tap reuses the original `client_msg_id`, which is
+ * what makes it another attempt at the first message rather than a second one.
+ */
+@Composable
+private fun SendFailedFooter(onRetry: (() -> Unit)?) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = Modifier
+            .padding(top = 6.dp, end = 4.dp)
+            // The whole strip is the retry target, so it must clear 48dp even though the
+            // text is 12.5sp — a tap area the finger can actually find (quality bar).
+            .then(if (onRetry != null) Modifier.clickable(onClick = onRetry) else Modifier)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Not delivered",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = " · Tap to retry",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary,
+        )
     }
 }
 

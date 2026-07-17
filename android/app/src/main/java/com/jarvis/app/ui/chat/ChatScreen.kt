@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,10 +26,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,8 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
+import kotlinx.coroutines.flow.first
+import com.jarvis.app.data.cache.CachedMessage
+import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
+import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
@@ -73,6 +83,24 @@ fun ChatScreen(
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
+
+    // The composer draft. rememberSaveable so it survives a rotation; cross-process-death
+    // persistence is deferred (architecture §10).
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    // After a send, follow the thread down to the message just posted. A reverse-layout list
+    // does not move itself when a new newest row is inserted below the fold, so without this
+    // the sender's own message lands out of sight. Captured as the item count *before* the
+    // send; the follow fires once the paged list has grown past it. Deliberately not driven
+    // by incoming messages — there are none yet, and when there are, yanking the view is the
+    // wrong thing (§6c, the unread model).
+    var followFromCount by remember { mutableStateOf(-1) }
+    LaunchedEffect(followFromCount) {
+        if (followFromCount < 0) return@LaunchedEffect
+        snapshotFlow { lazyPagingItems.itemCount }.first { it > followFromCount }
+        listState.animateScrollToItem(0)
+        followFromCount = -1
+    }
 
     // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
     // baked into the model: it is a system setting, and hard-coding either convention makes
@@ -272,6 +300,8 @@ fun ChatScreen(
                                 role = row.message.role,
                                 text = row.message.text,
                                 time = formatMessageTime(row.message.createdAt, is24Hour),
+                                sendState = row.message.uiSendState(),
+                                onRetry = { viewModel.retry(row.message) },
                                 modifier = itemModifier,
                             )
                         }
@@ -315,19 +345,40 @@ fun ChatScreen(
 
             // Unobtrusive, and never in place of the history it doesn't touch: a refresh
             // that fails leaves whatever is already cached exactly where it was, so this is
-            // a strip under an otherwise-normal thread, not a takeover. The mediator's
-            // `HistoryLoadException` (offline, a non-2xx, a body Paging couldn't parse) all
-            // read the same way here — there is nothing actionable to tell them apart with
-            // yet, since there is no retry affordance until the send path exists.
+            // a strip under an otherwise-normal thread, not a takeover. Tap to retry — a
+            // failed RemoteMediator refresh does not re-run itself, so without this the
+            // banner would outlive a hub that has since come back. Sending also retries it
+            // (see onSend), since a send that gets through proves the hub is reachable.
             if (lazyPagingItems.loadState.refresh is LoadState.Error) {
                 InlineBanner(
-                    message = "Couldn't reach the hub",
+                    message = "Couldn't reach the hub · tap to retry",
                     tone = BannerTone.Warning,
+                    icon = { tint -> RetryGlyph(tint) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { lazyPagingItems.retry() },
                 )
             }
+
+            ChatInputBar(
+                value = draft,
+                onValueChange = { draft = it },
+                onSend = {
+                    // Capture the count before the staged row lands, so the follow knows what
+                    // "grew" means.
+                    followFromCount = lazyPagingItems.itemCount
+                    viewModel.send(draft)
+                    draft = ""
+                    // A send that reaches the hub proves it is reachable, so clear any stale
+                    // "couldn't reach the hub" refresh error at the same time.
+                    lazyPagingItems.retry()
+                },
+            )
         }
     }
 }
+
+/** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
+private fun CachedMessage.uiSendState(): SendState? =
+    if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null

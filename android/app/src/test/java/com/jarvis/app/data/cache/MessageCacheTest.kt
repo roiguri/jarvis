@@ -224,6 +224,28 @@ class MessageCacheTest {
     // ------------------------------------------------------------------ wiping
 
     @Test
+    fun `a manual retry puts a failed send back in the queue`() = runTest {
+        cache.stageOutgoing("req-1", "cancel my 3pm")
+        cache.markFailed("req-1")
+        assertEquals(SendState.FAILED.name, db.messages().all().single().sendState)
+
+        cache.markQueued("req-1")
+
+        assertEquals(SendState.QUEUED.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `re-queuing does nothing once the hub already has the message`() = runTest {
+        cache.stageOutgoing("req-1", "hello")
+        cache.adopt(serverMessage("hello", Role.USER, clientMsgId = "req-1"))
+
+        // A retry that raced the send that got through must not drag an accepted row back.
+        cache.markQueued("req-1")
+
+        assertEquals(SendState.SENT.name, db.messages().all().single().sendState)
+    }
+
+    @Test
     fun `resetting the history keeps the words the hub never saw`() = runTest {
         cache.merge(listOf(serverMessage("old history")))
         cache.stageOutgoing("req-1", "never made it")

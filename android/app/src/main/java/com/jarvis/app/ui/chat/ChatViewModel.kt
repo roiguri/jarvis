@@ -13,21 +13,27 @@ import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.util.UUID
 
 /**
- * The chat thread as a stream of [PagingData].
+ * The chat thread as a stream of [PagingData], plus the send path.
  *
  * The list is served from SQLite by Room's `PagingSource`; the [MessageRemoteMediator]
- * tops the cache up from the hub when Paging asks for the first page. `cachedIn` keeps the
- * paged data alive across configuration changes, so a rotate does not re-fetch the thread.
+ * tops the cache up from the hub. Sending stages a QUEUED row and hands the durable
+ * [Outbox] the work — the row's own delivery state (clock → ✓) is what the list reflects
+ * as the send is reconciled, so there is no separate send-state to hold here.
  */
 @OptIn(ExperimentalPagingApi::class)
 class ChatViewModel(
-    cache: MessageCache,
+    private val cache: MessageCache,
     history: HistoryApi,
     session: SessionRepository,
+    private val outbox: Outbox,
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
@@ -36,13 +42,35 @@ class ChatViewModel(
         pagingSourceFactory = { cache.pagingSource() },
     ).flow.cachedIn(viewModelScope)
 
+    /** Stage the message at the clock and hand it to the outbox. Blank drafts do nothing. */
+    fun send(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val clientMsgId = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            val row = cache.stageOutgoing(clientMsgId, trimmed)
+            // The staged row's createdAt is the compose time — the client_ts sent to the hub.
+            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = trimmed)
+        }
+    }
+
+    /** Re-queue a failed send. Reuses the id, so the hub finishes the send rather than repeating it. */
+    fun retry(row: CachedMessage) {
+        val clientMsgId = row.clientMsgId ?: return
+        viewModelScope.launch {
+            cache.markQueued(clientMsgId)
+            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = row.text, replace = true)
+        }
+    }
+
     companion object {
         fun factory(
             cache: MessageCache,
             history: HistoryApi,
             session: SessionRepository,
+            outbox: Outbox,
         ) = viewModelFactory {
-            initializer { ChatViewModel(cache, history, session) }
+            initializer { ChatViewModel(cache, history, session, outbox) }
         }
     }
 }
