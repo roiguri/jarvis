@@ -48,7 +48,7 @@ class AppContainer(context: Context) {
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
 
     val sessionRepository: SessionRepository by lazy {
-        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore)
+        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache)
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }

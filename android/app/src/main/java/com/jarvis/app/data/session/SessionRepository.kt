@@ -3,6 +3,7 @@ package com.jarvis.app.data.session
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.SignInRequest
 import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.cache.MessageCache
 
 /** What the app should show on launch, decided from persisted state alone. */
 sealed interface StartupState {
@@ -52,6 +53,7 @@ class SessionRepositoryImpl(
     private val authApi: AuthApi,
     private val connectionStore: ConnectionStore,
     private val tokenStore: SecureTokenStore,
+    private val messageCache: MessageCache,
 ) : SessionRepository {
 
     override suspend fun resolveStartup(): StartupState {
@@ -109,6 +111,16 @@ class SessionRepositoryImpl(
             if (previous != null && previousToken != null) {
                 runCatching { authApi.signOut(previous.baseUrl, previousToken) }
             }
+
+            // Same (server, account) re-pairing a device is not a switch: the thread
+            // belongs to the account, not the device, so it must survive a re-sign-in
+            // after a token loss. Only a genuinely different identity invalidates it -
+            // display name and deviceId are not part of that identity.
+            val previousIdentity = previous?.let { it.baseUrl.trimEnd('/') to it.userId }
+            val newIdentity = baseUrl.trimEnd('/') to session.user.userId
+            if (previousIdentity != null && previousIdentity != newIdentity) {
+                messageCache.clear()
+            }
         }
         return result
     }
@@ -122,5 +134,6 @@ class SessionRepositoryImpl(
         }
         tokenStore.clear()
         connectionStore.clear()
+        messageCache.clear()
     }
 }
