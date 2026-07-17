@@ -1353,6 +1353,14 @@ the whole onboarding flow is TAKE-the-shape or field-strip-only.
 in `data/chat/` survives. The chat **screen** comes over (below); the data layer beneath it does not.
 
 **Adapt**
+- `data/session/SessionRepository.kt` — **re-acquire the message cache here** (deferred from `IMPL M1.3`).
+  M1.3 imported it *without* the `messageCache` constructor argument and *without* the identity-based
+  cache-wipe (`sameIdentity` guard + `messageCache.clear()` on a sign-in switch, and `clear()` on
+  sign-out) — there was no cache to clear before M2. Re-add both when `MessageCache` lands: signing in as
+  a different `(server, account)` must wipe the previous thread, and sign-out must wipe everything
+  including unsent rows. `SessionSwitchTest` asserted nothing about the cache, so this arrives untested
+  from M1 — **add the cache-clear assertions with this change** (a different account → cache cleared; a
+  re-sign-in as the same identity → cache kept).
 - `data/cache/MessageCache.kt` — **the strongest single piece of client salvage** (§2.5 / D18). `adoptLocked`'s rule — *same client-minted id ⇒ same message; adopt the canonical id; never insert a duplicate* — **is `ARCH §5`'s *Send-reconciliation* paragraph, already built and already tested against 13 adversarial non-sorting-id cases.** The one-Mutex-serializes-every-writer discipline and the FAILED-survives-every-wipe invariant carry forward. **Delete the `position`/arrival-order counter entirely** — D7 retires the whole reason it exists, not merely its name. Rename `client_request_id`→`client_msg_id`. Feed it via a Paging 3 `PagingSource`, not the hand-rolled window.
 - `data/cache/MessageDao.kt` — keep the *"nothing here orders by `serverId`"* discipline in its comments; it needs int ids, a now-valid `ORDER BY id` (D7), and a `PagingSource`-shaped query set.
 - `data/cache/CachedMessage.kt` — `serverId` String→Int (D7); `payloadJson` → text/blocks/attachments (D4). **D8 is a meaning change, not a rename:** v1's third state is *failure*; v2's is *delivery*. `FAILED` survives only for hub **rejections** — offline now queues (D9).
