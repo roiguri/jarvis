@@ -35,7 +35,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below
 - [~] **M3.1** `before_id` backfill + unread model + many-message/scroll testing — pulled ahead of Stage 3; needs only `fake_agent`
   - [x] **M3.1.1** `fake_agent` `seed N` keyword — the thread goes several pages deep
-  - [ ] **M3.1.2** `before_id` backfill in the mediator (data — PREPEND fetch + stop rule)
+  - [x] **M3.1.2** `before_id` backfill in the mediator (data — PREPEND fetch + stop rule)
   - [ ] **M3.1.3** `ChatScreen` pages older history in — scroll drives PREPEND
   - [ ] **M3.1.4** `last_read_id` read cursor — Room store, monotonic, unread count
   - [ ] **M3.1.5** unread UI — entry-snapshotted divider · jump-FAB · advance-on-read
