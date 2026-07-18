@@ -18,6 +18,10 @@ import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -56,6 +60,17 @@ class ChatViewModel(
 
     private var streamJob: Job? = null
 
+    /**
+     * The read cursor snapshotted when the chat was entered — the boundary the divider is drawn
+     * from, held for the whole visit (§6c) even as advance-on-read moves the live cursor past it.
+     * Recomputed only next visit (a new ViewModel). Null until the read resolves; 0 on a fresh
+     * cache, where the divider suppresses itself. The COUNT is derived live from the rows, so a
+     * message synced by the entry refresh — a hair after this is read — is still counted.
+     */
+    val readSnapshot: StateFlow<Int?> = MutableStateFlow<Int?>(null).also { flow ->
+        viewModelScope.launch { flow.value = cache.lastReadId() }
+    }.asStateFlow()
+
     /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
     fun connect() {
         if (streamJob?.isActive == true) return
@@ -83,9 +98,17 @@ class ChatViewModel(
     /**
      * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
      * in the cache, so a smaller id — a scroll back up — never rewinds read state.
+     *
+     * Waits for the entry snapshot first. Both fire the instant the chat opens — the snapshot
+     * reads the cursor's pre-advance value, this advances it — and without ordering them the
+     * snapshot can read the already-advanced cursor, so the divider is drawn from "everything read"
+     * and never appears. The snapshot must observe the cursor before this moves it.
      */
     fun markRead(serverId: Int) {
-        viewModelScope.launch { cache.markRead(serverId) }
+        viewModelScope.launch {
+            readSnapshot.first { it != null }
+            cache.markRead(serverId)
+        }
     }
 
     /** Re-queue a failed send. Reuses the id, so the hub finishes the send rather than repeating it. */

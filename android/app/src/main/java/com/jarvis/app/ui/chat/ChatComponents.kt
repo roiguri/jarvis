@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -37,9 +39,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -64,6 +68,12 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * NEST, so the slash-star inside it opens a second comment and silently swallows
  * the rest of the file. It cost a build here.)
  */
+
+/**
+ * The message list's horizontal inset. Shared between the `LazyColumn` padding in `ChatScreen`
+ * and the unread band's full-bleed, so the band undoes exactly the inset the list applies.
+ */
+internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
  * Top bar: the app's own mark, the wordmark beside it, the menu on the right.
@@ -447,5 +457,74 @@ private fun JumpArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
             color = tint,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+    }
+}
+
+/**
+ * The "N unread messages" band, above the first unread message (design: dates & unread). A
+ * full-bleed strip in a tint of the accent, a down-chevron, and the count in uppercase accent
+ * text. [count] is frozen at entry by the caller, so the band holds its number for the visit.
+ *
+ * It bleeds past the message list's horizontal inset to the screen edges, which the band's design
+ * calls for — see [bleedHorizontally], and the constant it is coupled to.
+ */
+@Composable
+fun UnreadDivider(count: Int, modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            // A gap below the band, before the first unread message — the design sets more room
+            // under the divider (18px) than over it, and the row above already supplies the top.
+            .padding(bottom = 14.dp)
+            .bleedHorizontally(CHAT_LIST_HORIZONTAL_INSET)
+            .background(accent.copy(alpha = 0.11f))
+            .padding(vertical = 8.dp, horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChevronDownGlyph(tint = accent)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (count == 1) "1 UNREAD MESSAGE" else "$count UNREAD MESSAGES",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.06.em,
+            color = accent,
+        )
+    }
+}
+
+/** The design's plain down-chevron (24-unit viewBox `6 9 · 12 15 · 18 9`), scaled to the canvas. */
+@Composable
+private fun ChevronDownGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(14.dp)) {
+        val u = size.minDimension / 24f
+        drawPath(
+            path = Path().apply {
+                moveTo(6f * u, 9f * u)
+                lineTo(12f * u, 15f * u)
+                lineTo(18f * u, 9f * u)
+            },
+            color = tint,
+            style = Stroke(width = 2.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/**
+ * Grow this node [inset] past each side of its parent and re-place it there, so a strip inside the
+ * horizontally-inset message list still reaches the screen edges. Reports the parent's width for
+ * layout, so the row above and below are unaffected — only the child draws wider.
+ *
+ * Coupled to `ChatScreen`'s `LazyColumn` horizontal padding via [CHAT_LIST_HORIZONTAL_INSET]:
+ * bleed exactly the inset it undoes, or the band stops short of an edge or runs off it.
+ */
+private fun Modifier.bleedHorizontally(inset: Dp) = this.layout { measurable, constraints ->
+    val extra = inset.roundToPx() * 2
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra),
+    )
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(-inset.roundToPx(), 0)
     }
 }

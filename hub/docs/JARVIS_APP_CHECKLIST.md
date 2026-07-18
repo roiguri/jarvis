@@ -44,7 +44,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [ ] **M3.1.8** Unread UI — jump-FAB (plain → live count) · advance-on-read · divider · open-at-divider · recompute-trigger reconsider
     - [x] **8.1** jump-FAB, plain — shown when scrolled up, tap → newest (no badge yet)
     - [x] **8.2** advance-on-read — extend slice-6's derivation; cursor moves as you read
-    - [ ] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
+    - [x] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
     - [ ] **8.4** open-at-divider — land at the divider when unread, bottom otherwise
     - [ ] **8.5** live count on the FAB — badge off the unread Flow; doubles as new-message indicator
     - [ ] **8.6** reconsider recompute trigger — nav-entry vs foreground (may be no-code)

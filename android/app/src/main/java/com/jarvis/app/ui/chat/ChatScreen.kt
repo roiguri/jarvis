@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -201,8 +202,14 @@ fun ChatScreen(
     // places each day divider above its day, so it is fed the reversed view and its result is
     // reversed back for the reverse-layout list — two O(1) views, no copy, the same render list a
     // reverse-layout wants (index 0 = newest, at the bottom).
+    // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
+    // divider holds its place while advance-on-read moves the live cursor past it.
+    val readSnapshot by viewModel.readSnapshot.collectAsState()
+
     val messages = lazyPagingItems.itemSnapshotList.items
-    val rows = remember(messages, today, zone) { buildThreadRows(messages.asReversed(), today, zone) }
+    val rows = remember(messages, today, zone, readSnapshot) {
+        buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
+    }
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
@@ -410,7 +417,9 @@ fun ChatScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        // The unread band bleeds past this inset to the screen edges; they share
+                        // one constant so the bleed undoes exactly the inset applied here.
+                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET),
                     // **The list is built from the bottom up, and that is what fixes the launch.**
                     //
                     // A normal LazyColumn starts at the top, so opening the chat meant scrolling
@@ -463,6 +472,9 @@ fun ChatScreen(
                                 // the divider must update in place, not animate out a stranger and
                                 // animate in a replacement.
                                 is ThreadRow.DayDivider -> "day-${row.epochDay}"
+                                // One per visit, pinned to the entry snapshot — a constant key so
+                                // it never animates out and back as the count or rows around it move.
+                                is ThreadRow.UnreadDivider -> "unread"
                             }
                         },
                         contentType = { row -> row::class },
@@ -490,6 +502,10 @@ fun ChatScreen(
                                 time = formatMessageTime(row.message.createdAt, is24Hour),
                                 sendState = row.message.uiSendState(),
                                 onRetry = { viewModel.retry(row.message) },
+                                modifier = itemModifier,
+                            )
+                            is ThreadRow.UnreadDivider -> UnreadDivider(
+                                count = row.count,
                                 modifier = itemModifier,
                             )
                         }

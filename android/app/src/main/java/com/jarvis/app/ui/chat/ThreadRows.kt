@@ -22,7 +22,15 @@ sealed interface ThreadRow {
      * timestamp could not be read.
      */
     data class Message(val message: CachedMessage, val epochDay: Long?) : ThreadRow
+
     data class DayDivider(val epochDay: Long, val label: String) : ThreadRow
+
+    /**
+     * The "N unread messages" band, above the first message newer than the read-cursor snapshot.
+     * [count] is frozen at entry (§6c) — the divider holds its place and its number for the visit,
+     * not sliding or recounting as you read past it or as new messages arrive.
+     */
+    data class UnreadDivider(val count: Int) : ThreadRow
 }
 
 /**
@@ -45,16 +53,42 @@ internal fun buildThreadRows(
     today: LocalDate,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
+    readSnapshot: Int? = null,
 ): List<ThreadRow> {
-    val rows = ArrayList<ThreadRow>(messages.size + 4)
+    // The unread divider sits directly above the first message the hub has seen that is newer than
+    // the read-cursor snapshot. It shows only once a READ message is also loaded (some serverId
+    // <= snapshot), which proves the boundary is inside the loaded window. Until backfill crosses
+    // it — while the whole loaded window is still unread — the true first-unread may be older than
+    // anything on hand, so a divider at the top of the window would be a guess that jumps upward as
+    // older pages arrive. Suppress it until the mark is reached. Unsent rows (no serverId) are
+    // never unread, so the divider never lands above one.
+    //
+    // The COUNT is computed from the loaded rows, not frozen at entry: the snapshot BOUNDARY is
+    // frozen, so the count holds steady as you read past the divider, but reading it live off the
+    // rows means it reflects the messages that were actually synced (a count captured before the
+    // entry refresh would read a stale zero). A mid-visit arrival — rarer — does bump it.
+    var unreadDividerAt = -1
+    var unreadCount = 0
+    if (readSnapshot != null) {
+        val firstUnread = messages.indexOfFirst { it.serverId != null && it.serverId > readSnapshot }
+        val hasReadAnchor = messages.any { it.serverId != null && it.serverId <= readSnapshot }
+        if (firstUnread >= 0 && hasReadAnchor) {
+            unreadDividerAt = firstUnread
+            unreadCount = messages.count { it.serverId != null && it.serverId > readSnapshot }
+        }
+    }
+
+    val rows = ArrayList<ThreadRow>(messages.size + 5)
     var lastDay: LocalDate? = null
 
-    for (message in messages) {
+    for ((i, message) in messages.withIndex()) {
         val day = messageDay(message.createdAt, zone)
         if (day != null && day != lastDay) {
             rows.add(ThreadRow.DayDivider(day.toEpochDay(), dayLabel(day, today, locale)))
             lastDay = day
         }
+        // Below the day divider, directly above the first unread message.
+        if (i == unreadDividerAt) rows.add(ThreadRow.UnreadDivider(unreadCount))
         rows.add(ThreadRow.Message(message, day?.toEpochDay()))
     }
     return rows
