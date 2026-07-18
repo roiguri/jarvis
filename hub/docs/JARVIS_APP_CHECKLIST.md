@@ -33,6 +33,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.3** WorkManager outbox — clock→✓, offline queues
   - [x] **M2.4** `okhttp-eventsource` SSE — ✓✓ + incoming messages
   - [x] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below
+- [ ] **M3.1** `before_id` backfill + unread model + many-message/scroll testing — pulled ahead of Stage 3; needs only `fake_agent`
 - [ ] **M2.5** Rich text + bidi
 
 ## Stage 3 — Real agent joins
@@ -45,7 +46,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [ ] **M3** Chat surface polish
+- [ ] **M3.2** Slash menu + long-press message menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1)
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*
 

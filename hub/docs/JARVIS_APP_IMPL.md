@@ -284,15 +284,19 @@ Two constraints from the architecture doc: tolerate incomplete markdown (so stre
 *Verify:* `fake_agent`'s torture-test message renders correctly on device — every markdown feature, plus Hebrew, mixed Hebrew/English, and an RTL table.
 
 ### M3 — Chat surface polish
-Date pills, `before_id` backfill, and the **unread model** (architecture §6c): `last_read_id` in Room advancing only when the newest message is actually visible · divider snapshotted on entering the chat so it stays put while you read · jump-FAB carrying the unread count · never auto-scroll past unread.
+Date pills landed early — built in M2 alongside Paging 3 (`ThreadRows`, the day divider, sticky headers), so this phase no longer owns them. What remains splits in two.
 
-**Long-press message menu: Copy + Share, single message.** One copy action, not two — `text` *is* markdown, so copying the source is copying the markdown. Save-to-device joins at M4, when there is media to save.
+**M3.1 — `before_id` backfill + the unread model.** Wire `backCursor` to a caller on top of M2's REFRESH-only RemoteMediator, and build the unread model (architecture §6c): `last_read_id` in Room advancing only when the newest message is actually visible · divider snapshotted on entering the chat so it stays put while you read · jump-FAB carrying the unread count · never auto-scroll past unread. Both need only `fake_agent`'s many-message echo, so M3.1 is pulled ahead of Stage 3.
 
-**The `/` slash menu**, populated from `GET /v1/commands` — typed, filtered as you go. It ships in MVP because Telegram has it, and losing it is a regression. Never a hardcoded list: the agent declares its own commands, or a swapped-in agent would show Jarvis's and none would work. `fake_agent` (A2) declares a couple so this is testable. The *browsable* `+` command sheet over the same list is deferred (§10).
+*Verify:* seed `fake_agent` to many messages, several pages deep; scrolling up pages older history in via `before_id` with no jank and no event-loop stall; the divider holds its position while you read; the jump-FAB shows the correct unread count and returns to the bottom on tap; messages arriving while you are scrolled up do not yank the view.
 
-**Starts from — ~90% fresh, despite appearances.** Day pills and thread rows come over free. But **the unread model is entirely new** — the old app has no divider, no jump-FAB, no read cursor of any kind — and so are the long-press menu and the slash menu. Two things invert rather than port: its hand-rolled scroll pagination is superseded by M2's Paging 3, and its send-failed footer said *"no retry, ever"*, which is the opposite of what a queue means.
+**M3.2 — the menus. Long-press message menu: Copy + Share, single message.** One copy action, not two — `text` *is* markdown, so copying the source is copying the markdown. Save-to-device joins at M4, when there is media to save.
 
-**Open — decide here: when does the menu refresh?** The agent can re-declare its commands at any time (`POST /bot/v1/commands`) — on restart, on deploy, on a config change. Nothing connects that to the app: no SSE event announces it, and no refetch point is specified. So the menu can offer commands the agent has dropped, or miss ones it just gained. This bites harder than it looks, because the list is agent-declared *by design* — a menu that silently lags the agent undermines the very reason it isn't baked into the APK.
+**And the `/` slash menu**, populated from `GET /v1/commands` — typed, filtered as you go. It ships in MVP because Telegram has it, and losing it is a regression. Never a hardcoded list: the agent declares its own commands, or a swapped-in agent would show Jarvis's and none would work. `fake_agent` (A2) declares a couple so this is testable. The *browsable* `+` command sheet over the same list is deferred (§10).
+
+**Starts from — ~90% fresh, despite appearances.** Day pills and thread rows already came over in M2. But **the unread model is entirely new** — the old app has no divider, no jump-FAB, no read cursor of any kind — and so are the long-press menu and the slash menu. Two things invert rather than port: its hand-rolled scroll pagination is superseded by M2's Paging 3, and its send-failed footer said *"no retry, ever"*, which is the opposite of what a queue means.
+
+**Open — decide here (M3.2): when does the menu refresh?** The agent can re-declare its commands at any time (`POST /bot/v1/commands`) — on restart, on deploy, on a config change. Nothing connects that to the app: no SSE event announces it, and no refetch point is specified. So the menu can offer commands the agent has dropped, or miss ones it just gained. This bites harder than it looks, because the list is agent-declared *by design* — a menu that silently lags the agent undermines the very reason it isn't baked into the APK.
 
 ### M4 — Attachments + voice
 Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**.
@@ -428,11 +432,11 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
+**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2 → **M3.1** → M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3.2/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 
-M2.5 sits inside the pre-B1 block deliberately: it is the renderer every later client milestone calls, so it is cheaper to have it before M3–M6 than to retrofit those onto it.
+M2.5 sits inside the pre-B1 block deliberately: it is the renderer every later client milestone calls, so it is cheaper to have it before M3.2–M6 than to retrofit those onto it. M3.1 (backfill + unread) sits *before* M2.5 in that block — it is list mechanics, not content rendering, so it never calls the renderer and does not wait on it; it needs only `fake_agent`'s many-message echo, not the real agent, so gating it on Stage 3 would be arbitrary. M3.2 (the menus) stays in Stage 4.
 
 ---
 

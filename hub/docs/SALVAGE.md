@@ -1423,17 +1423,16 @@ body needs writing.
 
 ### M3 — Chat surface polish
 
-**Import:** `ui/chat/{MessageTime,ThreadRows}.kt` (day pills) — zero delta, imported here, where they are first
-rendered. `ThreadRowsTest` and `MessageTimeTest` come with them.
+**Import:** `ui/chat/{MessageTime,ThreadRows}.kt` (day pills) — **already imported in M2** alongside Paging 3, not here; the zero-delta TAKE happened early, with `ThreadRowsTest` and `MessageTimeTest`. Listed here only to record that M3 no longer owns it.
 
 **Adapt**
-- `ui/chat/ChatScreen.kt` — this phase adds `before_id` backfill triggers on top of M2's Paging 3. `onNewestSeen()`'s POST to the server read-marker is DROP (D10 deletes the endpoint it posts to); it is re-aimed at the Room write.
-- `ui/chat/ChatComponents.kt`'s hamburger — 42 dp → ≥ 48 dp (§2.8).
+- `ui/chat/ChatScreen.kt` (M3.1) — this phase adds `before_id` backfill triggers on top of M2's Paging 3. `onNewestSeen()`'s POST to the server read-marker is DROP (D10 deletes the endpoint it posts to); it is re-aimed at the Room write.
+- `ui/chat/ChatComponents.kt`'s hamburger (M3.2) — 42 dp → ≥ 48 dp (§2.8).
 
 **Fresh**
-- **The entire unread model** (`ARCH §6c`) — `last_read_id` in Room, the divider snapshotted on entering the chat, the jump-FAB with its unread count, never-auto-scroll-past-unread. **v1 has zero unread UI**: no divider, no jump-FAB, no `last_read_id` anywhere on the client (D21) — confirmed by reading the chat UI tree. This is a new build, not a salvage, despite day pills sitting right next to it, and it is the single biggest item in the phase.
-- **The `/` slash menu**, populated from `GET /v1/commands` — v1 deliberately never built it (`ChatInputBar.kt:52-53`).
-- **The long-press message menu** (Copy + Share) — confirmed absent by grep: no `combinedClickable` / `DropdownMenu` / `ContextMenu` on any message row.
+- **The entire unread model** (`ARCH §6c`, M3.1) — `last_read_id` in Room, the divider snapshotted on entering the chat, the jump-FAB with its unread count, never-auto-scroll-past-unread. **v1 has zero unread UI**: no divider, no jump-FAB, no `last_read_id` anywhere on the client (D21) — confirmed by reading the chat UI tree. This is a new build, not a salvage, despite day pills sitting right next to it, and it is the single biggest item in the phase.
+- **The `/` slash menu** (M3.2), populated from `GET /v1/commands` — v1 deliberately never built it (`ChatInputBar.kt:52-53`).
+- **The long-press message menu** (Copy + Share, M3.2) — confirmed absent by grep: no `combinedClickable` / `DropdownMenu` / `ContextMenu` on any message row.
 
 **Read first**
 - `routes/read.py:42-49` and `messages/db.py:600-618` — the read-marker **monotonicity rule** (*"the marker never moves backwards… a device that lost the race learns where the marker really is"*), which `ARCH §6c` restates as `max(last_read_id, id)` for Room. **The invariant moved storage location; it did not change.** `backend/tests/test_read.py` holds three of these as executable examples — a good template for the Room DAO tests (D10).
