@@ -33,7 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -98,9 +99,10 @@ fun ChatScreen(
         onStopOrDispose { viewModel.disconnect() }
     }
 
-    // The composer draft. rememberSaveable so it survives a rotation; cross-process-death
-    // persistence is deferred (architecture §10).
-    var draft by rememberSaveable { mutableStateOf("") }
+    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation;
+    // cross-process-death persistence is deferred (architecture §10). The state also carries the
+    // field's scroll position, which the composer uses to signal hidden text in a tall draft.
+    val draftState = rememberTextFieldState()
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -446,11 +448,10 @@ fun ChatScreen(
             }
 
             ChatInputBar(
-                value = draft,
-                onValueChange = { draft = it },
+                state = draftState,
                 onSend = {
-                    viewModel.send(draft)
-                    draft = ""
+                    viewModel.send(draftState.text.toString())
+                    draftState.clearText()
                     // A send is a deliberate "show me what I just wrote": snap the follow flag on
                     // so the newest-row effect above scrolls to it, even if you had scrolled up.
                     followBottom = true
