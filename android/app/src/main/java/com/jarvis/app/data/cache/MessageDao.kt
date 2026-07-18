@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The cache's queries.
@@ -102,4 +103,52 @@ interface MessageDao {
     /** Everything. Used on sign-out, where "the user's own words" belong to nobody here any more. */
     @Query("DELETE FROM messages")
     suspend fun deleteAll()
+
+    // ------------------------------------------------------------------ read cursor
+    //
+    // `last_read_id` lives in one row, id 0. Every read COALESCEs a missing row to 0, so a fresh
+    // or just-wiped cache needs no seed row — it reads "nothing read, everything unread" for free.
+    // The write self-seeds (upsert), so there is nothing to create up front either; a test that
+    // builds the DB directly, with no callback, works unchanged.
+
+    /**
+     * Advance the read cursor, monotonically. The upsert inserts the row on the first read and,
+     * on every read after, keeps the LARGER of the stored and incoming id — so a stale mark tapped
+     * an hour late cannot rewind read state (§6c). One atomic statement: no lock, no
+     * read-modify-write race.
+     */
+    @Query(
+        "INSERT INTO read_state (id, lastReadId) VALUES (0, :id) " +
+            "ON CONFLICT(id) DO UPDATE SET lastReadId = MAX(lastReadId, :id)",
+    )
+    suspend fun markRead(id: Int)
+
+    /** The current cursor; 0 (nothing read) when the row has never been written. */
+    @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
+    suspend fun lastReadId(): Int
+
+    /**
+     * How many synced messages are newer than the cursor. Unsent rows (no serverId) are the
+     * user's own words — never unread — so they are excluded. Newest-first, these are the
+     * contiguous `0..k` prefix of the thread.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND " +
+            "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
+    )
+    suspend fun unreadCount(): Int
+
+    /**
+     * The same count, observed. Room re-runs it when `messages` OR `read_state` changes — a
+     * message arriving, or the cursor advancing — which is what makes the jump-FAB's badge live.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND " +
+            "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
+    )
+    fun unreadCountFlow(): Flow<Int>
+
+    /** Reset the cursor to nothing-read. A wipe costs `last_read_id` (§7c); both wipes call it. */
+    @Query("DELETE FROM read_state")
+    suspend fun clearReadState()
 }

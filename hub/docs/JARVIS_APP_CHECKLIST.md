@@ -40,7 +40,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M3.1.4** Scroll loads older — access-hint wiring, lazy on a deep thread
   - [x] **M3.1.5** Chat motion & polish — empty-state ✓ · composer height ✓ · composer scroll-hint ✓ · loading/scroll investigated *(arrival motion + deep fast-fling flicker → post-MVP)*
   - [x] **M3.1.6** Chat scroll-derivation cleanup — one shared topmost-visible-message derivation (pill + access-hint); O(n) `indexOfFirst` → O(1) map
-  - [ ] **M3.1.7** `last_read_id` read cursor — Room store, monotonic, unread count + live Flow
+  - [x] **M3.1.7** `last_read_id` read cursor — Room store, monotonic, unread count + live Flow
   - [ ] **M3.1.8** Unread UI — jump-FAB (plain → live count) · advance-on-read · divider · open-at-divider · recompute-trigger reconsider
 
 Sub-steps are the commits on `phase/m3-1`; they go when it closes. What each means, and what closes it: [docs/plans/m3-1.md](plans/m3-1.md).

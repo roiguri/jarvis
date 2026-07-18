@@ -4,6 +4,7 @@ import androidx.paging.PagingSource
 import androidx.room.withTransaction
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -47,6 +48,20 @@ interface MessageCache {
 
     /** Everything, including the unsent rows. Sign-out only. */
     suspend fun clear()
+
+    // ------------------------------------------------------------------ read cursor
+
+    /** Advance the read cursor to [id], monotonically — a stale id never rewinds it (§6c). */
+    suspend fun markRead(id: Int)
+
+    /** The read cursor now — the entry snapshot the unread divider is drawn from. 0 = nothing read. */
+    suspend fun lastReadId(): Int
+
+    /** How many synced messages are newer than the read cursor, right now. */
+    suspend fun unreadCount(): Int
+
+    /** The unread count as a live stream — re-emits as messages arrive and as the cursor advances. */
+    fun unreadCountFlow(): Flow<Int>
 }
 
 /**
@@ -179,11 +194,41 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
      * does not, and dropping them would destroy words the user wrote and no hub ever saw.
      * That carve-out is easy to forget precisely because "the cache holds nothing unique"
      * is otherwise exactly true.
+     *
+     * The read cursor goes, though: the ids it named may no longer mean the same messages
+     * once history reloads (a rebuilt hub reuses ids from 1), so it resets to nothing-read
+     * and the reloaded thread reads unread once — a wipe costs `last_read_id` (§6c, §7c). The
+     * two deletes ride one transaction, so the live unread count never flashes a between-state.
      */
-    override suspend fun resetHistory() = writeLock.withLock { dao.deleteSyncedHistory() }
+    override suspend fun resetHistory() = writeLock.withLock {
+        db.withTransaction {
+            dao.deleteSyncedHistory()
+            dao.clearReadState()
+        }
+    }
 
     /** Sign-out. Everything goes — the next person to use this phone is not this user. */
-    override suspend fun clear() = writeLock.withLock { dao.deleteAll() }
+    override suspend fun clear() = writeLock.withLock {
+        db.withTransaction {
+            dao.deleteAll()
+            dao.clearReadState()
+        }
+    }
+
+    // ------------------------------------------------------------------ read cursor
+    //
+    // The WRITE holds `writeLock`, like every other write here: chat.md's "one lock, and no write
+    // path that skips it" is the whole design, and a cursor write earns no exception — even though
+    // its monotonic upsert is atomic on its own. The reads stay lockless, exactly as the other
+    // cursor reads (syncAnchor/backCursor) are: the Mutex serialises writers, not readers.
+
+    override suspend fun markRead(id: Int) = writeLock.withLock { dao.markRead(id) }
+
+    override suspend fun lastReadId(): Int = dao.lastReadId()
+
+    override suspend fun unreadCount(): Int = dao.unreadCount()
+
+    override fun unreadCountFlow(): Flow<Int> = dao.unreadCountFlow()
 
     // ------------------------------------------------------------------ internals
 
