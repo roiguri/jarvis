@@ -16,16 +16,19 @@ class HistoryLoadException(val status: Int? = null) :
 /**
  * Fills the cache from `GET /v1/messages` when Paging needs data at an edge.
  *
+ * The cache is newest-first (index 0 = newest — see `MessageDao.pagingSource`), so older
+ * history is the high-index **APPEND** edge and the live tail is the index-0 **PREPEND** edge.
+ *
  * **REFRESH** brings the cache level with the hub: a forward walk from the newest id we
  * hold (`since_id`), continuing while `has_more`; on an empty cache, the newest page.
  *
- * **PREPEND** backfills older history: the page older than the oldest synced row we hold
+ * **APPEND** backfills older history: the page older than the oldest synced row we hold
  * (`before_id`), one page per scroll toward the top, until the hub has nothing older. The
- * cursor advances on its own — a merged page becomes the new oldest, so the next PREPEND
+ * cursor advances on its own — a merged page becomes the new oldest, so the next APPEND
  * asks from further back.
  *
- * **APPEND** fetches nothing: the live tail arrives over SSE, not by paging, so there is
- * never anything below the newest row to page in.
+ * **PREPEND** fetches nothing: the live tail arrives over SSE (via `cache.adopt`), not by
+ * paging, so there is never anything newer than index 0 to page in.
  *
  * A `400` on either cursor means the hub's history no longer contains it — a rebuilt box,
  * not an error — so the cache drops its history (keeping the unsent rows, which exist
@@ -55,9 +58,9 @@ class MessageRemoteMediator(
                     if (anchor == null) loadNewest(baseUrl, token)
                     else catchUp(baseUrl, token, from = anchor)
                 }
-                LoadType.PREPEND -> backfill(baseUrl, token)
-                // The live tail arrives over SSE, not by paging.
-                LoadType.APPEND -> MediatorResult.Success(endOfPaginationReached = true)
+                LoadType.APPEND -> backfill(baseUrl, token)
+                // The live tail arrives over SSE, not by paging — nothing newer than index 0.
+                LoadType.PREPEND -> MediatorResult.Success(endOfPaginationReached = true)
             }
         } catch (e: Exception) {
             MediatorResult.Error(e)
@@ -91,9 +94,9 @@ class MessageRemoteMediator(
             when (val outcome = history.page(baseUrl, token, sinceId = cursor)) {
                 is NetworkOutcome.Success -> {
                     val page = outcome.body
-                    if (page.messages.isEmpty()) return done()
+                    if (page.messages.isEmpty()) return refreshDone()
                     cache.merge(page.messages)
-                    if (!page.hasMore) return done()
+                    if (!page.hasMore) return refreshDone()
                     // has_more on a since_id page means "still behind", not "more below it".
                     cursor = page.messages.last().id
                 }
@@ -114,11 +117,15 @@ class MessageRemoteMediator(
         when (val outcome = history.page(baseUrl, token)) {
             is NetworkOutcome.Success -> {
                 cache.merge(outcome.body.messages)
-                done()
+                refreshDone()
             }
             is NetworkOutcome.HttpFailure -> MediatorResult.Error(HistoryLoadException(outcome.status))
             else -> MediatorResult.Error(HistoryLoadException())
         }
 
-    private fun done() = MediatorResult.Success(endOfPaginationReached = true)
+    // REFRESH is level with the hub's newest — but older history remains, and Paging must be
+    // left free to run APPEND. Reporting endOfPaginationReached here would mark BOTH edges
+    // ended, so scroll-back would never fire at all. The top of history is detected in APPEND
+    // instead (an empty or `!has_more` before_id page).
+    private fun refreshDone() = MediatorResult.Success(endOfPaginationReached = false)
 }

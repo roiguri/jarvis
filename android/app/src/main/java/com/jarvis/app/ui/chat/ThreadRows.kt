@@ -28,12 +28,13 @@ sealed interface ThreadRow {
 /**
  * Insert a divider above the first message of each day.
  *
- * **Built in natural order — oldest first — and reversed exactly once, by the caller.**
+ * **Built in natural order — oldest first — and reversed by the caller for render.**
  * The list is `reverseLayout`, so a divider must sit at a HIGHER index than the messages it
  * introduces. Reasoning about that per-divider is precisely how it ends up backwards (this
  * file's own screen has two derivations that would be, and says so). So the inversion is
- * never reasoned about: the rows are built the way a human reads them, and the single
- * `asReversed()` the screen already applies to the messages is applied to the rows instead.
+ * never reasoned about here: the rows are built the way a human reads them, and the screen
+ * reverses them for the list. (The cache is newest-first, so the screen also feeds this a
+ * reversed *view* to restore reading order — see `ChatScreen`; the walk below is unaffected.)
  *
  * A message whose `created_at` we cannot parse gets **no divider**, rather than a divider
  * labelled with a guess. It still renders — an unreadable timestamp is not a reason to hide

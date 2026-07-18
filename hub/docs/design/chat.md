@@ -100,9 +100,44 @@ The clear happens only after the new session is safely persisted, so a failed sw
 nothing. `baseUrl` is compared trimmed of a trailing slash — untrimmed input reaches this
 layer, and a stray `/` must not read as a different server and throw away a live thread.
 
+## The cache is newest-first, and Paging's cold-start anchor is why
+
+The paged read (`MessageDao.pagingSource`) orders **newest-first** — index 0 is the newest
+row. This is not cosmetic. Paging (placeholders off) triggers loading only through prefetch,
+anchored at index 0 on a cold load; a reverse-layout chat opens at the *newest* message, so
+index 0 must be the newest or Paging backfills older pages relentlessly from the wrong end and
+strands the view. So: newest-first cache, `reverseLayout` puts index 0 at the bottom, and
+scrolling toward older walks toward *higher* indices — Paging's ordinary **APPEND** edge.
+
+Two consequences carry weight:
+
+- **Older history backfills on the APPEND edge, and REFRESH must leave pagination open.** The
+  mediator pages the history older than the oldest synced row (`before_id`) on `APPEND`; the
+  `PREPEND` edge is a no-op (the live tail enters via `cache.adopt`, never a paging load). A
+  REFRESH that reported `endOfPaginationReached` would mark *both* edges ended and APPEND would
+  never fire — so REFRESH reports it **false**, and the true top of history is detected in
+  APPEND (an empty or `!has_more` before_id page). *(Scroll actually **triggering** APPEND is a
+  later slice; here the mediator only answers it.)*
+- **Two orders, tied both ways.** `pagingSource` is `... serverId IS NULL DESC, serverId DESC,
+  localId DESC`, floating unsent rows to index 0 (newest/bottom) with the latest-queued of them
+  first; `MessageDao.all` stays oldest-first for the tests to read against. Each keys its
+  `localId` tiebreak the same direction as its `serverId`, or multiple unsent rows stack
+  backwards. The cursors (`newestSynced`/`oldestSynced`) are value queries — order-independent.
+
+**`buildThreadRows` still walks oldest-first.** It is fed a reversed *view* of the newest-first
+snapshot and its result reversed back for the list — two O(1) views. The alternative, walking it
+backward natively, was the higher-risk change (two independent reviews said so); the view bridge
+keeps the tested oldest-first walk untouched. So the day-divider logic did not change.
+
+## The list follows the newest message down, keyed on identity
+
+At the bottom, a new message (a send, or an SSE reply) scrolls into view; scrolled up, it must
+not (§6c). The follow-scroll keys on the **identity of the newest row** (`localId` at snapshot
+index 0), not the item count — a robust signal for *who is newest*, gated on a `followBottom`
+flag that flips only on a settled user scroll. A user's own send force-sets that flag, because a
+deliberate send is a "show me what I wrote" even if you had scrolled up.
+
 ## What M2 did not build
 
-History **backfill** (`before_id` paging into older messages) is not wired: the
-`RemoteMediator` is REFRESH-only and `backCursor` has no caller yet. Rich text, the unread
-model (divider, jump-FAB, `last_read_id`), and the long-press/slash menus are later phases.
-Same-minute timestamp collapsing was deferred to post-MVP.
+Rich text, the unread model (divider, jump-FAB, `last_read_id`), and the long-press/slash menus
+are later phases. Same-minute timestamp collapsing was deferred to post-MVP.

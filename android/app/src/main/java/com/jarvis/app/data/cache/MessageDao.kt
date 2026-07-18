@@ -10,15 +10,14 @@ import androidx.room.Update
 /**
  * The cache's queries.
  *
- * ## The thread orders by (serverId, localId), and the null-serverId rows sort last
+ * ## Two orders, opposite directions, one rule: unsent rows are the newest thing in the thread
  *
- * Synced rows carry the hub's monotonic [CachedMessage.serverId] and sort by it —
- * that is the hub's own order, and it is now safe to render from directly. An unsent
- * row has no server id yet, and is always the newest thing in the thread, so it must
- * sort *after* every synced row and among its peers by [CachedMessage.localId]
- * (insertion order). `ORDER BY serverId IS NULL, serverId, localId` does exactly that:
- * the boolean sends null-serverId rows to the bottom, then each group orders within
- * itself.
+ * Synced rows carry the hub's monotonic [CachedMessage.serverId] and sort by it; an unsent row
+ * has no server id yet and is always the newest thing in the thread. [all] reads the thread
+ * *oldest-first* for assertions (unsent last); [pagingSource] reads it *newest-first* for the
+ * reverse-layout UI (unsent first, at index 0) — and each keys its `localId` tiebreak the same
+ * direction as its `serverId`, so the unsent rows never stack backwards. The reason the paged
+ * read is reversed, and why it matters to Paging's cold-start anchor, is on [pagingSource].
  *
  * The DAO is deliberately dumb: it holds no policy. Deduping and reconciling live in
  * [MessageCache], behind one lock, because those are the things that break when two
@@ -28,18 +27,28 @@ import androidx.room.Update
 interface MessageDao {
 
     /**
-     * The whole thread in render order. The plain ordered read the cache's tests assert
-     * against; the UI scrolls the paged read below instead.
+     * The whole thread in **logical order — oldest first** (`serverId ASC`, unsent rows last).
+     * A plain read the cache's tests assert against; nothing in the app calls it. The UI scrolls
+     * the paged read below, which is ordered the *opposite* way for the reasons stated there.
      */
     @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
     suspend fun all(): List<CachedMessage>
 
     /**
-     * The thread as a Paging source, same order as [all]. Room generates the paged
-     * `PagingSource` and invalidates it on every write, so the list re-queries itself as
-     * the cache changes — an SSE reply, a reconciled send — without the UI re-subscribing.
+     * The thread as a Paging source, **newest first** (`serverId DESC`, unsent rows first) — the
+     * reverse of [all]. That direction is load-bearing: Paging anchors a cold load at index 0,
+     * and a reverse-layout chat opens at the *newest* message, so index 0 must be the newest row
+     * or Paging backfills older pages relentlessly from the wrong end (see chat.md). Older history
+     * then sits at higher indices — Paging's ordinary APPEND "load-more" edge.
+     *
+     * The tiebreak flips with it: `serverId IS NULL DESC` floats unsent (queued/failed) rows to
+     * index 0 (the newest/bottom position), and `localId DESC` keeps the *latest*-queued of them
+     * there — leave `localId` ascending and multiple unsent rows stack backwards.
+     *
+     * Room invalidates the source on every write, so the list re-queries itself as the cache
+     * changes — an SSE reply, a reconciled send — without the UI re-subscribing.
      */
-    @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
+    @Query("SELECT * FROM messages ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC")
     fun pagingSource(): PagingSource<Int, CachedMessage>
 
     // ------------------------------------------------------------------ cursors

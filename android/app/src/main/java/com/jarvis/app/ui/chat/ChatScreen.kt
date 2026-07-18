@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
@@ -116,8 +117,18 @@ fun ChatScreen(
             if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
         }
     }
-    LaunchedEffect(lazyPagingItems.itemCount) {
-        if (followBottom) listState.animateScrollToItem(0)
+    // Follow the newest message down when you are at the bottom. Keyed on the IDENTITY of the
+    // newest row — index 0 of the snapshot is the newest, the cache being newest-first — rather
+    // than the item count: *who* is newest is the exact question, and a staged send or an SSE
+    // reply both answer it, where a count is an indirect proxy that can move for reasons the
+    // scroll should ignore (and, once a `maxSize` window lands, need not move at all). Gated on
+    // `followBottom`, so a reply arriving while you read older history never yanks the view (§6c).
+    LaunchedEffect(listState) {
+        snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
+            .distinctUntilChanged()
+            .collect { newestLocalId ->
+                if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+            }
     }
 
     // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
@@ -141,12 +152,14 @@ fun ChatScreen(
         }
     }
 
-    // The paged thread, materialised once per snapshot. There is no `before_id` backfill
-    // yet (a later phase) and PREPEND/APPEND both report end-of-pagination immediately, so
-    // the whole cached thread is always present in one snapshot — there is no virtualised
-    // window to preserve by reading through Paging's lazy index accessors instead.
+    // The paged thread, materialised once per snapshot. `pagingSource()` now orders newest-first
+    // (so Paging's cold-start anchor lands on the newest row — MessageDao / chat.md), so `messages`
+    // is newest-first. `buildThreadRows` still works in natural reading order (oldest-first) and
+    // places each day divider above its day, so it is fed the reversed view and its result is
+    // reversed back for the reverse-layout list — two O(1) views, no copy, the same render list a
+    // reverse-layout wants (index 0 = newest, at the bottom).
     val messages = lazyPagingItems.itemSnapshotList.items
-    val rows = remember(messages, today, zone) { buildThreadRows(messages, today, zone) }
+    val rows = remember(messages, today, zone) { buildThreadRows(messages.asReversed(), today, zone) }
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
@@ -264,14 +277,18 @@ fun ChatScreen(
                     reverseLayout = true,
                 ) {
                     // `asReversed()` is a VIEW, not a copy — O(1), and no allocation per frame.
-                    // The domain keeps its natural oldest-first order everywhere else (the
-                    // cache, `buildThreadRows`); only the projection onto the screen flips.
+                    // The paged `messages` are newest-first (the cache orders them that way for
+                    // Paging's cold-start anchor — MessageDao / chat.md). `buildThreadRows` still
+                    // works in natural reading order (oldest-first) and places each divider above
+                    // its day, so it is fed a reversed view (above) and its rows are reversed back
+                    // here — `reversedRows` is again newest-first, which `reverseLayout` renders
+                    // with index 0 at the bottom.
                     //
                     // It reverses the ROWS, not the messages. The dividers are built into the
-                    // list in natural reading order (see `buildThreadRows`), so this single
-                    // flip is the ONLY place the inversion is expressed. Emitting dividers by
-                    // hand into a reversed list would mean deriving "above" as "a HIGHER
-                    // index" at every one of them.
+                    // list in natural reading order (see `buildThreadRows`), so this is the only
+                    // place the row order is flipped for render. Emitting dividers by hand into a
+                    // reversed list would mean deriving "above" as "a HIGHER index" at every one
+                    // of them — which is why the builder is kept oldest-first and bridged by views.
                     //
                     // Messages are keyed on `localId`, Room's own primary key — stable across
                     // recomposition and across a re-query (an SSE reply, a reconciled send),
@@ -385,6 +402,9 @@ fun ChatScreen(
                 onSend = {
                     viewModel.send(draft)
                     draft = ""
+                    // A send is a deliberate "show me what I just wrote": snap the follow flag on
+                    // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                    followBottom = true
                     // A send that reaches the hub proves it is reachable, so clear any stale
                     // "couldn't reach the hub" refresh error at the same time.
                     lazyPagingItems.retry()

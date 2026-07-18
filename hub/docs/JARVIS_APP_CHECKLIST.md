@@ -36,7 +36,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [~] **M3.1** `before_id` backfill + unread model + many-message/scroll testing — pulled ahead of Stage 3; needs only `fake_agent`
   - [x] **M3.1.1** `fake_agent` `seed N` keyword — the thread goes several pages deep
   - [x] **M3.1.2** `before_id` backfill in the mediator — *direction superseded by M3.1.3 (Option A)*
-  - [ ] **M3.1.3** Newest-first chat — cache DESC · mediator→APPEND · render, cold-start correct
+  - [x] **M3.1.3** Newest-first chat — cache DESC · mediator→APPEND · render, cold-start correct
   - [ ] **M3.1.4** Scroll loads older — access-hint wiring, lazy on a deep thread
   - [ ] **M3.1.5** Scroll animations — how backfilled pages appear
   - [ ] **M3.1.6** `last_read_id` read cursor — Room store, monotonic, unread count

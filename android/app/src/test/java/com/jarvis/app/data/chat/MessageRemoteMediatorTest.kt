@@ -68,7 +68,7 @@ class MessageRemoteMediatorTest {
 
     private suspend fun refresh() = mediator.load(LoadType.REFRESH, emptyState())
 
-    private suspend fun prepend() = mediator.load(LoadType.PREPEND, emptyState())
+    private suspend fun append() = mediator.load(LoadType.APPEND, emptyState())
 
     private suspend fun texts() = db.messages().all().map { it.text }
 
@@ -139,14 +139,14 @@ class MessageRemoteMediatorTest {
         assertTrue(refresh() is RemoteMediator.MediatorResult.Error)
     }
 
-    // ------------------------------------------------------------------ PREPEND (backfill)
+    // ------------------------------------------------------------------ APPEND (backfill)
 
     @Test
-    fun `PREPEND pages older history via before_id, anchored on the oldest synced id`() = runTest {
+    fun `APPEND pages older history via before_id, anchored on the oldest synced id`() = runTest {
         cache.merge(listOf(serverMessage(5), serverMessage(6)))
         history.enqueue(page(serverMessage(3), serverMessage(4)))
 
-        val result = prepend()
+        val result = append()
 
         assertTrue(result is RemoteMediator.MediatorResult.Success)
         assertEquals(listOf("m3", "m4", "m5", "m6"), texts())
@@ -158,21 +158,21 @@ class MessageRemoteMediatorTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(page(serverMessage(3), serverMessage(4), hasMore = true))
 
-        val success = prepend() as RemoteMediator.MediatorResult.Success
+        val success = append() as RemoteMediator.MediatorResult.Success
 
         assertFalse("more history remains older than this page", success.endOfPaginationReached)
     }
 
     @Test
-    fun `each PREPEND anchors further back, walking the thread a page at a time`() = runTest {
+    fun `each APPEND anchors further back, walking the thread a page at a time`() = runTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(
             page(serverMessage(3), serverMessage(4), hasMore = true),
             page(serverMessage(1), serverMessage(2)),
         )
 
-        val first = prepend() as RemoteMediator.MediatorResult.Success
-        val second = prepend() as RemoteMediator.MediatorResult.Success
+        val first = append() as RemoteMediator.MediatorResult.Success
+        val second = append() as RemoteMediator.MediatorResult.Success
 
         assertFalse("the first page is not the top", first.endOfPaginationReached)
         assertTrue("the second page is the top", second.endOfPaginationReached)
@@ -187,7 +187,7 @@ class MessageRemoteMediatorTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(page(serverMessage(4)))
 
-        val success = prepend() as RemoteMediator.MediatorResult.Success
+        val success = append() as RemoteMediator.MediatorResult.Success
 
         assertTrue(success.endOfPaginationReached)
         assertEquals(listOf("m4", "m5"), texts())
@@ -198,7 +198,7 @@ class MessageRemoteMediatorTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(page())
 
-        val success = prepend() as RemoteMediator.MediatorResult.Success
+        val success = append() as RemoteMediator.MediatorResult.Success
 
         assertTrue(success.endOfPaginationReached)
         assertEquals(listOf("m5"), texts())
@@ -206,7 +206,7 @@ class MessageRemoteMediatorTest {
 
     @Test
     fun `an empty cache reports end of pagination and hits no network`() = runTest {
-        val success = prepend() as RemoteMediator.MediatorResult.Success
+        val success = append() as RemoteMediator.MediatorResult.Success
 
         assertTrue(success.endOfPaginationReached)
         assertTrue("nothing to page back from, so no fetch", history.calls.isEmpty())
@@ -224,7 +224,7 @@ class MessageRemoteMediatorTest {
             page(serverMessage(9), serverMessage(10)),
         )
 
-        val result = prepend()
+        val result = append()
 
         assertTrue(result is RemoteMediator.MediatorResult.Success)
         assertEquals(listOf("m9", "m10", "never sent"), texts())
@@ -238,7 +238,7 @@ class MessageRemoteMediatorTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(NetworkOutcome.HttpFailure(500, null))
 
-        assertTrue(prepend() is RemoteMediator.MediatorResult.Error)
+        assertTrue(append() is RemoteMediator.MediatorResult.Error)
     }
 
     @Test
@@ -247,9 +247,33 @@ class MessageRemoteMediatorTest {
         cache.stageOutgoing("req-2", "queued")  // serverId null — the newest row, but the hub never saw it
         history.enqueue(page(serverMessage(3)))
 
-        prepend()
+        append()
 
         assertEquals("the cursor is the oldest SYNCED id, never a client-minted one", 5, history.calls.single().beforeId)
+    }
+
+    // ------------------------------------------------------------------ the other two edges
+
+    @Test
+    fun `PREPEND is a no-op — the live tail arrives over SSE, not by paging`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+
+        val success = mediator.load(LoadType.PREPEND, emptyState()) as RemoteMediator.MediatorResult.Success
+
+        assertTrue(success.endOfPaginationReached)
+        assertTrue("nothing newer than index 0 to fetch", history.calls.isEmpty())
+    }
+
+    @Test
+    fun `REFRESH leaves pagination open so scroll-back can run`() = runTest {
+        history.enqueue(page(serverMessage(1), serverMessage(2)))
+
+        val result = refresh() as RemoteMediator.MediatorResult.Success
+
+        // A REFRESH reporting endOfPaginationReached would mark BOTH edges ended, and Paging
+        // would never call APPEND — backfill would silently never fire. APPEND detects the true
+        // top of history instead.
+        assertFalse(result.endOfPaginationReached)
     }
 }
 

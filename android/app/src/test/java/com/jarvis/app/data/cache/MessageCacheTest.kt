@@ -1,5 +1,6 @@
 package com.jarvis.app.data.cache
 
+import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.model.Message
@@ -72,6 +73,18 @@ class MessageCacheTest {
 
     private suspend fun texts(): List<String> = db.messages().all().map { it.text }
 
+    /**
+     * The paged read, materialised in its own order — the render order the UI sees, which is
+     * the *reverse* of [texts]/`all()`. Loaded through the real `PagingSource` so the assertion
+     * is against the production query, not a proxy.
+     */
+    private suspend fun pagedTexts(): List<String> {
+        val result = db.messages().pagingSource().load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 100, placeholdersEnabled = false),
+        )
+        return (result as PagingSource.LoadResult.Page).data.map { it.text }
+    }
+
     // ------------------------------------------------------------------ ordering
 
     @Test
@@ -107,6 +120,30 @@ class MessageCacheTest {
         // newest thing in the thread belongs.
         assertEquals("a message only this phone knows about", texts().last())
         assertEquals(SendState.QUEUED.name, db.messages().all().last().sendState)
+    }
+
+    @Test
+    fun `the paged read is newest-first, the reverse of all()`() = runTest {
+        cache.merge(listOf(serverMessage("one", id = 1), serverMessage("two", id = 2), serverMessage("three", id = 3)))
+
+        // The UI opens on the newest message, so the paged read must lead with it — the reverse
+        // of the logical order `all()` returns. This is what puts Paging's cold-start anchor
+        // (index 0) on the newest row instead of backfilling older pages from the wrong end.
+        assertEquals(listOf("three", "two", "one"), pagedTexts())
+        assertEquals(listOf("one", "two", "three"), texts())
+    }
+
+    @Test
+    fun `multiple unsent rows stack with the latest-queued at the bottom`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 5)))
+        cache.stageOutgoing("req-early", "queued first")
+        cache.stageOutgoing("req-late", "queued second")
+
+        // Both unsent rows are newer than any synced row, so they lead the paged read; and the
+        // LATEST-queued is the newest thing in the thread, so it is index 0 (the bottom of the
+        // reverse-layout list). This is the localId-DESC tiebreak — leave localId ascending and
+        // these two stack backwards, a bug invisible until there is more than one queued send.
+        assertEquals(listOf("queued second", "queued first", "history"), pagedTexts())
     }
 
     // ------------------------------------------------------------------ cursors
