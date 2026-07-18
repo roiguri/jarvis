@@ -101,6 +101,7 @@ Real hub in its LXC; curl the client API as "the app" while the live agent long-
 - ~~Cross-channel awareness between the `telegram_` and `app_` user threads~~ — resolved 2026-07-12: live sibling-chat injection, promoted to B1.5
 - Sign-off on ABC exception (b) — `record_tool_call_start` hook in `_tool_node` (B5)
 - Outbound media notifications to the app: Telegram-only until A3+M4 (`FanoutChannel` skips unsupported kinds) — confirm that's acceptable
+- **Agent offset must not outlive a rebuilt hub queue.** If the hub's `bot_updates` are wiped and re-sequenced (a dev wipe; an A7 restore) while the agent keeps a live, higher offset, its next poll acks everything below that offset — stamping ✓✓ on the reset-id updates it **never fetched** (seen in M3.1 dev testing: a wipe under a running agent marked the sends delivered with no reply). This is the agent-side mirror of ARCH §7c's client-side rebuild asymmetry, and a sharper face of flagged-decision 3 — there the agent at least *received* the update before losing it. Pre-A7 remedy is to restart the agent alongside the wipe (offset resets to 0), exactly as §7c treats client+hub as wiped together. Decide whether B1 should re-sync/reset its offset on a detected rebuild rather than lean on a manual restart.
 
 ## Flagged decisions (need sign-off during implementation)
 
