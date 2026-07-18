@@ -1,0 +1,108 @@
+# Client chat — invariants
+
+The Android chat pipeline: the message cache and its reconciliation rule, the send
+outbox, the live SSE stream, and how a thread is scoped to an identity. What follows
+is what must stay true, and what breaks if it changes — not a walkthrough.
+
+## One cache, one lock, one reconciliation path
+
+Every writer — a send being staged, a `message_created` over SSE, a `since=` page from
+catch-up, a Paging refresh — goes through `MessageCache`, and every public method that
+writes holds the **one `Mutex`**. A user scrolling up while a reply arrives is not exotic;
+two writers reconciling the same thread at the same instant is the exact race the Matrix
+iOS SDK shipped as store corruption. The lock is the whole design. Do not add a write path
+that skips it.
+
+## Dedupe by identity, never by content
+
+A message legitimately arrives twice — once live over SSE, once in a `since=` page fetched
+by a catch-up that fired at the same moment. Both are matched and **merged onto one row**,
+never appended:
+
+- a **hub** message by its `serverId`;
+- **our own** message by its `clientMsgId` — the idempotency key we minted before sending,
+  which is how a row we are already showing recognises itself when the hub hands it back
+  wearing its canonical `id`.
+
+The unique indices on both columns are the backstop: a code path that slips past this class
+fails the insert loudly instead of silently doubling a message. `client_msg_id` **is** the
+send-reconciliation key (architecture §5) — adopt the canonical server `id`, never insert a
+second row for a message we already staged.
+
+## The delivery states mean specific things, and one of them is a rejection only
+
+`QUEUED` (clock) → `SENT` (✓, the hub accepted it) → `DELIVERED` (✓✓, the agent received it).
+`FAILED` is a **hub rejection only** — a 4xx. Offline does **not** fail: the outbox holds a
+`CONNECTED` constraint, so an offline send never reaches the network and sits at `QUEUED`
+(architecture §4). A 5xx or a network error is `Deferred` and retried, never `FAILED`. The
+old app's third state was *failure*; this one is *delivery*, and conflating them is how a
+transient blip would start lying that a message was lost.
+
+The state is **derived, not stored twice**: `DELIVERED` iff `delivered_at` is present, and
+the transition is monotonic — an update never drags `DELIVERED` back to `SENT`. The ✓✓ tick
+is UI-gated on `isUser`; the hub never stamps `delivered_at` on an assistant row, so the
+guard is belt-and-suspenders, but it is asserted, not enforced — keep the gate.
+
+## A missing serverId is the "the hub never saw this" signal
+
+Two rules key on it, and both matter:
+
+- **Cursors come only from rows that have a `serverId`.** `syncAnchor` (`since_id`) and
+  `backCursor` (`before_id`) select `WHERE serverId IS NOT NULL`. An unsent row must never
+  become a cursor — hand the hub a client-minted id as a `since_id` and it answers a message
+  it has never heard of.
+- **`resetHistory` keeps what the hub never accepted.** It deletes `WHERE serverId IS NOT
+  NULL` — so `QUEUED` (still trying) and `FAILED` (rejected) rows both survive, because both
+  are the user's own words that exist nowhere else. Keying on `sendState != 'FAILED'` would
+  spare the rejected row and silently drop the still-queued one, which is no less lost.
+  `clear()` (sign-out) takes everything, unsent included — there is no one left here to owe
+  those words to.
+
+## The cache is destructive forever, and re-syncs by cursor
+
+It holds nothing but a view of hub state plus the handful of not-yet-accepted rows above, so
+Room is `fallbackToDestructiveMigration` in both directions (architecture §7c). A schema
+change is a wipe, not a migration — until A7.
+
+**Known gap, inert by design (§7c, §10):** nothing detects a hub *rebuilt* underneath the
+client with ids reused from 1 — `GET /v1/messages` returns no error for an unknown
+`since_id`, so the client would merge stale rows with new. The ported lost-anchor recovery
+(`recover()` → `resetHistory()`) fires on a `400` the v2 hub never sends, so it is **inert**,
+not working machinery. Pre-A7 a hub wipe is a dev event paired with a client wipe; revisit at
+A7.
+
+## SSE reconnect is refetch-then-attach, never mid-stream resume
+
+The hub's fan-out is ephemeral: a message published while we were disconnected is gone from
+the stream. So a reconnect is **catch up by cursor, then attach** (architecture D20) — fetch
+`since=` the newest synced id, walk forward while `has_more`, merge each page onto the one
+cache, and only then start reading the socket. Resuming the stream mid-flight would silently
+lose the gap. The initial load owns the first fetch, so an empty cache catches up nothing.
+
+## The stream is foreground-only, and cancelling a blocked read must close the socket from a sibling
+
+The connection lives only while the chat is foregrounded (`LifecycleStartEffect`:
+connect + Paging refresh on start, disconnect on stop) — a background socket is a battery
+and a leak, and §6b's foreground sync is the same refresh. The load-bearing subtlety:
+`EventSource.readMessage()` **blocks**, and `invokeOnCompletion` does not fire while a
+coroutine is blocked in a native read. So cancellation cannot close the source from the
+reading coroutine — a **sibling coroutine** (`launch(UNDISPATCHED) { awaitCancellation()
+finally close() }`) does. Without it, `disconnect()` returns but the socket stays open, and
+every foreground cycle leaks another connection. This was a real bug caught in review and
+verified fixed on-device (connection count returns to baseline on background).
+
+## A thread is scoped to (server, account), together
+
+The identity that owns a thread is the pair `(baseUrl, userId)` — **not** `deviceId`, not
+`displayName`. Re-pairing the same account after a token loss keeps the thread; signing in as
+a different user, or the same user on a different server, wipes it; sign-out wipes everything.
+The clear happens only after the new session is safely persisted, so a failed switch strands
+nothing. `baseUrl` is compared trimmed of a trailing slash — untrimmed input reaches this
+layer, and a stray `/` must not read as a different server and throw away a live thread.
+
+## What M2 did not build
+
+History **backfill** (`before_id` paging into older messages) is not wired: the
+`RemoteMediator` is REFRESH-only and `backCursor` has no caller yet. Rich text, the unread
+model (divider, jump-FAB, `last_read_id`), and the long-press/slash menus are later phases.
+Same-minute timestamp collapsing was deferred to post-MVP.

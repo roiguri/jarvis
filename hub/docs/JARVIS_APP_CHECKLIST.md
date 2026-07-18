@@ -27,13 +27,12 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 2 — Android on the fake agent
 
 - [x] **M1** Onboarding + menu panel + sign-out — invariants in [docs/design/onboarding.md](design/onboarding.md)
-- [~] **M2** Plain chat — slices in [docs/plans/m2.md](plans/m2.md); go when the phase closes
+- [x] **M2** Plain chat — invariants in [docs/design/chat.md](design/chat.md)
   - [x] **M2.1** Message cache + reconciliation primitive (Room + adopt)
   - [x] **M2.2** Paging 3 + chat screen — history displays
   - [x] **M2.3** WorkManager outbox — clock→✓, offline queues
   - [x] **M2.4** `okhttp-eventsource` SSE — ✓✓ + incoming messages
   - [x] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below
-  - [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — a run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
 - [ ] **M2.5** Rich text + bidi
 
 ## Stage 3 — Real agent joins
@@ -86,6 +85,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
 - [ ] **M9** Settings screen + dark theme
+- [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — deferred from M2. A run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
 
 ## Stage 10 — Notification polish *(post-MVP)*
 
