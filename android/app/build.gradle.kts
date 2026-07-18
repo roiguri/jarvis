@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -70,6 +71,16 @@ android {
         resValues = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric runs Room's real SQLite inside a plain JVM unit test. The
+            // alternative is an instrumented test, which needs a device CI does not
+            // have — and a cache whose queries are only ever compiled and never
+            // executed is a cache with untested queries.
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -93,6 +104,18 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.core.splashscreen)
 
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.room.paging)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.paging.runtime)
+    implementation(libs.androidx.paging.compose)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.okhttp.eventsource)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.work.testing)
 }

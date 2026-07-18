@@ -1,8 +1,22 @@
 package com.jarvis.app
 
 import android.content.Context
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
+import com.jarvis.app.data.cache.ChatDatabase
+import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.chat.HistoryApi
+import com.jarvis.app.data.chat.HistoryApiImpl
+import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.chat.MessagesApiImpl
+import com.jarvis.app.data.events.ChatEventHandler
+import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.outbox.MessageSender
+import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
@@ -34,6 +48,21 @@ class AppContainer(context: Context) {
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
 
     val sessionRepository: SessionRepository by lazy {
-        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore)
+        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache)
+    }
+
+    private val chatDatabase by lazy { ChatDatabase.open(appContext) }
+    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase) }
+    val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
+    private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
+
+    private val messageSender by lazy { MessageSender(messageCache, messagesApi, sessionRepository) }
+
+    /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
+    val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
+    val outbox: Outbox by lazy { Outbox(WorkManager.getInstance(appContext)) }
+
+    val eventStream: EventStream by lazy {
+        EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
     }
 }

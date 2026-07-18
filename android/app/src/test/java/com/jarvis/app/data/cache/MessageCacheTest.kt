@@ -1,0 +1,282 @@
+package com.jarvis.app.data.cache
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.Role
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The cache's invariants, exercised against a real SQLite database.
+ *
+ * Robolectric, not a fake DAO: the things most likely to be wrong here are the
+ * *queries* — the ordering, the `WHERE serverId IS NOT NULL` on the cursors, the unique
+ * indices. A fake DAO would test the code I wrote against the code I wrote, and prove
+ * nothing about any of them.
+ */
+@RunWith(RobolectricTestRunner::class)
+// The SDK is pinned rather than defaulted, because two toolchain facts collide: the app
+// targets 37, and Robolectric ships sandboxes only to 36 ("targetSdkVersion=37 >
+// maxSdkVersion=36"), whose SDK-36 sandbox then demands Java 21 while this project's build
+// JDK is 17. SDK 34 is the newest that runs on Java 17. So these tests run against an older
+// Android SQLite than the app ships on — a real gap, accepted deliberately: what is under
+// test is SQLite and the SQL Room generates, neither of which has much SDK-specific
+// behaviour. Raise this to 36 when the build JDK moves to 21; do not weaken an assertion.
+@Config(sdk = [34])
+class MessageCacheTest {
+
+    private lateinit var db: ChatDatabase
+    private lateinit var cache: MessageCache
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            ChatDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        cache = RoomMessageCache(db)
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    // ------------------------------------------------------------------ helpers
+
+    private var nextId = 1
+
+    /** A hub message. `id` ascends with insertion by default; pass it to break that order. */
+    private fun serverMessage(
+        text: String,
+        role: Role = Role.ASSISTANT,
+        clientMsgId: String? = null,
+        id: Int = nextId++,
+        deliveredAt: String? = null,
+    ) = Message(
+        id = id,
+        role = role,
+        createdAt = "2026-07-11T12:00:00Z",
+        text = text,
+        clientMsgId = clientMsgId,
+        deliveredAt = deliveredAt,
+    )
+
+    private suspend fun texts(): List<String> = db.messages().all().map { it.text }
+
+    // ------------------------------------------------------------------ ordering
+
+    @Test
+    fun `synced rows render in server-id order, not the order they arrived`() = runTest {
+        // Received out of order — a since= page can hand us a run of ids we already
+        // half-hold — but the thread is the hub's order, which is its monotonic id.
+        cache.merge(listOf(serverMessage("three", id = 3)))
+        cache.merge(listOf(serverMessage("one", id = 1)))
+        cache.merge(listOf(serverMessage("two", id = 2)))
+
+        assertEquals(listOf("one", "two", "three"), texts())
+
+        // Prove the fixture is adversarial: sorted by serverId, the rows are NOT in
+        // localId (insertion) order — so a query that leaned on insertion would fail here.
+        val localIds = db.messages().all().map { it.localId }
+        assertNotEquals(localIds.sorted(), localIds)
+    }
+
+    @Test
+    fun `an older page merges above what we already have`() = runTest {
+        cache.merge(listOf(serverMessage("newest", id = 9)))
+        cache.merge(listOf(serverMessage("oldest", id = 5), serverMessage("middle", id = 6)))
+
+        assertEquals(listOf("oldest", "middle", "newest"), texts())
+    }
+
+    @Test
+    fun `an unsent row sorts after every message the hub has seen`() = runTest {
+        cache.merge(listOf(serverMessage("history one"), serverMessage("history two")))
+        cache.stageOutgoing("req-1", "a message only this phone knows about")
+
+        // No server id, so it cannot sort by one — it must fall to the bottom, where the
+        // newest thing in the thread belongs.
+        assertEquals("a message only this phone knows about", texts().last())
+        assertEquals(SendState.QUEUED.name, db.messages().all().last().sendState)
+    }
+
+    // ------------------------------------------------------------------ cursors
+
+    @Test
+    fun `cursors never come from a message the hub has not seen`() = runTest {
+        cache.merge(listOf(serverMessage("history")))
+        cache.stageOutgoing("req-1", "a message only this phone knows about")
+
+        // The staged row is the NEWEST thing in the cache — so a naive "newest row" anchor
+        // would hand the hub an id it has never heard of, and earn a 400.
+        assertEquals(db.messages().newestSynced()!!.serverId, cache.syncAnchor())
+        assertEquals(db.messages().oldestSynced()!!.serverId, cache.backCursor())
+        assertNull(db.messages().all().last().serverId)
+    }
+
+    @Test
+    fun `an empty cache has no cursors at all`() = runTest {
+        assertNull(cache.syncAnchor())
+        assertNull(cache.backCursor())
+        assertTrue(cache.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ identity
+
+    @Test
+    fun `the phone recognises its own message and adopts the canonical id`() = runTest {
+        val staged = cache.stageOutgoing("req-1", "water the plants at 6")
+
+        cache.adopt(serverMessage("water the plants at 6", Role.USER, clientMsgId = "req-1"))
+
+        val rows = db.messages().all()
+        assertEquals("the message must be ADOPTED, never inserted a second time", 1, rows.size)
+        assertEquals(staged.localId, rows[0].localId) // same row: the list must not swap it
+        assertEquals(SendState.SENT.name, rows[0].sendState)
+        assertTrue(rows[0].serverId != null)
+    }
+
+    @Test
+    fun `a message synced down later still matches the row we gave up on`() = runTest {
+        // The dropped-network path: the send reached the hub, the stream died, the phone
+        // gave up. The agent answered anyway. Now the foreground sync brings the user's own
+        // words back wearing a canonical name the phone has never seen.
+        cache.stageOutgoing("req-1", "cancel my 3pm")
+        cache.markFailed("req-1")
+        assertEquals(SendState.FAILED.name, db.messages().all().single().sendState)
+
+        cache.merge(
+            listOf(
+                serverMessage("cancel my 3pm", Role.USER, clientMsgId = "req-1"),
+                serverMessage("Cancelled."),
+            ),
+        )
+
+        assertEquals(
+            "the user's words must not render twice — once as undelivered, once as real",
+            listOf("cancel my 3pm", "Cancelled."),
+            texts(),
+        )
+        assertEquals(SendState.SENT.name, db.messages().all().first().sendState)
+    }
+
+    @Test
+    fun `a message already accepted is not relabelled as failed`() = runTest {
+        cache.stageOutgoing("req-1", "hello")
+        cache.adopt(serverMessage("hello", Role.USER, clientMsgId = "req-1"))
+
+        // The stream dies AFTER the hub took the message. It is not undelivered.
+        cache.markFailed("req-1")
+
+        assertEquals(SendState.SENT.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `the same message arriving twice is stored once`() = runTest {
+        // A since= page racing the SSE stream that is already delivering it. Ordinary phone
+        // timing on a foreground, not a corner case.
+        val reply = serverMessage("hello there")
+        cache.merge(listOf(reply))
+        cache.merge(listOf(reply))
+
+        assertEquals(1, db.messages().count())
+    }
+
+    @Test
+    fun `two assistant replies with no client id are stored as two rows, never merged`() = runTest {
+        // Every assistant message carries a null client id. Reconciliation must treat those
+        // as distinct, or a second reply would adopt the first one's row — the historical
+        // "every reply shares one identity" bug, whose visible symptom is replies collapsing
+        // into a single row.
+        cache.merge(listOf(serverMessage("first reply"), serverMessage("second reply")))
+
+        assertEquals(2, db.messages().count())
+        assertEquals(listOf("first reply", "second reply"), texts())
+    }
+
+    @Test
+    fun `an assistant message cannot adopt a user's queued row by sharing its client id`() = runTest {
+        val staged = cache.stageOutgoing("req-1", "my own words")
+
+        // An assistant reply arrives wearing the user's client id — the shape the decode bug
+        // took when it read a JSON null as the four-character string "null" and stamped it on
+        // every reply. The role guard refuses to adopt it into a user's row; the unique index
+        // then refuses the duplicate id outright. Either way the user's send is not silently
+        // overwritten. Delete the `role == USER` guard and this row adopts to SENT instead.
+        runCatching {
+            cache.adopt(serverMessage("not your reply", Role.ASSISTANT, clientMsgId = "req-1"))
+        }
+
+        val userRow = db.messages().findByClientMsgId("req-1")!!
+        assertEquals(staged.localId, userRow.localId)
+        assertEquals(SendState.QUEUED.name, userRow.sendState) // not adopted to SENT
+        assertNull(userRow.serverId) // not stamped with the reply's id
+        assertEquals("my own words", userRow.text) // not overwritten
+    }
+
+    // ------------------------------------------------------------------ wiping
+
+    @Test
+    fun `a manual retry puts a failed send back in the queue`() = runTest {
+        cache.stageOutgoing("req-1", "cancel my 3pm")
+        cache.markFailed("req-1")
+        assertEquals(SendState.FAILED.name, db.messages().all().single().sendState)
+
+        cache.markQueued("req-1")
+
+        assertEquals(SendState.QUEUED.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `re-queuing does nothing once the hub already has the message`() = runTest {
+        cache.stageOutgoing("req-1", "hello")
+        cache.adopt(serverMessage("hello", Role.USER, clientMsgId = "req-1"))
+
+        // A retry that raced the send that got through must not drag an accepted row back.
+        cache.markQueued("req-1")
+
+        assertEquals(SendState.SENT.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `a message already delivered arrives at the double tick, not the single`() = runTest {
+        // History fetched after the fact carries delivered_at, so it must render ✓✓ directly.
+        cache.merge(listOf(serverMessage("water the plants", Role.USER, deliveredAt = "2026-07-11T12:00:01Z")))
+
+        assertEquals(SendState.DELIVERED.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `resetting the history keeps the words the hub never saw`() = runTest {
+        cache.merge(listOf(serverMessage("old history")))
+        cache.stageOutgoing("req-failed", "never made it")
+        cache.markFailed("req-failed")
+        cache.stageOutgoing("req-queued", "still trying") // QUEUED — no serverId, just as unsent
+
+        cache.resetHistory()
+
+        // The one thing this cache holds that exists NOWHERE ELSE IN THE WORLD — and a QUEUED
+        // row is no less that than a FAILED one. Keeping only FAILED would drop "still trying".
+        assertEquals(listOf("never made it", "still trying"), texts())
+    }
+
+    @Test
+    fun `signing out takes everything, unsent words included`() = runTest {
+        cache.merge(listOf(serverMessage("history")))
+        cache.stageOutgoing("req-1", "never made it")
+        cache.markFailed("req-1")
+
+        cache.clear()
+
+        assertTrue(cache.isEmpty())
+    }
+}

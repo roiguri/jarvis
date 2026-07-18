@@ -5,20 +5,28 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.connect.ConnectPayload
+import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
 import com.jarvis.app.ui.navigation.JarvisNavHost
 import com.jarvis.app.ui.navigation.Welcome
 import com.jarvis.app.ui.navigation.toStartDestination
+import com.jarvis.app.ui.splash.LocalMarkFlight
+import com.jarvis.app.ui.splash.MarkFlightOverlay
+import com.jarvis.app.ui.splash.MarkFlightState
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.coroutines.launch
 
@@ -62,9 +70,13 @@ class MainActivity : ComponentActivity() {
         // Remove the splash instantly, with no exit animation of its own. Our first
         // frame draws the mark at exactly the position and size the splash showed it,
         // so a default fade/scale-out here would make the icon visibly disappear and
-        // reappear. (The mark's flight into the chat top bar this hand-off also enables
-        // is M2 — here the mark simply stays put.)
+        // reappear. From that shared position the mark then flies into the chat top bar
+        // when a cold start lands directly on Chat (see [MarkFlightOverlay] below).
         splash.setOnExitAnimationListener { it.remove() }
+
+        // A rotation must not re-fly the mark across the screen; only a genuine cold
+        // start does. Captured before the first frame — the recreate carries a bundle.
+        val coldStart = savedInstanceState == null
 
         val container = (application as JarvisApplication).container
         lifecycleScope.launch {
@@ -87,12 +99,27 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // Null only while the splash is still up, so nothing is drawn early.
                     startDestination?.let { start ->
-                        JarvisNavHost(
-                            healthApi = container.healthApi,
-                            startDestination = start,
-                            pendingPairing = pendingPairing,
-                            onPairingHandled = { pendingPairing = null },
-                        )
+                        // The flight runs only on a cold start that lands on Chat — not a
+                        // rotation, not onboarding (start is Welcome there), not when the
+                        // user has asked for reduced motion. A null local means "no flight",
+                        // which every other screen and every warm start reads as "stay put".
+                        val reducedMotion = rememberReducedMotion()
+                        val markFlight = remember(start) {
+                            if (coldStart && start == Chat && !reducedMotion) MarkFlightState() else null
+                        }
+                        CompositionLocalProvider(LocalMarkFlight provides markFlight) {
+                            Box(Modifier.fillMaxSize()) {
+                                JarvisNavHost(
+                                    healthApi = container.healthApi,
+                                    startDestination = start,
+                                    pendingPairing = pendingPairing,
+                                    onPairingHandled = { pendingPairing = null },
+                                )
+                                // Above the NavHost so the flying copy is drawn over the
+                                // chat; it consumes no touches and gates nothing.
+                                markFlight?.let { MarkFlightOverlay(it) }
+                            }
+                        }
                     }
                 }
             }

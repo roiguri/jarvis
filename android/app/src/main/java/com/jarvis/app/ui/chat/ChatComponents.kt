@@ -1,0 +1,382 @@
+package com.jarvis.app.ui.chat
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Size
+import com.jarvis.app.R
+import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.ui.components.MARK_CANVAS
+import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
+import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
+import com.jarvis.app.ui.splash.markFlightEntrance
+import com.jarvis.app.ui.splash.markFlightTarget
+import com.jarvis.app.ui.theme.LocalJarvisColors
+
+/**
+ * The chat screen's parts, built from the canonical design.
+ *
+ * Colour comes only from the theme — no raw hex anywhere under the ui package. That
+ * rule is what makes an accent change a one-constant edit.
+ *
+ * (Do not write that rule as a slash-star glob in a KDoc: Kotlin block comments
+ * NEST, so the slash-star inside it opens a second comment and silently swallows
+ * the rest of the file. It cost a build here.)
+ */
+
+/**
+ * Top bar: the app's own mark, the wordmark beside it, the menu on the right.
+ *
+ * **This is the launcher icon's foreground, not a re-crop of the source art** — the face
+ * in the app has to be the face on the home screen. It sits straight on the page with no
+ * circle: the icon's background layer is the app's own cream background colour, so a disc
+ * drawn behind it would be invisible anyway — and a ring around it turned out to be a
+ * border in search of a reason.
+ *
+ * The inset padding is load-bearing twice over. The app draws edge-to-edge and Scaffold
+ * does NOT inset its own `topBar` slot — only its content — so without it the bar renders
+ * straight through the clock. And it must be `safeDrawing`, not `statusBars`: in
+ * LANDSCAPE the status bar and the selfie-camera cutout move to the SIDE, and a
+ * top-only padding leaves the mark and the menu button running underneath them.
+ *
+ * [MARK_CANVAS] / [TOP_BAR_START_PADDING] / [TOP_BAR_TITLE_SIZE] are shared with the menu
+ * header (`ui/components/TopBarMetrics.kt`), so the title does not jump when one screen
+ * becomes the other.
+ */
+@Composable
+fun ChatTopBar(onOpenMenu: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // The bar's bottom edge. Drawn HERE, before any padding — a draw modifier sees
+            // the size of the node at its own position in the chain, so placed lower down
+            // it would measure the padded content box and the line would stop short of
+            // both screen edges and float above the bar's real bottom.
+            .drawBehind {
+                val thickness = 1.dp.toPx()
+                drawRect(
+                    color = colors.borderHairline,
+                    topLeft = Offset(0f, size.height - thickness),
+                    size = Size(size.width, thickness),
+                )
+            }
+            // Top AND horizontal. `statusBarsPadding()` alone was a portrait-shaped
+            // assumption: rotate the phone and the status bar and the selfie-camera
+            // CUTOUT move to the SIDE, where nothing was padding for them, so the mark
+            // and the menu button ran straight under them. safeDrawing knows about the
+            // cutout; statusBars does not.
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .padding(start = TOP_BAR_START_PADDING, end = 10.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The leading slot. Its width is the contract with the menu's header.
+            //
+            // On a cold start this is also where the splash mark is flying to, so it hides
+            // itself until the flying copy arrives on top of it (ui/splash/MarkFlight.kt).
+            // It still LAYS OUT the whole time — hidden, not absent — which is what keeps
+            // the title from sliding left and then back as the flight lands.
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(MARK_CANVAS)
+                    .markFlightTarget(),
+            )
+            // Held back until the mark has LANDED (the flight is 520ms), not merely
+            // started. Faded in early, the still-oversized mark flies straight over the
+            // top of it and the wordmark reads "arvis" for a third of a second — the
+            // canvas is opaque cream on cream, so it silently eats the J.
+            Text(
+                text = "Jarvis",
+                fontSize = TOP_BAR_TITLE_SIZE,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.markFlightEntrance(delayMillis = 520),
+            )
+        }
+
+        // No search icon. Search is a later phase, with server-side FTS — a box that can
+        // only see the cached tail of your history invites the one question it is
+        // guaranteed to answer badly.
+        IconButton(
+            onClick = onOpenMenu,
+            // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
+            // the tappable box grows.
+            modifier = Modifier
+                .size(48.dp)
+                .markFlightEntrance(delayMillis = 580),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Menu,
+                contentDescription = "Menu",
+                tint = colors.textSecondary,
+            )
+        }
+    }
+}
+
+/**
+ * One message.
+ *
+ * The user gets a pill; Jarvis gets flat text with no container. That asymmetry is
+ * the design's, and it is deliberate: the agent's words are the page, not a quotation
+ * on it — and it is also what makes a "You" / "Jarvis" label above each message
+ * redundant. The shape already says who is speaking. The design drew the labels; they
+ * are cut, because two signals for one fact is one too many.
+ *
+ * [role] is [com.jarvis.app.data.cache.CachedMessage.role] — `"user"` or `"assistant"` —
+ * not a typed enum: this row renders straight off the cache. Text only, no markdown — the
+ * renderer is a later phase.
+ *
+ * [sendState] drives the delivery mark under a **user** message: a clock while it is
+ * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
+ * retry" footer if the hub rejected it (FAILED). Null on Jarvis's messages — they carry no
+ * such mark.
+ */
+@Composable
+fun MessageRow(
+    role: String,
+    text: String,
+    modifier: Modifier = Modifier,
+    time: String? = null,
+    sendState: SendState? = null,
+    onRetry: (() -> Unit)? = null,
+) {
+    val colors = LocalJarvisColors.current
+    val isUser = role == "user"
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            // The timestamp is ~15dp of its own, so it cannot simply be added on top of
+            // the old 22dp gap or every message drifts twice as far from the next. The
+            // stamp takes over most of the spacing it occupies; what remains keeps the
+            // rhythm the thread already had. A row with no time (a message whose
+            // `created_at` could not be parsed) keeps the original gap rather than
+            // collapsing.
+            .padding(bottom = if (time != null) 8.dp else 22.dp),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+    ) {
+        if (isUser) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.userBubble)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(text = text, fontSize = 16.sp, lineHeight = 23.sp)
+            }
+        } else {
+            Text(
+                text = text,
+                fontSize = 16.sp,
+                lineHeight = 25.sp,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    // A little air. Jarvis's words have no pill to inset them, so they sat
+                    // closer to the screen edge than the user's do — the pill's own 16dp of
+                    // padding had quietly been doing this job on the other side.
+                    .padding(horizontal = 4.dp),
+            )
+        }
+
+        // A rejected send replaces the timestamp with the retry affordance — the state of
+        // the row IS the failure, so there is nothing else to say about when it was sent.
+        if (isUser && sendState == SendState.FAILED) {
+            SendFailedFooter(onRetry = onRetry)
+        } else if (time != null) {
+            // Under every message, both roles, no role label — the shape says who spoke.
+            // For a user message the delivery mark sits beside the time; Jarvis's has none.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp, start = 7.dp, end = 7.dp),
+            ) {
+                Text(
+                    text = time,
+                    fontSize = 11.sp,
+                    color = colors.textQuaternary,
+                    // Tabular figures, so a column of times does not shimmer as the digits
+                    // change width. `.copy` rather than a fresh TextStyle: `Text`'s style
+                    // parameter REPLACES LocalTextStyle, which is where the app's font comes
+                    // from, so a bare TextStyle here would silently drop it.
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
+                if (isUser && sendState != null) {
+                    DeliveryTick(
+                        state = sendState,
+                        tint = colors.textQuaternary,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The delivery mark beside a user message's time: a clock while QUEUED, a ✓ once SENT.
+ *
+ * Drawn, not an icon: the clock is not in `material-icons-core`, and the extended set is an
+ * APK-size trap this project refuses (see `libs.versions.toml`). Two small strokes cost
+ * nothing and avoid the dependency. FAILED renders no tick — [SendFailedFooter] stands in.
+ */
+@Composable
+private fun DeliveryTick(state: SendState, tint: Color, modifier: Modifier = Modifier) {
+    // A double tick needs more width than a clock or a single tick; everything else is 11dp.
+    val width = if (state == SendState.DELIVERED) 15.dp else 11.dp
+    Canvas(modifier = modifier.size(width = width, height = 11.dp)) {
+        val h = size.height
+        val stroke = 1.3.dp.toPx()
+        // A checkmark whose left tip starts at [startDp] from the canvas's left edge.
+        fun tick(startDp: Float) {
+            val x0 = startDp.dp.toPx()
+            drawLine(tint, Offset(x0, h * 0.55f), Offset(x0 + 2.2.dp.toPx(), h * 0.78f), stroke)
+            drawLine(tint, Offset(x0 + 2.2.dp.toPx(), h * 0.78f), Offset(x0 + 6.0.dp.toPx(), h * 0.24f), stroke)
+        }
+        when (state) {
+            SendState.QUEUED -> {
+                val r = h / 2f - stroke
+                drawCircle(color = tint, radius = r, center = center, style = Stroke(stroke))
+                // Minute hand up, hour hand to the right — reads as a clock at 11dp.
+                drawLine(tint, center, Offset(center.x, center.y - r * 0.6f), stroke)
+                drawLine(tint, center, Offset(center.x + r * 0.45f, center.y), stroke)
+            }
+            SendState.SENT -> tick(2f)
+            SendState.DELIVERED -> {
+                tick(0.5f)
+                tick(4.5f) // the second tick, overlapped to the right — WhatsApp's ✓✓
+            }
+            SendState.FAILED -> Unit
+        }
+    }
+}
+
+/**
+ * "Not delivered · Tap to retry", under a message the hub rejected.
+ *
+ * **Only a hub rejection lands here.** Offline does not fail — the outbox holds a queued
+ * send until there is a connection (architecture §4), so "not delivered" means the hub
+ * answered and refused, not that the phone is offline. There is no automatic retry: a
+ * message is a *command*, and one that fires by itself on reconnect acts at a moment nobody
+ * chose. So it waits for a tap — and the tap reuses the original `client_msg_id`, which is
+ * what makes it another attempt at the first message rather than a second one.
+ */
+@Composable
+private fun SendFailedFooter(onRetry: (() -> Unit)?) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = Modifier
+            .padding(top = 6.dp, end = 4.dp)
+            // The whole strip is the retry target, so it must clear 48dp even though the
+            // text is 12.5sp — a tap area the finger can actually find (quality bar).
+            .then(if (onRetry != null) Modifier.clickable(onClick = onRetry) else Modifier)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Not delivered",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = " · Tap to retry",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary,
+        )
+    }
+}
+
+/**
+ * The date divider: "Today", "Yesterday", "Mar 15".
+ *
+ * A floating pill, not a flat centred label. The surface is the screen's own background at
+ * near-full opacity, so the thread reads faintly *through* the pill as it scrolls under —
+ * which is the entire reason it can be pinned to the top without looking like a banner.
+ * There is no backdrop blur behind it: Compose has no backdrop blur (`Modifier.blur` blurs
+ * the content, not what is behind it), and importing a RenderEffect library for one pill is
+ * a bad trade. Skipped deliberately.
+ *
+ * **It must never eat a tap.** This thing floats over the thread, and a pill that swallowed
+ * a long-press on the message behind it would be a bug nobody would think to look for.
+ * Nothing here is clickable, and nothing here may become clickable.
+ */
+@Composable
+fun DayDivider(label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        DayPill(label)
+    }
+}
+
+/**
+ * The pill alone, with no row spacing around it.
+ *
+ * Split out because the PINNED copy needs exactly this and not the divider row's 12/16dp of
+ * vertical air — pinned, that air would push it a third of the way down the top bar. The two
+ * must stay the same component, though: the pinned pill and the one flowing in the list are
+ * the *same pill*, and the hand-off between them is only invisible if they are identical.
+ */
+@Composable
+fun DayPill(label: String, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Text(
+        text = label,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 0.03.em,
+        color = colors.textSecondary,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(colors.dateDividerSurface)
+            .border(1.dp, colors.borderDivider, CircleShape)
+            .padding(horizontal = 13.dp, vertical = 5.dp),
+    )
+}

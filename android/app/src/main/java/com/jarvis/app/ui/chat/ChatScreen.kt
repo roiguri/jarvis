@@ -1,0 +1,399 @@
+package com.jarvis.app.ui.chat
+
+import android.content.res.Configuration
+import android.text.format.DateFormat
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import kotlinx.coroutines.flow.collect
+import com.jarvis.app.data.cache.CachedMessage
+import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.ui.components.BannerTone
+import com.jarvis.app.ui.components.InlineBanner
+import com.jarvis.app.ui.components.RetryGlyph
+import com.jarvis.app.ui.splash.markFlightEntrance
+import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * How long a message takes to fade in, and to dissolve away. Symmetric on purpose: arriving
+ * and leaving are the same event seen from opposite ends, and they should feel like it.
+ *
+ * **A fade-in is only safe because a page lands in ONE database transaction.** Written
+ * row-by-row, Room's invalidation tracker would fire once per row, the list would re-emit
+ * once per row, and the messages would arrive one at a time — each shoving the one above it
+ * upward. No animation spec fixes that; a fade-in would only make many separate fades of
+ * it. See `MessageCache.merge`. The animation is honest only because the data is.
+ */
+private const val MESSAGE_FADE_MILLIS = 260
+
+/**
+ * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
+ * newest. Nothing here composes a message; that arrives with the outbox.
+ */
+@Composable
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    onOpenMenu: () -> Unit,
+) {
+    val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
+    val listState = rememberLazyListState()
+    val colors = LocalJarvisColors.current
+
+    // The live SSE connection is foreground-only: open it while the chat is started, drop it
+    // when it stops or leaves composition. onStopOrDispose closing the connection is what
+    // makes it "foreground-only" rather than "forever". The refresh() is §6b ("the sync runs
+    // on every foreground"): it catches history up AND clears a stale "couldn't reach the hub"
+    // error, which a failed RemoteMediator refresh does not re-run on its own.
+    LifecycleStartEffect(Unit) {
+        viewModel.connect()
+        lazyPagingItems.refresh()
+        onStopOrDispose { viewModel.disconnect() }
+    }
+
+    // The composer draft. rememberSaveable so it survives a rotation; cross-process-death
+    // persistence is deferred (architecture §10).
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
+    // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
+    // the jump-to-newest affordance for that case belongs to the unread model (§6c). A
+    // reverse-layout list does not move itself for a new newest row, so this is what makes a
+    // live reply appear rather than sit below the fold.
+    //
+    // The follow flag flips only on a *settled user scroll*, never on a content shift. A plain
+    // "is the newest row visible now" check would read the index a reconnect's backlog merge
+    // had already pushed up and wrongly conclude you had scrolled away — under-reacting exactly
+    // where a burst of missed messages lands while you sit at the bottom.
+    var followBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
+        }
+    }
+    LaunchedEffect(lazyPagingItems.itemCount) {
+        if (followBottom) listState.animateScrollToItem(0)
+    }
+
+    // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
+    // baked into the model: it is a system setting, and hard-coding either convention makes
+    // the app wrong for half the world.
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+
+    // "Today" and "Yesterday" are claims about the CURRENT date, and this composable can
+    // outlive one. Leave the app open past midnight and yesterday's pill goes on saying
+    // "Today" until something happens to force a resync — a label that is confidently,
+    // silently wrong, which is the worst kind. So the date is state, and it ticks.
+    val zone = remember { ZoneId.systemDefault() }
+    val today by produceState(initialValue = LocalDate.now(zone), zone) {
+        while (true) {
+            val now = ZonedDateTime.now(zone)
+            // Sleep to the next local midnight, not for a fixed 24h: a fixed interval drifts
+            // across a DST change and would relabel the thread an hour early or late.
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+            delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L))
+            value = LocalDate.now(zone)
+        }
+    }
+
+    // The paged thread, materialised once per snapshot. There is no `before_id` backfill
+    // yet (a later phase) and PREPEND/APPEND both report end-of-pagination immediately, so
+    // the whole cached thread is always present in one snapshot — there is no virtualised
+    // window to preserve by reading through Paging's lazy index accessors instead.
+    val messages = lazyPagingItems.itemSnapshotList.items
+    val rows = remember(messages, today, zone) { buildThreadRows(messages, today, zone) }
+    val reversedRows = remember(rows) { rows.asReversed() }
+    val dayLabels = remember(rows) {
+        rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
+    }
+
+    // ---------------------------------------------------------------- the sticky pill
+    //
+    // The design pins the day under the top bar while that day's messages scroll past. There
+    // is no `stickyHeader` for this: in a reverseLayout list it pins to the layout's start,
+    // which visually is the BOTTOM — the wrong edge — and it wants the header to precede its
+    // items in list order, which the reversal also inverts.
+    //
+    // So it is hand-built, and DELIBERATELY WITHOUT TOUCHING ITEM OFFSETS. Offsets are the one
+    // thing in a reversed list whose coordinate space I would have to establish empirically,
+    // and the whole feature can be expressed without them:
+    //
+    //   the pinned day == the day of the TOPMOST VISIBLE MESSAGE.
+    //
+    // The only inversion used is one this file already relies on and documents: reversed,
+    // `visibleItemsInfo.last()` is the topmost item.
+    //
+    // The hand-off falls out for free. A day's own inline divider sits ABOVE that day's
+    // messages, so it can only be visible when nothing older is on screen — which is exactly
+    // when the pinned pill is showing that same day. So: hide the inline divider whose day is
+    // the pinned one, and the overlay stands in for it. Scroll one notch further, an older
+    // message appears above it, the pinned day becomes the older one, and the divider
+    // reappears in the flow and rides down with the content. That is what "unpinning" is.
+    // Keyed on `reversedRows`, and that is NOT a formality. `remember {}` with no keys builds
+    // this lambda exactly once and captures the list it closed over at FIRST composition —
+    // which is the empty one, before the first page has loaded. Every lookup then misses, the
+    // pinned day is forever null, and the pill simply never appears.
+    val stickyDay by remember(reversedRows) {
+        derivedStateOf {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            // From the TOP (last, reversed) downward, the first row that is a message.
+            for (i in visible.indices.reversed()) {
+                val row = reversedRows.getOrNull(visible[i].index)
+                if (row is ThreadRow.Message) return@derivedStateOf row.epochDay
+            }
+            null
+        }
+    }
+
+    // Landscape leaves ~1080px of height. The keyboard takes most of it, and the top bar
+    // — whose mark is a 76dp canvas — takes ~220px more. What remained was less than a
+    // composer's own height, so a Column would clip it: typing in landscape, you could not
+    // see what you were typing into.
+    //
+    // So the top bar stands down while the keyboard is up in landscape. The list shrinks
+    // instead, which is the right thing to sacrifice when the user is mid-sentence, and
+    // the menu is one keyboard-dismiss away rather than gone.
+    //
+    // Deliberately NOT a landscape *layout*: this app has no landscape design for chat, and
+    // form factors are a later phase. This is the narrowest change that stops it being broken.
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val isLandscape =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Scaffold(
+        topBar = { if (!(imeVisible && isLandscape)) ChatTopBar(onOpenMenu = onOpenMenu) },
+        containerColor = MaterialTheme.colorScheme.background,
+        // Zero, because this screen consumes its own bottom inset below. Scaffold's
+        // default is `systemBars`, which would pad the content up by the NAV BAR — and
+        // then `imePadding` would pad it up by the keyboard on top of that. The two do
+        // not stack: the keyboard is drawn OVER the nav bar, so its inset already spans
+        // that space. Counting both left a nav-bar-high gap between the list and the
+        // keyboard.
+        contentWindowInsets = WindowInsets(0),
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // `padding` still carries the top bar's height — it is not only insets.
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background)
+                // safeDrawing is the UNION of the system bars, the IME and the display
+                // CUTOUT, resolved for us: the nav bar when the keyboard is closed, the
+                // keyboard when it is open, never both — and, in landscape, the notch.
+                // Horizontal is not optional: rotate the phone and the cutout is on the
+                // side, where the list would otherwise run underneath it.
+                // Top is omitted because the top bar consumes it itself.
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
+                )
+                // On a cold start, the thread settles in behind the splash mark's flight
+                // into the top bar. A no-op on every other entry to this screen, notably
+                // backing out of the menu, which must not re-fade the whole conversation.
+                // See ui/splash/MarkFlight.kt.
+                .markFlightEntrance(delayMillis = 360),
+        ) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    // **The list is built from the bottom up, and that is what fixes the launch.**
+                    //
+                    // A normal LazyColumn starts at the top, so opening the chat meant scrolling
+                    // to the newest message — and to *animate* there, Compose must lay out every
+                    // item in between. On a fifty-message thread that is fifty layouts on the
+                    // main thread, at the exact moment the splash mark is flying and the first
+                    // page is arriving. It looked like the app was hanging, and what you
+                    // actually saw was your own history scrolling past.
+                    //
+                    // Reversed, index 0 is the newest and it starts at the bottom. There is no
+                    // scroll on open, so there is nothing to animate through and nothing to lay
+                    // out in between. The problem is deleted rather than hidden.
+                    //
+                    // The cost is that every scroll derivation inverts: "the top of the thread"
+                    // is now the END of the list. See `stickyDay` above, which is the one
+                    // derivation here that would otherwise be backwards.
+                    reverseLayout = true,
+                ) {
+                    // `asReversed()` is a VIEW, not a copy — O(1), and no allocation per frame.
+                    // The domain keeps its natural oldest-first order everywhere else (the
+                    // cache, `buildThreadRows`); only the projection onto the screen flips.
+                    //
+                    // It reverses the ROWS, not the messages. The dividers are built into the
+                    // list in natural reading order (see `buildThreadRows`), so this single
+                    // flip is the ONLY place the inversion is expressed. Emitting dividers by
+                    // hand into a reversed list would mean deriving "above" as "a HIGHER
+                    // index" at every one of them.
+                    //
+                    // Messages are keyed on `localId`, Room's own primary key — stable across
+                    // recomposition and across a re-query (an SSE reply, a reconciled send),
+                    // and never null, unlike the server id.
+                    //
+                    // Both row kinds fade in and dissolve out; neither ever MOVES. `animateItem`'s
+                    // three specs are taken one at a time because its defaults give all three
+                    // and only two are wanted: `placementSpec = null`, so a freshly-loaded page
+                    // does not visibly slide into place — that is the launch stall's symptom in a
+                    // different coat, and the reverse layout removed the scroll only for placement
+                    // animation to put the movement straight back.
+                    items(
+                        items = reversedRows,
+                        key = { row ->
+                            when (row) {
+                                is ThreadRow.Message -> row.message.localId
+                                // Stable across recomposition and across a relabel: the key is the
+                                // DAY, not the text. When midnight turns "Today" into "Yesterday",
+                                // the divider must update in place, not animate out a stranger and
+                                // animate in a replacement.
+                                is ThreadRow.DayDivider -> "day-${row.epochDay}"
+                            }
+                        },
+                        contentType = { row -> row::class },
+                    ) { row ->
+                        val itemModifier = Modifier.animateItem(
+                            fadeInSpec = tween(MESSAGE_FADE_MILLIS, easing = LinearOutSlowInEasing),
+                            placementSpec = null,
+                            fadeOutSpec = tween(MESSAGE_FADE_MILLIS, easing = LinearOutSlowInEasing),
+                        )
+
+                        when (row) {
+                            is ThreadRow.DayDivider -> DayDivider(
+                                label = row.label,
+                                // Hidden, NOT removed. The pinned pill above is standing in for
+                                // this exact row, and the row must still take up its space —
+                                // otherwise unpinning it would grow the list by a pill's height
+                                // and shove the whole thread down.
+                                modifier = itemModifier.alpha(
+                                    if (row.epochDay == stickyDay) 0f else 1f,
+                                ),
+                            )
+                            is ThreadRow.Message -> MessageRow(
+                                role = row.message.role,
+                                text = row.message.text,
+                                time = formatMessageTime(row.message.createdAt, is24Hour),
+                                sendState = row.message.uiSendState(),
+                                onRetry = { viewModel.retry(row.message) },
+                                modifier = itemModifier,
+                            )
+                        }
+                    }
+                }
+
+                // The pinned pill, floating over the thread. This sits on top of real
+                // messages, and a pill that swallowed a tap meant for the text behind it
+                // would be a bug nobody would think to look for. A Box with no click
+                // modifier does not consume touches — nothing here may.
+                stickyDay?.let { day ->
+                    dayLabels[day]?.let { label ->
+                        DayPill(
+                            label = label,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp),
+                        )
+                    }
+                }
+
+                // The two states with nothing behind them: waiting for the first page, and
+                // having genuinely received an empty thread. Both are quiet and centred —
+                // neither is an error, so neither gets the banner below.
+                when {
+                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh is LoadState.Loading ->
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center).size(28.dp),
+                            color = colors.textSecondary,
+                            strokeWidth = 2.dp,
+                        )
+                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh !is LoadState.Error ->
+                        Text(
+                            text = "No messages yet",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                }
+            }
+
+            // Unobtrusive, and never in place of the history it doesn't touch: a refresh
+            // that fails leaves whatever is already cached exactly where it was, so this is
+            // a strip under an otherwise-normal thread, not a takeover. Tap to retry — a
+            // failed RemoteMediator refresh does not re-run itself, so without this the
+            // banner would outlive a hub that has since come back. Sending also retries it
+            // (see onSend), since a send that gets through proves the hub is reachable.
+            if (lazyPagingItems.loadState.refresh is LoadState.Error) {
+                InlineBanner(
+                    message = "Couldn't reach the hub · tap to retry",
+                    tone = BannerTone.Warning,
+                    icon = { tint -> RetryGlyph(tint) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { lazyPagingItems.retry() },
+                )
+            }
+
+            ChatInputBar(
+                value = draft,
+                onValueChange = { draft = it },
+                onSend = {
+                    viewModel.send(draft)
+                    draft = ""
+                    // A send that reaches the hub proves it is reachable, so clear any stale
+                    // "couldn't reach the hub" refresh error at the same time.
+                    lazyPagingItems.retry()
+                },
+            )
+        }
+    }
+}
+
+/** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
+private fun CachedMessage.uiSendState(): SendState? =
+    if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null

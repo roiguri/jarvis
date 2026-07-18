@@ -26,9 +26,7 @@ class StartDestinationTest {
     }
 
     @Test
-    fun `connection and token opens straight into the menu`() {
-        // Menu is the signed-in home for now — there is no chat thread yet to land
-        // in instead.
-        assertEquals(Menu, StartupState.SignedIn(connection).toStartDestination())
+    fun `connection and token opens straight into the chat thread`() {
+        assertEquals(Chat, StartupState.SignedIn(connection).toStartDestination())
     }
 }

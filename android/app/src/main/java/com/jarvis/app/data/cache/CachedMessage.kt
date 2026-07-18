@@ -1,0 +1,76 @@
+package com.jarvis.app.data.cache
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * One row of the cached thread.
+ *
+ * ## Three identities, and none of them is interchangeable
+ *
+ * - [localId] is the row. Room mints it on insert, it never changes, and it is what
+ *   the UI keys on — so a message can be rendered, then adopt a server id, without the
+ *   list seeing a different item and animating a swap. It also breaks ties between
+ *   unsent rows, which have no server id to order by (see [MessageDao]).
+ * - [serverId] is the hub's canonical cursor — a monotonic integer, **null until the
+ *   hub has seen the message.** The only thing that may be used as a pagination cursor.
+ * - [clientMsgId] is ours: the id we minted for the *send*. It is how a message we are
+ *   already showing is recognised when the hub hands it back wearing its canonical
+ *   [serverId] — on the live stream, on a replayed double-tap, or in a page synced down
+ *   days later. Null on anything we did not send.
+ *
+ * ## The unique indices are load-bearing
+ *
+ * Both are unique, and SQLite treats every NULL as distinct, so the constraint applies
+ * exactly to the rows that have the value and not at all to the rows that don't. They
+ * are what stops the same message existing twice when a since= fetch races the SSE
+ * stream that is already delivering it — which is not exotic, it is what a phone does
+ * on every foreground.
+ */
+@Entity(
+    tableName = "messages",
+    indices = [
+        Index(value = ["serverId"], unique = true),
+        Index(value = ["clientMsgId"], unique = true),
+    ],
+)
+data class CachedMessage(
+    @PrimaryKey(autoGenerate = true) val localId: Long = 0,
+    val serverId: Int?,
+    val clientMsgId: String?,
+    val role: String,
+    val text: String,
+    val createdAt: String,
+    val sendState: String,
+)
+
+/** Where a message is in its journey to the hub. Only [SENT] rows have a [CachedMessage.serverId]. */
+enum class SendState {
+    /** Composed on the device, not yet accepted by the hub — no server id. The clock. */
+    QUEUED,
+
+    /**
+     * The hub has it: the row carries a [CachedMessage.serverId]. The single tick, and
+     * the *only* state a pagination cursor may come from.
+     */
+    SENT,
+
+    /**
+     * The **agent** has it — the hub stamped `delivered_at` and told us over the stream.
+     * The double tick, and it means received, not answered: it lands a moment after the
+     * send, long before any reply.
+     */
+    DELIVERED,
+
+    /**
+     * The hub rejected it.
+     *
+     * **These rows are the one thing the cache holds that the hub does not.** A message
+     * the hub rejected exists nowhere else in the world, so a history wipe (see
+     * [MessageCache.resetHistory]) drops the *history* and keeps these. It is an easy
+     * mistake to make precisely because "the cache holds nothing unique" is otherwise
+     * true.
+     */
+    FAILED,
+}
