@@ -399,17 +399,25 @@ fun ChatScreen(
                     }
                 }
 
-                // The two states with nothing behind them: waiting for the first page, and
-                // having genuinely received an empty thread. Both are quiet and centred —
-                // neither is an error, so neither gets the banner below.
+                // The two states with nothing behind them: still discovering the first page, and
+                // having genuinely received an empty thread. Both are quiet and centred — neither is
+                // an error, so neither gets the banner below. The tell between them is
+                // `append.endOfPaginationReached`, which turns true only once the mediator has
+                // actually walked to the end and found nothing (an empty newest page on REFRESH,
+                // then a null back-cursor on APPEND). A bare `itemCount == 0` cannot tell "empty"
+                // from "not loaded yet", so it flashed "No messages yet" in the gap after REFRESH
+                // finished but before the fetched page had rendered.
                 when {
-                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh is LoadState.Loading ->
+                    lazyPagingItems.itemCount == 0 &&
+                        lazyPagingItems.loadState.refresh !is LoadState.Error &&
+                        !lazyPagingItems.loadState.append.endOfPaginationReached ->
                         CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center).size(28.dp),
                             color = colors.textSecondary,
                             strokeWidth = 2.dp,
                         )
-                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh !is LoadState.Error ->
+                    lazyPagingItems.itemCount == 0 &&
+                        lazyPagingItems.loadState.refresh !is LoadState.Error ->
                         Text(
                             text = "No messages yet",
                             color = colors.textSecondary,
