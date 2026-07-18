@@ -42,7 +42,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M3.1.6** Chat scroll-derivation cleanup — one shared topmost-visible-message derivation (pill + access-hint); O(n) `indexOfFirst` → O(1) map
   - [x] **M3.1.7** `last_read_id` read cursor — Room store, monotonic, unread count + live Flow
   - [ ] **M3.1.8** Unread UI — jump-FAB (plain → live count) · advance-on-read · divider · open-at-divider · recompute-trigger reconsider
-    - [ ] **8.1** jump-FAB, plain — shown when scrolled up, tap → newest (no badge yet)
+    - [x] **8.1** jump-FAB, plain — shown when scrolled up, tap → newest (no badge yet)
     - [ ] **8.2** advance-on-read — extend slice-6's derivation; cursor moves as you read
     - [ ] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
     - [ ] **8.4** open-at-divider — land at the divider when unread, bottom otherwise

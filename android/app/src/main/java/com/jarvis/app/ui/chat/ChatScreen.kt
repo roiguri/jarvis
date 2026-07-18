@@ -2,8 +2,13 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -32,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -59,6 +65,7 @@ import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -145,6 +152,14 @@ fun ChatScreen(
                 if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
             }
     }
+
+    // The jump-to-newest button shows exactly while the newest row is scrolled off the bottom.
+    // Reverse layout: index 0 is the newest, at the bottom, so `firstVisibleItemIndex > 0` means
+    // it has scrolled out of view above — the same signal `followBottom` reads, but live (this
+    // recomputes as you scroll, not only when the scroll settles). Kept unread-blind on purpose:
+    // it is a plain scroll-to-newest affordance here; the unread count rides on it later.
+    val jumpScope = rememberCoroutineScope()
+    val showJumpButton by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
 
     // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
     // baked into the model: it is a system setting, and hard-coding either convention makes
@@ -471,6 +486,20 @@ fun ChatScreen(
                             modifier = Modifier.align(Alignment.Center),
                         )
                 }
+
+                // Floats at the bottom-end of the thread, above the composer. Tapping it scrolls
+                // to the newest and re-arms `followBottom`, so a reply or send after the jump keeps
+                // the view pinned to the bottom — the same "show me the newest" intent a send has.
+                JumpToNewestOverlay(
+                    visible = showJumpButton,
+                    onClick = {
+                        jumpScope.launch { listState.animateScrollToItem(0) }
+                        followBottom = true
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 16.dp),
+                )
             }
 
             // Unobtrusive, and never in place of the history it doesn't touch: a refresh
@@ -505,6 +534,28 @@ fun ChatScreen(
                 },
             )
         }
+    }
+}
+
+/**
+ * The jump-to-newest button with its show/hide animation, pulled into its own composable so
+ * `AnimatedVisibility` resolves to the plain overload — inside the screen's `Column`/`Box` the
+ * scoped `ColumnScope.AnimatedVisibility` shadows it and will not take a `BoxScope` `align`. The
+ * caller supplies the alignment via [modifier] from its own `BoxScope`.
+ */
+@Composable
+private fun JumpToNewestOverlay(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + scaleIn(initialScale = 0.9f),
+        exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        modifier = modifier,
+    ) {
+        JumpToNewestButton(onClick = onClick)
     }
 }
 

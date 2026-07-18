@@ -33,8 +33,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -379,4 +383,69 @@ fun DayPill(label: String, modifier: Modifier = Modifier) {
             .border(1.dp, colors.borderDivider, CircleShape)
             .padding(horizontal = 13.dp, vertical = 5.dp),
     )
+}
+
+/** The design's 46dp jump button, trimmed a little — the visible disc, not its touch box. */
+private val JUMP_BUTTON_SIZE = 40.dp
+
+/**
+ * The jump-to-newest button: a small floating disc that returns you to the bottom of the
+ * thread. Shown while the newest message is scrolled off the bottom; [ChatScreen] owns *when*
+ * (the scroll condition) and *where to* (the scroll it fires). Plain on purpose — the unread
+ * count badge that will ride on top of it is a later concern.
+ *
+ * The disc is [JUMP_BUTTON_SIZE], smaller than the app's 48dp touch floor, so the tappable box
+ * is padded out to 48dp around it — only the box grows, exactly as the top-bar menu icon does.
+ */
+@Composable
+fun JumpToNewestButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Jump to newest messages", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(JUMP_BUTTON_SIZE)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, colors.borderCard, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            JumpArrowGlyph(tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * A downward arrow — a shaft with a chevron head, drawn as the design's stroke rather than a
+ * Material glyph, because the full down-arrow lives only in `material-icons-extended` and that
+ * whole dependency is not worth one icon. Coordinates are the design's 24-unit viewBox, scaled
+ * to the canvas.
+ */
+@Composable
+private fun JumpArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(18.dp)) {
+        val u = size.minDimension / 24f
+        val stroke = 2.4f * u
+        drawLine(
+            color = tint,
+            start = Offset(12f * u, 5f * u),
+            end = Offset(12f * u, 19f * u),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawPath(
+            path = Path().apply {
+                moveTo(6f * u, 13f * u)
+                lineTo(12f * u, 19f * u)
+                lineTo(18f * u, 13f * u)
+            },
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
 }
