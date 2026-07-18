@@ -50,6 +50,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
@@ -74,6 +75,17 @@ import java.time.ZonedDateTime
  * it. See `MessageCache.merge`. The animation is honest only because the data is.
  */
 private const val MESSAGE_FADE_MILLIS = 260
+
+/**
+ * The message row currently topmost on screen — the shared basis for every scroll-derived
+ * feature in [ChatScreen]. `epochDay` is what the sticky pill shows; `localId` and
+ * `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
+ */
+private data class TopmostVisibleMessage(
+    val epochDay: Long?,
+    val localId: Long,
+    val pagingIndex: Int,
+)
 
 /**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
@@ -168,6 +180,67 @@ fun ChatScreen(
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
     }
 
+    // ---------------------------------------------------------------- topmost visible message row
+    //
+    // The one row two features both need: the sticky day-pill pins to its day, and the backfill
+    // access-hint (below) anchors Paging to its position. Rather than each walking
+    // `visibleItemsInfo` from the top to find it, the scan runs once here and each consumer
+    // reads its own field off the result.
+    //
+    // The only inversion this relies on: `reverseLayout = true` means index 0 is the newest, at
+    // the BOTTOM, so reversed, `visibleItemsInfo.last()` is the TOPMOST item on screen.
+    //
+    // `reversedRows` and the paging snapshot (`messages`, above) are BOTH newest-first, and
+    // dividers only ever ADD rows relative to the messages — so the j-th `ThreadRow.Message`
+    // encountered walking `reversedRows` from index 0 is exactly paging index j. Precomputing
+    // that mapping once per page turns the per-scroll-notch lookup below into an O(1) array
+    // read instead of an O(n) scan of the paging snapshot for a matching id.
+    val pagingIndexByRow = remember(reversedRows) {
+        val map = IntArray(reversedRows.size)
+        var pagingIndex = 0
+        for (i in reversedRows.indices) {
+            if (reversedRows[i] is ThreadRow.Message) {
+                map[i] = pagingIndex
+                pagingIndex++
+            } else {
+                map[i] = -1
+            }
+        }
+        map
+    }
+
+    // Built ONCE, with no key, and reading `reversedRows` / `pagingIndexByRow` through
+    // `rememberUpdatedState` rather than closing over them directly — because the access-hint
+    // effect below observes this via a `LaunchedEffect(Unit)` that launches once and subscribes
+    // for the life of the screen. A `remember(reversedRows)`-keyed derivedStateOf would rebuild
+    // the LAMBDA on every page while the once-launched effect kept observing the stale first
+    // one — the hint would be null forever. An unkeyed `remember {}` with no indirection has the
+    // opposite trap: it closes over the rows/map it saw at FIRST composition, before the first
+    // page has loaded, and every lookup would miss forever. `rememberUpdatedState` is what lets
+    // a value built once still read the CURRENT rows and map on every evaluation.
+    val liveReversedRows = rememberUpdatedState(reversedRows)
+    val livePagingIndexByRow = rememberUpdatedState(pagingIndexByRow)
+    val topmostVisibleMessage = remember {
+        derivedStateOf {
+            val currentRows = liveReversedRows.value
+            val indexByRow = livePagingIndexByRow.value
+            val visible = listState.layoutInfo.visibleItemsInfo
+            // From the TOP (last, reversed) downward, the first row that is a message.
+            for (i in visible.indices.reversed()) {
+                val index = visible[i].index
+                val row = currentRows.getOrNull(index)
+                if (row is ThreadRow.Message) {
+                    return@derivedStateOf TopmostVisibleMessage(
+                        epochDay = row.epochDay,
+                        localId = row.message.localId,
+                        pagingIndex = indexByRow.getOrNull(index) ?: -1,
+                    )
+                }
+            }
+            null
+        }
+    }
+
     // ---------------------------------------------------------------- the sticky pill
     //
     // The design pins the day under the top bar while that day's messages scroll past. There
@@ -181,30 +254,16 @@ fun ChatScreen(
     //
     //   the pinned day == the day of the TOPMOST VISIBLE MESSAGE.
     //
-    // The only inversion used is one this file already relies on and documents: reversed,
-    // `visibleItemsInfo.last()` is the topmost item.
-    //
     // The hand-off falls out for free. A day's own inline divider sits ABOVE that day's
     // messages, so it can only be visible when nothing older is on screen — which is exactly
     // when the pinned pill is showing that same day. So: hide the inline divider whose day is
     // the pinned one, and the overlay stands in for it. Scroll one notch further, an older
     // message appears above it, the pinned day becomes the older one, and the divider
     // reappears in the flow and rides down with the content. That is what "unpinning" is.
-    // Keyed on `reversedRows`, and that is NOT a formality. `remember {}` with no keys builds
-    // this lambda exactly once and captures the list it closed over at FIRST composition —
-    // which is the empty one, before the first page has loaded. Every lookup then misses, the
-    // pinned day is forever null, and the pill simply never appears.
-    val stickyDay by remember(reversedRows) {
-        derivedStateOf {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            // From the TOP (last, reversed) downward, the first row that is a message.
-            for (i in visible.indices.reversed()) {
-                val row = reversedRows.getOrNull(visible[i].index)
-                if (row is ThreadRow.Message) return@derivedStateOf row.epochDay
-            }
-            null
-        }
-    }
+    //
+    // Wrapped in its own `derivedStateOf` so this recomposes only when the DAY changes, not on
+    // every change to the shared derivation above (e.g. the access-hint's paging index).
+    val stickyDay by remember { derivedStateOf { topmostVisibleMessage.value?.epochDay } }
 
     // Page older history in as you scroll, and — load-bearing — keep Paging's anchor on the row
     // you are actually reading. The cache is newest-first, so older rows are the high-index
@@ -215,33 +274,18 @@ fun ChatScreen(
     // mapped to its paging index. Touching it drives Paging's prefetch at whichever edge the
     // reader has approached — AND anchors the reload that every backfill's own DB write triggers
     // on the reader's position, so a scrolled-up view never has its loaded rows re-windowed out
-    // from under it. The index is resolved against the paging snapshot OUTSIDE the render loop,
-    // so a day-divider row (not a paging item) can never be indexed by mistake.
-    // `reversedRows` is re-derived every time a page lands, so the derivedState must read the
-    // LIVE rows, not a captured snapshot. It is built ONCE (no key) and reads the rows through
-    // `rememberUpdatedState` — because the observing effect below launches once and would
-    // otherwise freeze on the FIRST rows, which is the empty list before any page has loaded
-    // (the same first-composition capture the sticky pill above documents). Keyed on
-    // `reversedRows`, the derivedState would be rebuilt each page but the effect would keep
-    // observing the stale first one, and the hint would be null forever.
-    val liveReversedRows = rememberUpdatedState(reversedRows)
-    val oldestVisibleLocalId = remember {
-        derivedStateOf {
-            val rows = liveReversedRows.value
-            val visible = listState.layoutInfo.visibleItemsInfo
-            for (i in visible.indices.reversed()) {
-                val row = rows.getOrNull(visible[i].index)
-                if (row is ThreadRow.Message) return@derivedStateOf row.message.localId
-            }
-            null
-        }
-    }
+    // from under it.
+    //
+    // Dedups on the row's `localId` — its identity — not on the `pagingIndex`, so a reload that
+    // leaves the same row on screen but renumbers the window underneath it does not by itself
+    // re-fire; only an actual change of which row is topmost does. The index is taken from the
+    // SAME emission that carried the identity — the paging index that row had when it became
+    // topmost, resolved in O(1) from the precomputed map rather than re-scanned by id.
     LaunchedEffect(Unit) {
-        snapshotFlow { oldestVisibleLocalId.value }
-            .distinctUntilChanged()
-            .collect { localId ->
-                if (localId == null) return@collect
-                val idx = lazyPagingItems.itemSnapshotList.items.indexOfFirst { it?.localId == localId }
+        snapshotFlow { topmostVisibleMessage.value }
+            .distinctUntilChangedBy { it?.localId }
+            .collect { topmost ->
+                val idx = topmost?.pagingIndex ?: return@collect
                 if (idx >= 0) lazyPagingItems[idx]
             }
     }
