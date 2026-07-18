@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -67,7 +68,15 @@ fun ChatInputBar(
             .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
             // Asymmetric on purpose: the send button brings its own optical margin on the
             // right, but the text would otherwise start hard against the pill's left edge.
-            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+            // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
+            // always at least the send button's 48dp touch target. Otherwise a single line of text
+            // is shorter than the button, and the bar's height jumps the moment the button appears
+            // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
+            // `maxLines` drives the height (below), and because this composer is the chat Column's
+            // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
+            // height-animated: animating a growing box clips the very text it is revealing.
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -93,6 +102,10 @@ fun ChatInputBar(
                     ),
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                // long paste would swallow the whole screen.
+                maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
