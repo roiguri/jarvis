@@ -80,6 +80,14 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
+     * in the cache, so a smaller id — a scroll back up — never rewinds read state.
+     */
+    fun markRead(serverId: Int) {
+        viewModelScope.launch { cache.markRead(serverId) }
+    }
+
     /** Re-queue a failed send. Reuses the id, so the hub finishes the send rather than repeating it. */
     fun retry(row: CachedMessage) {
         val clientMsgId = row.clientMsgId ?: return

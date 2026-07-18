@@ -84,14 +84,27 @@ import java.time.ZonedDateTime
 private const val MESSAGE_FADE_MILLIS = 260
 
 /**
- * The message row currently topmost on screen — the shared basis for every scroll-derived
- * feature in [ChatScreen]. `epochDay` is what the sticky pill shows; `localId` and
- * `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
+ * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
+ * `localId` and `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
  */
 private data class TopmostVisibleMessage(
     val epochDay: Long?,
     val localId: Long,
     val pagingIndex: Int,
+)
+
+/**
+ * Both ends of the visible message range, from ONE scan of `visibleItemsInfo` — the shared basis
+ * for every scroll-derived feature in [ChatScreen], so none re-walks the layout for itself.
+ *
+ * [topmost] is the OLDEST message on screen (reverse layout: highest on screen), read by the
+ * sticky pill and the backfill access-hint. [newestVisibleServerId] is the newest message on
+ * screen the hub has seen (lowest on screen), read by advance-on-read — how far the read cursor
+ * may follow the reader down. Unsent rows carry no serverId and are skipped: they are never unread.
+ */
+private data class VisibleMessages(
+    val topmost: TopmostVisibleMessage?,
+    val newestVisibleServerId: Int?,
 )
 
 /**
@@ -235,24 +248,43 @@ fun ChatScreen(
     // a value built once still read the CURRENT rows and map on every evaluation.
     val liveReversedRows = rememberUpdatedState(reversedRows)
     val livePagingIndexByRow = rememberUpdatedState(pagingIndexByRow)
-    val topmostVisibleMessage = remember {
+    val visibleMessages = remember {
         derivedStateOf {
             val currentRows = liveReversedRows.value
             val indexByRow = livePagingIndexByRow.value
             val visible = listState.layoutInfo.visibleItemsInfo
+
             // From the TOP (last, reversed) downward, the first row that is a message.
+            var topmost: TopmostVisibleMessage? = null
             for (i in visible.indices.reversed()) {
                 val index = visible[i].index
                 val row = currentRows.getOrNull(index)
                 if (row is ThreadRow.Message) {
-                    return@derivedStateOf TopmostVisibleMessage(
+                    topmost = TopmostVisibleMessage(
                         epochDay = row.epochDay,
                         localId = row.message.localId,
                         pagingIndex = indexByRow.getOrNull(index) ?: -1,
                     )
+                    break
                 }
             }
-            null
+
+            // From the BOTTOM (first) up, the newest message the hub has seen — the newest row the
+            // reader has actually reached. Unsent rows (no serverId) are skipped: they are never
+            // unread and can never be a read-cursor value.
+            var newestVisibleServerId: Int? = null
+            for (i in visible.indices) {
+                val row = currentRows.getOrNull(visible[i].index)
+                if (row is ThreadRow.Message) {
+                    val serverId = row.message.serverId
+                    if (serverId != null) {
+                        newestVisibleServerId = serverId
+                        break
+                    }
+                }
+            }
+
+            VisibleMessages(topmost, newestVisibleServerId)
         }
     }
 
@@ -277,8 +309,9 @@ fun ChatScreen(
     // reappears in the flow and rides down with the content. That is what "unpinning" is.
     //
     // Wrapped in its own `derivedStateOf` so this recomposes only when the DAY changes, not on
-    // every change to the shared derivation above (e.g. the access-hint's paging index).
-    val stickyDay by remember { derivedStateOf { topmostVisibleMessage.value?.epochDay } }
+    // every change to the shared derivation above (e.g. the access-hint's paging index, or the
+    // newest-visible id ticking as you scroll).
+    val stickyDay by remember { derivedStateOf { visibleMessages.value.topmost?.epochDay } }
 
     // Page older history in as you scroll, and — load-bearing — keep Paging's anchor on the row
     // you are actually reading. The cache is newest-first, so older rows are the high-index
@@ -297,11 +330,29 @@ fun ChatScreen(
     // SAME emission that carried the identity — the paging index that row had when it became
     // topmost, resolved in O(1) from the precomputed map rather than re-scanned by id.
     LaunchedEffect(Unit) {
-        snapshotFlow { topmostVisibleMessage.value }
+        snapshotFlow { visibleMessages.value.topmost }
             .distinctUntilChangedBy { it?.localId }
             .collect { topmost ->
                 val idx = topmost?.pagingIndex ?: return@collect
                 if (idx >= 0) lazyPagingItems[idx]
+            }
+    }
+
+    // Advance the read cursor as the reader scrolls newer messages into view: `last_read_id`
+    // follows the newest message on screen the hub has seen (§6c). Progressive — what you have
+    // scrolled past is read, and reaching the bottom marks everything read — so it reads the
+    // NEWEST-visible end of the shared scan, not the topmost. The cursor is monotonic in the
+    // cache, so scrolling back UP never rewinds it; the local `marked` guard just spares the
+    // no-op writes (and the read-state churn) a decrease would otherwise fire on every notch.
+    LaunchedEffect(Unit) {
+        var marked = 0
+        snapshotFlow { visibleMessages.value.newestVisibleServerId }
+            .distinctUntilChanged()
+            .collect { serverId ->
+                if (serverId != null && serverId > marked) {
+                    marked = serverId
+                    viewModel.markRead(serverId)
+                }
             }
     }
 
