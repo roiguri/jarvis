@@ -82,10 +82,12 @@ interface MessageDao {
      *
      * Used when a cursor turns out to be meaningless (the hub's history was rebuilt, so
      * our anchor names a message that no longer exists anywhere) and we must reload from
-     * scratch. The `FAILED` rows are the exception to "the cache holds nothing unique" —
-     * they are the user's own unsent words.
+     * scratch. A missing `serverId` is exactly the "the hub never accepted this" signal —
+     * so the rows with none, QUEUED (still trying) and FAILED (rejected) alike, are the
+     * user's own unsent words and must survive. Keying on `sendState != 'FAILED'` would
+     * spare the rejected row but silently drop the still-queued one, which is no less lost.
      */
-    @Query("DELETE FROM messages WHERE sendState != 'FAILED'")
+    @Query("DELETE FROM messages WHERE serverId IS NOT NULL")
     suspend fun deleteSyncedHistory()
 
     /** Everything. Used on sign-out, where "the user's own words" belong to nobody here any more. */

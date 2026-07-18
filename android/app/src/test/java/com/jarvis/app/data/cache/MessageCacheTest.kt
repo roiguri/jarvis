@@ -258,13 +258,15 @@ class MessageCacheTest {
     @Test
     fun `resetting the history keeps the words the hub never saw`() = runTest {
         cache.merge(listOf(serverMessage("old history")))
-        cache.stageOutgoing("req-1", "never made it")
-        cache.markFailed("req-1")
+        cache.stageOutgoing("req-failed", "never made it")
+        cache.markFailed("req-failed")
+        cache.stageOutgoing("req-queued", "still trying") // QUEUED — no serverId, just as unsent
 
         cache.resetHistory()
 
-        // The one thing this cache holds that exists NOWHERE ELSE IN THE WORLD.
-        assertEquals(listOf("never made it"), texts())
+        // The one thing this cache holds that exists NOWHERE ELSE IN THE WORLD — and a QUEUED
+        // row is no less that than a FAILED one. Keeping only FAILED would drop "still trying".
+        assertEquals(listOf("never made it", "still trying"), texts())
     }
 
     @Test
