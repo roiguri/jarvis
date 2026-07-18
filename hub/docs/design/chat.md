@@ -128,6 +128,20 @@ Two consequences carry weight:
   `localId` tiebreak the same direction as its `serverId`, or multiple unsent rows stack
   backwards. The cursors (`newestSynced`/`oldestSynced`) are value queries — order-independent.
 
+**Known limitation — deep fast-fling flicker (fix deferred post-MVP).** The anchoring above holds
+for a *settled* scrolled-up view, but not a *fast fling deep* into history. Each backfill's Room
+write invalidates the source, and Paging's REFRESH rebuilds the loaded window to `initialLoadSize`
+rows (`getRefreshKey`); with **placeholders off** that window is a floating slice with *relative*
+indices, so a deep reader is clamped onto its older edge, the access-hint re-fires from that edge,
+and the reload repeats — a self-sustaining APPEND↔REFRESH loop that snaps the reader *newer* and
+flickers toward the oldest message. It bites only when *deep* and *fast*; ordinary scrolling is
+unaffected and the data is always correct. `prefetchDistance = 2×PAGE_SIZE` *mitigates* it — do not
+lower it. The sound fix is **placeholders on**: absolute, stable indices restore position exactly
+across the refresh, so the reset loop cannot form. That reverses the whole-snapshot render
+placeholders-off buys (`buildThreadRows` + the divider derivation + the sticky pill would take a
+`null`-holed sparse list), so it is a deliberate rework, not a tweak — deferred to post-MVP. A
+drag-gated loop-breaker was tried and rejected (it stalls at the loaded edge). See M3.1.5.
+
 **`buildThreadRows` still walks oldest-first.** It is fed a reversed *view* of the newest-first
 snapshot and its result reversed back for the list — two O(1) views. The alternative, walking it
 backward natively, was the higher-risk change (two independent reviews said so); the view bridge
