@@ -116,8 +116,12 @@ Two consequences carry weight:
   `PREPEND` edge is a no-op (the live tail enters via `cache.adopt`, never a paging load). A
   REFRESH that reported `endOfPaginationReached` would mark *both* edges ended and APPEND would
   never fire — so REFRESH reports it **false**, and the true top of history is detected in
-  APPEND (an empty or `!has_more` before_id page). *(Scroll actually **triggering** APPEND is a
-  later slice; here the mediator only answers it.)*
+  APPEND (an empty or `!has_more` before_id page). Scroll **triggers** that APPEND by reporting
+  the reader's position: the list renders from a `peek` snapshot, which registers no Paging
+  access, so the screen maps the oldest *visible* message row to its paging index and touches it,
+  arming prefetch at the APPEND edge — and anchoring the reload each backfill's own DB write
+  triggers on the reader, not the far edge, so a scrolled-up view is never re-windowed from under
+  you.
 - **Two orders, tied both ways.** `pagingSource` is `... serverId IS NULL DESC, serverId DESC,
   localId DESC`, floating unsent rows to index 0 (newest/bottom) with the latest-queued of them
   first; `MessageDao.all` stays oldest-first for the tests to read against. Each keys its

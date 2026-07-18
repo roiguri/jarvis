@@ -37,10 +37,11 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M3.1.1** `fake_agent` `seed N` keyword — the thread goes several pages deep
   - [x] **M3.1.2** `before_id` backfill in the mediator — *direction superseded by M3.1.3 (Option A)*
   - [x] **M3.1.3** Newest-first chat — cache DESC · mediator→APPEND · render, cold-start correct
-  - [ ] **M3.1.4** Scroll loads older — access-hint wiring, lazy on a deep thread
+  - [x] **M3.1.4** Scroll loads older — access-hint wiring, lazy on a deep thread
   - [ ] **M3.1.5** Scroll animations — how backfilled pages appear
-  - [ ] **M3.1.6** `last_read_id` read cursor — Room store, monotonic, unread count
-  - [ ] **M3.1.7** Unread UI — divider · jump-FAB · advance-on-read + scrolled-up decision
+  - [ ] **M3.1.6** Chat scroll-derivation cleanup — consolidate the `visibleItemsInfo` scans
+  - [ ] **M3.1.7** `last_read_id` read cursor — Room store, monotonic, unread count
+  - [ ] **M3.1.8** Unread UI — divider · jump-FAB · advance-on-read + scrolled-up decision
 
 Sub-steps are the commits on `phase/m3-1`; they go when it closes. What each means, and what closes it: [docs/plans/m3-1.md](plans/m3-1.md).
 - [ ] **M2.5** Rich text + bidi

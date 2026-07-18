@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -201,6 +202,46 @@ fun ChatScreen(
             }
             null
         }
+    }
+
+    // Page older history in as you scroll, and — load-bearing — keep Paging's anchor on the row
+    // you are actually reading. The cache is newest-first, so older rows are the high-index
+    // APPEND edge and newer rows the low-index PREPEND edge; the mediator backfills older on
+    // APPEND, and the PagingSource serves newer straight from Room on PREPEND. The list renders
+    // from a `peek` snapshot (above), which registers no access, so Paging is told the position
+    // here: the OLDEST message on screen (reversed layout: the topmost visible message row),
+    // mapped to its paging index. Touching it drives Paging's prefetch at whichever edge the
+    // reader has approached — AND anchors the reload that every backfill's own DB write triggers
+    // on the reader's position, so a scrolled-up view never has its loaded rows re-windowed out
+    // from under it. The index is resolved against the paging snapshot OUTSIDE the render loop,
+    // so a day-divider row (not a paging item) can never be indexed by mistake.
+    // `reversedRows` is re-derived every time a page lands, so the derivedState must read the
+    // LIVE rows, not a captured snapshot. It is built ONCE (no key) and reads the rows through
+    // `rememberUpdatedState` — because the observing effect below launches once and would
+    // otherwise freeze on the FIRST rows, which is the empty list before any page has loaded
+    // (the same first-composition capture the sticky pill above documents). Keyed on
+    // `reversedRows`, the derivedState would be rebuilt each page but the effect would keep
+    // observing the stale first one, and the hint would be null forever.
+    val liveReversedRows = rememberUpdatedState(reversedRows)
+    val oldestVisibleLocalId = remember {
+        derivedStateOf {
+            val rows = liveReversedRows.value
+            val visible = listState.layoutInfo.visibleItemsInfo
+            for (i in visible.indices.reversed()) {
+                val row = rows.getOrNull(visible[i].index)
+                if (row is ThreadRow.Message) return@derivedStateOf row.message.localId
+            }
+            null
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { oldestVisibleLocalId.value }
+            .distinctUntilChanged()
+            .collect { localId ->
+                if (localId == null) return@collect
+                val idx = lazyPagingItems.itemSnapshotList.items.indexOfFirst { it?.localId == localId }
+                if (idx >= 0) lazyPagingItems[idx]
+            }
     }
 
     // Landscape leaves ~1080px of height. The keyboard takes most of it, and the top bar

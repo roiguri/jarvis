@@ -40,7 +40,16 @@ class ChatViewModel(
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
-        config = PagingConfig(pageSize = HistoryApi.PAGE_SIZE, enablePlaceholders = false),
+        config = PagingConfig(
+            pageSize = HistoryApi.PAGE_SIZE,
+            // Prefetch the next older page a full extra page ahead of the scroll edge.
+            // A backfill writes to Room, which invalidates the PagingSource and forces a
+            // reload; at the default distance (one page) a fast fling outruns the load and
+            // catches that reload re-rendering on screen. Loading two pages ahead keeps the
+            // write — and its reload — off-screen, so the fling stays smooth.
+            prefetchDistance = HistoryApi.PAGE_SIZE * 2,
+            enablePlaceholders = false,
+        ),
         remoteMediator = MessageRemoteMediator(cache, history, session),
         pagingSourceFactory = { cache.pagingSource() },
     ).flow.cachedIn(viewModelScope)
