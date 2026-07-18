@@ -50,6 +50,13 @@ POLL_TIMEOUT_S = 25.0
 # does not spin. A module attribute for the same reason as the timeout above.
 POLL_ERROR_BACKOFF_S = 1.0
 
+# `seed N` emits this many messages so a thread runs several pages deep on demand.
+# The default is past the hub's 50-row page, so a bare `seed` already spans pages;
+# the ceiling bounds an explicit count, so a fat-fingered number cannot flood the
+# hub's single event loop.
+SEED_DEFAULT = 120
+SEED_MAX = 500
+
 # Declared once at startup so the client's slash menu (GET /v1/commands) has
 # something real to show. The names line up with the keywords the turn reacts
 # to, so a tapped command actually does the thing it advertises.
@@ -128,9 +135,40 @@ async def _declare_commands(client: httpx.AsyncClient) -> None:
     r.raise_for_status()
 
 
+def _seed_count(text: str) -> int | None:
+    """If `text` is the `seed [N]` command, the number of messages to emit; else None.
+
+    `seed` counts only as the leading word — `seed the lawn later` is a sentence, not
+    the command, so a non-numeric argument falls through to the ordinary echo rather
+    than seeding a default flood. A bare `seed` uses [SEED_DEFAULT]; an explicit count
+    is clamped to `[1, SEED_MAX]`.
+    """
+    parts = text.split()
+    if not parts or parts[0].lower() != "seed":
+        return None
+    if len(parts) == 1:
+        return SEED_DEFAULT
+    try:
+        n = int(parts[1])
+    except ValueError:
+        return None
+    return max(1, min(n, SEED_MAX))
+
+
 async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
+
+    seed_n = _seed_count(text)
+    if seed_n is not None:
+        # A deep thread on demand: N separate assistant messages. Each is its own
+        # send, so each becomes its own hub row with its own id — the length is real
+        # history, not one long message.
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        for i in range(1, seed_n + 1):
+            await _bot_send(client, {"text": f"Seeded message {i} of {seed_n}"})
+        return
 
     # Tool chips go out during the "thinking" gap, before the reply — the demo
     # of the ephemeral stream, and what a streaming client renders as activity.
