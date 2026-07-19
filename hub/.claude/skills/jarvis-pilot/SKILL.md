@@ -58,7 +58,7 @@ Two rounds of build↔review. A third means the slice was mis-specified — that
 
 ## Close a phase
 
-1. Run the phase's **Verify** step from IMPL. Paste the output.
+1. Run the phase's **Verify** step from IMPL. Paste the output — but the *Prove it* split still holds: where the Verify is on-glass judgment (a UI phase's "no jank", "holds position", "doesn't yank"), it is the **user's** to run, not yours. Hand it to him; don't reach for `adb`.
 2. **jarvis-gate** over the whole branch.
 3. If the phase completed a coherent subsystem, write `docs/design/<subsystem>.md` — **invariants, not code.** *"The offset is a receipt, not a processing ack, and here is what breaks if you change that"* survives a refactor; a walkthrough of the code does not.
 4. Tick the phase. Delete `docs/plans/<phase>.md` — the commits are the record.
