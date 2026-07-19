@@ -27,7 +27,7 @@ import androidx.room.RoomDatabase
  * no "2.4.x", the release carrying Kotlin 2.4.0 support is 2.3.10, and searching for a
  * "2.4" prefix finds nothing and wrongly suggests Room is unusable here. It is not.
  */
-@Database(entities = [CachedMessage::class], version = 1, exportSchema = false)
+@Database(entities = [CachedMessage::class, ReadState::class], version = 2, exportSchema = false)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
 

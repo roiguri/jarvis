@@ -33,7 +33,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.3** WorkManager outbox — clock→✓, offline queues
   - [x] **M2.4** `okhttp-eventsource` SSE — ✓✓ + incoming messages
   - [x] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below
-- [ ] **M3.1** `before_id` backfill + unread model + many-message/scroll testing — pulled ahead of Stage 3; needs only `fake_agent`
+- [x] **M3.1** `before_id` backfill + the unread model — invariants in [docs/design/chat.md](design/chat.md)
 - [ ] **M2.5** Rich text + bidi
 
 ## Stage 3 — Real agent joins
@@ -87,6 +87,13 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [ ] **M9** Settings screen + dark theme
 - [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — deferred from M2. A run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
+- [ ] **M3.1.8.6 (polish)** Divider recompute trigger — deferred from M3.1. The unread divider is snapshotted on **nav-entry** and held for the visit (§6c). Reconsider whether **foregrounding** the chat should re-snapshot it (so a divider drawn before a long background still reflects "since you last looked"). **MVP keeps nav-entry only; behaviour is correct, this is a refinement.** Decide the intended foreground behaviour with the user first — may be no-code.
+- [ ] **M3.1.8 (polish)** First-open read behaviour on a fresh box — deferred from M3.1. On a fresh account or a reinstall the open lands at the bottom with no divider (no read anchor is loaded), so advance-on-read marks the **whole backlog read at once** — at odds with §7c's "a wipe costs `last_read_id`, everything reads unread once." **Not a blocker; behaviour is defined, just not the intended one.** Decide the intended first-open behaviour with the user.
+- [ ] **M3.1.8 (polish)** Advance-on-read visibility bar — deferred from M3.1. The cursor advances the instant **any pixel** of a message is visible; the intended bar is *fully* visible. **Cosmetic; the cursor is never wrong, only eager.**
+- [ ] **M3.1.5 (polish)** New-message arrival motion — deferred from M3.1. The bubble fade, the follow-scroll, and the insert's layout shift land at once and read a little jumpy when a message arrives at the bottom. **Behaviour is correct; only *how it moves*.** Accepted as-is for MVP (the composer-height fix took out the worst of it). Candidates + reasoning in M3.1.5's plan history.
+- [ ] **M3.1.5 (polish)** Deep fast-fling scroll flicker — a fast fling *deep* into history triggers a Paging invalidation-reload loop: each backfill's write invalidates the source, REFRESH rebuilds the loaded window to `initialLoadSize`, and with **placeholders off** the reader is clamped to the reset window's edge, re-firing backfill — a self-sustaining loop that flickers and snaps the view newer. **Normal scrolling is fine; the data is always correct.** Root-caused in M3.1.5 (logcat trace). **Fix = Paging placeholders ON** (absolute stable indices restore position exactly), which reverses M3.1.3's whole-snapshot render — a deliberate rework, not a tweak. `initialLoadSize` tuning and heuristic drag-gates were tried and rejected; `prefetchDistance = 2×PAGE_SIZE` is kept (it mitigates, not causes). Root cause + fix path in [docs/design/chat.md](design/chat.md).
+- [ ] **Composer basic formatting (polish)** — bullets / numbering the user can compose in the chat box. **To be discussed and agreed at implementation** (composer affordance — auto-continue a list, or a toolbar). No contract change (formatting is markdown in `text`); **leans on M2.5's markdown renderer applying to user messages**, and on bidi.
+- [ ] **Splash mark-flight scoped to chat (polish)** — the splash mark's flight into the chat top bar (`markFlightEntrance` / `ui/splash/MarkFlight.kt`) also plays on **non-chat** destinations reached from the same cold start — e.g. the onboarding "You're already connected" confirm — where there is no top-bar mark for it to fly into. **Cosmetic only; no wrong data or state.** Scope the entrance to the chat destination (or gate it on where the mark actually lands). Surfaced during M3.1.6 device verification.
 
 ## Stage 10 — Notification polish *(post-MVP)*
 

@@ -14,6 +14,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,11 +42,30 @@ class EventStream(
     private val session: SessionRepository,
     private val handler: ChatEventHandler,
 ) {
+    private val _caughtUp = MutableStateFlow(false)
+
+    /**
+     * True once the initial `since_id` catch-up of the current foreground session has completed —
+     * the point at which the cache holds every message the hub has, so "is there unread?" can be
+     * answered without racing a still-in-flight sync. [beginSession] clears it at the start of each
+     * session so a stale `true` from a previous foreground never leaks into the next one; the
+     * EventStream itself is a process-wide singleton, so this flag, not the object, carries session
+     * scope. It is not tied to the socket staying up — a reconnect re-runs the catch-up but does not
+     * lower this, because the gap it closes is already in the cache.
+     */
+    val caughtUp: StateFlow<Boolean> = _caughtUp.asStateFlow()
+
+    /** Reset the catch-up signal for a new foreground session, before [run]. See [caughtUp]. */
+    fun beginSession() {
+        _caughtUp.value = false
+    }
+
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
             val active = session.currentSession() ?: return
             try {
                 catchUp(active.connection.baseUrl, active.token)
+                _caughtUp.value = true
                 listen(active.connection.baseUrl, active.token)
             } catch (e: CancellationException) {
                 throw e

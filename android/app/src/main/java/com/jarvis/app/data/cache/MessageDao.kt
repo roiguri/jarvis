@@ -6,19 +6,19 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The cache's queries.
  *
- * ## The thread orders by (serverId, localId), and the null-serverId rows sort last
+ * ## Two orders, opposite directions, one rule: unsent rows are the newest thing in the thread
  *
- * Synced rows carry the hub's monotonic [CachedMessage.serverId] and sort by it —
- * that is the hub's own order, and it is now safe to render from directly. An unsent
- * row has no server id yet, and is always the newest thing in the thread, so it must
- * sort *after* every synced row and among its peers by [CachedMessage.localId]
- * (insertion order). `ORDER BY serverId IS NULL, serverId, localId` does exactly that:
- * the boolean sends null-serverId rows to the bottom, then each group orders within
- * itself.
+ * Synced rows carry the hub's monotonic [CachedMessage.serverId] and sort by it; an unsent row
+ * has no server id yet and is always the newest thing in the thread. [all] reads the thread
+ * *oldest-first* for assertions (unsent last); [pagingSource] reads it *newest-first* for the
+ * reverse-layout UI (unsent first, at index 0) — and each keys its `localId` tiebreak the same
+ * direction as its `serverId`, so the unsent rows never stack backwards. The reason the paged
+ * read is reversed, and why it matters to Paging's cold-start anchor, is on [pagingSource].
  *
  * The DAO is deliberately dumb: it holds no policy. Deduping and reconciling live in
  * [MessageCache], behind one lock, because those are the things that break when two
@@ -28,18 +28,28 @@ import androidx.room.Update
 interface MessageDao {
 
     /**
-     * The whole thread in render order. The plain ordered read the cache's tests assert
-     * against; the UI scrolls the paged read below instead.
+     * The whole thread in **logical order — oldest first** (`serverId ASC`, unsent rows last).
+     * A plain read the cache's tests assert against; nothing in the app calls it. The UI scrolls
+     * the paged read below, which is ordered the *opposite* way for the reasons stated there.
      */
     @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
     suspend fun all(): List<CachedMessage>
 
     /**
-     * The thread as a Paging source, same order as [all]. Room generates the paged
-     * `PagingSource` and invalidates it on every write, so the list re-queries itself as
-     * the cache changes — an SSE reply, a reconciled send — without the UI re-subscribing.
+     * The thread as a Paging source, **newest first** (`serverId DESC`, unsent rows first) — the
+     * reverse of [all]. That direction is load-bearing: Paging anchors a cold load at index 0,
+     * and a reverse-layout chat opens at the *newest* message, so index 0 must be the newest row
+     * or Paging backfills older pages relentlessly from the wrong end (see chat.md). Older history
+     * then sits at higher indices — Paging's ordinary APPEND "load-more" edge.
+     *
+     * The tiebreak flips with it: `serverId IS NULL DESC` floats unsent (queued/failed) rows to
+     * index 0 (the newest/bottom position), and `localId DESC` keeps the *latest*-queued of them
+     * there — leave `localId` ascending and multiple unsent rows stack backwards.
+     *
+     * Room invalidates the source on every write, so the list re-queries itself as the cache
+     * changes — an SSE reply, a reconciled send — without the UI re-subscribing.
      */
-    @Query("SELECT * FROM messages ORDER BY serverId IS NULL, serverId ASC, localId ASC")
+    @Query("SELECT * FROM messages ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC")
     fun pagingSource(): PagingSource<Int, CachedMessage>
 
     // ------------------------------------------------------------------ cursors
@@ -93,4 +103,56 @@ interface MessageDao {
     /** Everything. Used on sign-out, where "the user's own words" belong to nobody here any more. */
     @Query("DELETE FROM messages")
     suspend fun deleteAll()
+
+    // ------------------------------------------------------------------ read cursor
+    //
+    // `last_read_id` lives in one row, id 0. Every read COALESCEs a missing row to 0, so a fresh
+    // or just-wiped cache needs no seed row — it reads "nothing read, everything unread" for free.
+    // The write self-seeds (upsert), so there is nothing to create up front either; a test that
+    // builds the DB directly, with no callback, works unchanged.
+
+    /**
+     * Advance the read cursor, monotonically. The upsert inserts the row on the first read and,
+     * on every read after, keeps the LARGER of the stored and incoming id — so a stale mark tapped
+     * an hour late cannot rewind read state (§6c). One atomic statement: no lock, no
+     * read-modify-write race.
+     */
+    @Query(
+        "INSERT INTO read_state (id, lastReadId) VALUES (0, :id) " +
+            "ON CONFLICT(id) DO UPDATE SET lastReadId = MAX(lastReadId, :id)",
+    )
+    suspend fun markRead(id: Int)
+
+    /** The current cursor; 0 (nothing read) when the row has never been written. */
+    @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
+    suspend fun lastReadId(): Int
+
+    /** The same cursor, observed — re-emits as `markRead` advances it. */
+    @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
+    fun lastReadIdFlow(): Flow<Int>
+
+    /**
+     * How many messages received from the agent are newer than the cursor. `role != 'user'`
+     * excludes the user's own words — including once the hub acks a send and stamps it with a
+     * serverId, which would otherwise put a just-sent message on the wrong side of "unread".
+     */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
+            "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
+    )
+    suspend fun unreadCount(): Int
+
+    /**
+     * The same count, observed. Room re-runs it when `messages` OR `read_state` changes — a
+     * message arriving, or the cursor advancing — which is what makes the jump-FAB's badge live.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
+            "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
+    )
+    fun unreadCountFlow(): Flow<Int>
+
+    /** Reset the cursor to nothing-read. A wipe costs `last_read_id` (§7c); both wipes call it. */
+    @Query("DELETE FROM read_state")
+    suspend fun clearReadState()
 }

@@ -21,6 +21,7 @@ import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -66,6 +67,8 @@ class MessageRemoteMediatorTest {
         Message(id = id, role = Role.ASSISTANT, createdAt = "2026-07-11T12:00:00Z", text = text)
 
     private suspend fun refresh() = mediator.load(LoadType.REFRESH, emptyState())
+
+    private suspend fun append() = mediator.load(LoadType.APPEND, emptyState())
 
     private suspend fun texts() = db.messages().all().map { it.text }
 
@@ -136,13 +139,141 @@ class MessageRemoteMediatorTest {
         assertTrue(refresh() is RemoteMediator.MediatorResult.Error)
     }
 
-    @Test
-    fun `PREPEND does nothing and reports end of pagination`() = runTest {
-        val result = mediator.load(LoadType.PREPEND, emptyState())
+    // ------------------------------------------------------------------ APPEND (backfill)
 
-        val success = result as RemoteMediator.MediatorResult.Success
+    @Test
+    fun `APPEND pages older history via before_id, anchored on the oldest synced id`() = runTest {
+        cache.merge(listOf(serverMessage(5), serverMessage(6)))
+        history.enqueue(page(serverMessage(3), serverMessage(4)))
+
+        val result = append()
+
+        assertTrue(result is RemoteMediator.MediatorResult.Success)
+        assertEquals(listOf("m3", "m4", "m5", "m6"), texts())
+        assertEquals("scroll-back anchors on the oldest synced id", Call(sinceId = null, beforeId = 5), history.calls.single())
+    }
+
+    @Test
+    fun `has_more on a backfill page leaves pagination open`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        history.enqueue(page(serverMessage(3), serverMessage(4), hasMore = true))
+
+        val success = append() as RemoteMediator.MediatorResult.Success
+
+        assertFalse("more history remains older than this page", success.endOfPaginationReached)
+    }
+
+    @Test
+    fun `each APPEND anchors further back, walking the thread a page at a time`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        history.enqueue(
+            page(serverMessage(3), serverMessage(4), hasMore = true),
+            page(serverMessage(1), serverMessage(2)),
+        )
+
+        val first = append() as RemoteMediator.MediatorResult.Success
+        val second = append() as RemoteMediator.MediatorResult.Success
+
+        assertFalse("the first page is not the top", first.endOfPaginationReached)
+        assertTrue("the second page is the top", second.endOfPaginationReached)
+        // The second call anchors on the OLDEST of what the first page merged (3), not the
+        // original cursor — this is the cursor advancing on its own, page by page.
+        assertEquals(listOf(Call(null, 5), Call(null, 3)), history.calls)
+        assertEquals(listOf("m1", "m2", "m3", "m4", "m5"), texts())
+    }
+
+    @Test
+    fun `a backfill page with no has_more reaches the top of history`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        history.enqueue(page(serverMessage(4)))
+
+        val success = append() as RemoteMediator.MediatorResult.Success
+
         assertTrue(success.endOfPaginationReached)
-        assertTrue("scroll-back must not hit the network in M2.2", history.calls.isEmpty())
+        assertEquals(listOf("m4", "m5"), texts())
+    }
+
+    @Test
+    fun `an empty backfill page reaches the top and adds nothing`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        history.enqueue(page())
+
+        val success = append() as RemoteMediator.MediatorResult.Success
+
+        assertTrue(success.endOfPaginationReached)
+        assertEquals(listOf("m5"), texts())
+    }
+
+    @Test
+    fun `an empty cache reports end of pagination and hits no network`() = runTest {
+        val success = append() as RemoteMediator.MediatorResult.Success
+
+        assertTrue(success.endOfPaginationReached)
+        assertTrue("nothing to page back from, so no fetch", history.calls.isEmpty())
+    }
+
+    @Test
+    fun `a 400 on before_id rebuilds from the newest page, keeping unsent rows`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        cache.stageOutgoing("req-1", "never sent")
+        cache.markFailed("req-1")
+
+        // The before_id names a message the hub no longer has (a rebuilt box), then the reload.
+        history.enqueue(
+            NetworkOutcome.HttpFailure(400, null),
+            page(serverMessage(9), serverMessage(10)),
+        )
+
+        val result = append()
+
+        assertTrue(result is RemoteMediator.MediatorResult.Success)
+        assertEquals(listOf("m9", "m10", "never sent"), texts())
+        assertTrue(db.messages().all().any { it.sendState == SendState.FAILED.name })
+        // The backfill carried before_id; the reload carries no cursor at all.
+        assertEquals(listOf(Call(null, 5), Call(null, null)), history.calls)
+    }
+
+    @Test
+    fun `a non-400 failure on backfill surfaces as an error`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+        history.enqueue(NetworkOutcome.HttpFailure(500, null))
+
+        assertTrue(append() is RemoteMediator.MediatorResult.Error)
+    }
+
+    @Test
+    fun `an unsent row does not become the backfill cursor`() = runTest {
+        cache.merge(listOf(serverMessage(5), serverMessage(6)))
+        cache.stageOutgoing("req-2", "queued")  // serverId null — the newest row, but the hub never saw it
+        history.enqueue(page(serverMessage(3)))
+
+        append()
+
+        assertEquals("the cursor is the oldest SYNCED id, never a client-minted one", 5, history.calls.single().beforeId)
+    }
+
+    // ------------------------------------------------------------------ the other two edges
+
+    @Test
+    fun `PREPEND is a no-op — the live tail arrives over SSE, not by paging`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+
+        val success = mediator.load(LoadType.PREPEND, emptyState()) as RemoteMediator.MediatorResult.Success
+
+        assertTrue(success.endOfPaginationReached)
+        assertTrue("nothing newer than index 0 to fetch", history.calls.isEmpty())
+    }
+
+    @Test
+    fun `REFRESH leaves pagination open so scroll-back can run`() = runTest {
+        history.enqueue(page(serverMessage(1), serverMessage(2)))
+
+        val result = refresh() as RemoteMediator.MediatorResult.Success
+
+        // A REFRESH reporting endOfPaginationReached would mark BOTH edges ended, and Paging
+        // would never call APPEND — backfill would silently never fire. APPEND detects the true
+        // top of history instead.
+        assertFalse(result.endOfPaginationReached)
     }
 }
 

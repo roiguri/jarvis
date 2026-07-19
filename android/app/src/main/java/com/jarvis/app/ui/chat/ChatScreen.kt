@@ -2,8 +2,18 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -27,17 +37,22 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -47,14 +62,19 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
+import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -71,6 +91,30 @@ import java.time.ZonedDateTime
  * it. See `MessageCache.merge`. The animation is honest only because the data is.
  */
 private const val MESSAGE_FADE_MILLIS = 260
+
+/**
+ * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
+ * `localId` and `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
+ */
+private data class TopmostVisibleMessage(
+    val epochDay: Long?,
+    val localId: Long,
+    val pagingIndex: Int,
+)
+
+/**
+ * Both ends of the visible message range, from ONE scan of `visibleItemsInfo` — the shared basis
+ * for every scroll-derived feature in [ChatScreen], so none re-walks the layout for itself.
+ *
+ * [topmost] is the OLDEST message on screen (reverse layout: highest on screen), read by the
+ * sticky pill and the backfill access-hint. [newestVisibleServerId] is the newest message on
+ * screen the hub has seen (lowest on screen), read by advance-on-read — how far the read cursor
+ * may follow the reader down. Unsent rows carry no serverId and are skipped: they are never unread.
+ */
+private data class VisibleMessages(
+    val topmost: TopmostVisibleMessage?,
+    val newestVisibleServerId: Int?,
+)
 
 /**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
@@ -96,9 +140,10 @@ fun ChatScreen(
         onStopOrDispose { viewModel.disconnect() }
     }
 
-    // The composer draft. rememberSaveable so it survives a rotation; cross-process-death
-    // persistence is deferred (architecture §10).
-    var draft by rememberSaveable { mutableStateOf("") }
+    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation;
+    // cross-process-death persistence is deferred (architecture §10). The state also carries the
+    // field's scroll position, which the composer uses to signal hidden text in a tall draft.
+    val draftState = rememberTextFieldState()
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -111,14 +156,36 @@ fun ChatScreen(
     // had already pushed up and wrongly conclude you had scrolled away — under-reacting exactly
     // where a burst of missed messages lands while you sit at the bottom.
     var followBottom by remember { mutableStateOf(true) }
+
+    // The initial position resolves once per visit: at the unread divider if there is unread, else
+    // at the bottom (§6c: never auto-scroll past unread on open). Until it has, the follow-scroll
+    // and advance-on-read below hold off — otherwise the bottom-anchored first frame would scroll
+    // to the newest and mark the whole unread run read before we ever land on the divider.
+    var hasLanded by remember { mutableStateOf(false) }
+
+    // Follow the newest message down when you are at the bottom. Keyed on the IDENTITY of the
+    // newest row — index 0 of the snapshot is the newest, the cache being newest-first — rather
+    // than the item count: *who* is newest is the exact question, and a staged send or an SSE
+    // reply both answer it, where a count is an indirect proxy that can move for reasons the
+    // scroll should ignore (and, once a `maxSize` window lands, need not move at all). Gated on
+    // `followBottom`, so a reply arriving while you read older history never yanks the view (§6c).
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
-        }
+        snapshotFlow { hasLanded }.first { it }
+        snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
+            .distinctUntilChanged()
+            .collect { newestLocalId ->
+                if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+            }
     }
-    LaunchedEffect(lazyPagingItems.itemCount) {
-        if (followBottom) listState.animateScrollToItem(0)
-    }
+
+    // The jump-to-newest button shows exactly while the newest row is scrolled off the bottom.
+    // Reverse layout: index 0 is the newest, at the bottom, so `firstVisibleItemIndex > 0` means
+    // it has scrolled out of view above — the same signal `followBottom` reads, but live (this
+    // recomputes as you scroll, not only when the scroll settles). Kept unread-blind on purpose:
+    // visibility is a plain scroll-to-newest affordance; the unread count rides on it separately,
+    // as the badge `JumpToNewestOverlay` passes through — gated on its own `unreadNow > 0`.
+    val jumpScope = rememberCoroutineScope()
+    val showJumpButton by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
 
     // The device's own 12/24-hour preference, not a choice of ours. Read here rather than
     // baked into the model: it is a system setting, and hard-coding either convention makes
@@ -141,15 +208,109 @@ fun ChatScreen(
         }
     }
 
-    // The paged thread, materialised once per snapshot. There is no `before_id` backfill
-    // yet (a later phase) and PREPEND/APPEND both report end-of-pagination immediately, so
-    // the whole cached thread is always present in one snapshot — there is no virtualised
-    // window to preserve by reading through Paging's lazy index accessors instead.
+    // The paged thread, materialised once per snapshot. `pagingSource()` now orders newest-first
+    // (so Paging's cold-start anchor lands on the newest row — MessageDao / chat.md), so `messages`
+    // is newest-first. `buildThreadRows` still works in natural reading order (oldest-first) and
+    // places each day divider above its day, so it is fed the reversed view and its result is
+    // reversed back for the reverse-layout list — two O(1) views, no copy, the same render list a
+    // reverse-layout wants (index 0 = newest, at the bottom).
+    // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
+    // divider holds its place while advance-on-read moves the live cursor past it.
+    val readSnapshot by viewModel.readSnapshot.collectAsState()
+    // The two signals the open-position decision needs: has this visit's catch-up finished (the
+    // unread often arrive through it, not Paging's load), and how many unread there are per Room
+    // (which updates on the merge, ahead of Paging's reload).
+    val caughtUp by viewModel.caughtUp.collectAsState()
+    val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
+    val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
+
     val messages = lazyPagingItems.itemSnapshotList.items
-    val rows = remember(messages, today, zone) { buildThreadRows(messages, today, zone) }
+    val rows = remember(messages, today, zone, readSnapshot) {
+        buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
+    }
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
+    }
+
+    // ---------------------------------------------------------------- topmost visible message row
+    //
+    // The one row two features both need: the sticky day-pill pins to its day, and the backfill
+    // access-hint (below) anchors Paging to its position. Rather than each walking
+    // `visibleItemsInfo` from the top to find it, the scan runs once here and each consumer
+    // reads its own field off the result.
+    //
+    // The only inversion this relies on: `reverseLayout = true` means index 0 is the newest, at
+    // the BOTTOM, so reversed, `visibleItemsInfo.last()` is the TOPMOST item on screen.
+    //
+    // `reversedRows` and the paging snapshot (`messages`, above) are BOTH newest-first, and
+    // dividers only ever ADD rows relative to the messages — so the j-th `ThreadRow.Message`
+    // encountered walking `reversedRows` from index 0 is exactly paging index j. Precomputing
+    // that mapping once per page turns the per-scroll-notch lookup below into an O(1) array
+    // read instead of an O(n) scan of the paging snapshot for a matching id.
+    val pagingIndexByRow = remember(reversedRows) {
+        val map = IntArray(reversedRows.size)
+        var pagingIndex = 0
+        for (i in reversedRows.indices) {
+            if (reversedRows[i] is ThreadRow.Message) {
+                map[i] = pagingIndex
+                pagingIndex++
+            } else {
+                map[i] = -1
+            }
+        }
+        map
+    }
+
+    // Built ONCE, with no key, and reading `reversedRows` / `pagingIndexByRow` through
+    // `rememberUpdatedState` rather than closing over them directly — because the access-hint
+    // effect below observes this via a `LaunchedEffect(Unit)` that launches once and subscribes
+    // for the life of the screen. A `remember(reversedRows)`-keyed derivedStateOf would rebuild
+    // the LAMBDA on every page while the once-launched effect kept observing the stale first
+    // one — the hint would be null forever. An unkeyed `remember {}` with no indirection has the
+    // opposite trap: it closes over the rows/map it saw at FIRST composition, before the first
+    // page has loaded, and every lookup would miss forever. `rememberUpdatedState` is what lets
+    // a value built once still read the CURRENT rows and map on every evaluation.
+    val liveReversedRows = rememberUpdatedState(reversedRows)
+    val livePagingIndexByRow = rememberUpdatedState(pagingIndexByRow)
+    val visibleMessages = remember {
+        derivedStateOf {
+            val currentRows = liveReversedRows.value
+            val indexByRow = livePagingIndexByRow.value
+            val visible = listState.layoutInfo.visibleItemsInfo
+
+            // From the TOP (last, reversed) downward, the first row that is a message.
+            var topmost: TopmostVisibleMessage? = null
+            for (i in visible.indices.reversed()) {
+                val index = visible[i].index
+                val row = currentRows.getOrNull(index)
+                if (row is ThreadRow.Message) {
+                    topmost = TopmostVisibleMessage(
+                        epochDay = row.epochDay,
+                        localId = row.message.localId,
+                        pagingIndex = indexByRow.getOrNull(index) ?: -1,
+                    )
+                    break
+                }
+            }
+
+            // From the BOTTOM (first) up, the newest message the hub has seen — the newest row the
+            // reader has actually reached. Unsent rows (no serverId) are skipped: they are never
+            // unread and can never be a read-cursor value.
+            var newestVisibleServerId: Int? = null
+            for (i in visible.indices) {
+                val row = currentRows.getOrNull(visible[i].index)
+                if (row is ThreadRow.Message) {
+                    val serverId = row.message.serverId
+                    if (serverId != null) {
+                        newestVisibleServerId = serverId
+                        break
+                    }
+                }
+            }
+
+            VisibleMessages(topmost, newestVisibleServerId)
+        }
     }
 
     // ---------------------------------------------------------------- the sticky pill
@@ -165,29 +326,180 @@ fun ChatScreen(
     //
     //   the pinned day == the day of the TOPMOST VISIBLE MESSAGE.
     //
-    // The only inversion used is one this file already relies on and documents: reversed,
-    // `visibleItemsInfo.last()` is the topmost item.
-    //
     // The hand-off falls out for free. A day's own inline divider sits ABOVE that day's
     // messages, so it can only be visible when nothing older is on screen — which is exactly
     // when the pinned pill is showing that same day. So: hide the inline divider whose day is
     // the pinned one, and the overlay stands in for it. Scroll one notch further, an older
     // message appears above it, the pinned day becomes the older one, and the divider
     // reappears in the flow and rides down with the content. That is what "unpinning" is.
-    // Keyed on `reversedRows`, and that is NOT a formality. `remember {}` with no keys builds
-    // this lambda exactly once and captures the list it closed over at FIRST composition —
-    // which is the empty one, before the first page has loaded. Every lookup then misses, the
-    // pinned day is forever null, and the pill simply never appears.
-    val stickyDay by remember(reversedRows) {
-        derivedStateOf {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            // From the TOP (last, reversed) downward, the first row that is a message.
-            for (i in visible.indices.reversed()) {
-                val row = reversedRows.getOrNull(visible[i].index)
-                if (row is ThreadRow.Message) return@derivedStateOf row.epochDay
+    //
+    // Wrapped in its own `derivedStateOf` so this recomposes only when the DAY changes, not on
+    // every change to the shared derivation above (e.g. the access-hint's paging index, or the
+    // newest-visible id ticking as you scroll).
+    val stickyDay by remember { derivedStateOf { visibleMessages.value.topmost?.epochDay } }
+
+    // Page older history in as you scroll, and — load-bearing — keep Paging's anchor on the row
+    // you are actually reading. The cache is newest-first, so older rows are the high-index
+    // APPEND edge and newer rows the low-index PREPEND edge; the mediator backfills older on
+    // APPEND, and the PagingSource serves newer straight from Room on PREPEND. The list renders
+    // from a `peek` snapshot (above), which registers no access, so Paging is told the position
+    // here: the OLDEST message on screen (reversed layout: the topmost visible message row),
+    // mapped to its paging index. Touching it drives Paging's prefetch at whichever edge the
+    // reader has approached — AND anchors the reload that every backfill's own DB write triggers
+    // on the reader's position, so a scrolled-up view never has its loaded rows re-windowed out
+    // from under it.
+    //
+    // Dedups on the row's `localId` — its identity — not on the `pagingIndex`, so a reload that
+    // leaves the same row on screen but renumbers the window underneath it does not by itself
+    // re-fire; only an actual change of which row is topmost does. The index is taken from the
+    // SAME emission that carried the identity — the paging index that row had when it became
+    // topmost, resolved in O(1) from the precomputed map rather than re-scanned by id.
+    LaunchedEffect(Unit) {
+        snapshotFlow { visibleMessages.value.topmost }
+            .distinctUntilChangedBy { it?.localId }
+            .collect { topmost ->
+                val idx = topmost?.pagingIndex ?: return@collect
+                if (idx >= 0) lazyPagingItems[idx]
             }
-            null
+    }
+
+    // Where the unread divider sits in `reversedRows`, or -1 if it is not loaded (nothing unread,
+    // or the boundary is not provable yet — see `buildThreadRows`'s suppression rule below). The
+    // ONE place "where is the oldest unread" is computed: the settled-scroll re-arm just below,
+    // the open-at-divider landing further below, and the jump FAB's first-tap target near the
+    // bottom of the screen all read this instead of re-deriving it. `derivedStateOf` over
+    // `liveReversedRows` rather than a `remember(reversedRows)`, for the same reason
+    // `visibleMessages` above needs it — the settled-scroll effect just below is launched once
+    // and must keep seeing later pages, not the snapshot it saw when it launched.
+    val dividerIndex by remember {
+        derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
+    }
+
+    // The FAB's first-tap target: the LIVE oldest-unread message, not the frozen divider above.
+    // Read through `rememberUpdatedState` for the same reason `liveReversedRows` is — this
+    // `derivedStateOf` is built once, with no key, so it must keep seeing the CURRENT cursor as
+    // advance-on-read moves it, not the value from the frame it was first evaluated in.
+    val liveReadIdState = rememberUpdatedState(liveReadId)
+
+    // `reversedRows` is newest-first, so the unread received messages are the low-index prefix;
+    // `indexOfLast` returns the highest index — the OLDEST unread received message, i.e. the live
+    // read/unread boundary. -1 when nothing unread is loaded. Unlike `dividerIndex`, which is
+    // snapshotted at entry, this tracks the live cursor, so it stays correct as advance-on-read
+    // moves the boundary while the reader scrolls.
+    val oldestUnreadIndex by remember {
+        derivedStateOf {
+            liveReversedRows.value.indexOfLast { row ->
+                row is ThreadRow.Message && row.message.serverId != null &&
+                    row.message.serverId > liveReadIdState.value && row.message.role != "user"
+            }
         }
+    }
+
+    // Arms the jump FAB's NEXT tap: false targets the oldest unread (the open-at-divider landing
+    // below), true targets the newest. Set once a tap has landed on the oldest unread; cleared
+    // below if the reader scrolls back up past the divider, so a reader who changed their mind
+    // gets the same landing a fresh open would give rather than a jump straight to the newest.
+    var fabArmedForNewest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                followBottom = listState.firstVisibleItemIndex == 0
+                // reverseLayout makes `firstVisibleItemIndex` the index at the BOTTOM of the
+                // viewport, so a value greater than the divider's index means the bottom of the
+                // screen shows a row OLDER than the divider — the reader has scrolled up past the
+                // unread section.
+                //
+                // Keyed on the FROZEN `dividerIndex`, not the live `oldestUnreadIndex` the tap
+                // itself targets: `oldestUnreadIndex` shifts the instant advance-on-read marks the
+                // just-landed message read, so resetting off it would fire right after the first
+                // tap and wrongly undo the arm before a second tap could ever reach it. The frozen
+                // divider does not move, so it is the stable anchor for "has the reader scrolled
+                // back out of the unread section".
+                if (fabArmedForNewest && dividerIndex >= 0 &&
+                    listState.firstVisibleItemIndex > dividerIndex
+                ) {
+                    fabArmedForNewest = false
+                }
+            }
+        }
+    }
+
+    // Advance the read cursor as the reader scrolls newer messages into view: `last_read_id`
+    // follows the newest message on screen the hub has seen (§6c). Progressive — what you have
+    // scrolled past is read, and reaching the bottom marks everything read — so it reads the
+    // NEWEST-visible end of the shared scan, not the topmost. The cursor is monotonic in the
+    // cache, so scrolling back UP never rewinds it; the local `marked` guard just spares the
+    // no-op writes (and the read-state churn) a decrease would otherwise fire on every notch.
+    // Land on the oldest unread message on open, once per visit. With unread present, that message
+    // opens as the ONLY unread one on screen — anchored at the BOTTOM of the viewport, same as the
+    // ordinary open-at-newest position, just applied to the oldest unread instead of the true
+    // newest. Everything newer stays off-screen below, so you scroll DOWN to reach it and only what
+    // you actually reach is marked read (advance-on-read is gated on this, and its general "visible
+    // is read" rule already covers this landing spot — no special-casing needed). With none, the
+    // default bottom position stands — no scroll, so the cold-start launch path is untouched.
+    //
+    // The open position resolves once this visit has caught up. Two things race at entry: Paging's
+    // own load of the cached rows, and the SSE catch-up that pulls anything newer (the unread that
+    // decide the landing usually arrive HERE). So the verdict keys on `caughtUp` — this visit's
+    // catch-up is done — and on `unreadNow`, the Room-backed count, which the catch-up's merge
+    // updates ahead of Paging's reload:
+    //   - a divider is present → scroll to it (the merge and Paging have both caught up);
+    //   - caught up, non-empty, and (Room says 0 unread OR no loaded message is old enough to prove
+    //     the boundary — `buildThreadRows` suppresses the divider in exactly that case, e.g. a fresh
+    //     account where `readSnapshot == 0` and nothing can ever be "<= 0") → land at the bottom.
+    //     A suppressed divider with unread genuinely present is not a reason to wait forever: there
+    //     is no history above the unread run to land on top of, so the bottom is the only sane spot,
+    //     same as the true zero-unread case.
+    //   - caught up, unread > 0, a read anchor IS loaded, but the divider row is not in the snapshot
+    //     yet → Paging is still rebuilding; do nothing and let the next `reversedRows` emission
+    //     carry the divider in.
+    LaunchedEffect(reversedRows, readSnapshot, caughtUp, unreadNow) {
+        if (hasLanded) return@LaunchedEffect
+        val snapshot = readSnapshot ?: return@LaunchedEffect
+        if (dividerIndex >= 0) {
+            // Not at the bottom, so the follow-scroll must not yank us there.
+            followBottom = false
+            // Open ON the oldest unread message, the same way the cold-start launch opens on the
+            // newest: `scrollToItem(index)` anchors `index` to the layout's start, which in a
+            // reverse layout is the BOTTOM — so this alone makes the oldest unread the only
+            // unread message on screen, with the divider and read history above it (as much of
+            // it as is loaded) and every newer unread message off-screen below. No further
+            // scroll is needed or wanted: a reverse-layout list already refuses to leave blank
+            // space at the far edge, so if there is not enough read history loaded above the
+            // divider to fill the viewport on its own, it pulls in a little more of the unread
+            // run to fill the gap instead — an accepted edge case on a thin read history, not a
+            // position to fight with a second scroll.
+            val oldestUnread = dividerIndex - 1
+            listState.scrollToItem(oldestUnread)
+            hasLanded = true
+        } else if (caughtUp && reversedRows.isNotEmpty()) {
+            // Mirrors `buildThreadRows`'s own suppression rule rather than re-deriving one: the
+            // divider needs a loaded message old enough to prove the unread boundary is inside the
+            // loaded window. Without one — every loaded row unread, or `readSnapshot` older than
+            // everything on hand — the divider can never appear no matter how long we wait, so
+            // waiting would strand `hasLanded` forever and take advance-on-read and follow-scroll
+            // down with it.
+            val hasReadAnchor = reversedRows.any { row ->
+                row is ThreadRow.Message && row.message.serverId != null && row.message.serverId <= snapshot
+            }
+            if (unreadNow == 0 || !hasReadAnchor) {
+                hasLanded = true
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { hasLanded }.first { it }
+        var marked = 0
+        snapshotFlow { visibleMessages.value.newestVisibleServerId }
+            .distinctUntilChanged()
+            .collect { serverId ->
+                if (serverId != null && serverId > marked) {
+                    marked = serverId
+                    viewModel.markRead(serverId)
+                }
+            }
     }
 
     // Landscape leaves ~1080px of height. The keyboard takes most of it, and the top bar
@@ -244,7 +556,9 @@ fun ChatScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        // The unread band bleeds past this inset to the screen edges; they share
+                        // one constant so the bleed undoes exactly the inset applied here.
+                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET),
                     // **The list is built from the bottom up, and that is what fixes the launch.**
                     //
                     // A normal LazyColumn starts at the top, so opening the chat meant scrolling
@@ -264,14 +578,18 @@ fun ChatScreen(
                     reverseLayout = true,
                 ) {
                     // `asReversed()` is a VIEW, not a copy — O(1), and no allocation per frame.
-                    // The domain keeps its natural oldest-first order everywhere else (the
-                    // cache, `buildThreadRows`); only the projection onto the screen flips.
+                    // The paged `messages` are newest-first (the cache orders them that way for
+                    // Paging's cold-start anchor — MessageDao / chat.md). `buildThreadRows` still
+                    // works in natural reading order (oldest-first) and places each divider above
+                    // its day, so it is fed a reversed view (above) and its rows are reversed back
+                    // here — `reversedRows` is again newest-first, which `reverseLayout` renders
+                    // with index 0 at the bottom.
                     //
                     // It reverses the ROWS, not the messages. The dividers are built into the
-                    // list in natural reading order (see `buildThreadRows`), so this single
-                    // flip is the ONLY place the inversion is expressed. Emitting dividers by
-                    // hand into a reversed list would mean deriving "above" as "a HIGHER
-                    // index" at every one of them.
+                    // list in natural reading order (see `buildThreadRows`), so this is the only
+                    // place the row order is flipped for render. Emitting dividers by hand into a
+                    // reversed list would mean deriving "above" as "a HIGHER index" at every one
+                    // of them — which is why the builder is kept oldest-first and bridged by views.
                     //
                     // Messages are keyed on `localId`, Room's own primary key — stable across
                     // recomposition and across a re-query (an SSE reply, a reconciled send),
@@ -293,6 +611,9 @@ fun ChatScreen(
                                 // the divider must update in place, not animate out a stranger and
                                 // animate in a replacement.
                                 is ThreadRow.DayDivider -> "day-${row.epochDay}"
+                                // One per visit, pinned to the entry snapshot — a constant key so
+                                // it never animates out and back as the count or rows around it move.
+                                is ThreadRow.UnreadDivider -> "unread"
                             }
                         },
                         contentType = { row -> row::class },
@@ -322,6 +643,7 @@ fun ChatScreen(
                                 onRetry = { viewModel.retry(row.message) },
                                 modifier = itemModifier,
                             )
+                            is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }
                     }
                 }
@@ -341,17 +663,25 @@ fun ChatScreen(
                     }
                 }
 
-                // The two states with nothing behind them: waiting for the first page, and
-                // having genuinely received an empty thread. Both are quiet and centred —
-                // neither is an error, so neither gets the banner below.
+                // The two states with nothing behind them: still discovering the first page, and
+                // having genuinely received an empty thread. Both are quiet and centred — neither is
+                // an error, so neither gets the banner below. The tell between them is
+                // `append.endOfPaginationReached`, which turns true only once the mediator has
+                // actually walked to the end and found nothing (an empty newest page on REFRESH,
+                // then a null back-cursor on APPEND). A bare `itemCount == 0` cannot tell "empty"
+                // from "not loaded yet", so it flashed "No messages yet" in the gap after REFRESH
+                // finished but before the fetched page had rendered.
                 when {
-                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh is LoadState.Loading ->
+                    lazyPagingItems.itemCount == 0 &&
+                        lazyPagingItems.loadState.refresh !is LoadState.Error &&
+                        !lazyPagingItems.loadState.append.endOfPaginationReached ->
                         CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center).size(28.dp),
                             color = colors.textSecondary,
                             strokeWidth = 2.dp,
                         )
-                    lazyPagingItems.itemCount == 0 && lazyPagingItems.loadState.refresh !is LoadState.Error ->
+                    lazyPagingItems.itemCount == 0 &&
+                        lazyPagingItems.loadState.refresh !is LoadState.Error ->
                         Text(
                             text = "No messages yet",
                             color = colors.textSecondary,
@@ -359,6 +689,85 @@ fun ChatScreen(
                             modifier = Modifier.align(Alignment.Center),
                         )
                 }
+
+                // ------------------------------------------------------------ FAB arrival bounce
+                //
+                // A scale pulse when unread grows WHILE the FAB is already on screen —
+                // a "something new landed" cue, distinct from `JumpToNewestOverlay`'s own pop-in
+                // (its `AnimatedVisibility` scaleIn/fadeIn), which already announces the FAB's
+                // first appearance. Gating on `wasJumpButtonVisible`, not just the live
+                // `showJumpButton`, keeps a message that arrives on the SAME frame the FAB first
+                // appears from stacking the hop on top of the pop-in.
+                var previousUnreadNow by remember { mutableStateOf(unreadNow) }
+                var wasJumpButtonVisible by remember { mutableStateOf(showJumpButton) }
+                var bounceTrigger by remember { mutableStateOf(0) }
+                LaunchedEffect(unreadNow, showJumpButton) {
+                    if (unreadNow > previousUnreadNow && showJumpButton && wasJumpButtonVisible) {
+                        bounceTrigger++
+                    }
+                    previousUnreadNow = unreadNow
+                    wasJumpButtonVisible = showJumpButton
+                }
+
+                // The pulse's live scale factor (1f = rest). ONE Animatable, so a burst of arrivals
+                // collapses to a single pulse rather than queueing N: calling `animateTo` again on
+                // an already-running Animatable cancels the in-flight animation, and the sequence
+                // below simply restarts from wherever it had reached.
+                val fabPulseScale = remember { Animatable(1f) }
+                val reducedMotion = rememberReducedMotion()
+                LaunchedEffect(bounceTrigger) {
+                    // `bounceTrigger == 0` is the initial composition, not a real trigger. Reduced
+                    // motion still updates the badge count (that's data, not animation) — only the
+                    // pulse itself is skipped, the same accessibility contract `rememberReducedMotion`'s
+                    // other callers honour.
+                    if (bounceTrigger == 0 || reducedMotion) return@LaunchedEffect
+                    // A quick grow, then a springy settle back — the spring's slight overshoot is the
+                    // secondary bob, so no explicit second pulse is needed.
+                    fabPulseScale.animateTo(1.18f, tween(130, easing = FastOutSlowInEasing))
+                    fabPulseScale.animateTo(
+                        1f,
+                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                    )
+                }
+
+                // Floats at the bottom-end of the thread, above the composer. Its badge is
+                // `unreadNow`: a reply landing while scrolled up bumps the same count, so the FAB
+                // doubles as the new-message indicator with no extra wiring.
+                //
+                // Two-stage tap, gated on unread being present with a loaded oldest-unread row
+                // (else there is nothing to stage through, so it goes straight to the newest — the
+                // ordinary single-stage jump). Armed for the oldest-unread landing: targets
+                // `oldestUnreadIndex`, the LIVE boundary, not `dividerIndex` — the divider is
+                // snapshotted at entry, so once the reader has read part of the unread run the
+                // divider names an already-read row and a tap there would land on stale ground.
+                // `followBottom` off so the follow-scroll does not immediately yank back to the
+                // bottom. Already armed (a second tap, or the reader scrolled back up past the
+                // frozen divider — see the reset below, which anchors on it rather than on this
+                // live index): go to the newest and re-arm `followBottom`, so a reply or send after
+                // the jump keeps the view pinned to the bottom — the same "show me the newest"
+                // intent a send has.
+                val onJumpClick: () -> Unit = {
+                    if (unreadNow > 0 && oldestUnreadIndex >= 0 && !fabArmedForNewest) {
+                        jumpScope.launch { listState.animateScrollToItem(oldestUnreadIndex) }
+                        followBottom = false
+                        fabArmedForNewest = true
+                    } else {
+                        jumpScope.launch { listState.animateScrollToItem(0) }
+                        followBottom = true
+                        fabArmedForNewest = false
+                    }
+                }
+                JumpToNewestOverlay(
+                    visible = showJumpButton,
+                    count = unreadNow,
+                    onClick = onJumpClick,
+                    pulseScale = fabPulseScale,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        // Bottom is trimmed under the side inset on purpose: the disc floats above
+                        // the composer, so an equal 16.dp reads as a larger gap below than beside.
+                        .padding(end = 16.dp, bottom = 4.dp),
+                )
             }
 
             // Unobtrusive, and never in place of the history it doesn't touch: a refresh
@@ -380,17 +789,61 @@ fun ChatScreen(
             }
 
             ChatInputBar(
-                value = draft,
-                onValueChange = { draft = it },
+                state = draftState,
                 onSend = {
-                    viewModel.send(draft)
-                    draft = ""
+                    viewModel.send(draftState.text.toString())
+                    draftState.clearText()
+                    // A send is a deliberate "show me what I just wrote": snap the follow flag on
+                    // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                    followBottom = true
                     // A send that reaches the hub proves it is reachable, so clear any stale
                     // "couldn't reach the hub" refresh error at the same time.
                     lazyPagingItems.retry()
                 },
             )
         }
+    }
+}
+
+/**
+ * The jump-to-newest button with its show/hide animation, pulled into its own composable so
+ * `AnimatedVisibility` resolves to the plain overload — inside the screen's `Column`/`Box` the
+ * scoped `ColumnScope.AnimatedVisibility` shadows it and will not take a `BoxScope` `align`. The
+ * caller supplies the alignment via [modifier] from its own `BoxScope`.
+ *
+ * [count] rides straight through to the badge with no animation of its own: it shares the FAB's
+ * `AnimatedVisibility` rather than getting one, so it only ever appears and vanishes together
+ * with the FAB, never mid-visibility. That is deliberate, not an omission — the count reaching
+ * zero coincides with the FAB itself dismissing (at the bottom, everything is read), so there is
+ * no zero state left to animate.
+ *
+ * [pulseScale] is the new-arrival pulse's live scale factor (1f = rest), owned and driven by
+ * [ChatScreen] (it is the one place with both `unreadNow` and `showJumpButton`). Read as `.value`
+ * inside the `graphicsLayer` block below rather than taken as a plain `Float` parameter, so a
+ * running pulse redraws this node every frame without recomposing it.
+ */
+@Composable
+private fun JumpToNewestOverlay(
+    visible: Boolean,
+    count: Int,
+    onClick: () -> Unit,
+    pulseScale: Animatable<Float, AnimationVector1D>,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + scaleIn(initialScale = 0.9f),
+        exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        modifier = modifier,
+    ) {
+        JumpToNewestButton(
+            onClick = onClick,
+            count = count,
+            modifier = Modifier.graphicsLayer {
+                scaleX = pulseScale.value
+                scaleY = pulseScale.value
+            },
+        )
     }
 }
 

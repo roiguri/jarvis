@@ -124,6 +124,18 @@ def _assistant(items):
     return next((m for m in items if m["role"] == "assistant"), None)
 
 
+def _seeded(items):
+    return [m for m in items if m["role"] == "assistant" and m["text"].startswith("Seeded message")]
+
+
+def _seeded_at_least(n):
+    def pred(items):
+        s = _seeded(items)
+        return s if len(s) >= n else None
+
+    return pred
+
+
 async def test_declares_its_commands(agent_client, device_client):
     async with _running(agent_client):
         assert (await device_client.get("/v1/commands")).json() == fake_agent.COMMANDS
@@ -199,3 +211,60 @@ async def test_slow_turn_acks_the_message_before_the_reply_exists(agent_client, 
 
         reply = await _wait_for(device_client, _assistant, timeout=3.0)
         assert reply["text"] == "You said: hello jarvis"
+
+
+async def test_seed_keyword_emits_that_many_messages(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "seed 3"})
+        seeded = await _wait_for(device_client, _seeded_at_least(3))
+    assert len(seeded) == 3
+    assert {m["text"] for m in seeded} == {f"Seeded message {i} of 3" for i in range(1, 4)}
+
+
+async def test_a_bare_seed_uses_a_bounded_default(agent_client, device_client, monkeypatch):
+    # Patched small so the test stays fast; the point is that a bare `seed` emits the
+    # default, not one, and not a number pulled from the (absent) argument.
+    monkeypatch.setattr(fake_agent, "SEED_DEFAULT", 4)
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "seed"})
+        seeded = await _wait_for(device_client, _seeded_at_least(4))
+    assert len(seeded) == 4
+
+
+def test_the_seed_default_crosses_a_page_boundary():
+    # The whole point of the slice: a bare `seed` must cross the hub's 50-row page, or
+    # backfill has nothing older to fetch. Guards someone quietly lowering it. (The bound
+    # is the page boundary, not "several pages" — that is a demo choice, not a pin.)
+    assert fake_agent.SEED_DEFAULT > 50
+
+
+async def test_seed_clamps_to_a_ceiling(agent_client, device_client, monkeypatch):
+    monkeypatch.setattr(fake_agent, "SEED_MAX", 2)
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "seed 9"})
+        await _wait_for(device_client, _seeded_at_least(2))
+        # Let any over-emission past the ceiling show up before asserting the count.
+        await asyncio.sleep(0.2)
+        items = (await device_client.get("/v1/messages")).json()["items"]
+    assert len(_seeded(items)) == 2
+
+
+async def test_seed_only_triggers_as_a_command_not_mid_sentence(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "seed the lawn later"})
+        # Getting the ordinary echo at all proves it was not treated as the command —
+        # the seed path returns before the echo is ever sent.
+        reply = await _wait_for(device_client, _assistant)
+        items = (await device_client.get("/v1/messages")).json()["items"]
+    assert reply["text"] == "You said: seed the lawn later"
+    assert _seeded(items) == []
+
+
+async def test_a_non_seed_message_still_echoes_once(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json=USER_MSG)  # "hello jarvis"
+        await _wait_for(device_client, _assistant)
+        items = (await device_client.get("/v1/messages")).json()["items"]
+    replies = [m for m in items if m["role"] == "assistant"]
+    assert len(replies) == 1
+    assert replies[0]["text"] == "You said: hello jarvis"

@@ -1,9 +1,11 @@
 package com.jarvis.app.data.cache
 
+import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -72,6 +74,18 @@ class MessageCacheTest {
 
     private suspend fun texts(): List<String> = db.messages().all().map { it.text }
 
+    /**
+     * The paged read, materialised in its own order — the render order the UI sees, which is
+     * the *reverse* of [texts]/`all()`. Loaded through the real `PagingSource` so the assertion
+     * is against the production query, not a proxy.
+     */
+    private suspend fun pagedTexts(): List<String> {
+        val result = db.messages().pagingSource().load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 100, placeholdersEnabled = false),
+        )
+        return (result as PagingSource.LoadResult.Page).data.map { it.text }
+    }
+
     // ------------------------------------------------------------------ ordering
 
     @Test
@@ -107,6 +121,30 @@ class MessageCacheTest {
         // newest thing in the thread belongs.
         assertEquals("a message only this phone knows about", texts().last())
         assertEquals(SendState.QUEUED.name, db.messages().all().last().sendState)
+    }
+
+    @Test
+    fun `the paged read is newest-first, the reverse of all()`() = runTest {
+        cache.merge(listOf(serverMessage("one", id = 1), serverMessage("two", id = 2), serverMessage("three", id = 3)))
+
+        // The UI opens on the newest message, so the paged read must lead with it — the reverse
+        // of the logical order `all()` returns. This is what puts Paging's cold-start anchor
+        // (index 0) on the newest row instead of backfilling older pages from the wrong end.
+        assertEquals(listOf("three", "two", "one"), pagedTexts())
+        assertEquals(listOf("one", "two", "three"), texts())
+    }
+
+    @Test
+    fun `multiple unsent rows stack with the latest-queued at the bottom`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 5)))
+        cache.stageOutgoing("req-early", "queued first")
+        cache.stageOutgoing("req-late", "queued second")
+
+        // Both unsent rows are newer than any synced row, so they lead the paged read; and the
+        // LATEST-queued is the newest thing in the thread, so it is index 0 (the bottom of the
+        // reverse-layout list). This is the localId-DESC tiebreak — leave localId ascending and
+        // these two stack backwards, a bug invisible until there is more than one queued send.
+        assertEquals(listOf("queued second", "queued first", "history"), pagedTexts())
     }
 
     // ------------------------------------------------------------------ cursors
@@ -278,5 +316,131 @@ class MessageCacheTest {
         cache.clear()
 
         assertTrue(cache.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ read cursor
+
+    @Test
+    fun `the read cursor reads back what was written`() = runTest {
+        cache.markRead(5)
+
+        assertEquals(5, cache.lastReadId())
+    }
+
+    @Test
+    fun `the read cursor advances but never rewinds`() = runTest {
+        cache.markRead(3)
+        cache.markRead(7)
+        assertEquals(7, cache.lastReadId()) // advanced
+
+        // A stale mark — a notification tapped an hour late — must not drag read state backward.
+        cache.markRead(4)
+        assertEquals("a stale id must not rewind read state", 7, cache.lastReadId())
+    }
+
+    @Test
+    fun `a fresh cache reads nothing-read, so every synced message is unread`() = runTest {
+        cache.merge(listOf(serverMessage("a", id = 1), serverMessage("b", id = 2)))
+
+        // No markRead has happened, and a missing row means 0, not a crash — so the whole thread
+        // counts as unread the first time it is seen.
+        assertEquals(0, cache.lastReadId())
+        assertEquals(2, cache.unreadCount())
+    }
+
+    @Test
+    fun `the unread count is the synced rows past the cursor, never the unsent ones`() = runTest {
+        cache.merge(
+            listOf(
+                serverMessage("read", id = 1),
+                serverMessage("unread one", id = 2),
+                serverMessage("unread two", id = 3),
+            ),
+        )
+        // An unsent row is the newest thing in the thread and has no serverId — the user's own
+        // words, which are never unread to their own author. It must not inflate the count.
+        cache.stageOutgoing("req-1", "my own queued words")
+        cache.markRead(1)
+
+        assertEquals(2, cache.unreadCount())
+    }
+
+    @Test
+    fun `the user's own acked message never counts as unread`() = runTest {
+        // The bug this slice fixes: the hub acks a sent message and stamps it with a serverId
+        // newer than the cursor, but it is the reader's own words, not something to be read.
+        cache.merge(listOf(serverMessage("history", Role.USER, id = 1)))
+        cache.markRead(1)
+        cache.merge(listOf(serverMessage("my own sent message", Role.USER, id = 2)))
+
+        assertEquals(0, cache.unreadCount())
+        assertEquals(0, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `a received message newer than the cursor counts as unread`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 1)))
+        cache.markRead(1)
+        cache.merge(listOf(serverMessage("a reply", Role.ASSISTANT, id = 2)))
+
+        assertEquals(1, cache.unreadCount())
+        assertEquals(1, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `mixed newer rows count only the received one, not the user's own`() = runTest {
+        cache.merge(
+            listOf(
+                serverMessage("my own sent message", Role.USER, id = 1),
+                serverMessage("a reply", Role.ASSISTANT, id = 2),
+            ),
+        )
+        // Cursor at 0 (nothing read): both rows are newer than the cursor, but only the
+        // received one is unread.
+        assertEquals(1, cache.unreadCount())
+    }
+
+    @Test
+    fun `the unread flow re-emits as the cursor advances`() = runTest {
+        cache.merge(
+            listOf(serverMessage("a", id = 1), serverMessage("b", id = 2), serverMessage("c", id = 3)),
+        )
+        assertEquals(3, cache.unreadCountFlow().first())
+
+        cache.markRead(2)
+
+        // The same query, observed: advancing the cursor leaves only id 3 past it. A stored count
+        // would not move here — this is what proves the badge is live off the read_state table.
+        assertEquals(1, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `the unread flow re-emits as new messages arrive`() = runTest {
+        cache.merge(listOf(serverMessage("a", id = 1)))
+        assertEquals(1, cache.unreadCountFlow().first())
+
+        cache.merge(listOf(serverMessage("b", id = 2)))
+
+        // The other half of "either table changes": a message arriving past the cursor bumps the
+        // live count with no cursor write — what makes the FAB badge move on an incoming reply.
+        assertEquals(2, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `both wipes reset the read cursor to nothing-read`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 5)))
+        cache.markRead(5)
+        assertEquals(5, cache.lastReadId())
+
+        // A rebuilt-hub reload: the cursor's id may no longer name the same message, so it resets.
+        cache.resetHistory()
+        assertEquals(0, cache.lastReadId())
+
+        cache.markRead(9)
+        assertEquals(9, cache.lastReadId())
+
+        // Sign-out: a different user reads everything unread.
+        cache.clear()
+        assertEquals(0, cache.lastReadId())
     }
 }

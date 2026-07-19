@@ -22,18 +22,28 @@ sealed interface ThreadRow {
      * timestamp could not be read.
      */
     data class Message(val message: CachedMessage, val epochDay: Long?) : ThreadRow
+
     data class DayDivider(val epochDay: Long, val label: String) : ThreadRow
+
+    /**
+     * The unread band, above the first message newer than the read-cursor snapshot. Frozen at
+     * entry (§6c) — the divider holds its PLACE for the visit, not sliding as you read past it
+     * or as new messages arrive. Carries no count of its own; the live count is the jump-FAB's
+     * badge, read by the screen straight off `ChatViewModel.unreadCount`.
+     */
+    data object UnreadDivider : ThreadRow
 }
 
 /**
  * Insert a divider above the first message of each day.
  *
- * **Built in natural order — oldest first — and reversed exactly once, by the caller.**
+ * **Built in natural order — oldest first — and reversed by the caller for render.**
  * The list is `reverseLayout`, so a divider must sit at a HIGHER index than the messages it
  * introduces. Reasoning about that per-divider is precisely how it ends up backwards (this
  * file's own screen has two derivations that would be, and says so). So the inversion is
- * never reasoned about: the rows are built the way a human reads them, and the single
- * `asReversed()` the screen already applies to the messages is applied to the rows instead.
+ * never reasoned about here: the rows are built the way a human reads them, and the screen
+ * reverses them for the list. (The cache is newest-first, so the screen also feeds this a
+ * reversed *view* to restore reading order — see `ChatScreen`; the walk below is unaffected.)
  *
  * A message whose `created_at` we cannot parse gets **no divider**, rather than a divider
  * labelled with a guess. It still renders — an unreadable timestamp is not a reason to hide
@@ -44,16 +54,38 @@ internal fun buildThreadRows(
     today: LocalDate,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
+    readSnapshot: Int? = null,
 ): List<ThreadRow> {
-    val rows = ArrayList<ThreadRow>(messages.size + 4)
+    // The unread divider sits directly above the first message the hub has seen that is newer than
+    // the read-cursor snapshot. It shows only once a READ message is also loaded (some serverId
+    // <= snapshot), which proves the boundary is inside the loaded window. Until backfill crosses
+    // it — while the whole loaded window is still unread — the true first-unread may be older than
+    // anything on hand, so a divider at the top of the window would be a guess that jumps upward as
+    // older pages arrive. Suppress it until the mark is reached. Unsent rows (no serverId) are
+    // never unread, so the divider never lands above one — nor above a synced row that is the
+    // user's own (`role == "user"`): only a received message can be unread.
+    var unreadDividerAt = -1
+    if (readSnapshot != null) {
+        val firstUnread = messages.indexOfFirst {
+            it.serverId != null && it.serverId > readSnapshot && it.role != "user"
+        }
+        val hasReadAnchor = messages.any { it.serverId != null && it.serverId <= readSnapshot }
+        if (firstUnread >= 0 && hasReadAnchor) {
+            unreadDividerAt = firstUnread
+        }
+    }
+
+    val rows = ArrayList<ThreadRow>(messages.size + 5)
     var lastDay: LocalDate? = null
 
-    for (message in messages) {
+    for ((i, message) in messages.withIndex()) {
         val day = messageDay(message.createdAt, zone)
         if (day != null && day != lastDay) {
             rows.add(ThreadRow.DayDivider(day.toEpochDay(), dayLabel(day, today, locale)))
             lastDay = day
         }
+        // Below the day divider, directly above the first unread message.
+        if (i == unreadDividerAt) rows.add(ThreadRow.UnreadDivider)
         rows.add(ThreadRow.Message(message, day?.toEpochDay()))
     }
     return rows

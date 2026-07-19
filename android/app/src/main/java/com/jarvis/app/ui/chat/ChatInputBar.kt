@@ -5,18 +5,27 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
@@ -24,10 +33,17 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -47,16 +63,20 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * The field carries `TextDirection.Content`, so the text *run* flows by its own script; the
  * box, caret and placeholder alignment stay LTR until the shared bidi renderer lands and
  * resolves paragraph direction here the way it does for the messages.
+ *
+ * Built on the state-based `BasicTextField`: the `TextFieldState` owns the draft (so the caller
+ * does not thread value/onValueChange), and its `scrollState` is what lets the composer show a
+ * scroll thumb when a tall draft has text out of view — see [HiddenContentIndicator].
  */
 @Composable
 fun ChatInputBar(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
-    val hasDraft = value.isNotBlank()
+    val hasDraft = state.text.isNotBlank()
+    val scrollState = rememberScrollState()
 
     Row(
         modifier = modifier
@@ -67,22 +87,33 @@ fun ChatInputBar(
             .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
             // Asymmetric on purpose: the send button brings its own optical margin on the
             // right, but the text would otherwise start hard against the pill's left edge.
-            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+            // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
+            // always at least the send button's 48dp touch target. Otherwise a single line of text
+            // is shorter than the button, and the bar's height jumps the moment the button appears
+            // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
+            // line limit drives the height (below), and because this composer is the chat Column's
+            // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
+            // height-animated: animating a growing box clips the very text it is revealing.
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        // The field's own viewport height, captured so the scroll thumb can size itself against
+        // the content it is scrolling.
+        var viewportPx by remember { mutableStateOf(0) }
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 10.dp)
                 .padding(vertical = 8.dp),
         ) {
-            if (value.isEmpty()) {
+            if (state.text.isEmpty()) {
                 Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = state,
                 textStyle = LocalTextStyle.current.merge(
                     TextStyle(
                         fontSize = 16.sp,
@@ -93,7 +124,20 @@ fun ChatInputBar(
                     ),
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
+                // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                // long paste would swallow the whole screen.
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                scrollState = scrollState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { viewportPx = it.height },
+            )
+
+            HiddenContentIndicator(
+                scrollState = scrollState,
+                viewportPx = viewportPx,
+                thumbColor = colors.textTertiary,
             )
         }
 
@@ -130,4 +174,34 @@ fun ChatInputBar(
             }
         }
     }
+}
+
+/**
+ * A thin scroll thumb on the right edge, shown only when a tall draft (past five lines) has text
+ * scrolled out of view. It is sized to the visible fraction of the content and moved by the
+ * scroll position, so it says *how much* is hidden and *where you are* — not merely that some
+ * text exists off-screen. Keys off the field's own [scrollState]; [viewportPx] is the field's
+ * measured height, the visible slice of the content being scrolled.
+ */
+@Composable
+private fun BoxScope.HiddenContentIndicator(
+    scrollState: ScrollState,
+    viewportPx: Int,
+    thumbColor: Color,
+) {
+    if (scrollState.maxValue <= 0 || viewportPx <= 0) return
+    val density = LocalDensity.current
+    val trackDp = with(density) { viewportPx.toDp() }
+    val contentPx = viewportPx + scrollState.maxValue
+    val thumbDp = trackDp * (viewportPx.toFloat() / contentPx)
+    val offsetDp = (trackDp - thumbDp) * (scrollState.value.toFloat() / scrollState.maxValue)
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .offset(y = offsetDp)
+            .width(3.dp)
+            .height(thumbDp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(thumbColor.copy(alpha = 0.5f)),
+    )
 }
