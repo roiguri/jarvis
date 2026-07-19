@@ -24,18 +24,28 @@ class ThreadRowsTest {
 
     // [CachedMessage.localId] is a Room-minted key, not meaningful before a row is
     // inserted — so [id] is carried as the message TEXT instead, and the row assertions
-    // below key off that rather than off localId.
-    private fun msg(id: String, createdAt: String, role: String = "user") = CachedMessage(
-        serverId = null,
+    // below key off that rather than off localId. Role defaults to "assistant" — a received
+    // message — since most fixtures here are about day-bucketing or the serverId boundary,
+    // not about who sent the message; tests about the unread boundary's role filter pass it.
+    private fun msg(id: String, createdAt: String, role: String = "assistant", serverId: Int? = null) = CachedMessage(
+        serverId = serverId,
         clientMsgId = null,
         role = role,
         text = id,
         createdAt = createdAt,
-        sendState = SendState.SENT.name,
+        sendState = if (serverId == null) SendState.QUEUED.name else SendState.SENT.name,
     )
 
     private fun labels(rows: List<ThreadRow>) =
         rows.filterIsInstance<ThreadRow.DayDivider>().map { it.label }
+
+    private fun kinds(rows: List<ThreadRow>) = rows.map {
+        when (it) {
+            is ThreadRow.DayDivider -> "day:${it.label}"
+            is ThreadRow.UnreadDivider -> "unread"
+            is ThreadRow.Message -> "msg:${it.message.text}"
+        }
+    }
 
     // ---------------------------------------------------------------- the day boundary
 
@@ -137,5 +147,116 @@ class ThreadRowsTest {
     @Test
     fun `an empty thread has no rows at all`() {
         assertEquals(emptyList<ThreadRow>(), buildThreadRows(emptyList(), today, jerusalem, us))
+    }
+
+    // ---------------------------------------------------------------- the unread divider
+
+    @Test
+    fun `the unread divider sits above the first message newer than the snapshot`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("read1", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("read2", "2026-07-12T08:05:00Z", serverId = 20),
+                msg("new1", "2026-07-12T08:10:00Z", serverId = 30),
+                msg("new2", "2026-07-12T08:15:00Z", serverId = 40),
+            ),
+            today, jerusalem, us, readSnapshot = 20,
+        )
+        assertEquals(
+            listOf("day:Today", "msg:read1", "msg:read2", "unread", "msg:new1", "msg:new2"),
+            kinds(rows),
+        )
+    }
+
+    @Test
+    fun `no unread divider when every message is at or below the snapshot`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("b", "2026-07-12T08:05:00Z", serverId = 20),
+            ),
+            today, jerusalem, us, readSnapshot = 20,
+        )
+        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
+    }
+
+    @Test
+    fun `a null snapshot yields no unread divider`() {
+        val rows = buildThreadRows(
+            listOf(msg("a", "2026-07-12T08:00:00Z", serverId = 10)),
+            today, jerusalem, us,
+        )
+        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
+    }
+
+    /** Day boundary above (older), unread boundary directly above the first unread message. */
+    @Test
+    fun `when the first unread opens a new day, the day divider sits above the unread divider`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("read", "2026-07-11T08:00:00Z", serverId = 10), // Yesterday, read
+                msg("new", "2026-07-12T08:00:00Z", serverId = 20),  // Today, first unread
+            ),
+            today, jerusalem, us, readSnapshot = 10,
+        )
+        assertEquals(
+            listOf("day:Yesterday", "msg:read", "day:Today", "unread", "msg:new"),
+            kinds(rows),
+        )
+    }
+
+    /** Unsent rows carry no serverId, are never "unread", and never take the divider above them. */
+    @Test
+    fun `the divider lands above the first synced unread, never above a newer unsent row`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("read", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("new", "2026-07-12T08:05:00Z", serverId = 20),
+                msg("unsent", "2026-07-12T08:10:00Z", serverId = null),
+            ),
+            today, jerusalem, us, readSnapshot = 10,
+        )
+        assertEquals(
+            listOf("day:Today", "msg:read", "unread", "msg:new", "msg:unsent"),
+            kinds(rows),
+        )
+    }
+
+    /**
+     * The user's own message, acked with a serverId newer than the snapshot, must not pull the
+     * divider above it — only a received message can be unread. It renders on the READ side,
+     * above the divider, and the divider sits above the first message actually received.
+     */
+    @Test
+    fun `the divider never lands above the user's own newer message`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("read", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("mine", "2026-07-12T08:05:00Z", role = "user", serverId = 20),
+                msg("reply", "2026-07-12T08:10:00Z", role = "assistant", serverId = 30),
+            ),
+            today, jerusalem, us, readSnapshot = 10,
+        )
+        assertEquals(
+            listOf("day:Today", "msg:read", "msg:mine", "unread", "msg:reply"),
+            kinds(rows),
+        )
+    }
+
+    /**
+     * Far behind: the snapshot is older than the oldest loaded row, so the true first-unread has
+     * not been paged in yet. Suppress the divider rather than pin it to the top of the window,
+     * where it would jump upward as backfill arrives.
+     */
+    @Test
+    fun `no divider until the read mark is loaded — an all-unread window is suppressed`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("b", "2026-07-12T08:05:00Z", serverId = 20),
+            ),
+            today, jerusalem, us, readSnapshot = 5,
+        )
+        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
     }
 }

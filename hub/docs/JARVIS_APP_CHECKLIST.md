@@ -41,13 +41,12 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M3.1.5** Chat motion & polish — empty-state ✓ · composer height ✓ · composer scroll-hint ✓ · loading/scroll investigated *(arrival motion + deep fast-fling flicker → post-MVP)*
   - [x] **M3.1.6** Chat scroll-derivation cleanup — one shared topmost-visible-message derivation (pill + access-hint); O(n) `indexOfFirst` → O(1) map
   - [x] **M3.1.7** `last_read_id` read cursor — Room store, monotonic, unread count + live Flow
-  - [ ] **M3.1.8** Unread UI — jump-FAB (plain → live count) · advance-on-read · divider · open-at-divider · recompute-trigger reconsider
-    - [ ] **8.1** jump-FAB, plain — shown when scrolled up, tap → newest (no badge yet)
-    - [ ] **8.2** advance-on-read — extend slice-6's derivation; cursor moves as you read
-    - [ ] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
-    - [ ] **8.4** open-at-divider — land at the divider when unread, bottom otherwise
-    - [ ] **8.5** live count on the FAB — badge off the unread Flow; doubles as new-message indicator
-    - [ ] **8.6** reconsider recompute trigger — nav-entry vs foreground (may be no-code)
+  - [x] **M3.1.8** Unread UI — jump-FAB (plain → live count) · advance-on-read · divider · open-at-divider *(recompute-trigger reconsider → post-MVP)*
+    - [x] **8.1** jump-FAB, plain — shown when scrolled up, tap → newest (no badge yet)
+    - [x] **8.2** advance-on-read — extend slice-6's derivation; cursor moves as you read
+    - [x] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
+    - [x] **8.4** open-at-divider — land on the oldest unread (anchored at the bottom, read history above); catch-up-aware
+    - [x] **8.5** live count on the FAB — badge off the unread Flow; doubles as new-message indicator
 
 Sub-steps are the commits on `phase/m3-1`; they go when it closes. What each means, and what closes it: [docs/plans/m3-1.md](plans/m3-1.md).
 - [ ] **M2.5** Rich text + bidi
@@ -103,6 +102,7 @@ Sub-steps are the commits on `phase/m3-1`; they go when it closes. What each mea
 
 - [ ] **M9** Settings screen + dark theme
 - [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — deferred from M2. A run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
+- [ ] **M3.1.8.6 (polish)** Divider recompute trigger — deferred from M3.1. The unread divider is snapshotted on **nav-entry** and held for the visit (§6c). Reconsider whether **foregrounding** the chat should re-snapshot it (so a divider drawn before a long background still reflects "since you last looked"). **MVP keeps nav-entry only; behaviour is correct, this is a refinement.** Decide the intended foreground behaviour with the user first — may be no-code.
 - [ ] **M3.1.5 (polish)** New-message arrival motion — deferred from M3.1. The bubble fade, the follow-scroll, and the insert's layout shift land at once and read a little jumpy when a message arrives at the bottom. **Behaviour is correct; only *how it moves*.** Accepted as-is for MVP (the composer-height fix took out the worst of it). Candidates + reasoning in M3.1.5's plan history.
 - [ ] **M3.1.5 (polish)** Deep fast-fling scroll flicker — a fast fling *deep* into history triggers a Paging invalidation-reload loop: each backfill's write invalidates the source, REFRESH rebuilds the loaded window to `initialLoadSize`, and with **placeholders off** the reader is clamped to the reset window's edge, re-firing backfill — a self-sustaining loop that flickers and snaps the view newer. **Normal scrolling is fine; the data is always correct.** Root-caused in M3.1.5 (logcat trace). **Fix = Paging placeholders ON** (absolute stable indices restore position exactly), which reverses M3.1.3's whole-snapshot render — a deliberate rework, not a tweak. `initialLoadSize` tuning and heuristic drag-gates were tried and rejected; `prefetchDistance = 2×PAGE_SIZE` is kept (it mitigates, not causes). Root cause + fix path in [docs/design/chat.md](design/chat.md).
 - [ ] **Composer basic formatting (polish)** — bullets / numbering the user can compose in the chat box. **To be discussed and agreed at implementation** (composer affordance — auto-continue a list, or a toolbar). No contract change (formatting is markdown in `text`); **leans on M2.5's markdown renderer applying to user messages**, and on bidi.

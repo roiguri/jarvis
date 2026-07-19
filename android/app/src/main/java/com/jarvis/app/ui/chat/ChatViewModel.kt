@@ -18,6 +18,10 @@ import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -56,6 +60,36 @@ class ChatViewModel(
 
     private var streamJob: Job? = null
 
+    /**
+     * The read cursor snapshotted when the chat was entered — the boundary the divider is drawn
+     * from, held for the whole visit (§6c) even as advance-on-read moves the live cursor past it.
+     * Recomputed only next visit (a new ViewModel). Null until the read resolves; 0 on a fresh
+     * cache, where the divider suppresses itself. The COUNT is derived live from the rows, so a
+     * message synced by the entry refresh — a hair after this is read — is still counted.
+     */
+    val readSnapshot: StateFlow<Int?> = MutableStateFlow<Int?>(null).also { flow ->
+        viewModelScope.launch { flow.value = cache.lastReadId() }
+    }.asStateFlow()
+
+    /**
+     * True once THIS visit's initial catch-up has landed every message the hub has, so the open
+     * position can be decided without racing a still-in-flight sync. Cleared here at construction —
+     * before any UI effect reads it — because the [EventStream] is a process-wide singleton whose
+     * flag would otherwise still read `true` from the previous visit. The unread messages that
+     * decide the landing often arrive through this catch-up, not Paging's own load.
+     */
+    val caughtUp: StateFlow<Boolean> = eventStream.also { it.beginSession() }.caughtUp
+
+    /**
+     * How many messages are newer than the read cursor, live off Room. The landing reads it to
+     * tell "no unread" from "unread not merged yet" the instant a catch-up writes — Room updates
+     * on the write, ahead of Paging's reload. The jump-FAB's badge will read the same flow.
+     */
+    val unreadCount: Flow<Int> = cache.unreadCountFlow()
+
+    /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
+    val lastReadId: Flow<Int> = cache.lastReadIdFlow()
+
     /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
     fun connect() {
         if (streamJob?.isActive == true) return
@@ -77,6 +111,22 @@ class ChatViewModel(
             val row = cache.stageOutgoing(clientMsgId, trimmed)
             // The staged row's createdAt is the compose time — the client_ts sent to the hub.
             outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = trimmed)
+        }
+    }
+
+    /**
+     * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
+     * in the cache, so a smaller id — a scroll back up — never rewinds read state.
+     *
+     * Waits for the entry snapshot first. Both fire the instant the chat opens — the snapshot
+     * reads the cursor's pre-advance value, this advances it — and without ordering them the
+     * snapshot can read the already-advanced cursor, so the divider is drawn from "everything read"
+     * and never appears. The snapshot must observe the cursor before this moves it.
+     */
+    fun markRead(serverId: Int) {
+        viewModelScope.launch {
+            readSnapshot.first { it != null }
+            cache.markRead(serverId)
         }
     }
 

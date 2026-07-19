@@ -366,6 +366,41 @@ class MessageCacheTest {
     }
 
     @Test
+    fun `the user's own acked message never counts as unread`() = runTest {
+        // The bug this slice fixes: the hub acks a sent message and stamps it with a serverId
+        // newer than the cursor, but it is the reader's own words, not something to be read.
+        cache.merge(listOf(serverMessage("history", Role.USER, id = 1)))
+        cache.markRead(1)
+        cache.merge(listOf(serverMessage("my own sent message", Role.USER, id = 2)))
+
+        assertEquals(0, cache.unreadCount())
+        assertEquals(0, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `a received message newer than the cursor counts as unread`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 1)))
+        cache.markRead(1)
+        cache.merge(listOf(serverMessage("a reply", Role.ASSISTANT, id = 2)))
+
+        assertEquals(1, cache.unreadCount())
+        assertEquals(1, cache.unreadCountFlow().first())
+    }
+
+    @Test
+    fun `mixed newer rows count only the received one, not the user's own`() = runTest {
+        cache.merge(
+            listOf(
+                serverMessage("my own sent message", Role.USER, id = 1),
+                serverMessage("a reply", Role.ASSISTANT, id = 2),
+            ),
+        )
+        // Cursor at 0 (nothing read): both rows are newer than the cursor, but only the
+        // received one is unread.
+        assertEquals(1, cache.unreadCount())
+    }
+
+    @Test
     fun `the unread flow re-emits as the cursor advances`() = runTest {
         cache.merge(
             listOf(serverMessage("a", id = 1), serverMessage("b", id = 2), serverMessage("c", id = 3)),
