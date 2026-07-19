@@ -92,10 +92,11 @@ class RichTextTest {
 
     @Test
     fun `an unsupported block type falls back to flattened plain text, never blank`() {
-        // A fenced code block doesn't have dedicated rendering yet (heading, blockquote,
-        // and now list do - see RichTextBlockTest / RichTextListTest); a still-unsupported
-        // kind must still surface its text rather than going blank.
-        val blocks = parseMessageBlocks("```\none\ntwo\n```")
+        // An indented code block doesn't have dedicated rendering yet (heading, blockquote,
+        // list, and now fenced code do - see RichTextBlockTest / RichTextListTest /
+        // RichTextCodeTest); a still-unsupported kind must still surface its text rather
+        // than going blank.
+        val blocks = parseMessageBlocks("    one\n    two")
         assertTrue(blocks.all { it.plainText.isNotBlank() })
         assertTrue(blocks.any { it.plainText.contains("one") && it.plainText.contains("two") })
         assertEquals(BlockKind.Paragraph, blocks.single().kind)

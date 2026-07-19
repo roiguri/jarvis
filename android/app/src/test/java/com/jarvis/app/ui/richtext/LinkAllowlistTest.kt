@@ -31,6 +31,8 @@ class LinkAllowlistTest {
         headingPrimaryColor = Color(0xFF111111),
         headingRuleColor = Color(0xFFDDDDDD),
         blockQuoteBarColor = Color(0xFFCCCCCC),
+        // Not under test here - RichTextCodeTest owns the fenced code card.
+        codeBlockSurfaceColor = Color(0xFFEEEEEE),
     )
 
     private fun stylesCovering(annotated: AnnotatedString, index: Int): List<SpanStyle> =

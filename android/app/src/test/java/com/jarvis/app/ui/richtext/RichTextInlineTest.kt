@@ -31,6 +31,8 @@ class RichTextInlineTest {
         headingPrimaryColor = Color(0xFF111111),
         headingRuleColor = Color(0xFFDDDDDD),
         blockQuoteBarColor = Color(0xFFCCCCCC),
+        // Not under test here - RichTextCodeTest owns the fenced code card.
+        codeBlockSurfaceColor = Color(0xFFEEEEEE),
     )
 
     /** Every [SpanStyle] whose range covers [index] — a run can be under more than one. */

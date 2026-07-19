@@ -43,7 +43,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.5.6** Headings
   - [x] **M2.5.7** Blockquote
   - [x] **M2.5.8** Lists — bullet · ordered · nested
-  - [ ] **M2.5.9** Fenced code block — language hint · LTR · h-scroll
+  - [x] **M2.5.9** Fenced code block — language hint · LTR · h-scroll
   - [ ] **M2.5.10** Code-fence copy affordance
   - [ ] **M2.5.11** GFM tables — per-cell direction · h-scroll
   - [ ] **M2.5.12** Strip-to-plain-text (M-push reuses)

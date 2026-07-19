@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.richtext
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -12,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -35,11 +39,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Block
@@ -129,6 +135,9 @@ fun RichText(
         headingPrimaryColor = MaterialTheme.colorScheme.onSurface,
         headingRuleColor = LocalJarvisColors.current.borderDivider,
         blockQuoteBarColor = LocalJarvisColors.current.borderGhost,
+        // Same token as the inline code chip — a fenced block is the same "this is
+        // code" surface, just bigger, not a second design decision.
+        codeBlockSurfaceColor = LocalJarvisColors.current.chipBackground,
     )
     val blocks = remember(localId, text) { parseAndCache(localId, text) }
     // Keyed on palette too: a theme switch re-styles (cheap — no AST work) without
@@ -196,6 +205,15 @@ fun RichText(
                                 lineHeight = lineHeight,
                             )
                         }
+                        is BlockKind.CodeBlock -> CodeBlockCard(
+                            language = kind.language,
+                            code = styledBlocks[index],
+                            surfaceColor = palette.codeBlockSurfaceColor,
+                            languageColor = palette.mutedColor,
+                            color = color,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                        )
                         BlockKind.Paragraph -> Text(
                             text = styledBlocks[index],
                             color = color,
@@ -285,10 +303,76 @@ private fun ListItemRow(
 }
 
 /**
+ * A [BlockKind.CodeBlock]'s card: [language] (when the fence carried one) sits above
+ * [code] on a [surfaceColor] background. Unlike every other block this file renders —
+ * which hug their own text, see this file's own top KDoc — this one deliberately
+ * `fillMaxWidth`s: [code] scrolls horizontally on its own (`Modifier.horizontalScroll`)
+ * inside the inner [Row], and a scrollable region needs a *bounded* viewport to clip
+ * against, or there is nothing for it to scroll past. The [Text] holding [code] itself
+ * must NOT `fillMaxWidth`, or it would measure at the viewport's width instead of its own
+ * (possibly wider) natural one, leaving nothing to scroll; `softWrap = false` keeps a long
+ * line from wrapping into the viewport instead of overflowing it. [code]'s own
+ * [TextDirection.Ltr] is forced explicitly, not left to the platform default: the ambient
+ * [LocalLayoutDirection] the render loop above already installs is [LayoutDirection.Ltr]
+ * (see [buildCodeBlock]), but Android's own unspecified-[TextStyle.textDirection] default
+ * is a first-strong heuristic biased toward — never fixed to — that ambient direction, so
+ * code opening with an RTL character (a Hebrew string literal, an Arabic comment) would
+ * still resolve the paragraph itself back to RTL without this override.
+ */
+@Composable
+private fun CodeBlockCard(
+    language: String?,
+    code: AnnotatedString,
+    surfaceColor: Color,
+    languageColor: Color,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(surfaceColor, RoundedCornerShape(CODE_BLOCK_CORNER_RADIUS))
+            .padding(CODE_BLOCK_PADDING),
+    ) {
+        if (language != null) {
+            Text(
+                text = language,
+                color = languageColor,
+                fontSize = CODE_LANGUAGE_FONT_SIZE,
+                modifier = Modifier.padding(bottom = CODE_LANGUAGE_GAP),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = code,
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontFamily = FontFamily.Monospace,
+                softWrap = false,
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            )
+        }
+    }
+}
+
+/** [CodeBlockCard]'s own corner radius, background padding, and internal spacing. */
+private val CODE_BLOCK_CORNER_RADIUS: Dp = 8.dp
+private val CODE_BLOCK_PADDING: Dp = 10.dp
+private val CODE_LANGUAGE_GAP: Dp = 4.dp
+
+/** The language label's own size — deliberately smaller than body text, a caption not prose. */
+private val CODE_LANGUAGE_FONT_SIZE = 11.sp
+
+/**
  * The theme-scoped values render-time styling needs, read live from the theme and applied
  * at render — never stored on the cached [RenderableBlock], so a theme switch re-styles
- * without a re-parse. Grows one field per later themed span or block decoration (next:
- * code-block surface).
+ * without a re-parse. Grows one field per later themed span or block decoration.
  *
  * [linkColor] is the accent an allowed link is drawn in; [mutedColor] is the theme's
  * secondary-text colour, which dims the inert target of a *rejected* link (see [appendLink])
@@ -302,7 +386,10 @@ private fun ListItemRow(
  * draws the bottom rule under an H1/H2 (see [headingHasRule]); a drawn rule, not a text
  * underline, so it never collides with a link's own underline. [blockQuoteBarColor] draws a
  * [BlockKind.BlockQuote]'s left bar(s) (see [BlockQuoteRow]) — live from the theme for the
- * same reason as everything else here.
+ * same reason as everything else here. [codeBlockSurfaceColor] is a [BlockKind.CodeBlock]'s
+ * card background (see [CodeBlockCard]) — the same token as the inline code chip
+ * ([spanStyleFor]'s own [chipBackground] use), read again here rather than baked into the
+ * cached model, for the same theme-switch-for-free reason as every other field above.
  */
 internal data class RenderPalette(
     val chipBackground: Color,
@@ -312,6 +399,7 @@ internal data class RenderPalette(
     val headingPrimaryColor: Color,
     val headingRuleColor: Color,
     val blockQuoteBarColor: Color,
+    val codeBlockSurfaceColor: Color,
 )
 
 /**
@@ -372,12 +460,17 @@ internal data class RenderableBlock(
  * [ListItem.ordered] distinguishes a bullet from a numbered item where the marker string
  * alone would not (a caller cannot recover "ordered" from `"1."` alone without re-parsing
  * it).
+ *
+ * [CodeBlock.language] is the fence's own info-string hint (`python` in a ```python
+ * fence), or null when the fence carries none — structural, read once at parse time
+ * ([buildCodeBlock]), never a colour or style.
  */
 internal sealed interface BlockKind {
     data object Paragraph : BlockKind
     data class Heading(val level: Int) : BlockKind
     data class BlockQuote(val depth: Int) : BlockKind
     data class ListItem(val marker: String, val depth: Int, val ordered: Boolean) : BlockKind
+    data class CodeBlock(val language: String?) : BlockKind
 }
 
 /**
@@ -449,6 +542,8 @@ internal fun parseMessageBlocks(text: String): List<RenderableBlock> {
             // Nor is a list — see flattenList's KDoc.
             is BulletList -> flattenList(child, ordered = false, depth = 1, blocks)
             is OrderedList -> flattenList(child, ordered = true, depth = 1, blocks)
+            // Never resolveMessageDirection'd — code is always LTR. See buildCodeBlock's KDoc.
+            is FencedCodeBlock -> blocks += buildCodeBlock(child)
             else -> {
                 val runs = buildRuns(child)
                 val plainText = plainTextOf(runs)
@@ -471,6 +566,33 @@ private fun plainTextFallback(text: String) =
     RenderableBlock(listOf(Run(text)), resolveMessageDirection(text))
 
 private fun plainTextOf(runs: List<Run>): String = buildString { for (run in runs) append(run.text) }
+
+/**
+ * A fenced code block's [RenderableBlock] — the one block kind whose [RenderableBlock.direction]
+ * is never [resolveMessageDirection]'d. Code reads left-to-right regardless of what characters
+ * it contains (a Hebrew string literal, a comment in Arabic); every other block here takes its
+ * direction from its own plain text, but a code block always renders LTR.
+ *
+ * [FencedCodeBlock.info] is the fence's language hint — the text after the opening
+ * backticks, e.g. `python` in a ` ```python ` fence — and only its first token is kept;
+ * commonmark allows more after it (highlight-line hints and similar) that this renderer does
+ * not use. An empty or absent info string maps to a null [BlockKind.CodeBlock.language], which
+ * [RichText]'s render loop reads as "no language label."
+ *
+ * [FencedCodeBlock.literal] is the raw code, commonmark-java's own lenient parse of it —
+ * including an **unclosed** fence, where it is whatever followed the opening fence up to the
+ * end of input. Only the parser's own trailing newline is trimmed; the content itself is never
+ * further processed, so it renders exactly as written, blank line for blank line.
+ */
+private fun buildCodeBlock(node: FencedCodeBlock): RenderableBlock {
+    val language = node.info?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
+    val content = node.literal.removeSuffix("\n")
+    return RenderableBlock(
+        runs = listOf(Run(content)),
+        direction = LayoutDirection.Ltr,
+        kind = BlockKind.CodeBlock(language),
+    )
+}
 
 /**
  * The [BlockKind] a top-level node reaching this generic path (neither [BlockQuote] nor a
