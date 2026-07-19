@@ -128,12 +128,12 @@ interface MessageDao {
     suspend fun lastReadId(): Int
 
     /**
-     * How many synced messages are newer than the cursor. Unsent rows (no serverId) are the
-     * user's own words — never unread — so they are excluded. Newest-first, these are the
-     * contiguous `0..k` prefix of the thread.
+     * How many messages received from the agent are newer than the cursor. `role != 'user'`
+     * excludes the user's own words — including once the hub acks a send and stamps it with a
+     * serverId, which would otherwise put a just-sent message on the wrong side of "unread".
      */
     @Query(
-        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND " +
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
             "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
     )
     suspend fun unreadCount(): Int
@@ -143,7 +143,7 @@ interface MessageDao {
      * message arriving, or the cursor advancing — which is what makes the jump-FAB's badge live.
      */
     @Query(
-        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND " +
+        "SELECT COUNT(*) FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
             "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)",
     )
     fun unreadCountFlow(): Flow<Int>

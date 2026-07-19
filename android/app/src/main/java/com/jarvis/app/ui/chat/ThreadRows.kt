@@ -61,7 +61,8 @@ internal fun buildThreadRows(
     // it — while the whole loaded window is still unread — the true first-unread may be older than
     // anything on hand, so a divider at the top of the window would be a guess that jumps upward as
     // older pages arrive. Suppress it until the mark is reached. Unsent rows (no serverId) are
-    // never unread, so the divider never lands above one.
+    // never unread, so the divider never lands above one — nor above a synced row that is the
+    // user's own (`role == "user"`): only a received message can be unread.
     //
     // The COUNT is computed from the loaded rows, not frozen at entry: the snapshot BOUNDARY is
     // frozen, so the count holds steady as you read past the divider, but reading it live off the
@@ -70,11 +71,15 @@ internal fun buildThreadRows(
     var unreadDividerAt = -1
     var unreadCount = 0
     if (readSnapshot != null) {
-        val firstUnread = messages.indexOfFirst { it.serverId != null && it.serverId > readSnapshot }
+        val firstUnread = messages.indexOfFirst {
+            it.serverId != null && it.serverId > readSnapshot && it.role != "user"
+        }
         val hasReadAnchor = messages.any { it.serverId != null && it.serverId <= readSnapshot }
         if (firstUnread >= 0 && hasReadAnchor) {
             unreadDividerAt = firstUnread
-            unreadCount = messages.count { it.serverId != null && it.serverId > readSnapshot }
+            unreadCount = messages.count {
+                it.serverId != null && it.serverId > readSnapshot && it.role != "user"
+            }
         }
     }
 

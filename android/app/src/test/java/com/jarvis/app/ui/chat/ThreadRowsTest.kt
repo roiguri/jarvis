@@ -24,8 +24,10 @@ class ThreadRowsTest {
 
     // [CachedMessage.localId] is a Room-minted key, not meaningful before a row is
     // inserted — so [id] is carried as the message TEXT instead, and the row assertions
-    // below key off that rather than off localId.
-    private fun msg(id: String, createdAt: String, role: String = "user", serverId: Int? = null) = CachedMessage(
+    // below key off that rather than off localId. Role defaults to "assistant" — a received
+    // message — since most fixtures here are about day-bucketing or the serverId boundary,
+    // not about who sent the message; tests about the unread boundary's role filter pass it.
+    private fun msg(id: String, createdAt: String, role: String = "assistant", serverId: Int? = null) = CachedMessage(
         serverId = serverId,
         clientMsgId = null,
         role = role,
@@ -216,6 +218,27 @@ class ThreadRowsTest {
         )
         assertEquals(
             listOf("day:Today", "msg:read", "unread(1)", "msg:new", "msg:unsent"),
+            kinds(rows),
+        )
+    }
+
+    /**
+     * The user's own message, acked with a serverId newer than the snapshot, must not pull the
+     * divider above it — only a received message can be unread. It renders on the READ side,
+     * above the divider, and the divider sits above the first message actually received.
+     */
+    @Test
+    fun `the divider never lands above the user's own newer message`() {
+        val rows = buildThreadRows(
+            listOf(
+                msg("read", "2026-07-12T08:00:00Z", serverId = 10),
+                msg("mine", "2026-07-12T08:05:00Z", role = "user", serverId = 20),
+                msg("reply", "2026-07-12T08:10:00Z", role = "assistant", serverId = 30),
+            ),
+            today, jerusalem, us, readSnapshot = 10,
+        )
+        assertEquals(
+            listOf("day:Today", "msg:read", "msg:mine", "unread(1)", "msg:reply"),
             kinds(rows),
         )
     }
