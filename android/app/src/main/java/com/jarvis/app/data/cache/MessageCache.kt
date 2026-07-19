@@ -57,6 +57,9 @@ interface MessageCache {
     /** The read cursor now — the entry snapshot the unread divider is drawn from. 0 = nothing read. */
     suspend fun lastReadId(): Int
 
+    /** The read cursor as a live stream — re-emits as `markRead` advances it. */
+    fun lastReadIdFlow(): Flow<Int>
+
     /** How many synced messages are newer than the read cursor, right now. */
     suspend fun unreadCount(): Int
 
@@ -225,6 +228,8 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
     override suspend fun markRead(id: Int) = writeLock.withLock { dao.markRead(id) }
 
     override suspend fun lastReadId(): Int = dao.lastReadId()
+
+    override fun lastReadIdFlow(): Flow<Int> = dao.lastReadIdFlow()
 
     override suspend fun unreadCount(): Int = dao.unreadCount()
 

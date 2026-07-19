@@ -42,7 +42,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -400,33 +403,76 @@ private val JUMP_BUTTON_SIZE = 40.dp
 
 /**
  * The jump-to-newest button: a small floating disc that returns you to the bottom of the
- * thread. Shown while the newest message is scrolled off the bottom; [ChatScreen] owns *when*
- * (the scroll condition) and *where to* (the scroll it fires). Plain on purpose — the unread
- * count badge that will ride on top of it is a later concern.
+ * thread, carrying the live unread count as a badge. Shown while the newest message is
+ * scrolled off the bottom; [ChatScreen] owns *when* (the scroll condition), *where to* (the
+ * scroll it fires), and [count] (the unread-count flow).
  *
  * The disc is [JUMP_BUTTON_SIZE], smaller than the app's 48dp touch floor, so the tappable box
  * is padded out to 48dp around it — only the box grows, exactly as the top-bar menu icon does.
+ * That 48dp box is clipped to a circle for its own ripple, so the badge is placed OUTSIDE it —
+ * an unclipped outer box holding the clickable disc and the badge as siblings — or a
+ * corner-aligned badge would be clipped away by the disc's own circle before it ever drew.
  */
 @Composable
-fun JumpToNewestButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun JumpToNewestButton(onClick: () -> Unit, count: Int = 0, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Jump to newest messages", onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier = modifier.size(48.dp)) {
         Box(
             modifier = Modifier
-                .size(JUMP_BUTTON_SIZE)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, colors.borderCard, CircleShape),
+                .clickable(role = Role.Button, onClickLabel = "Jump to newest messages", onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            JumpArrowGlyph(tint = MaterialTheme.colorScheme.primary)
+            Box(
+                modifier = Modifier
+                    .size(JUMP_BUTTON_SIZE)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, colors.borderCard, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                JumpArrowGlyph(tint = MaterialTheme.colorScheme.primary)
+            }
         }
+        if (count > 0) {
+            JumpButtonBadge(count = count, modifier = Modifier.align(Alignment.TopEnd))
+        }
+    }
+}
+
+/**
+ * The FAB's unread-count badge: a fixed-diameter accent circle, so it stays round whether it
+ * holds one digit or two — the count is centred inside rather than stretching the shape into a
+ * pill. Capped at "99+" (fits the circle at this font); past two digits the exact count is not
+ * worth showing.
+ */
+@Composable
+private fun JumpButtonBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            fontSize = 9.sp,
+            lineHeight = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            // Default text carries asymmetric font padding and a tall line box, which in a
+            // tiny badge reads as the number sitting low. Drop the padding and centre the
+            // glyph in its line so it sits dead-centre in the circle.
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+            ),
+        )
     }
 }
 
@@ -461,15 +507,16 @@ private fun JumpArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * The "N unread messages" band, above the first unread message (design: dates & unread). A
- * full-bleed strip in a tint of the accent, a down-chevron, and the count in uppercase accent
- * text. [count] is frozen at entry by the caller, so the band holds its number for the visit.
+ * The "UNREAD MESSAGES" band, above the first unread message (design: dates & unread). A
+ * full-bleed strip in a tint of the accent, a down-chevron, and an uppercase letter-spaced
+ * accent label. Carries no number of its own — the live count is the jump-FAB's badge, so there
+ * is exactly one count on screen.
  *
  * It bleeds past the message list's horizontal inset to the screen edges, which the band's design
  * calls for — see [bleedHorizontally], and the constant it is coupled to.
  */
 @Composable
-fun UnreadDivider(count: Int, modifier: Modifier = Modifier) {
+fun UnreadDivider(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Row(
         modifier = modifier
@@ -485,7 +532,7 @@ fun UnreadDivider(count: Int, modifier: Modifier = Modifier) {
         ChevronDownGlyph(tint = accent)
         Spacer(Modifier.width(8.dp))
         Text(
-            text = if (count == 1) "1 UNREAD MESSAGE" else "$count UNREAD MESSAGES",
+            text = "UNREAD MESSAGES",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.06.em,

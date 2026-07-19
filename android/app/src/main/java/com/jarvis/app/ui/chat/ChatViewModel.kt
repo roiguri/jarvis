@@ -87,6 +87,9 @@ class ChatViewModel(
      */
     val unreadCount: Flow<Int> = cache.unreadCountFlow()
 
+    /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
+    val lastReadId: Flow<Int> = cache.lastReadIdFlow()
+
     /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
     fun connect() {
         if (streamJob?.isActive == true) return

@@ -127,6 +127,10 @@ interface MessageDao {
     @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
     suspend fun lastReadId(): Int
 
+    /** The same cursor, observed — re-emits as `markRead` advances it. */
+    @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
+    fun lastReadIdFlow(): Flow<Int>
+
     /**
      * How many messages received from the agent are newer than the cursor. `role != 'user'`
      * excludes the user's own words — including once the hub acks a send and stamps it with a

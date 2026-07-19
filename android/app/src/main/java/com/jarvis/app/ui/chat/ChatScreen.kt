@@ -156,11 +156,6 @@ fun ChatScreen(
     // to the newest and mark the whole unread run read before we ever land on the divider.
     var hasLanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
-        }
-    }
     // Follow the newest message down when you are at the bottom. Keyed on the IDENTITY of the
     // newest row — index 0 of the snapshot is the newest, the cache being newest-first — rather
     // than the item count: *who* is newest is the exact question, and a staged send or an SSE
@@ -180,7 +175,8 @@ fun ChatScreen(
     // Reverse layout: index 0 is the newest, at the bottom, so `firstVisibleItemIndex > 0` means
     // it has scrolled out of view above — the same signal `followBottom` reads, but live (this
     // recomputes as you scroll, not only when the scroll settles). Kept unread-blind on purpose:
-    // it is a plain scroll-to-newest affordance here; the unread count rides on it later.
+    // visibility is a plain scroll-to-newest affordance; the unread count rides on it separately,
+    // as the badge `JumpToNewestOverlay` passes through — gated on its own `unreadNow > 0`.
     val jumpScope = rememberCoroutineScope()
     val showJumpButton by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
 
@@ -219,6 +215,7 @@ fun ChatScreen(
     // (which updates on the merge, ahead of Paging's reload).
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
+    val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
 
     val messages = lazyPagingItems.itemSnapshotList.items
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -359,6 +356,68 @@ fun ChatScreen(
             }
     }
 
+    // Where the unread divider sits in `reversedRows`, or -1 if it is not loaded (nothing unread,
+    // or the boundary is not provable yet — see `buildThreadRows`'s suppression rule below). The
+    // ONE place "where is the oldest unread" is computed: the settled-scroll re-arm just below,
+    // the open-at-divider landing further below, and the jump FAB's first-tap target near the
+    // bottom of the screen all read this instead of re-deriving it. `derivedStateOf` over
+    // `liveReversedRows` rather than a `remember(reversedRows)`, for the same reason
+    // `visibleMessages` above needs it — the settled-scroll effect just below is launched once
+    // and must keep seeing later pages, not the snapshot it saw when it launched.
+    val dividerIndex by remember {
+        derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
+    }
+
+    // The FAB's first-tap target: the LIVE oldest-unread message, not the frozen divider above.
+    // Read through `rememberUpdatedState` for the same reason `liveReversedRows` is — this
+    // `derivedStateOf` is built once, with no key, so it must keep seeing the CURRENT cursor as
+    // advance-on-read moves it, not the value from the frame it was first evaluated in.
+    val liveReadIdState = rememberUpdatedState(liveReadId)
+
+    // `reversedRows` is newest-first, so the unread received messages are the low-index prefix;
+    // `indexOfLast` returns the highest index — the OLDEST unread received message, i.e. the live
+    // read/unread boundary. -1 when nothing unread is loaded. Unlike `dividerIndex`, which is
+    // snapshotted at entry, this tracks the live cursor, so it stays correct as advance-on-read
+    // moves the boundary while the reader scrolls.
+    val oldestUnreadIndex by remember {
+        derivedStateOf {
+            liveReversedRows.value.indexOfLast { row ->
+                row is ThreadRow.Message && row.message.serverId != null &&
+                    row.message.serverId > liveReadIdState.value && row.message.role != "user"
+            }
+        }
+    }
+
+    // Arms the jump FAB's NEXT tap: false targets the oldest unread (the open-at-divider landing
+    // below), true targets the newest. Set once a tap has landed on the oldest unread; cleared
+    // below if the reader scrolls back up past the divider, so a reader who changed their mind
+    // gets the same landing a fresh open would give rather than a jump straight to the newest.
+    var fabArmedForNewest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                followBottom = listState.firstVisibleItemIndex == 0
+                // reverseLayout makes `firstVisibleItemIndex` the index at the BOTTOM of the
+                // viewport, so a value greater than the divider's index means the bottom of the
+                // screen shows a row OLDER than the divider — the reader has scrolled up past the
+                // unread section.
+                //
+                // Keyed on the FROZEN `dividerIndex`, not the live `oldestUnreadIndex` the tap
+                // itself targets: `oldestUnreadIndex` shifts the instant advance-on-read marks the
+                // just-landed message read, so resetting off it would fire right after the first
+                // tap and wrongly undo the arm before a second tap could ever reach it. The frozen
+                // divider does not move, so it is the stable anchor for "has the reader scrolled
+                // back out of the unread section".
+                if (fabArmedForNewest && dividerIndex >= 0 &&
+                    listState.firstVisibleItemIndex > dividerIndex
+                ) {
+                    fabArmedForNewest = false
+                }
+            }
+        }
+    }
+
     // Advance the read cursor as the reader scrolls newer messages into view: `last_read_id`
     // follows the newest message on screen the hub has seen (§6c). Progressive — what you have
     // scrolled past is read, and reaching the bottom marks everything read — so it reads the
@@ -391,7 +450,6 @@ fun ChatScreen(
     LaunchedEffect(reversedRows, readSnapshot, caughtUp, unreadNow) {
         if (hasLanded) return@LaunchedEffect
         val snapshot = readSnapshot ?: return@LaunchedEffect
-        val dividerIndex = reversedRows.indexOfFirst { it is ThreadRow.UnreadDivider }
         if (dividerIndex >= 0) {
             // Not at the bottom, so the follow-scroll must not yank us there.
             followBottom = false
@@ -578,10 +636,7 @@ fun ChatScreen(
                                 onRetry = { viewModel.retry(row.message) },
                                 modifier = itemModifier,
                             )
-                            is ThreadRow.UnreadDivider -> UnreadDivider(
-                                count = row.count,
-                                modifier = itemModifier,
-                            )
+                            is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }
                     }
                 }
@@ -628,15 +683,37 @@ fun ChatScreen(
                         )
                 }
 
-                // Floats at the bottom-end of the thread, above the composer. Tapping it scrolls
-                // to the newest and re-arms `followBottom`, so a reply or send after the jump keeps
-                // the view pinned to the bottom — the same "show me the newest" intent a send has.
-                JumpToNewestOverlay(
-                    visible = showJumpButton,
-                    onClick = {
+                // Floats at the bottom-end of the thread, above the composer. Its badge is
+                // `unreadNow`: a reply landing while scrolled up bumps the same count, so the FAB
+                // doubles as the new-message indicator with no extra wiring.
+                //
+                // Two-stage tap, gated on unread being present with a loaded oldest-unread row
+                // (else there is nothing to stage through, so it goes straight to the newest — the
+                // ordinary single-stage jump). Armed for the oldest-unread landing: targets
+                // `oldestUnreadIndex`, the LIVE boundary, not `dividerIndex` — the divider is
+                // snapshotted at entry, so once the reader has read part of the unread run the
+                // divider names an already-read row and a tap there would land on stale ground.
+                // `followBottom` off so the follow-scroll does not immediately yank back to the
+                // bottom. Already armed (a second tap, or the reader scrolled back up past the
+                // frozen divider — see the reset below, which anchors on it rather than on this
+                // live index): go to the newest and re-arm `followBottom`, so a reply or send after
+                // the jump keeps the view pinned to the bottom — the same "show me the newest"
+                // intent a send has.
+                val onJumpClick: () -> Unit = {
+                    if (unreadNow > 0 && oldestUnreadIndex >= 0 && !fabArmedForNewest) {
+                        jumpScope.launch { listState.animateScrollToItem(oldestUnreadIndex) }
+                        followBottom = false
+                        fabArmedForNewest = true
+                    } else {
                         jumpScope.launch { listState.animateScrollToItem(0) }
                         followBottom = true
-                    },
+                        fabArmedForNewest = false
+                    }
+                }
+                JumpToNewestOverlay(
+                    visible = showJumpButton,
+                    count = unreadNow,
+                    onClick = onJumpClick,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 16.dp, bottom = 16.dp),
@@ -683,10 +760,17 @@ fun ChatScreen(
  * `AnimatedVisibility` resolves to the plain overload — inside the screen's `Column`/`Box` the
  * scoped `ColumnScope.AnimatedVisibility` shadows it and will not take a `BoxScope` `align`. The
  * caller supplies the alignment via [modifier] from its own `BoxScope`.
+ *
+ * [count] rides straight through to the badge with no animation of its own: it shares the FAB's
+ * `AnimatedVisibility` rather than getting one, so it only ever appears and vanishes together
+ * with the FAB, never mid-visibility. That is deliberate, not an omission — the count reaching
+ * zero coincides with the FAB itself dismissing (at the bottom, everything is read), so there is
+ * no zero state left to animate.
  */
 @Composable
 private fun JumpToNewestOverlay(
     visible: Boolean,
+    count: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -696,7 +780,7 @@ private fun JumpToNewestOverlay(
         exit = fadeOut() + scaleOut(targetScale = 0.9f),
         modifier = modifier,
     ) {
-        JumpToNewestButton(onClick = onClick)
+        JumpToNewestButton(onClick = onClick, count = count)
     }
 }
 

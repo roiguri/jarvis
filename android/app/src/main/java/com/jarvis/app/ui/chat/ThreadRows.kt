@@ -26,11 +26,12 @@ sealed interface ThreadRow {
     data class DayDivider(val epochDay: Long, val label: String) : ThreadRow
 
     /**
-     * The "N unread messages" band, above the first message newer than the read-cursor snapshot.
-     * [count] is frozen at entry (§6c) — the divider holds its place and its number for the visit,
-     * not sliding or recounting as you read past it or as new messages arrive.
+     * The unread band, above the first message newer than the read-cursor snapshot. Frozen at
+     * entry (§6c) — the divider holds its PLACE for the visit, not sliding as you read past it
+     * or as new messages arrive. Carries no count of its own; the live count is the jump-FAB's
+     * badge, read by the screen straight off `ChatViewModel.unreadCount`.
      */
-    data class UnreadDivider(val count: Int) : ThreadRow
+    data object UnreadDivider : ThreadRow
 }
 
 /**
@@ -63,13 +64,7 @@ internal fun buildThreadRows(
     // older pages arrive. Suppress it until the mark is reached. Unsent rows (no serverId) are
     // never unread, so the divider never lands above one — nor above a synced row that is the
     // user's own (`role == "user"`): only a received message can be unread.
-    //
-    // The COUNT is computed from the loaded rows, not frozen at entry: the snapshot BOUNDARY is
-    // frozen, so the count holds steady as you read past the divider, but reading it live off the
-    // rows means it reflects the messages that were actually synced (a count captured before the
-    // entry refresh would read a stale zero). A mid-visit arrival — rarer — does bump it.
     var unreadDividerAt = -1
-    var unreadCount = 0
     if (readSnapshot != null) {
         val firstUnread = messages.indexOfFirst {
             it.serverId != null && it.serverId > readSnapshot && it.role != "user"
@@ -77,9 +72,6 @@ internal fun buildThreadRows(
         val hasReadAnchor = messages.any { it.serverId != null && it.serverId <= readSnapshot }
         if (firstUnread >= 0 && hasReadAnchor) {
             unreadDividerAt = firstUnread
-            unreadCount = messages.count {
-                it.serverId != null && it.serverId > readSnapshot && it.role != "user"
-            }
         }
     }
 
@@ -93,7 +85,7 @@ internal fun buildThreadRows(
             lastDay = day
         }
         // Below the day divider, directly above the first unread message.
-        if (i == unreadDividerAt) rows.add(ThreadRow.UnreadDivider(unreadCount))
+        if (i == unreadDividerAt) rows.add(ThreadRow.UnreadDivider)
         rows.add(ThreadRow.Message(message, day?.toEpochDay()))
     }
     return rows

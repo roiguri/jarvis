@@ -42,7 +42,7 @@ class ThreadRowsTest {
     private fun kinds(rows: List<ThreadRow>) = rows.map {
         when (it) {
             is ThreadRow.DayDivider -> "day:${it.label}"
-            is ThreadRow.UnreadDivider -> "unread(${it.count})"
+            is ThreadRow.UnreadDivider -> "unread"
             is ThreadRow.Message -> "msg:${it.message.text}"
         }
     }
@@ -163,7 +163,7 @@ class ThreadRowsTest {
             today, jerusalem, us, readSnapshot = 20,
         )
         assertEquals(
-            listOf("day:Today", "msg:read1", "msg:read2", "unread(2)", "msg:new1", "msg:new2"),
+            listOf("day:Today", "msg:read1", "msg:read2", "unread", "msg:new1", "msg:new2"),
             kinds(rows),
         )
     }
@@ -200,7 +200,7 @@ class ThreadRowsTest {
             today, jerusalem, us, readSnapshot = 10,
         )
         assertEquals(
-            listOf("day:Yesterday", "msg:read", "day:Today", "unread(1)", "msg:new"),
+            listOf("day:Yesterday", "msg:read", "day:Today", "unread", "msg:new"),
             kinds(rows),
         )
     }
@@ -217,7 +217,7 @@ class ThreadRowsTest {
             today, jerusalem, us, readSnapshot = 10,
         )
         assertEquals(
-            listOf("day:Today", "msg:read", "unread(1)", "msg:new", "msg:unsent"),
+            listOf("day:Today", "msg:read", "unread", "msg:new", "msg:unsent"),
             kinds(rows),
         )
     }
@@ -238,7 +238,7 @@ class ThreadRowsTest {
             today, jerusalem, us, readSnapshot = 10,
         )
         assertEquals(
-            listOf("day:Today", "msg:read", "msg:mine", "unread(1)", "msg:reply"),
+            listOf("day:Today", "msg:read", "msg:mine", "unread", "msg:reply"),
             kinds(rows),
         )
     }
