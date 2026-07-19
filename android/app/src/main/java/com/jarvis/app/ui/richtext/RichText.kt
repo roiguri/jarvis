@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,12 +14,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
@@ -33,6 +37,7 @@ import org.commonmark.node.HardLineBreak
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
@@ -44,9 +49,10 @@ import org.commonmark.parser.Parser
  * own prose (architecture §5). Every top-level block — paragraph, heading, list,
  * quote, whatever the parser produced — renders as one [AnnotatedString]: inline
  * emphasis (bold, italic, strikethrough) becomes a [SpanStyle] over the run it covers,
- * everything else the parser does not yet have a dedicated rendering for (a link's
- * target, block kinds beyond a paragraph) reduces to its literal text, so a block kind
- * this renderer does not special-case yet still shows its words instead of going blank.
+ * a link becomes an accent-coloured tap target or, if its scheme is rejected, inert
+ * text (see [appendLink]), and everything else the parser does not yet have a dedicated
+ * rendering for (block kinds beyond a paragraph) reduces to its literal text, so a block
+ * kind this renderer does not special-case yet still shows its words instead of going blank.
  *
  * Parsing and styling are two different steps with two different lifetimes. The parsed
  * [RenderableBlock]s are theme-independent — cached and shared (see
@@ -96,7 +102,11 @@ fun RichText(
     fontSize: TextUnit = TextUnit.Unspecified,
     lineHeight: TextUnit = TextUnit.Unspecified,
 ) {
-    val palette = RenderPalette(chipBackground = LocalJarvisColors.current.chipBackground)
+    val palette = RenderPalette(
+        chipBackground = LocalJarvisColors.current.chipBackground,
+        linkColor = MaterialTheme.colorScheme.primary,
+        mutedColor = LocalJarvisColors.current.textSecondary,
+    )
     val blocks = remember(localId, text) { parseAndCache(localId, text) }
     // Keyed on palette too: a theme switch re-styles (cheap — no AST work) without
     // touching parseAndCache, so the shared parse cache still serves the parse.
@@ -126,11 +136,27 @@ fun RichText(
 /** Paragraph-equivalent spacing lost when one flowing [Text] became several. Visual only. */
 private val BLOCK_SPACING: Dp = 6.dp
 
-/** The theme colours [style] needs. Grows one field per later coloured span (link, blockquote, code block). */
-internal data class RenderPalette(val chipBackground: Color)
+/**
+ * The theme colours [style] needs, read live from the theme and applied at render — never
+ * stored on the cached [RenderableBlock], so a theme switch re-styles without a re-parse.
+ * Grows one field per later coloured span (blockquote bar, code-block surface).
+ *
+ * [linkColor] is the accent an allowed link is drawn in; [mutedColor] is the theme's
+ * secondary-text colour, which dims the inert target of a *rejected* link (see [appendLink])
+ * so its contrast and light/dark behaviour are inherited, not re-invented.
+ */
+internal data class RenderPalette(
+    val chipBackground: Color,
+    val linkColor: Color,
+    val mutedColor: Color,
+)
 
-/** One inline style an emphasis or code span can carry. A run can carry more than one at once (nesting). */
-internal enum class InlineStyle { Bold, Italic, Strikethrough, Code }
+/**
+ * One inline style an emphasis, code, or link span can carry. A run can carry more than one
+ * at once (nesting — a bold link, a code span inside italic). [Link] additionally reads the
+ * run's [Run.linkUrl] for its tap target; [Muted] dims a rejected link's inert target.
+ */
+internal enum class InlineStyle { Bold, Italic, Strikethrough, Code, Link, Muted }
 
 /**
  * One contiguous run of literal text and the [InlineStyle]s active over all of it. [text]
@@ -138,7 +164,16 @@ internal enum class InlineStyle { Bold, Italic, Strikethrough, Code }
  * concatenate ([RenderableBlock.plainText]) for direction resolution or a future
  * plain-text strip without stripping anything back out first.
  */
-internal data class Run(val text: String, val styles: Set<InlineStyle> = emptySet())
+internal data class Run(
+    val text: String,
+    val styles: Set<InlineStyle> = emptySet(),
+    /**
+     * An accepted link's tap target, carried on the run(s) covering its display text — the
+     * URL itself, theme-independent, so it belongs in the cached model (the accent *colour*
+     * it is drawn in does not, and stays in [RenderPalette]). Null on every non-link run.
+     */
+    val linkUrl: String? = null,
+)
 
 /**
  * One block of the message, reduced to what this renderer produces today: a
@@ -255,7 +290,49 @@ private fun appendRun(node: Node, activeStyles: Set<InlineStyle>, runs: MutableL
         is Emphasis -> appendChildRuns(node, activeStyles + InlineStyle.Italic, runs)
         is StrongEmphasis -> appendChildRuns(node, activeStyles + InlineStyle.Bold, runs)
         is Strikethrough -> appendChildRuns(node, activeStyles + InlineStyle.Strikethrough, runs)
+        is Link -> appendLink(node, activeStyles, runs)
         else -> appendChildRuns(node, activeStyles, runs)
+    }
+}
+
+/**
+ * A link splits on the allowlist ([isAllowedLinkScheme]) — the renderer's one trust boundary.
+ *
+ * **Allowed** (`http`/`https`): the display text's runs carry [InlineStyle.Link] and the raw
+ * [Run.linkUrl]; [style] draws them in the accent and makes them tappable. **Rejected**
+ * (anything else): the target must never become a live tap, but it is shown *transparently*,
+ * not dropped — the display text as ordinary body runs, then the raw target in a [Muted]
+ * parenthetical (`text (scheme:rest)`), so the user sees a link was there and where it
+ * pointed. The treatment is neutral, not a warning, because "rejected" covers both a
+ * dangerous scheme (`javascript:`) and a merely-unsupported one (`mailto:`) and must not
+ * cry wolf on the second.
+ *
+ * **Dedup:** an autolink (`<https://x>`, or any link whose visible text already *is* its
+ * target) would otherwise print the URL twice — `url (url)`. When the display text equals
+ * the destination, the parenthetical is dropped and the target shows once, muted.
+ *
+ * No manual bidi isolates: inside an RTL paragraph, Compose's native bidi lays the Latin
+ * URL run out LTR on its own — a manual isolate character flips the whole block's direction
+ * instead (observed on device, not asserted), which is the opposite of what is wanted.
+ */
+private fun appendLink(node: Link, activeStyles: Set<InlineStyle>, runs: MutableList<Run>) {
+    val destination = node.destination
+    // Built under the inherited activeStyles, not from scratch, so a link nested inside
+    // emphasis (**[x](url)**) keeps that emphasis on its display text.
+    val textRuns = mutableListOf<Run>()
+    appendChildRuns(node, activeStyles, textRuns)
+    if (isAllowedLinkScheme(destination)) {
+        for (run in textRuns) {
+            runs += run.copy(styles = run.styles + InlineStyle.Link, linkUrl = destination)
+        }
+        return
+    }
+    val displayText = plainTextOf(textRuns)
+    if (displayText == destination) {
+        runs += Run(destination, activeStyles + InlineStyle.Muted)
+    } else {
+        runs += textRuns
+        runs += Run(" ($destination)", activeStyles + InlineStyle.Muted)
     }
 }
 
@@ -279,11 +356,28 @@ private fun appendChildRuns(node: Node, activeStyles: Set<InlineStyle>, runs: Mu
  */
 internal fun style(block: RenderableBlock, palette: RenderPalette): AnnotatedString = buildAnnotatedString {
     for (run in block.runs) {
-        val start = length
-        append(run.text)
-        val end = length
-        if (run.styles.isNotEmpty()) {
-            addStyle(spanStyleFor(run.styles, palette), start, end)
+        val url = run.linkUrl
+        if (InlineStyle.Link in run.styles && url != null) {
+            // A LinkAnnotation is what makes the run tappable — Text renders it interactive
+            // and opens the URL via the platform LocalUriHandler, no click wiring here. The
+            // accent, an underline, and any inherited emphasis ride its TextLinkStyles,
+            // applied now from the live palette, never baked into the cached run. The
+            // underline carries link-ness on its own, so a link is legible as a link without
+            // relying on colour alone; it composes with (never replaces) an inherited
+            // strikethrough on the rare struck-through link.
+            val base = spanStyleFor(run.styles, palette)
+            val linkStyle = base.copy(
+                color = palette.linkColor,
+                textDecoration = base.textDecoration?.plus(TextDecoration.Underline) ?: TextDecoration.Underline,
+            )
+            withLink(LinkAnnotation.Url(url, TextLinkStyles(style = linkStyle))) { append(run.text) }
+        } else {
+            val start = length
+            append(run.text)
+            val end = length
+            if (run.styles.isNotEmpty()) {
+                addStyle(spanStyleFor(run.styles, palette), start, end)
+            }
         }
     }
 }
@@ -293,7 +387,10 @@ internal fun style(block: RenderableBlock, palette: RenderPalette): AnnotatedStr
  * single [SpanStyle] for free, so a run carrying more than one [InlineStyle] (bold
  * inside italic) needs no special-casing beyond setting every field its styles ask for.
  * [InlineStyle.Code] gets a flat [SpanStyle.background] — no corner radius, no padding,
- * just [palette]'s chip colour behind the monospace run.
+ * just [palette]'s chip colour behind the monospace run. [InlineStyle.Muted] dims the run
+ * to the secondary-text colour (a rejected link's inert target). [InlineStyle.Link] carries
+ * no colour here — its accent rides the [TextLinkStyles] in [style], so this stays whatever
+ * emphasis the link text also had.
  */
 private fun spanStyleFor(styles: Set<InlineStyle>, palette: RenderPalette): SpanStyle = SpanStyle(
     fontWeight = if (InlineStyle.Bold in styles) FontWeight.Bold else null,
@@ -301,6 +398,7 @@ private fun spanStyleFor(styles: Set<InlineStyle>, palette: RenderPalette): Span
     textDecoration = if (InlineStyle.Strikethrough in styles) TextDecoration.LineThrough else null,
     fontFamily = if (InlineStyle.Code in styles) FontFamily.Monospace else null,
     background = if (InlineStyle.Code in styles) palette.chipBackground else Color.Unspecified,
+    color = if (InlineStyle.Muted in styles) palette.mutedColor else Color.Unspecified,
 )
 
 /**

@@ -21,7 +21,11 @@ import org.junit.Test
  */
 class RichTextInlineTest {
 
-    private val fakePalette = RenderPalette(chipBackground = Color(0xFFEEEEEE))
+    private val fakePalette = RenderPalette(
+        chipBackground = Color(0xFFEEEEEE),
+        linkColor = Color(0xFF0000FF),
+        mutedColor = Color(0xFF888888),
+    )
 
     /** Every [SpanStyle] whose range covers [index] — a run can be under more than one. */
     private fun stylesCovering(annotated: AnnotatedString, index: Int): List<SpanStyle> =

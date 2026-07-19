@@ -39,7 +39,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.5.2** Renderer skeleton — paragraphs + per-paragraph bidi + parse/cache + socket rewire
   - [x] **M2.5.3** Inline emphasis — bold · italic · strikethrough
   - [x] **M2.5.4** Inline code span
-  - [ ] **M2.5.5** Links — `http`/`https` allowlisted
+  - [x] **M2.5.5** Links — `http`/`https` allowlisted
   - [ ] **M2.5.6** Headings
   - [ ] **M2.5.7** Blockquote
   - [ ] **M2.5.8** Lists — bullet · ordered · nested

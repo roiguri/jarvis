@@ -84,7 +84,8 @@ CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 # emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways, with
 # numbers; a nested list (LTR and RTL); GFM tables with a bold cell; fenced code
 # with a language hint; inline code, including one inside a Hebrew sentence; a
-# link; and a Hebrew paragraph. Later slices light up the
+# link, plus a scheme-rejected one shown as inert text and one whose text is its own
+# target (dedup); and a Hebrew paragraph. Later slices light up the
 # structure (real bullets, real table cells); the styling and bidi already do.
 MARKDOWN_TORTURE = """\
 **Bold**, *italic*, and ***both at once***, then **bold that turns *italic* midway**:
@@ -108,7 +109,7 @@ This part is ~~struck through~~ and this part is not.
 
 Run `git status` before you commit anything.
 
-A [link](https://example.com), then a Hebrew paragraph:
+A [link](https://example.com), a [rejected one](javascript:alert(1)), and a bare [mailto:me@example.com](mailto:me@example.com), then a Hebrew paragraph:
 
 שלום עולם, זה טקסט בעברית שאמור להיות מיושר לימין.
 
