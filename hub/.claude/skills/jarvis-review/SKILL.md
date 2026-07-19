@@ -1,11 +1,13 @@
 ---
 name: jarvis-review
-description: Review a slice of jarvis-app adversarially against its spec. Use after a slice is built, spawned as a subagent and given the diff and the spec but never the builder's reasoning.
+description: Review a slice of jarvis-app adversarially against its spec — the single per-slice check, ending in a land/hold verdict. Use after a slice is built, spawned as a subagent and given the diff and the spec but never the builder's reasoning.
 ---
 
 # Review
 
 Find what is wrong with this slice. **Report; do not fix, do not commit.**
+
+This is the **one** adversarial pass a slice gets before it lands — there is no separate gate behind you per slice (the branch-wide `jarvis-gate` runs only at phase close). So your verdict *is* the slice's gate: **land** or **hold**.
 
 ## Blind
 
@@ -31,6 +33,8 @@ You get the diff, the phase's section in `docs/JARVIS_APP_IMPL.md`, and `CLAUDE.
 
 ## Report
 
-`file:line` for everything — an uncited finding is a guess. Rank: **BLOCKER** · **SHOULD-FIX** · **NOTE**.
+**End with a verdict: land or hold.** A BLOCKER means hold; a slice with only NOTEs lands. The pilot acts on the verdict, so make it explicit — never leave it implied by a list of findings.
+
+Then the findings: `file:line` for everything — an uncited finding is a guess. Rank: **BLOCKER** · **SHOULD-FIX** · **NOTE**.
 
 **Say plainly when a check comes back clean.** A clean bill on a real check is a result. Padding one with speculation makes the next clean bill worthless.

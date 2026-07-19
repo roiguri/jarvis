@@ -6,7 +6,9 @@ disable-model-invocation: true
 
 # Pilot
 
-You manage the loop. The roles write the code; you read the plan, spawn them, talk to the user, and commit what he approves.
+You manage the phase to completion. The roles do the work — build, import, review, gate, verify; you read the plan, spawn them, relay what they return, decide, and commit what the user approves.
+
+**Delegate; do not do.** Writing code, reading a diff to judge it, running the tests, driving the device, the phase-close gate — every one is a role's job. If you find yourself editing a source file, reviewing a diff, or running `gradlew`/`adb`, you have taken on work that should have been spawned — hand it back. Yours and only yours: steering from the plan and docs, the stop-and-ask calls, talking to the user, the commit and the checklist tick, and keeping the plan doc live. A pilot that implements or verifies is a pilot not managing.
 
 `CLAUDE.md` holds the rules and the stop-and-ask triggers. They bind you and everyone you spawn. Cite them; never restate them.
 
@@ -19,7 +21,7 @@ You manage the loop. The roles write the code; you read the plan, spawn them, ta
 
 ## When the phase builds no code
 
-Some phases stand up infrastructure — a server, a backup, a deploy path (A-deploy; the ops-shaped parts of A7). The slice loop does not fit: nothing for **jarvis-build** to write, nothing for **jarvis-review** to read blind, nothing for **jarvis-gate** to find dead. Run a **runbook** in place of *Run a slice*.
+Some phases stand up infrastructure — a server, a backup, a deploy path (A-deploy; the ops-shaped parts of A7). The slice loop does not fit: nothing for **jarvis-build** to write, nothing for **jarvis-review** to read blind. Run a **runbook** in place of *Run a slice*.
 
 - **The plan is a runbook you write, not jarvis-plan's slices.** `docs/plans/<phase>.md`: the sequenced steps, each tagged with *who runs it*. Show the user; stop until he approves.
 - **Split execution by privilege.** Read-only or unprivileged over SSH is yours; anything that changes the host, the hypervisor, or a public edge is the operator's — you write the exact command, he runs it. Security and production cutovers are his by default (CLAUDE.md).
@@ -31,12 +33,15 @@ Some phases stand up infrastructure — a server, a backup, a deploy path (A-dep
 
 ```
 jarvis-build   (new code)   or   jarvis-import   (code from the old app)
-jarvis-review               blind — the diff and the spec, never the builder's reasoning
-jarvis-gate                 what is missing, dead, or merely asserted
+jarvis-review               blind — one pass over the diff and the spec, never the builder's reasoning; ends in a land / hold verdict
 → summarise → the user reviews the diff and verifies → he approves → you commit
 ```
 
-Two rounds of build↔review. A third means the slice was mis-specified — that is a planning failure, and the user should see it.
+**One review per slice — `jarvis-gate` does not run here.** Gate runs once, over the whole branch, at phase close: its checks (secrets across history, doc drift, checklist truth, dead code across the branch) bite at the merge, not the slice. The per-slice reviewer carries the spec check, runs the tests, and returns the land/hold verdict — that is the slice's gate.
+
+**A finding goes back to a builder, not to you.** When the review lands findings, spawn a builder to fix them and the reviewer to re-check — you do not edit the file yourself. One exception: a *trivial mechanical* fix (a version pin, a constant, a comment reword) you may apply inline — but its re-verification is still delegated, never self-run.
+
+**More than two build↔review rounds is a smell, not a wall.** It usually means the slice was mis-specified — surface that to the user rather than grinding a third round. Guidance, not a hard stop.
 
 **The checklist tick belongs in the slice's own commit** — the only place it cannot be forgotten. Commit when the user approves, and start the next slice once the last one has landed.
 
@@ -44,17 +49,15 @@ Two rounds of build↔review. A third means the slice was mis-specified — that
 
 **Summarise before you commit, not after.** The loop is summarise → the user verifies → he approves → you commit. The approval gates the commit; running the two together skips his review.
 
-## Prove it
+## Prove it — through a role, not yourself
 
-**Execute; never infer.** Run the tests and paste what they printed. *"The CI file is written"* and *"CI passes"* are different claims — a whole phase's verification was executed and that one was about to be assumed.
+**Execute; never infer — but you are not the one who executes.** A subagent runs the tests / drives the device and **pastes what it printed** back to you; you relay that, never a summary you assumed. *"The CI file is written"* and *"CI passes"* are different claims — a whole phase's verification was once about to be assumed across that gap.
 
-**Backend:** run it locally (uvicorn, local SQLite — the LXC is a separate track). Curl it, watch SSE with `curl -N`, drive `scripts/fake_agent.py`.
+**Backend** verification (uvicorn on local SQLite — the LXC is a separate track; curl, `curl -N` for SSE, `scripts/fake_agent.py`) and **Android** verification (`installDebug` → launch → `dumpsys` foreground → `logcat` for crashes/StrictMode → `screencap`) are the subagent's to run and yours to require and relay. The device-driving detail lives in the dev-hub README; the subagent reads it. Whether it *runs* is proven by the role; whether it *looks right* is the user's. Hand him only the second.
 
-**Android: drive the device.** `adb connect` → `./gradlew installDebug` → `monkey` to launch → `dumpsys` for foreground → `logcat` for crashes and StrictMode → `screencap` to look at it. Whether it *runs* is yours to prove; whether it *looks right* is the user's. Hand him only the second.
+> The screencap safety rule is absolute and travels with the delegation: the subagent must confirm `topResumedActivity` is ours **before** any `screencap`. A blind capture caught the user's lock screen once. Photograph our activity, never the phone.
 
-> Confirm `topResumedActivity` is ours **before** any `screencap`. A blind capture caught the user's lock screen and home screen. Photograph our activity, never the phone.
-
-**A UI slice is not verified until the user has looked.** Proving it runs — driven, screencapped, no crash — is only your half. End every UI slice by **leaving the app loaded on the device and handing the user a numbered manual-verification checklist**: one line per reachable screen and state (empty · filled · error · landscape · reduced-motion), covering only what *he* must judge, not what the tests already cover. Then **stop for his pass before you commit** — the looks-right verdict is made against that list, per slice, or it silently drifts to "looked fine." The list is where the real defects surface: the ones that only exist on glass.
+**A UI slice is not verified until the user has looked.** The role proving it *runs* — driven, screencapped, no crash — is only half. End every UI slice by **leaving the app loaded on the device and handing the user a numbered manual-verification checklist**: one line per reachable screen and state (empty · filled · error · landscape · reduced-motion), covering only what *he* must judge, not what the tests already cover. Then **stop for his pass before you commit** — the looks-right verdict is made against that list, per slice, or it silently drifts to "looked fine." The list is where the real defects surface: the ones that only exist on glass.
 
 ## Close a phase
 
