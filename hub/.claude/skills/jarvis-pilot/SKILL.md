@@ -39,6 +39,8 @@ jarvis-review               blind — one pass over the diff and the spec, never
 
 **One review per slice — `jarvis-gate` does not run here.** Gate runs once, over the whole branch, at phase close: its checks (secrets across history, doc drift, checklist truth, dead code across the branch) bite at the merge, not the slice. The per-slice reviewer carries the spec check, runs the tests, and returns the land/hold verdict — that is the slice's gate.
 
+**Review and the on-glass capture run in parallel, not in series.** They are independent — the reviewer reads the diff and runs the tests; the device role installs, drives, and screencaps. For a UI slice, spawn **both** the moment the build lands and present their results together: the verdict and the images in one summary. (A review BLOCKER that changes what renders forces a re-capture — rare enough that serial waiting never pays.)
+
 **A finding goes back to a builder, not to you.** When the review lands findings, spawn a builder to fix them and the reviewer to re-check — you do not edit the file yourself. One exception: a *trivial mechanical* fix (a version pin, a constant, a comment reword) you may apply inline — but its re-verification is still delegated, never self-run.
 
 **More than two build↔review rounds is a smell, not a wall.** It usually means the slice was mis-specified — surface that to the user rather than grinding a third round. Guidance, not a hard stop.
