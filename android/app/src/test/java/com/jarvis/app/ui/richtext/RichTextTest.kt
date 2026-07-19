@@ -10,7 +10,9 @@ import org.junit.Test
 
 /**
  * The pure logic behind [RichText] — parse, cache, direction, guard — is tested here
- * without Compose or a device. Width and other visual policy are not: there is no
+ * without Compose or a device. [style]'s output belongs to [RichTextInlineTest]; this
+ * file stays at the theme-independent block model ([RenderableBlock]/[Run]) [style]
+ * consumes. Width and other visual policy are not tested here either: there is no
  * `compose-ui-test` dependency, and the plan verifies those on glass instead.
  */
 class RichTextTest {
@@ -19,9 +21,9 @@ class RichTextTest {
     fun `a multi-paragraph message splits into one block per paragraph`() {
         val blocks = parseMessageBlocks("First paragraph.\n\nSecond paragraph.\n\nThird.")
         assertEquals(3, blocks.size)
-        assertEquals("First paragraph.", blocks[0].text.text)
-        assertEquals("Second paragraph.", blocks[1].text.text)
-        assertEquals("Third.", blocks[2].text.text)
+        assertEquals("First paragraph.", blocks[0].plainText)
+        assertEquals("Second paragraph.", blocks[1].plainText)
+        assertEquals("Third.", blocks[2].plainText)
     }
 
     @Test
@@ -56,16 +58,45 @@ class RichTextTest {
         // consumer sees — never carries the ** delimiters.
         val blocks = parseMessageBlocks("**Bold** stays normal weight")
         assertEquals(1, blocks.size)
-        assertEquals("Bold stays normal weight", blocks[0].text.text)
+        assertEquals("Bold stays normal weight", blocks[0].plainText)
+    }
+
+    @Test
+    fun `a bold word yields a run carrying exactly the Bold style`() {
+        val blocks = parseMessageBlocks("**bold**")
+        val run = blocks[0].runs.single()
+        assertEquals("bold", run.text)
+        assertEquals(setOf(InlineStyle.Bold), run.styles)
+    }
+
+    @Test
+    fun `nesting yields a run carrying both active styles, and only that run`() {
+        val blocks = parseMessageBlocks("*outer **inner** outer*")
+        assertEquals("outer inner outer", blocks[0].plainText)
+
+        val innerRun = blocks[0].runs.single { it.text == "inner" }
+        assertEquals(setOf(InlineStyle.Italic, InlineStyle.Bold), innerRun.styles)
+
+        val outerOnlyRuns = blocks[0].runs.filter { it.text != "inner" }
+        assertTrue(outerOnlyRuns.isNotEmpty())
+        assertTrue(outerOnlyRuns.all { it.styles == setOf(InlineStyle.Italic) })
+    }
+
+    @Test
+    fun `an inline code run carries the Code style over the clean literal`() {
+        val blocks = parseMessageBlocks("`git status`")
+        val run = blocks[0].runs.single()
+        assertEquals("git status", run.text)
+        assertEquals(setOf(InlineStyle.Code), run.styles)
     }
 
     @Test
     fun `an unsupported block type falls back to flattened plain text, never blank`() {
         // Neither heading nor list rendering exists yet; both must still surface text.
         val blocks = parseMessageBlocks("# Heading\n\n- one\n- two")
-        assertTrue(blocks.all { it.text.isNotBlank() })
-        assertTrue(blocks.any { it.text.contains("Heading") })
-        assertTrue(blocks.any { it.text.contains("one") && it.text.contains("two") })
+        assertTrue(blocks.all { it.plainText.isNotBlank() })
+        assertTrue(blocks.any { it.plainText.contains("Heading") })
+        assertTrue(blocks.any { it.plainText.contains("one") && it.plainText.contains("two") })
     }
 
     @Test
@@ -134,9 +165,9 @@ class RichTextTest {
         assertEquals(1, blocks.size)
         // Parsed: the "- " list markers are consumed. The raw-string guard fallback would
         // keep them, so their absence proves the parser ran rather than degrading.
-        assertTrue(blocks[0].text.contains("item 1"))
-        assertTrue(blocks[0].text.contains("item 300"))
-        assertTrue(!blocks[0].text.contains("- item"))
+        assertTrue(blocks[0].plainText.contains("item 1"))
+        assertTrue(blocks[0].plainText.contains("item 300"))
+        assertTrue(!blocks[0].plainText.contains("- item"))
     }
 
     @Test
@@ -146,7 +177,8 @@ class RichTextTest {
         assertEquals(1, blocks.size)
         // Degraded, not parsed: the raw asterisks come back untouched, not consumed as
         // emphasis markers the way the bold test above shows for ordinary input.
-        assertEquals(huge, blocks[0].text.text)
+        assertEquals(huge, blocks[0].plainText)
+        assertEquals(emptySet<InlineStyle>(), blocks[0].runs.single().styles)
     }
 
     @Test
@@ -156,6 +188,6 @@ class RichTextTest {
         val deep = ">".repeat(500) + " x"
         val blocks = parseMessageBlocks(deep)
         assertEquals(1, blocks.size)
-        assertEquals(deep, blocks[0].text.text)
+        assertEquals(deep, blocks[0].plainText)
     }
 }

@@ -1,7 +1,9 @@
 package com.jarvis.app.ui.richtext
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -11,11 +13,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The pure [AnnotatedString] output of the inline walk — bold/italic/strikethrough
- * spans and their nesting — is plain inspectable data, so this is tested without
- * Compose UI or a device, same as [RichTextTest].
+ * [style]'s output — the [AnnotatedString] emphasis, strikethrough and inline code turn
+ * into once a [RenderPalette] is applied — is plain inspectable data, so this is tested
+ * without Compose UI or a device, same as [RichTextTest]. [RichTextTest] owns the
+ * theme-independent block model ([RenderableBlock.runs]) these assertions style; this
+ * file starts from that model and checks what [style] built from it.
  */
 class RichTextInlineTest {
+
+    private val fakePalette = RenderPalette(chipBackground = Color(0xFFEEEEEE))
 
     /** Every [SpanStyle] whose range covers [index] — a run can be under more than one. */
     private fun stylesCovering(annotated: AnnotatedString, index: Int): List<SpanStyle> =
@@ -24,8 +30,7 @@ class RichTextInlineTest {
     @Test
     fun `bold produces a FontWeight-Bold span over exactly the emphasised run`() {
         val blocks = parseMessageBlocks("**bold**")
-        assertEquals(1, blocks.size)
-        val annotated = blocks[0].text
+        val annotated = style(blocks[0], fakePalette)
         assertEquals("bold", annotated.text)
         val span = annotated.spanStyles.single()
         assertEquals(FontWeight.Bold, span.item.fontWeight)
@@ -36,8 +41,7 @@ class RichTextInlineTest {
     @Test
     fun `italic produces a FontStyle-Italic span over exactly the emphasised run`() {
         val blocks = parseMessageBlocks("*italic*")
-        assertEquals(1, blocks.size)
-        val annotated = blocks[0].text
+        val annotated = style(blocks[0], fakePalette)
         assertEquals("italic", annotated.text)
         val span = annotated.spanStyles.single()
         assertEquals(FontStyle.Italic, span.item.fontStyle)
@@ -48,8 +52,7 @@ class RichTextInlineTest {
     @Test
     fun `strikethrough produces a TextDecoration-LineThrough span over exactly the run`() {
         val blocks = parseMessageBlocks("~~strike~~")
-        assertEquals(1, blocks.size)
-        val annotated = blocks[0].text
+        val annotated = style(blocks[0], fakePalette)
         assertEquals("strike", annotated.text)
         val span = annotated.spanStyles.single()
         assertEquals(TextDecoration.LineThrough, span.item.textDecoration)
@@ -60,8 +63,7 @@ class RichTextInlineTest {
     @Test
     fun `nesting composes - bold inside italic covers the inner run with both styles`() {
         val blocks = parseMessageBlocks("*outer **inner** outer*")
-        assertEquals(1, blocks.size)
-        val annotated = blocks[0].text
+        val annotated = style(blocks[0], fakePalette)
         assertEquals("outer inner outer", annotated.text)
 
         val innerIndex = annotated.text.indexOf("inner")
@@ -78,18 +80,41 @@ class RichTextInlineTest {
     }
 
     @Test
-    fun `the plain text of a styled block has its markers consumed`() {
-        val blocks = parseMessageBlocks("**bold**")
-        assertEquals("bold", blocks[0].text.text)
-    }
-
-    @Test
     fun `bidi still resolves from the plain text - an emphasised Hebrew word resolves RTL`() {
         val blocks = parseMessageBlocks("*שלום*")
         assertEquals(1, blocks.size)
-        assertEquals("שלום", blocks[0].text.text)
+        assertEquals("שלום", blocks[0].plainText)
         assertEquals(LayoutDirection.Rtl, blocks[0].direction)
         // And the emphasis still applies - bidi resolution must not have cost the style.
-        assertEquals(FontStyle.Italic, blocks[0].text.spanStyles.single().item.fontStyle)
+        val annotated = style(blocks[0], fakePalette)
+        assertEquals(FontStyle.Italic, annotated.spanStyles.single().item.fontStyle)
+    }
+
+    @Test
+    fun `an inline code span renders as a flat monospace chip - font and background, no shape`() {
+        val blocks = parseMessageBlocks("a `git status` command")
+        val annotated = style(blocks[0], fakePalette)
+        val codeIndex = annotated.text.indexOf("git status")
+        val stylesOnCode = stylesCovering(annotated, codeIndex)
+        // Flat SpanStyle only - no drawBehind, no rounded corners, no separate char-range
+        // bookkeeping. The background rides the same span as the font, same as bold or
+        // italic; there is nothing else for the renderer to draw.
+        assertTrue(stylesOnCode.any { it.fontFamily == FontFamily.Monospace })
+        assertTrue(stylesOnCode.any { it.background == fakePalette.chipBackground })
+    }
+
+    @Test
+    fun `a code span inside a Hebrew sentence keeps the block RTL and still gets the chip`() {
+        val blocks = parseMessageBlocks("הרץ `git commit` כדי לשמור.")
+        assertEquals(1, blocks.size)
+        // The block's own direction, resolved from its plain text, stays RTL - Compose's
+        // native bidi lays the Latin code run out LTR inside it without any manual isolate.
+        assertEquals(LayoutDirection.Rtl, blocks[0].direction)
+
+        val annotated = style(blocks[0], fakePalette)
+        val codeIndex = annotated.text.indexOf("git commit")
+        val stylesOnCode = stylesCovering(annotated, codeIndex)
+        assertTrue(stylesOnCode.any { it.fontFamily == FontFamily.Monospace })
+        assertTrue(stylesOnCode.any { it.background == fakePalette.chipBackground })
     }
 }

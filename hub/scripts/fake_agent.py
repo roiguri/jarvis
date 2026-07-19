@@ -83,7 +83,8 @@ CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 # has real content to exercise: bold, italic, strikethrough and their nesting;
 # emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways, with
 # numbers; a nested list (LTR and RTL); GFM tables with a bold cell; fenced code
-# with a language hint; a link; and a Hebrew paragraph. Later slices light up the
+# with a language hint; inline code, including one inside a Hebrew sentence; a
+# link; and a Hebrew paragraph. Later slices light up the
 # structure (real bullets, real table cells); the styling and bidi already do.
 MARKDOWN_TORTURE = """\
 **Bold**, *italic*, and ***both at once***, then **bold that turns *italic* midway**:
@@ -105,6 +106,8 @@ def hello() -> str:
 
 This part is ~~struck through~~ and this part is not.
 
+Run `git status` before you commit anything.
+
 A [link](https://example.com), then a Hebrew paragraph:
 
 שלום עולם, זה טקסט בעברית שאמור להיות מיושר לימין.
@@ -112,6 +115,8 @@ A [link](https://example.com), then a Hebrew paragraph:
 משפט בעברית עם **מילה מודגשת**, עוד *מילה נטויה*, וגם ~~מחיקה~~.
 
 עברית עם המילה English ומספר 42 באמצע המשפט.
+
+הרץ `git commit` כדי לשמור.
 
 A mixed sentence: the agent said שלום and then carried on in English.
 
