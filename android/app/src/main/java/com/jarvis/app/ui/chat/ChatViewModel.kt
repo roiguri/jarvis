@@ -71,6 +71,22 @@ class ChatViewModel(
         viewModelScope.launch { flow.value = cache.lastReadId() }
     }.asStateFlow()
 
+    /**
+     * True once THIS visit's initial catch-up has landed every message the hub has, so the open
+     * position can be decided without racing a still-in-flight sync. Cleared here at construction —
+     * before any UI effect reads it — because the [EventStream] is a process-wide singleton whose
+     * flag would otherwise still read `true` from the previous visit. The unread messages that
+     * decide the landing often arrive through this catch-up, not Paging's own load.
+     */
+    val caughtUp: StateFlow<Boolean> = eventStream.also { it.beginSession() }.caughtUp
+
+    /**
+     * How many messages are newer than the read cursor, live off Room. The landing reads it to
+     * tell "no unread" from "unread not merged yet" the instant a catch-up writes — Room updates
+     * on the write, ahead of Paging's reload. The jump-FAB's badge will read the same flow.
+     */
+    val unreadCount: Flow<Int> = cache.unreadCountFlow()
+
     /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
     fun connect() {
         if (streamJob?.isActive == true) return

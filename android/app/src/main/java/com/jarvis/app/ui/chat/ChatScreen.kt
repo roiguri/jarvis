@@ -58,6 +58,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
@@ -148,6 +149,13 @@ fun ChatScreen(
     // had already pushed up and wrongly conclude you had scrolled away — under-reacting exactly
     // where a burst of missed messages lands while you sit at the bottom.
     var followBottom by remember { mutableStateOf(true) }
+
+    // The initial position resolves once per visit: at the unread divider if there is unread, else
+    // at the bottom (§6c: never auto-scroll past unread on open). Until it has, the follow-scroll
+    // and advance-on-read below hold off — otherwise the bottom-anchored first frame would scroll
+    // to the newest and mark the whole unread run read before we ever land on the divider.
+    var hasLanded by remember { mutableStateOf(false) }
+
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling) followBottom = listState.firstVisibleItemIndex == 0
@@ -160,6 +168,7 @@ fun ChatScreen(
     // scroll should ignore (and, once a `maxSize` window lands, need not move at all). Gated on
     // `followBottom`, so a reply arriving while you read older history never yanks the view (§6c).
     LaunchedEffect(listState) {
+        snapshotFlow { hasLanded }.first { it }
         snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
             .distinctUntilChanged()
             .collect { newestLocalId ->
@@ -205,6 +214,11 @@ fun ChatScreen(
     // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
     // divider holds its place while advance-on-read moves the live cursor past it.
     val readSnapshot by viewModel.readSnapshot.collectAsState()
+    // The two signals the open-position decision needs: has this visit's catch-up finished (the
+    // unread often arrive through it, not Paging's load), and how many unread there are per Room
+    // (which updates on the merge, ahead of Paging's reload).
+    val caughtUp by viewModel.caughtUp.collectAsState()
+    val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
 
     val messages = lazyPagingItems.itemSnapshotList.items
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -351,7 +365,67 @@ fun ChatScreen(
     // NEWEST-visible end of the shared scan, not the topmost. The cursor is monotonic in the
     // cache, so scrolling back UP never rewinds it; the local `marked` guard just spares the
     // no-op writes (and the read-state churn) a decrease would otherwise fire on every notch.
+    // Land on the oldest unread message on open, once per visit. With unread present, that message
+    // opens as the ONLY unread one on screen — anchored at the BOTTOM of the viewport, same as the
+    // ordinary open-at-newest position, just applied to the oldest unread instead of the true
+    // newest. Everything newer stays off-screen below, so you scroll DOWN to reach it and only what
+    // you actually reach is marked read (advance-on-read is gated on this, and its general "visible
+    // is read" rule already covers this landing spot — no special-casing needed). With none, the
+    // default bottom position stands — no scroll, so the cold-start launch path is untouched.
+    //
+    // The open position resolves once this visit has caught up. Two things race at entry: Paging's
+    // own load of the cached rows, and the SSE catch-up that pulls anything newer (the unread that
+    // decide the landing usually arrive HERE). So the verdict keys on `caughtUp` — this visit's
+    // catch-up is done — and on `unreadNow`, the Room-backed count, which the catch-up's merge
+    // updates ahead of Paging's reload:
+    //   - a divider is present → scroll to it (the merge and Paging have both caught up);
+    //   - caught up, non-empty, and (Room says 0 unread OR no loaded message is old enough to prove
+    //     the boundary — `buildThreadRows` suppresses the divider in exactly that case, e.g. a fresh
+    //     account where `readSnapshot == 0` and nothing can ever be "<= 0") → land at the bottom.
+    //     A suppressed divider with unread genuinely present is not a reason to wait forever: there
+    //     is no history above the unread run to land on top of, so the bottom is the only sane spot,
+    //     same as the true zero-unread case.
+    //   - caught up, unread > 0, a read anchor IS loaded, but the divider row is not in the snapshot
+    //     yet → Paging is still rebuilding; do nothing and let the next `reversedRows` emission
+    //     carry the divider in.
+    LaunchedEffect(reversedRows, readSnapshot, caughtUp, unreadNow) {
+        if (hasLanded) return@LaunchedEffect
+        val snapshot = readSnapshot ?: return@LaunchedEffect
+        val dividerIndex = reversedRows.indexOfFirst { it is ThreadRow.UnreadDivider }
+        if (dividerIndex >= 0) {
+            // Not at the bottom, so the follow-scroll must not yank us there.
+            followBottom = false
+            // Open ON the oldest unread message, the same way the cold-start launch opens on the
+            // newest: `scrollToItem(index)` anchors `index` to the layout's start, which in a
+            // reverse layout is the BOTTOM — so this alone makes the oldest unread the only
+            // unread message on screen, with the divider and read history above it (as much of
+            // it as is loaded) and every newer unread message off-screen below. No further
+            // scroll is needed or wanted: a reverse-layout list already refuses to leave blank
+            // space at the far edge, so if there is not enough read history loaded above the
+            // divider to fill the viewport on its own, it pulls in a little more of the unread
+            // run to fill the gap instead — an accepted edge case on a thin read history, not a
+            // position to fight with a second scroll.
+            val oldestUnread = dividerIndex - 1
+            listState.scrollToItem(oldestUnread)
+            hasLanded = true
+        } else if (caughtUp && reversedRows.isNotEmpty()) {
+            // Mirrors `buildThreadRows`'s own suppression rule rather than re-deriving one: the
+            // divider needs a loaded message old enough to prove the unread boundary is inside the
+            // loaded window. Without one — every loaded row unread, or `readSnapshot` older than
+            // everything on hand — the divider can never appear no matter how long we wait, so
+            // waiting would strand `hasLanded` forever and take advance-on-read and follow-scroll
+            // down with it.
+            val hasReadAnchor = reversedRows.any { row ->
+                row is ThreadRow.Message && row.message.serverId != null && row.message.serverId <= snapshot
+            }
+            if (unreadNow == 0 || !hasReadAnchor) {
+                hasLanded = true
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
+        snapshotFlow { hasLanded }.first { it }
         var marked = 0
         snapshotFlow { visibleMessages.value.newestVisibleServerId }
             .distinctUntilChanged()
