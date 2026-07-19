@@ -45,7 +45,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.5.8** Lists — bullet · ordered · nested
   - [x] **M2.5.9** Fenced code block — language hint · LTR · h-scroll
   - [x] **M2.5.10** Code-fence copy affordance
-  - [ ] **M2.5.11** GFM tables — per-cell direction · h-scroll
+  - [x] **M2.5.11** GFM tables — per-cell direction · h-scroll
   - [ ] **M2.5.12** Strip-to-plain-text (M-push reuses)
 
 Sub-steps are the commits on `phase/m2.5-rich-text` — how M2.5 is followed while it runs. They go when it closes. What each builds and how it is verified: [docs/plans/m2.5-rich-text.md](plans/m2.5-rich-text.md) while it lives, IMPL after.

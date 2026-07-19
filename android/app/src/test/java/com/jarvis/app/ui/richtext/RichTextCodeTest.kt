@@ -32,6 +32,9 @@ class RichTextCodeTest {
         headingRuleColor = Color(0xFFAAAAAA),
         blockQuoteBarColor = Color(0xFFCCCCCC),
         codeBlockSurfaceColor = Color(0xFFDDDDDD),
+        // Not under test here - RichTextTableTest owns the table grid.
+        tableBorderColor = Color(0xFFCCCCCC),
+        tableHeaderBackgroundColor = Color(0xFFEEEEEE),
     )
 
     @Test

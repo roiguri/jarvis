@@ -29,9 +29,8 @@ robolectric = "4.16.1"
 # nothing and wrongly suggests Room is unusable here.
 ksp = "2.3.10"
 # The only off-the-shelf piece of the markdown renderer — we own the AST walk and the
-# styling; this just hands us the parsed Document. gfm-tables stays a separate
-# artifact, added only when something renders GFM tables; gfm-strikethrough is
-# already pulled in below, pinned to the same release as the core module.
+# styling; this just hands us the parsed Document. gfm-tables and gfm-strikethrough
+# are separate artifacts from the core module, both pinned to the same release.
 commonmark = "0.29.0"
 
 # Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
@@ -69,6 +68,7 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 okhttp-eventsource = { group = "com.launchdarkly", name = "okhttp-eventsource", version.ref = "eventsource" }
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
 # Test-only. TestListenableWorkerBuilder drives a worker's doWork() and
 # WorkManagerTestInitHelper lets the outbox enqueue against a real WorkManager — the only
 # way to prove the KEEP/REPLACE dispatch and the worker's Result mapping, which are the

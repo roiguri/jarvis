@@ -114,6 +114,7 @@ dependencies {
     implementation(libs.okhttp.eventsource)
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.strikethrough)
+    implementation(libs.commonmark.ext.gfm.tables)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

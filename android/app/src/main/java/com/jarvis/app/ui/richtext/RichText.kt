@@ -3,6 +3,7 @@ package com.jarvis.app.ui.richtext
 import android.content.ClipData
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TableBlock
+import org.commonmark.ext.gfm.tables.TableBody
+import org.commonmark.ext.gfm.tables.TableCell
+import org.commonmark.ext.gfm.tables.TableHead
+import org.commonmark.ext.gfm.tables.TableRow
+import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.node.Block
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.BulletList
@@ -151,6 +158,10 @@ fun RichText(
         // Same token as the inline code chip — a fenced block is the same "this is
         // code" surface, just bigger, not a second design decision.
         codeBlockSurfaceColor = LocalJarvisColors.current.chipBackground,
+        tableBorderColor = LocalJarvisColors.current.borderHairline,
+        // Same token as the inline code chip / fenced code card — a header row is the
+        // same "this is a distinct surface" decision, not a second one.
+        tableHeaderBackgroundColor = LocalJarvisColors.current.chipBackground,
     )
     val blocks = remember(localId, text) { parseAndCache(localId, text) }
     // Keyed on palette too: a theme switch re-styles (cheap — no AST work) without
@@ -224,6 +235,13 @@ fun RichText(
                             rawSource = codeBlockSource(block),
                             surfaceColor = palette.codeBlockSurfaceColor,
                             languageColor = palette.mutedColor,
+                            color = color,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                        )
+                        is BlockKind.Table -> TableCard(
+                            rows = kind.rows,
+                            palette = palette,
                             color = color,
                             fontSize = fontSize,
                             lineHeight = lineHeight,
@@ -394,6 +412,83 @@ private fun CodeBlockCard(
 }
 
 /**
+ * A [BlockKind.Table]'s grid: one [Row] per [TableRowData], each cell bordered and
+ * padded, [palette]'s [RenderPalette.tableHeaderBackgroundColor] behind a header cell —
+ * the same "this is a distinct surface" reasoning as [CodeBlockCard]'s own
+ * [RenderPalette.codeBlockSurfaceColor], not a second design decision. Like
+ * [CodeBlockCard], this scrolls its own content horizontally rather than letting a wide
+ * table force the row (or the vertical chat list) to overflow: the inner [Column] of
+ * rows carries [Modifier.horizontalScroll] and is left unbounded so it can measure wider
+ * than the outer [fillMaxWidth] viewport it scrolls within — the same split
+ * [CodeBlockCard] already uses, for the same reason. Each cell's own [Text] carries
+ * `softWrap = false` for the same reason [CodeBlockCard]'s code [Text] does: nothing here
+ * gives one column a fixed width shared across rows, so a column only reads straight if
+ * its cells are left free to measure their own natural width and the table as a whole
+ * scrolls past the viewport, rather than wrapping a cell into a width nothing agreed on.
+ *
+ * The render loop above already wraps this whole call in a
+ * [CompositionLocalProvider]`(LocalLayoutDirection provides block.direction)` sourced
+ * from the *table's* own first-strong text (see [buildTableBlock]) — which is what
+ * mirrors an RTL table's columns right-to-left the same way a paragraph mirrors, for
+ * free. Each [TableCellData] then installs a **second**, narrower
+ * [CompositionLocalProvider] scoped to only its own [Text], from [TableCellData.direction]
+ * — resolved independently at parse time, exactly like [flattenList]'s per-item
+ * direction — so one cell's script never leaks into its neighbour's, the same discipline
+ * every other per-line/per-item block in this file already holds to.
+ *
+ * A row's own cell count can differ from another row's — commonmark's own tolerance for
+ * a table whose row is short or long against its header (see [buildTableBlock]'s KDoc).
+ * Nothing here pads or truncates to force alignment: each [Row] renders exactly the
+ * cells its own [TableRowData] carries.
+ */
+@Composable
+private fun TableCard(
+    rows: List<TableRowData>,
+    palette: RenderPalette,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .border(TABLE_BORDER_WIDTH, palette.tableBorderColor),
+        ) {
+            for (row in rows) {
+                Row {
+                    for (cell in row.cells) {
+                        Box(
+                            modifier = Modifier
+                                .border(TABLE_BORDER_WIDTH, palette.tableBorderColor)
+                                .let {
+                                    if (cell.header) it.background(palette.tableHeaderBackgroundColor) else it
+                                }
+                                .padding(TABLE_CELL_PADDING),
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides cell.direction) {
+                                Text(
+                                    text = styleTableCell(cell, palette),
+                                    color = color,
+                                    fontSize = fontSize,
+                                    lineHeight = lineHeight,
+                                    fontWeight = if (cell.header) FontWeight.Bold else null,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [TableCard]'s own grid line width and per-cell padding. */
+private val TABLE_BORDER_WIDTH: Dp = 1.dp
+private val TABLE_CELL_PADDING: Dp = 6.dp
+
+/**
  * The code card's copy control: taps [source] onto the system clipboard via the live
  * [LocalClipboard]. A 48dp touch target ([COPY_BUTTON_TOUCH_TARGET]) around a visually
  * smaller glyph ([CopyGlyph]) — the app's touch-target floor, same as every other
@@ -487,6 +582,9 @@ private val CODE_LANGUAGE_FONT_SIZE = 11.sp
  * card background (see [CodeBlockCard]) — the same token as the inline code chip
  * ([spanStyleFor]'s own [chipBackground] use), read again here rather than baked into the
  * cached model, for the same theme-switch-for-free reason as every other field above.
+ * [tableBorderColor] draws a [BlockKind.Table]'s grid lines; [tableHeaderBackgroundColor]
+ * shades a header cell's own background (see [TableCard]) — again the same
+ * distinct-surface token as [codeBlockSurfaceColor], not a new design decision.
  */
 internal data class RenderPalette(
     val chipBackground: Color,
@@ -497,6 +595,8 @@ internal data class RenderPalette(
     val headingRuleColor: Color,
     val blockQuoteBarColor: Color,
     val codeBlockSurfaceColor: Color,
+    val tableBorderColor: Color,
+    val tableHeaderBackgroundColor: Color,
 )
 
 /**
@@ -561,6 +661,13 @@ internal data class RenderableBlock(
  * [CodeBlock.language] is the fence's own info-string hint (`python` in a ```python
  * fence), or null when the fence carries none — structural, read once at parse time
  * ([buildCodeBlock]), never a colour or style.
+ *
+ * [Table.rows] is the whole grid, unlike every other kind above: a table cannot flatten
+ * into independent per-line [RenderableBlock]s the way a quote or a list does (see
+ * [flattenBlockQuote]/[flattenList]) because its rows must render as one aligned unit,
+ * not a stack of unrelated blocks. What *does* flatten per-unit, the same discipline as a
+ * list item, is **direction** — each [TableCellData] carries its own, resolved
+ * independently (see [buildTableBlock]).
  */
 internal sealed interface BlockKind {
     data object Paragraph : BlockKind
@@ -568,6 +675,31 @@ internal sealed interface BlockKind {
     data class BlockQuote(val depth: Int) : BlockKind
     data class ListItem(val marker: String, val depth: Int, val ordered: Boolean) : BlockKind
     data class CodeBlock(val language: String?) : BlockKind
+    data class Table(val rows: List<TableRowData>) : BlockKind
+}
+
+/**
+ * One row of a [BlockKind.Table], header or body, in source order — see [buildTableBlock].
+ */
+internal data class TableRowData(val cells: List<TableCellData>)
+
+/**
+ * One cell of a [BlockKind.Table]. [runs] is theme-independent, styled the same way any
+ * other block's runs are (see [styleTableCell]); [direction] is this cell's own
+ * first-strong direction, resolved from its own plain text alone — never the table's, and
+ * never a neighbouring cell's — the same per-unit discipline [flattenList] already holds
+ * for a list item, applied here per cell instead of per line. [header] marks a
+ * [org.commonmark.ext.gfm.tables.TableHead] cell so [TableCard] can bold it and shade its
+ * background from [RenderPalette.tableHeaderBackgroundColor]; it carries no colour of its
+ * own, same discipline as every other structural field on this model.
+ */
+internal data class TableCellData(
+    val runs: List<Run>,
+    val direction: LayoutDirection,
+    val header: Boolean,
+) {
+    /** This cell's own runs, concatenated — the text [direction] was resolved from. */
+    val plainText: String get() = plainTextOf(runs)
 }
 
 /**
@@ -617,7 +749,7 @@ private const val MAX_INPUT_LENGTH = 20_000
 private const val MAX_NODE_DEPTH = 64
 
 private val MARKDOWN_PARSER: Parser = Parser.builder()
-    .extensions(listOf(StrikethroughExtension.create()))
+    .extensions(listOf(StrikethroughExtension.create(), TablesExtension.create()))
     .build()
 
 /** Parses [text] to [RenderableBlock]s, degrading to a single plain-text block over the guard. */
@@ -641,6 +773,9 @@ internal fun parseMessageBlocks(text: String): List<RenderableBlock> {
             is OrderedList -> flattenList(child, ordered = true, depth = 1, blocks)
             // Never resolveMessageDirection'd — code is always LTR. See buildCodeBlock's KDoc.
             is FencedCodeBlock -> blocks += buildCodeBlock(child)
+            // Never flattened per-row — see buildTableBlock's KDoc for why a table stays
+            // one block while its cells still resolve direction independently.
+            is TableBlock -> blocks += buildTableBlock(child)
             else -> {
                 val runs = buildRuns(child)
                 val plainText = plainTextOf(runs)
@@ -703,6 +838,67 @@ internal fun codeBlockSource(block: RenderableBlock): String {
         "codeBlockSource called on a ${block.kind}, not a BlockKind.CodeBlock"
     }
     return block.plainText
+}
+
+/**
+ * A GFM [TableBlock]'s [RenderableBlock] — one block for the whole grid (see
+ * [BlockKind.Table]'s KDoc for why it does not flatten per-row the way a quote or list
+ * does), built from [TableHead]'s single row followed by [TableBody]'s rows, if any, in
+ * source order. [RenderableBlock.runs] stays empty; a table has no single run of text to
+ * hold — [BlockKind.Table.rows] carries the content instead, one [TableCellData] per
+ * cell, each resolving [resolveMessageDirection] from its own plain text alone (see
+ * [appendTableRows]). [RenderableBlock.direction] here is a coarser reading — the
+ * first-strong direction across every cell's text in source order — used only for which
+ * side of the message column the whole table's [Box] sits on, and for which physical side
+ * a [Row] of cells starts from (see [TableCard]'s KDoc); it never overrides a cell's own
+ * [TableCellData.direction].
+ *
+ * commonmark-java's table extension is itself lenient about a row with more or fewer
+ * cells than its header — it does not drop the row or blank the table for the mismatch,
+ * it hands back whatever [TableCell]s that row actually parsed. This walk carries that
+ * leniency straight through: [appendTableRows] renders exactly the cells a [TableRow]
+ * has, nothing padded to match the header and nothing dropped to force it.
+ */
+private fun buildTableBlock(node: TableBlock): RenderableBlock {
+    val rows = mutableListOf<TableRowData>()
+    var section = node.firstChild
+    while (section != null) {
+        when (section) {
+            is TableHead -> appendTableRows(section, header = true, rows)
+            is TableBody -> appendTableRows(section, header = false, rows)
+            else -> Unit
+        }
+        section = section.next
+    }
+    val allText = plainTextOf(rows.flatMap { row -> row.cells.flatMap { it.runs } })
+    return RenderableBlock(runs = emptyList(), direction = resolveMessageDirection(allText), kind = BlockKind.Table(rows))
+}
+
+/**
+ * One [TableHead]/[TableBody] section's own rows, appended to [out] — [header] comes from
+ * which section this is (only [TableHead] ever holds a header row in GFM), not from
+ * asking each cell, so this stays correct regardless of what commonmark's own [TableCell]
+ * carries. Each cell's [TableCellData.direction] is resolved from that cell's own plain
+ * text alone — see [buildTableBlock]'s KDoc for why this, not the table's, is what a
+ * table cell's script should follow.
+ */
+private fun appendTableRows(section: Node, header: Boolean, out: MutableList<TableRowData>) {
+    var row = section.firstChild
+    while (row != null) {
+        if (row is TableRow) {
+            val cells = mutableListOf<TableCellData>()
+            var cell = row.firstChild
+            while (cell != null) {
+                if (cell is TableCell) {
+                    val runs = buildRuns(cell)
+                    cells += TableCellData(runs, resolveMessageDirection(plainTextOf(runs)), header)
+                }
+                cell = cell.next
+            }
+            out += TableRowData(cells)
+        }
+        row = row.next
+    }
 }
 
 /**
@@ -958,10 +1154,23 @@ private fun appendChildRuns(node: Node, activeStyles: Set<InlineStyle>, runs: Mu
 /**
  * Applies [palette] to [block]'s runs, producing the [AnnotatedString] [RichText] renders.
  * A pure function — no [Composable], no cache of its own — so it is cheap to call again
- * on every theme change and trivial to unit-test with a fake [RenderPalette].
+ * on every theme change and trivial to unit-test with a fake [RenderPalette]. A
+ * [BlockKind.Table] block carries its content on [BlockKind.Table.rows] instead of
+ * [RenderableBlock.runs] (see [buildTableBlock]'s KDoc), so this call is meaningless for
+ * one — [styleTableCell] is the per-cell equivalent [TableCard] calls instead.
  */
-internal fun style(block: RenderableBlock, palette: RenderPalette): AnnotatedString = buildAnnotatedString {
-    for (run in block.runs) {
+internal fun style(block: RenderableBlock, palette: RenderPalette): AnnotatedString = styleRuns(block.runs, palette)
+
+/**
+ * One [TableCellData]'s own runs, styled independently — the same pass [style] runs over
+ * a whole block's runs, scoped here to a single cell so each cell styles (and, via
+ * [TableCard]'s own direction override, reads) on its own.
+ */
+internal fun styleTableCell(cell: TableCellData, palette: RenderPalette): AnnotatedString =
+    styleRuns(cell.runs, palette)
+
+private fun styleRuns(runs: List<Run>, palette: RenderPalette): AnnotatedString = buildAnnotatedString {
+    for (run in runs) {
         val url = run.linkUrl
         if (InlineStyle.Link in run.styles && url != null) {
             // A LinkAnnotation is what makes the run tappable — Text renders it interactive
