@@ -28,6 +28,11 @@ robolectric = "4.16.1"
 # built-in-Kotlin support; there is no "2.4.x" of KSP, and looking for one finds
 # nothing and wrongly suggests Room is unusable here.
 ksp = "2.3.10"
+# The only off-the-shelf piece of the markdown renderer — we own the AST walk and the
+# styling; this just hands us the parsed Document. Core module only: gfm-tables and
+# gfm-strikethrough are separate artifacts, added only when something renders GFM
+# tables or strikethrough.
+commonmark = "0.29.0"
 
 # Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
 # which ship in every new Android project and which nothing here imports. A catalog
@@ -62,6 +67,7 @@ androidx-paging-runtime = { group = "androidx.paging", name = "paging-runtime", 
 androidx-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 okhttp-eventsource = { group = "com.launchdarkly", name = "okhttp-eventsource", version.ref = "eventsource" }
+commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 # Test-only. TestListenableWorkerBuilder drives a worker's doWork() and
 # WorkManagerTestInitHelper lets the outbox enqueue against a real WorkManager — the only
 # way to prove the KEEP/REPLACE dispatch and the worker's Result mapping, which are the
