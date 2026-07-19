@@ -92,10 +92,10 @@ class RichTextTest {
 
     @Test
     fun `an unsupported block type falls back to flattened plain text, never blank`() {
-        // Lists don't have dedicated rendering yet (heading and blockquote do - see
-        // RichTextBlockTest); a still-unsupported kind must still surface its text rather
-        // than going blank.
-        val blocks = parseMessageBlocks("- one\n- two")
+        // A fenced code block doesn't have dedicated rendering yet (heading, blockquote,
+        // and now list do - see RichTextBlockTest / RichTextListTest); a still-unsupported
+        // kind must still surface its text rather than going blank.
+        val blocks = parseMessageBlocks("```\none\ntwo\n```")
         assertTrue(blocks.all { it.plainText.isNotBlank() })
         assertTrue(blocks.any { it.plainText.contains("one") && it.plainText.contains("two") })
         assertEquals(BlockKind.Paragraph, blocks.single().kind)
@@ -164,12 +164,13 @@ class RichTextTest {
         // gap is deliberate, not an oversight.
         val wideList = (1..300).joinToString("\n") { "- item $it" }
         val blocks = parseMessageBlocks(wideList)
-        assertEquals(1, blocks.size)
-        // Parsed: the "- " list markers are consumed. The raw-string guard fallback would
-        // keep them, so their absence proves the parser ran rather than degrading.
-        assertTrue(blocks[0].plainText.contains("item 1"))
-        assertTrue(blocks[0].plainText.contains("item 300"))
-        assertTrue(!blocks[0].plainText.contains("- item"))
+        // Parsed: one ListItem block per line (see RichTextListTest), not the raw-string
+        // guard fallback, which would return a single block with the "- " markers intact.
+        assertEquals(300, blocks.size)
+        assertEquals("item 1", blocks.first().plainText)
+        assertEquals("item 300", blocks.last().plainText)
+        assertTrue(blocks.all { it.kind is BlockKind.ListItem })
+        assertTrue(blocks.none { it.plainText.contains("- item") })
     }
 
     @Test

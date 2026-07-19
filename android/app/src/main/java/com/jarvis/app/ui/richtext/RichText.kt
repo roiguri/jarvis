@@ -44,6 +44,7 @@ import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Block
 import org.commonmark.node.BlockQuote
+import org.commonmark.node.BulletList
 import org.commonmark.node.Code
 import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
@@ -53,7 +54,10 @@ import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
+import org.commonmark.node.ListBlock
+import org.commonmark.node.ListItem
 import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text as MarkdownText
@@ -179,6 +183,19 @@ fun RichText(
                                 lineHeight = lineHeight,
                             )
                         }
+                        is BlockKind.ListItem -> ListItemRow(
+                            marker = kind.marker,
+                            depth = kind.depth,
+                            color = color,
+                            fontSize = fontSize,
+                        ) {
+                            Text(
+                                text = styledBlocks[index],
+                                color = color,
+                                fontSize = fontSize,
+                                lineHeight = lineHeight,
+                            )
+                        }
                         BlockKind.Paragraph -> Text(
                             text = styledBlocks[index],
                             color = color,
@@ -231,6 +248,38 @@ private fun BlockQuoteRow(depth: Int, barColor: Color, content: @Composable () -
                     .background(barColor),
             )
         }
+        content()
+    }
+}
+
+/** One nesting level's indent, and the gap between a list item's marker and its text. */
+private val LIST_INDENT_STEP: Dp = 16.dp
+private val LIST_MARKER_GAP: Dp = 6.dp
+
+/**
+ * One [BlockKind.ListItem]'s marker + indent, ahead of its own [content] — the same [Row]
+ * trick as [BlockQuoteRow]: this item's own direction is already installed as the ambient
+ * [LocalLayoutDirection] by the render loop above, so [Row] places [marker] on *this item's*
+ * physical start — left for an LTR item, right for an RTL one — without this function
+ * knowing or caring which. That is the entire mechanism behind a mixed list's per-item
+ * marker side: nothing here is list-wide, because no [RenderableBlock] here is list-wide —
+ * every item is already its own block (see [flattenList]) with its own resolved direction.
+ * [depth] shifts the indent one [LIST_INDENT_STEP] per nesting level; [marker] itself already
+ * carries whatever glyph or number [depth] implies (see [bulletMarkerForDepth]/[flattenList]) —
+ * this function just places it, it does not choose it.
+ */
+@Composable
+private fun ListItemRow(
+    marker: String,
+    depth: Int,
+    color: Color,
+    fontSize: TextUnit,
+    content: @Composable () -> Unit,
+) {
+    Row {
+        Spacer(modifier = Modifier.width(LIST_INDENT_STEP * (depth - 1)))
+        Text(text = marker, color = color, fontSize = fontSize)
+        Spacer(modifier = Modifier.width(LIST_MARKER_GAP))
         content()
     }
 }
@@ -313,11 +362,22 @@ internal data class RenderableBlock(
  * quote's deepest point overall. A quote inside a quote is **two** [RenderableBlock]s, the
  * outer paragraph at depth 1 and the nested one at depth 2 (see [flattenBlockQuote]), each
  * rendered as its own [BlockQuoteRow] with that many bars.
+ *
+ * [ListItem] is one list item's own line, never a whole list — the same per-line flattening
+ * as [BlockQuote] (see [flattenList]). [ListItem.marker] is the literal glyph already
+ * decided at parse time — a bullet cycles disc/circle/square by [ListItem.depth] (see
+ * [bulletMarkerForDepth]), an ordered item gets "1." (or whatever delimiter/number the
+ * source's own running count implies) — structural, not themed, so it needs no
+ * [RenderPalette] entry. [ListItem.depth] is this item's own nesting level, 1 at the top;
+ * [ListItem.ordered] distinguishes a bullet from a numbered item where the marker string
+ * alone would not (a caller cannot recover "ordered" from `"1."` alone without re-parsing
+ * it).
  */
 internal sealed interface BlockKind {
     data object Paragraph : BlockKind
     data class Heading(val level: Int) : BlockKind
     data class BlockQuote(val depth: Int) : BlockKind
+    data class ListItem(val marker: String, val depth: Int, val ordered: Boolean) : BlockKind
 }
 
 /**
@@ -383,16 +443,20 @@ internal fun parseMessageBlocks(text: String): List<RenderableBlock> {
     val blocks = mutableListOf<RenderableBlock>()
     var child = document.firstChild
     while (child != null) {
-        if (child is BlockQuote) {
+        when (child) {
             // A quote is not one flattened block — see flattenBlockQuote's KDoc.
-            flattenBlockQuote(child, depth = 1, blocks)
-        } else {
-            val runs = buildRuns(child)
-            val plainText = plainTextOf(runs)
-            // A thematic break or similar has nothing to say; skipping it avoids an empty
-            // Text taking up a paragraph's worth of vertical space for no content.
-            if (plainText.isNotBlank()) {
-                blocks += RenderableBlock(runs, resolveMessageDirection(plainText), blockKindOf(child))
+            is BlockQuote -> flattenBlockQuote(child, depth = 1, blocks)
+            // Nor is a list — see flattenList's KDoc.
+            is BulletList -> flattenList(child, ordered = false, depth = 1, blocks)
+            is OrderedList -> flattenList(child, ordered = true, depth = 1, blocks)
+            else -> {
+                val runs = buildRuns(child)
+                val plainText = plainTextOf(runs)
+                // A thematic break or similar has nothing to say; skipping it avoids an empty
+                // Text taking up a paragraph's worth of vertical space for no content.
+                if (plainText.isNotBlank()) {
+                    blocks += RenderableBlock(runs, resolveMessageDirection(plainText), blockKindOf(child))
+                }
             }
         }
         child = child.next
@@ -409,10 +473,11 @@ private fun plainTextFallback(text: String) =
 private fun plainTextOf(runs: List<Run>): String = buildString { for (run in runs) append(run.text) }
 
 /**
- * The [BlockKind] a top-level (non-[BlockQuote] — see [flattenBlockQuote]) [node] renders
- * as. Everything besides [Heading] stays [BlockKind.Paragraph] — the same
- * flattened-plain-text treatment every not-yet-special-cased block kind (list, table)
- * already gets from [buildRuns].
+ * The [BlockKind] a top-level node reaching this generic path (neither [BlockQuote] nor a
+ * list — see [flattenBlockQuote]/[flattenList], which never call this) renders as.
+ * Everything besides [Heading] stays [BlockKind.Paragraph] — the same flattened-plain-text
+ * treatment every still-not-special-cased block kind (a table, a fenced code block) already
+ * gets from [buildRuns].
  */
 private fun blockKindOf(node: Node): BlockKind = when (node) {
     is Heading -> BlockKind.Heading(node.level)
@@ -445,6 +510,111 @@ private fun flattenBlockQuote(node: BlockQuote, depth: Int, out: MutableList<Ren
         }
         child = child.next
     }
+}
+
+/**
+ * The unordered-list glyph ramp, indexed by nesting level — the classic HTML/CSS disc →
+ * circle → square hierarchy, cycling if nesting goes deeper than three levels (a fourth
+ * level reuses the disc, not a fourth glyph). Structural, not themed: a bullet's shape is
+ * fixed at parse time from [depth] alone, the same way its indent is — see
+ * [bulletMarkerForDepth]. Never applies to an ordered item; a number already distinguishes
+ * its own nesting level without needing a second visual cue.
+ */
+private val BULLET_MARKERS = listOf("•", "◦", "▪")
+
+/** The unordered-list glyph for nesting [depth] (1 at the top) — see [BULLET_MARKERS]. */
+private fun bulletMarkerForDepth(depth: Int): String = BULLET_MARKERS[(depth - 1) % BULLET_MARKERS.size]
+
+/**
+ * A list's items, each appended to [out] as its own [RenderableBlock] — the same
+ * per-line flattening discipline as [flattenBlockQuote]: a nested item is never folded into
+ * its parent's text, it is its own block one [depth] deeper. That is what makes the mixed
+ * list case (Hebrew and English items, each on its own side) free: [RichText]'s render loop
+ * already resolves direction and placement **per block**, so once every item is its own
+ * block, per-item marker side falls out of the existing per-block machinery — nothing here
+ * needs to know it is inside a "mixed" list, because there is no such thing as one list-wide
+ * direction to begin with.
+ *
+ * [ordered] and the list's own start number / delimiter (commonmark's
+ * [OrderedList.getMarkerStartNumber] / [OrderedList.getMarkerDelimiter], defaulted when the
+ * parser leaves them null) are read from [list] once; each [ListItem] then gets its own
+ * marker from the running [number] — a **nested** [OrderedList] restarts its own numbering
+ * from its own start rather than continuing the parent's count, the same way commonmark's
+ * own source markup would (a nested list is a fresh `1.` unless the source says otherwise).
+ * An unordered item's marker instead comes from [bulletMarkerForDepth] — [depth], not a
+ * running count, since every bullet at the same depth is the same glyph.
+ */
+private fun flattenList(list: ListBlock, ordered: Boolean, depth: Int, out: MutableList<RenderableBlock>) {
+    var number = if (list is OrderedList) list.markerStartNumber ?: 1 else 1
+    val delimiter = if (list is OrderedList) list.markerDelimiter ?: "." else ""
+    var item = list.firstChild
+    while (item != null) {
+        if (item is ListItem) {
+            val marker = if (ordered) "$number$delimiter" else bulletMarkerForDepth(depth)
+            appendListItem(item, marker, ordered, depth, out)
+            number++
+        }
+        item = item.next
+    }
+}
+
+/**
+ * One [ListItem]'s own children, walked in source order: a plain child (its paragraph text)
+ * accumulates into [Run]s; a nested [BulletList]/[OrderedList] child first flushes whatever
+ * text came before it (via [flushListItemRuns]), then recurses into [flattenList] at
+ * `depth + 1`, so an item with its own text both above *and* below a nested sub-list keeps
+ * that text in source order without inventing a block kind to hold it.
+ */
+private fun appendListItem(
+    item: ListItem,
+    marker: String,
+    ordered: Boolean,
+    depth: Int,
+    out: MutableList<RenderableBlock>,
+) {
+    val runs = mutableListOf<Run>()
+    var child = item.firstChild
+    while (child != null) {
+        when (child) {
+            is BulletList -> {
+                flushListItemRuns(runs, marker, ordered, depth, out)
+                flattenList(child, ordered = false, depth = depth + 1, out)
+            }
+            is OrderedList -> {
+                flushListItemRuns(runs, marker, ordered, depth, out)
+                flattenList(child, ordered = true, depth = depth + 1, out)
+            }
+            else -> {
+                // A separator between this item's own sibling blocks (a loose item's second
+                // paragraph) — mirrors appendChildRuns's own Block separator.
+                if (runs.isNotEmpty()) runs += Run("\n")
+                appendRun(child, emptySet(), runs)
+            }
+        }
+        child = child.next
+    }
+    flushListItemRuns(runs, marker, ordered, depth, out)
+}
+
+/**
+ * Emits [runs] as one [BlockKind.ListItem] block and clears them — pulled out of
+ * [appendListItem] because a nested sub-list must flush whatever text came *before* it, not
+ * only whatever text follows it. A blank item (nothing but a nested sub-list under its
+ * marker) emits nothing for itself, same as any other empty block elsewhere in this file.
+ */
+private fun flushListItemRuns(
+    runs: MutableList<Run>,
+    marker: String,
+    ordered: Boolean,
+    depth: Int,
+    out: MutableList<RenderableBlock>,
+) {
+    if (runs.isEmpty()) return
+    val plainText = plainTextOf(runs)
+    if (plainText.isNotBlank()) {
+        out += RenderableBlock(runs.toList(), resolveMessageDirection(plainText), BlockKind.ListItem(marker, depth, ordered))
+    }
+    runs.clear()
 }
 
 /**
