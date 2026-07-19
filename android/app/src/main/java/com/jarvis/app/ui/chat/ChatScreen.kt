@@ -3,7 +3,12 @@ package com.jarvis.app.ui.chat
 import android.content.res.Configuration
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,6 +52,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +70,7 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
+import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
@@ -683,6 +690,46 @@ fun ChatScreen(
                         )
                 }
 
+                // ------------------------------------------------------------ FAB arrival bounce
+                //
+                // A scale pulse when unread grows WHILE the FAB is already on screen —
+                // a "something new landed" cue, distinct from `JumpToNewestOverlay`'s own pop-in
+                // (its `AnimatedVisibility` scaleIn/fadeIn), which already announces the FAB's
+                // first appearance. Gating on `wasJumpButtonVisible`, not just the live
+                // `showJumpButton`, keeps a message that arrives on the SAME frame the FAB first
+                // appears from stacking the hop on top of the pop-in.
+                var previousUnreadNow by remember { mutableStateOf(unreadNow) }
+                var wasJumpButtonVisible by remember { mutableStateOf(showJumpButton) }
+                var bounceTrigger by remember { mutableStateOf(0) }
+                LaunchedEffect(unreadNow, showJumpButton) {
+                    if (unreadNow > previousUnreadNow && showJumpButton && wasJumpButtonVisible) {
+                        bounceTrigger++
+                    }
+                    previousUnreadNow = unreadNow
+                    wasJumpButtonVisible = showJumpButton
+                }
+
+                // The pulse's live scale factor (1f = rest). ONE Animatable, so a burst of arrivals
+                // collapses to a single pulse rather than queueing N: calling `animateTo` again on
+                // an already-running Animatable cancels the in-flight animation, and the sequence
+                // below simply restarts from wherever it had reached.
+                val fabPulseScale = remember { Animatable(1f) }
+                val reducedMotion = rememberReducedMotion()
+                LaunchedEffect(bounceTrigger) {
+                    // `bounceTrigger == 0` is the initial composition, not a real trigger. Reduced
+                    // motion still updates the badge count (that's data, not animation) — only the
+                    // pulse itself is skipped, the same accessibility contract `rememberReducedMotion`'s
+                    // other callers honour.
+                    if (bounceTrigger == 0 || reducedMotion) return@LaunchedEffect
+                    // A quick grow, then a springy settle back — the spring's slight overshoot is the
+                    // secondary bob, so no explicit second pulse is needed.
+                    fabPulseScale.animateTo(1.18f, tween(130, easing = FastOutSlowInEasing))
+                    fabPulseScale.animateTo(
+                        1f,
+                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                    )
+                }
+
                 // Floats at the bottom-end of the thread, above the composer. Its badge is
                 // `unreadNow`: a reply landing while scrolled up bumps the same count, so the FAB
                 // doubles as the new-message indicator with no extra wiring.
@@ -714,9 +761,12 @@ fun ChatScreen(
                     visible = showJumpButton,
                     count = unreadNow,
                     onClick = onJumpClick,
+                    pulseScale = fabPulseScale,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 16.dp),
+                        // Bottom is trimmed under the side inset on purpose: the disc floats above
+                        // the composer, so an equal 16.dp reads as a larger gap below than beside.
+                        .padding(end = 16.dp, bottom = 4.dp),
                 )
             }
 
@@ -766,12 +816,18 @@ fun ChatScreen(
  * with the FAB, never mid-visibility. That is deliberate, not an omission — the count reaching
  * zero coincides with the FAB itself dismissing (at the bottom, everything is read), so there is
  * no zero state left to animate.
+ *
+ * [pulseScale] is the new-arrival pulse's live scale factor (1f = rest), owned and driven by
+ * [ChatScreen] (it is the one place with both `unreadNow` and `showJumpButton`). Read as `.value`
+ * inside the `graphicsLayer` block below rather than taken as a plain `Float` parameter, so a
+ * running pulse redraws this node every frame without recomposing it.
  */
 @Composable
 private fun JumpToNewestOverlay(
     visible: Boolean,
     count: Int,
     onClick: () -> Unit,
+    pulseScale: Animatable<Float, AnimationVector1D>,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -780,7 +836,14 @@ private fun JumpToNewestOverlay(
         exit = fadeOut() + scaleOut(targetScale = 0.9f),
         modifier = modifier,
     ) {
-        JumpToNewestButton(onClick = onClick, count = count)
+        JumpToNewestButton(
+            onClick = onClick,
+            count = count,
+            modifier = Modifier.graphicsLayer {
+                scaleX = pulseScale.value
+                scaleY = pulseScale.value
+            },
+        )
     }
 }
 

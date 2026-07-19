@@ -46,7 +46,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [x] **8.2** advance-on-read — extend slice-6's derivation; cursor moves as you read
     - [x] **8.3** unread divider — entry-snapshot, day+unread ordering, suppress-when-far-behind
     - [x] **8.4** open-at-divider — land on the oldest unread (anchored at the bottom, read history above); catch-up-aware
-    - [ ] **8.5** live count on the FAB — badge off the unread Flow; doubles as new-message indicator
+    - [x] **8.5** live count on the FAB — badge off the unread Flow; doubles as new-message indicator
     - [ ] **8.6** reconsider recompute trigger — nav-entry vs foreground (may be no-code)
 
 Sub-steps are the commits on `phase/m3-1`; they go when it closes. What each means, and what closes it: [docs/plans/m3-1.md](plans/m3-1.md).
