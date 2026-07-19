@@ -34,7 +34,21 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M2.4** `okhttp-eventsource` SSE — ✓✓ + incoming messages
   - [x] **M2.6** Session cache re-acquisition (identity wipe) — `.5` skipped, it names the milestone below
 - [x] **M3.1** `before_id` backfill + the unread model — invariants in [docs/design/chat.md](design/chat.md)
-- [ ] **M2.5** Rich text + bidi
+- [~] **M2.5** Rich text + bidi
+  - [ ] **M2.5.1** Import `MessageDirection.kt` + its tests (scrub · repackage)
+  - [ ] **M2.5.2** Renderer skeleton — paragraphs + per-paragraph bidi + parse/cache + socket rewire
+  - [ ] **M2.5.3** Inline emphasis — bold · italic · strikethrough
+  - [ ] **M2.5.4** Inline code span
+  - [ ] **M2.5.5** Links — `http`/`https` allowlisted
+  - [ ] **M2.5.6** Headings
+  - [ ] **M2.5.7** Blockquote
+  - [ ] **M2.5.8** Lists — bullet · ordered · nested
+  - [ ] **M2.5.9** Fenced code block — language hint · LTR · h-scroll
+  - [ ] **M2.5.10** Code-fence copy affordance
+  - [ ] **M2.5.11** GFM tables — per-cell direction · h-scroll
+  - [ ] **M2.5.12** Strip-to-plain-text (M-push reuses)
+
+Sub-steps are the commits on `phase/m2.5-rich-text` — how M2.5 is followed while it runs. They go when it closes. What each builds and how it is verified: [docs/plans/m2.5-rich-text.md](plans/m2.5-rich-text.md) while it lives, IMPL after.
 
 ## Stage 3 — Real agent joins
 
