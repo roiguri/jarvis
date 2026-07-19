@@ -13,10 +13,12 @@ import org.junit.Test
  * [RenderableBlock] — plus [buildCodeBlock]'s two departures from every other block kind
  * in this file: its direction is never [resolveMessageDirection]'d (code is always LTR,
  * regardless of content), and it tolerates an unclosed fence (commonmark-java's own lenient
- * parse of one) rather than dropping the block. Same pattern as [RichTextBlockTest]/
- * [RichTextListTest]: no Compose UI, no device, a fake [RenderPalette] standing in for the
- * live theme. The surface-colour/language-label rendering itself
- * ([CodeBlockCard]) is a composable and, like the width policy noted throughout this
+ * parse of one) rather than dropping the block. Also covers [codeBlockSource], the pure
+ * helper the copy control reads from — Compose-free and clipboard-free, unlike the control
+ * itself. Same pattern as [RichTextBlockTest]/[RichTextListTest]: no Compose UI, no device,
+ * a fake [RenderPalette] standing in for the live theme. The surface-colour/language-label
+ * rendering and the copy control's actual clipboard write ([CodeBlockCard],
+ * [CodeCopyButton]) are composables and, like the width policy noted throughout this
  * package, verified on glass, not here.
  */
 class RichTextCodeTest {
@@ -102,5 +104,37 @@ class RichTextCodeTest {
         val annotated = style(blocks[0], fakePalette)
         assertEquals("**not bold**", annotated.text)
         assertTrue(annotated.spanStyles.isEmpty())
+    }
+
+    @Test
+    fun `codeBlockSource returns the fence's exact raw content`() {
+        val blocks = parseMessageBlocks("```python\ndef hello() -> str:\n    return \"world\"\n```")
+        assertEquals("def hello() -> str:\n    return \"world\"", codeBlockSource(blocks[0]))
+    }
+
+    @Test
+    fun `codeBlockSource is never markdown-rendered - literal asterisks stay literal`() {
+        // Same fixture as the styling test above: the copy source must match what the
+        // fence actually contains, not a re-parsed or re-escaped version of it.
+        val blocks = parseMessageBlocks("```\n**not bold**\n```")
+        assertEquals("**not bold**", codeBlockSource(blocks[0]))
+    }
+
+    @Test
+    fun `codeBlockSource tolerates an unclosed fence, same as the block it reads from`() {
+        val blocks = parseMessageBlocks("```python\ndef hello():\n    return 1")
+        assertEquals("def hello():\n    return 1", codeBlockSource(blocks[0]))
+    }
+
+    @Test
+    fun `codeBlockSource rejects a block that is not a code block`() {
+        val blocks = parseMessageBlocks("just a paragraph")
+        assertEquals(BlockKind.Paragraph, blocks[0].kind)
+        try {
+            codeBlockSource(blocks[0])
+            org.junit.Assert.fail("expected an IllegalArgumentException for a non-code block")
+        } catch (expected: IllegalArgumentException) {
+            // Expected: codeBlockSource is only meaningful for a BlockKind.CodeBlock.
+        }
     }
 }

@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.richtext
 
+import android.content.ClipData
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -12,21 +14,31 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.jarvis.app.ui.theme.JarvisHeadingStyles
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -46,6 +58,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Block
@@ -208,6 +221,7 @@ fun RichText(
                         is BlockKind.CodeBlock -> CodeBlockCard(
                             language = kind.language,
                             code = styledBlocks[index],
+                            rawSource = codeBlockSource(block),
                             surfaceColor = palette.codeBlockSurfaceColor,
                             languageColor = palette.mutedColor,
                             color = color,
@@ -318,11 +332,19 @@ private fun ListItemRow(
  * is a first-strong heuristic biased toward — never fixed to — that ambient direction, so
  * code opening with an RTL character (a Hebrew string literal, an Arabic comment) would
  * still resolve the paragraph itself back to RTL without this override.
+ *
+ * The header row — [language] (when present) beside the copy control — sits above the
+ * horizontally-scrolling code [Row], never inside it: [CodeCopyButton] must stay outside
+ * [code]'s own layout so a future `SelectionContainer` selecting/copying that text
+ * never sweeps up the icon along with it. [rawSource] is [codeBlockSource]'s output, the
+ * fence's own literal content — never [code], which is [style]'s themed rendering of the
+ * same runs and not what a copy affordance should reproduce.
  */
 @Composable
 private fun CodeBlockCard(
     language: String?,
     code: AnnotatedString,
+    rawSource: String,
     surfaceColor: Color,
     languageColor: Color,
     color: Color,
@@ -335,13 +357,23 @@ private fun CodeBlockCard(
             .background(surfaceColor, RoundedCornerShape(CODE_BLOCK_CORNER_RADIUS))
             .padding(CODE_BLOCK_PADDING),
     ) {
-        if (language != null) {
-            Text(
-                text = language,
-                color = languageColor,
-                fontSize = CODE_LANGUAGE_FONT_SIZE,
-                modifier = Modifier.padding(bottom = CODE_LANGUAGE_GAP),
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = CODE_LANGUAGE_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (language != null) {
+                Text(
+                    text = language,
+                    color = languageColor,
+                    fontSize = CODE_LANGUAGE_FONT_SIZE,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            CodeCopyButton(source = rawSource, tint = languageColor)
         }
         Row(
             modifier = Modifier
@@ -360,6 +392,71 @@ private fun CodeBlockCard(
         }
     }
 }
+
+/**
+ * The code card's copy control: taps [source] onto the system clipboard via the live
+ * [LocalClipboard]. A 48dp touch target ([COPY_BUTTON_TOUCH_TARGET]) around a visually
+ * smaller glyph ([CopyGlyph]) — the app's touch-target floor, same as every other
+ * [androidx.compose.material3.IconButton] in this app (`ChatComponents.kt`'s menu button,
+ * `MenuPanelScreen.kt`'s back button). [rememberCoroutineScope] is required because
+ * [androidx.compose.ui.platform.Clipboard.setClipEntry] is a suspend function — the
+ * platform clipboard write can block, so it is never called straight from the click
+ * lambda.
+ */
+@Composable
+private fun CodeCopyButton(source: String, tint: Color, modifier: Modifier = Modifier) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    IconButton(
+        onClick = {
+            scope.launch {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(CODE_CLIP_LABEL, source)))
+            }
+        },
+        modifier = modifier.size(COPY_BUTTON_TOUCH_TARGET),
+    ) {
+        CopyGlyph(tint = tint, modifier = Modifier.size(COPY_GLYPH_SIZE))
+    }
+}
+
+/**
+ * The copy control's glyph: two overlapping rounded rectangles, the conventional "copy"
+ * shape. Hand-drawn rather than `Icons.Filled.ContentCopy` — that glyph is not in
+ * `material-icons-core`, the only icon artifact this app depends on, and the extended set
+ * is a dependency this project has already ruled out (`ChatComponents.kt`'s
+ * `DeliveryTick` draws its clock/tick the same way, for the same reason). The
+ * [contentDescription] lands here, on the glyph itself, matching how every other
+ * `Icon(contentDescription = ...)` call site in this app carries it on the icon rather
+ * than the surrounding [IconButton].
+ */
+@Composable
+private fun CopyGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.semantics { contentDescription = "Copy code" }) {
+        val stroke = COPY_GLYPH_STROKE.toPx()
+        val corner = CornerRadius(COPY_GLYPH_CORNER_RADIUS.toPx())
+        val sheet = Size(size.width * COPY_GLYPH_SHEET_FRACTION, size.height * COPY_GLYPH_SHEET_FRACTION)
+        // Back sheet, top-left; front sheet, bottom-right, overlapping it — the same
+        // silhouette Material's own ContentCopy glyph uses.
+        drawRoundRect(color = tint, topLeft = Offset.Zero, size = sheet, cornerRadius = corner, style = Stroke(stroke))
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(size.width - sheet.width, size.height - sheet.height),
+            size = sheet,
+            cornerRadius = corner,
+            style = Stroke(stroke),
+        )
+    }
+}
+
+/** [CodeCopyButton]'s own touch target and glyph size, and [CopyGlyph]'s drawing constants. */
+private val COPY_BUTTON_TOUCH_TARGET: Dp = 48.dp
+private val COPY_GLYPH_SIZE: Dp = 16.dp
+private val COPY_GLYPH_STROKE: Dp = 1.2.dp
+private val COPY_GLYPH_CORNER_RADIUS: Dp = 1.5.dp
+private const val COPY_GLYPH_SHEET_FRACTION = 0.68f
+
+/** The clipboard entry's label — never shown to the user, only to the system clipboard UI. */
+private const val CODE_CLIP_LABEL = "code"
 
 /** [CodeBlockCard]'s own corner radius, background padding, and internal spacing. */
 private val CODE_BLOCK_CORNER_RADIUS: Dp = 8.dp
@@ -592,6 +689,20 @@ private fun buildCodeBlock(node: FencedCodeBlock): RenderableBlock {
         direction = LayoutDirection.Ltr,
         kind = BlockKind.CodeBlock(language),
     )
+}
+
+/**
+ * The literal text a [BlockKind.CodeBlock]'s copy control puts on the clipboard —
+ * [RenderableBlock.plainText]. [buildCodeBlock] holds a fence's content as a single,
+ * untouched [Run], so concatenating runs recovers exactly what the fence contained: no
+ * markdown re-rendering, no [style] pass, nothing a theme could later recolour or
+ * decorate. Pure and Compose-free, so it is testable without the clipboard APIs it feeds.
+ */
+internal fun codeBlockSource(block: RenderableBlock): String {
+    require(block.kind is BlockKind.CodeBlock) {
+        "codeBlockSource called on a ${block.kind}, not a BlockKind.CodeBlock"
+    }
+    return block.plainText
 }
 
 /**
