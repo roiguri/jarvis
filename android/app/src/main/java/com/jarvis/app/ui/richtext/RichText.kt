@@ -1,8 +1,17 @@
 package com.jarvis.app.ui.richtext
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -12,11 +21,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import com.jarvis.app.ui.theme.JarvisHeadingStyles
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -30,10 +43,12 @@ import androidx.compose.ui.unit.dp
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
+import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
@@ -106,6 +121,10 @@ fun RichText(
         chipBackground = LocalJarvisColors.current.chipBackground,
         linkColor = MaterialTheme.colorScheme.primary,
         mutedColor = LocalJarvisColors.current.textSecondary,
+        headingStyles = JarvisHeadingStyles,
+        headingPrimaryColor = MaterialTheme.colorScheme.onSurface,
+        headingRuleColor = LocalJarvisColors.current.borderDivider,
+        blockQuoteBarColor = LocalJarvisColors.current.borderGhost,
     )
     val blocks = remember(localId, text) { parseAndCache(localId, text) }
     // Keyed on palette too: a theme switch re-styles (cheap — no AST work) without
@@ -121,12 +140,52 @@ fun RichText(
             Box(modifier = Modifier.align(placement)) {
                 // Scoped to this Text only — see the KDoc above for why it must not widen.
                 CompositionLocalProvider(LocalLayoutDirection provides block.direction) {
-                    Text(
-                        text = styledBlocks[index],
-                        color = color,
-                        fontSize = fontSize,
-                        lineHeight = lineHeight,
-                    )
+                    when (val kind = block.kind) {
+                        is BlockKind.Heading -> Column(
+                            // IntrinsicSize.Max, not fillMaxWidth: the column sizes itself
+                            // to its widest child (the heading text) so the rule below can
+                            // fillMaxWidth *within that*, matching the text's own measured
+                            // width — never the message column's, which every block here
+                            // deliberately hugs rather than fills (see this file's own KDoc).
+                            modifier = Modifier
+                                .width(IntrinsicSize.Max)
+                                .padding(top = HEADING_TOP_SPACING),
+                        ) {
+                            Text(
+                                text = styledBlocks[index],
+                                style = headingStyle(kind.level, palette),
+                                color = headingTextColor(kind.level, palette),
+                                // TalkBack registers this as a heading, not merely larger text.
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            if (headingHasRule(kind.level)) {
+                                Spacer(modifier = Modifier.height(HEADING_RULE_GAP))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(HEADING_RULE_THICKNESS)
+                                        .background(palette.headingRuleColor),
+                                )
+                            }
+                        }
+                        is BlockKind.BlockQuote -> BlockQuoteRow(
+                            depth = kind.depth,
+                            barColor = palette.blockQuoteBarColor,
+                        ) {
+                            Text(
+                                text = styledBlocks[index],
+                                color = color,
+                                fontSize = fontSize,
+                                lineHeight = lineHeight,
+                            )
+                        }
+                        BlockKind.Paragraph -> Text(
+                            text = styledBlocks[index],
+                            color = color,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                        )
+                    }
                 }
             }
         }
@@ -137,18 +196,73 @@ fun RichText(
 private val BLOCK_SPACING: Dp = 6.dp
 
 /**
- * The theme colours [style] needs, read live from the theme and applied at render — never
- * stored on the cached [RenderableBlock], so a theme switch re-styles without a re-parse.
- * Grows one field per later coloured span (blockquote bar, code-block surface).
+ * Extra room above a heading, on top of [BLOCK_SPACING] — modest on purpose: enough that a
+ * heading reads as a new section starting, not so much that it reads as a second message.
+ */
+private val HEADING_TOP_SPACING: Dp = 4.dp
+
+/** The gap between a heading's text and its [BlockKind.Heading]-level bottom rule, and the rule's own thickness. */
+private val HEADING_RULE_GAP: Dp = 4.dp
+private val HEADING_RULE_THICKNESS: Dp = 1.dp
+
+/** Width of one nesting level's bar, and the gap before the quoted [content] follows. */
+private val QUOTE_BAR_WIDTH: Dp = 3.dp
+private val QUOTE_BAR_GAP: Dp = 4.dp
+
+/**
+ * A [BlockKind.BlockQuote]'s left bar(s) + indent, ahead of its quoted [content]. One bar
+ * per nesting [depth] — a quote inside a quote draws two, side by side, not one thicker
+ * bar — so depth reads the same way it would counting `>` markers in the source. [Row]'s
+ * own [IntrinsicSize.Min] height, plus [fillMaxHeight] on each bar, stretches every bar to
+ * [content]'s measured height without either side needing to know the other's size up
+ * front. Ordered by the ambient [LocalLayoutDirection] already installed above this call
+ * (the block's own direction), so an RTL quote's bar falls on its physical right — its own
+ * start — for free, the same way [Row] would for any other start-anchored child.
+ */
+@Composable
+private fun BlockQuoteRow(depth: Int, barColor: Color, content: @Composable () -> Unit) {
+    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+        repeat(depth) {
+            Box(
+                modifier = Modifier
+                    .padding(end = QUOTE_BAR_GAP)
+                    .fillMaxHeight()
+                    .width(QUOTE_BAR_WIDTH)
+                    .background(barColor),
+            )
+        }
+        content()
+    }
+}
+
+/**
+ * The theme-scoped values render-time styling needs, read live from the theme and applied
+ * at render — never stored on the cached [RenderableBlock], so a theme switch re-styles
+ * without a re-parse. Grows one field per later themed span or block decoration (next:
+ * code-block surface).
  *
  * [linkColor] is the accent an allowed link is drawn in; [mutedColor] is the theme's
  * secondary-text colour, which dims the inert target of a *rejected* link (see [appendLink])
- * so its contrast and light/dark behaviour are inherited, not re-invented.
+ * — also doubles as a heading's own H4-H6 colour (see [headingTextColor]), the same token
+ * for the same reason: inherited contrast and light/dark, not re-invented. [headingStyles]
+ * is one [TextStyle] per heading level, index 0 = level 1 through index 5 = level 6 (see
+ * [headingStyle]) — a level is theme-independent and lives on [BlockKind.Heading]; the
+ * [TextStyle] it maps to today does not, so a future type-scale change costs no re-parse.
+ * [headingPrimaryColor] is a heading's H1-H3 colour, the theme's primary text tone — never
+ * the accent, which is reserved for actions (see [headingTextColor]). [headingRuleColor]
+ * draws the bottom rule under an H1/H2 (see [headingHasRule]); a drawn rule, not a text
+ * underline, so it never collides with a link's own underline. [blockQuoteBarColor] draws a
+ * [BlockKind.BlockQuote]'s left bar(s) (see [BlockQuoteRow]) — live from the theme for the
+ * same reason as everything else here.
  */
 internal data class RenderPalette(
     val chipBackground: Color,
     val linkColor: Color,
     val mutedColor: Color,
+    val headingStyles: List<TextStyle>,
+    val headingPrimaryColor: Color,
+    val headingRuleColor: Color,
+    val blockQuoteBarColor: Color,
 )
 
 /**
@@ -177,14 +291,59 @@ internal data class Run(
 
 /**
  * One block of the message, reduced to what this renderer produces today: a
- * theme-independent list of styled-but-uncoloured [Run]s, plus the direction that
- * block's own plain characters resolve to on their own (never inherited from a
- * neighbour). [style] turns this into pixels; nothing here knows about a palette.
+ * theme-independent list of styled-but-uncoloured [Run]s, the direction that block's own
+ * plain characters resolve to on their own (never inherited from a neighbour), and its
+ * [kind]. [style] turns the runs into pixels; nothing here knows about a palette — [kind]
+ * carries only a level or a depth (plain [Int]s), never a colour or a [TextStyle].
  */
-internal data class RenderableBlock(val runs: List<Run>, val direction: LayoutDirection) {
+internal data class RenderableBlock(
+    val runs: List<Run>,
+    val direction: LayoutDirection,
+    val kind: BlockKind = BlockKind.Paragraph,
+) {
     /** Every run's text, concatenated — the same clean text [direction] was resolved from. */
     val plainText: String get() = buildString { for (run in runs) append(run.text) }
 }
+
+/**
+ * What a [RenderableBlock] is, beyond its runs — theme-independent, so it belongs on the
+ * cached model even though [RichText]'s render loop uses it to pick a live [TextStyle] or
+ * bar colour from [RenderPalette]. [Heading.level] is the parser's own 1-6, unadjusted.
+ * [BlockQuote.depth] is how many `>` levels deep *this specific block* sits — not the
+ * quote's deepest point overall. A quote inside a quote is **two** [RenderableBlock]s, the
+ * outer paragraph at depth 1 and the nested one at depth 2 (see [flattenBlockQuote]), each
+ * rendered as its own [BlockQuoteRow] with that many bars.
+ */
+internal sealed interface BlockKind {
+    data object Paragraph : BlockKind
+    data class Heading(val level: Int) : BlockKind
+    data class BlockQuote(val depth: Int) : BlockKind
+}
+
+/**
+ * The [TextStyle] heading [level] (1-6) renders at, from [palette]'s live typography
+ * scale — see [RenderPalette.headingStyles]. The index clamp is defensive only: commonmark
+ * never hands back a level outside 1-6.
+ */
+internal fun headingStyle(level: Int, palette: RenderPalette): TextStyle =
+    palette.headingStyles[(level - 1).coerceIn(0, palette.headingStyles.lastIndex)]
+
+/**
+ * The colour a heading [level] renders in — a hierarchy, not a single heading colour:
+ * H1-H3 (a heading still meant to anchor a whole section) get [RenderPalette.headingPrimaryColor],
+ * the theme's primary text tone; H4-H6 (a lighter, sub-section heading) get
+ * [RenderPalette.mutedColor], the same secondary tone a rejected link's target dims to.
+ * Never the accent — reserved for actions (see `Color.kt`), not prose; a link earns it
+ * instead, applied in this file's own [style] via [RenderPalette.linkColor].
+ */
+internal fun headingTextColor(level: Int, palette: RenderPalette): Color =
+    if (level <= 3) palette.headingPrimaryColor else palette.mutedColor
+
+/**
+ * Whether heading [level] draws a bottom rule — H1 and H2 only, the two levels that read as
+ * a whole section's own start; H3 and below sit inside a section rather than opening one.
+ */
+internal fun headingHasRule(level: Int): Boolean = level <= 2
 
 /**
  * Parser guards that bound two specific hazards — **not** parse time in general.
@@ -224,12 +383,17 @@ internal fun parseMessageBlocks(text: String): List<RenderableBlock> {
     val blocks = mutableListOf<RenderableBlock>()
     var child = document.firstChild
     while (child != null) {
-        val runs = buildRuns(child)
-        val plainText = plainTextOf(runs)
-        // A thematic break or similar has nothing to say; skipping it avoids an empty
-        // Text taking up a paragraph's worth of vertical space for no content.
-        if (plainText.isNotBlank()) {
-            blocks += RenderableBlock(runs, resolveMessageDirection(plainText))
+        if (child is BlockQuote) {
+            // A quote is not one flattened block — see flattenBlockQuote's KDoc.
+            flattenBlockQuote(child, depth = 1, blocks)
+        } else {
+            val runs = buildRuns(child)
+            val plainText = plainTextOf(runs)
+            // A thematic break or similar has nothing to say; skipping it avoids an empty
+            // Text taking up a paragraph's worth of vertical space for no content.
+            if (plainText.isNotBlank()) {
+                blocks += RenderableBlock(runs, resolveMessageDirection(plainText), blockKindOf(child))
+            }
         }
         child = child.next
     }
@@ -243,6 +407,45 @@ private fun plainTextFallback(text: String) =
     RenderableBlock(listOf(Run(text)), resolveMessageDirection(text))
 
 private fun plainTextOf(runs: List<Run>): String = buildString { for (run in runs) append(run.text) }
+
+/**
+ * The [BlockKind] a top-level (non-[BlockQuote] — see [flattenBlockQuote]) [node] renders
+ * as. Everything besides [Heading] stays [BlockKind.Paragraph] — the same
+ * flattened-plain-text treatment every not-yet-special-cased block kind (list, table)
+ * already gets from [buildRuns].
+ */
+private fun blockKindOf(node: Node): BlockKind = when (node) {
+    is Heading -> BlockKind.Heading(node.level)
+    else -> BlockKind.Paragraph
+}
+
+/**
+ * A blockquote's children, each appended to [out] as its own [RenderableBlock] at its own
+ * [depth] — not one block flattened to the deepest level reached. A quote inside a quote
+ * deepens only the nested paragraph; the outer paragraph stays at its own, shallower depth
+ * (the user's chosen behaviour: bars track each line's own nesting, the way counting `>`
+ * markers in the source would, not the quote's single deepest point). A nested [BlockQuote]
+ * child recurses at `depth + 1`; anything else (a [org.commonmark.node.Paragraph], or
+ * another not-yet-modeled block) becomes one [BlockKind.BlockQuote] block at the current
+ * [depth], built the same way any top-level block is (runs, then direction from its own
+ * plain text) — direction still resolves per line, never inherited from the quote as a
+ * whole.
+ */
+private fun flattenBlockQuote(node: BlockQuote, depth: Int, out: MutableList<RenderableBlock>) {
+    var child = node.firstChild
+    while (child != null) {
+        if (child is BlockQuote) {
+            flattenBlockQuote(child, depth + 1, out)
+        } else {
+            val runs = buildRuns(child)
+            val plainText = plainTextOf(runs)
+            if (plainText.isNotBlank()) {
+                out += RenderableBlock(runs, resolveMessageDirection(plainText), BlockKind.BlockQuote(depth))
+            }
+        }
+        child = child.next
+    }
+}
 
 /**
  * The tree's depth, capped at [limit]: recursion stops descending the instant a branch

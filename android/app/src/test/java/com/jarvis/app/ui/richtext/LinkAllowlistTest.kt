@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
@@ -25,6 +26,11 @@ class LinkAllowlistTest {
         chipBackground = Color(0xFFEEEEEE),
         linkColor = Color(0xFF0000FF),
         mutedColor = Color(0xFF888888),
+        // Not under test here - RichTextBlockTest owns headings/blockquotes.
+        headingStyles = List(6) { TextStyle() },
+        headingPrimaryColor = Color(0xFF111111),
+        headingRuleColor = Color(0xFFDDDDDD),
+        blockQuoteBarColor = Color(0xFFCCCCCC),
     )
 
     private fun stylesCovering(annotated: AnnotatedString, index: Int): List<SpanStyle> =

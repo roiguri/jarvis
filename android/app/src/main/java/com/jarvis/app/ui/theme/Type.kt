@@ -86,3 +86,23 @@ val JarvisTypography = Typography(
         fontSize = 12.sp,
     ),
 )
+
+/**
+ * The markdown heading scale — `RichText`'s `Heading` levels 1-6, index 0 = H1 through
+ * index 5 = H6. Deliberately its own six styles, not a reuse of the `title*`/`label*`
+ * slots above: those already carry a meaning of their own (screen title, card title,
+ * widget title, button, form label, role label), so restyling the chrome must not also
+ * restyle every heading in a chat message, and a markdown heading getting bolder must not
+ * also resize a button. A real ramp, not a borrowed one: strong at H1 down to
+ * barely-bigger-than-body at H6, all on the Display face, all `sp` (this list sits
+ * outside the reflected [JarvisTypography] object, so [TypographyTest] does not walk it,
+ * but the rule it pins — size in `sp`, never `dp` — still applies by hand here).
+ */
+val JarvisHeadingStyles: List<TextStyle> = listOf(
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp), // H1
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp), // H2
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 18.sp), // H3
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp), // H4
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp), // H5
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 14.sp), // H6
+)

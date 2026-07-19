@@ -3,6 +3,7 @@ package com.jarvis.app.ui.richtext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,11 @@ class RichTextInlineTest {
         chipBackground = Color(0xFFEEEEEE),
         linkColor = Color(0xFF0000FF),
         mutedColor = Color(0xFF888888),
+        // Not under test here - RichTextBlockTest owns headings/blockquotes.
+        headingStyles = List(6) { TextStyle() },
+        headingPrimaryColor = Color(0xFF111111),
+        headingRuleColor = Color(0xFFDDDDDD),
+        blockQuoteBarColor = Color(0xFFCCCCCC),
     )
 
     /** Every [SpanStyle] whose range covers [index] — a run can be under more than one. */

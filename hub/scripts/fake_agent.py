@@ -80,14 +80,23 @@ CARD_BLOCK = {
 CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 
 # Every renderer-stressing case in one message, so bidi and rich-text rendering
-# has real content to exercise: bold, italic, strikethrough and their nesting;
-# emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways, with
-# numbers; a nested list (LTR and RTL); GFM tables with a bold cell; fenced code
-# with a language hint; inline code, including one inside a Hebrew sentence; a
-# link, plus a scheme-rejected one shown as inert text and one whose text is its own
-# target (dedup); and a Hebrew paragraph. Later slices light up the
+# has real content to exercise: a heading ladder, all six levels, so the type scale
+# is visibly distinct level to level; bold, italic, strikethrough and their
+# nesting; emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways,
+# with numbers; a nested list (LTR and RTL); a nested blockquote (English outer,
+# Hebrew inner, so nesting and per-block direction both show); GFM tables with a bold
+# cell; fenced code with a language hint; inline code, including one inside a Hebrew
+# sentence; a link, plus a scheme-rejected one shown as inert text and one whose text
+# is its own target (dedup); and a Hebrew paragraph. Later slices light up the
 # structure (real bullets, real table cells); the styling and bidi already do.
 MARKDOWN_TORTURE = """\
+# Heading level 1
+## Heading level 2
+### Heading level 3
+#### Heading level 4
+##### Heading level 5
+###### Heading level 6
+
 **Bold**, *italic*, and ***both at once***, then **bold that turns *italic* midway**:
 
 - one
@@ -108,6 +117,9 @@ def hello() -> str:
 This part is ~~struck through~~ and this part is not.
 
 Run `git status` before you commit anything.
+
+> A quoted aside, first level.
+> > תגובה מקוננת בעברית, ברמה שנייה.
 
 A [link](https://example.com), a [rejected one](javascript:alert(1)), and a bare [mailto:me@example.com](mailto:me@example.com), then a Hebrew paragraph:
 
