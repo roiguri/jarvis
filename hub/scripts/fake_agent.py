@@ -80,37 +80,49 @@ CARD_BLOCK = {
 CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 
 # Every renderer-stressing case in one message, so bidi and rich-text rendering
-# has real content to exercise: bold, a nested list, a GFM table, fenced code
-# with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English
-# sentence, and an RTL table.
+# has real content to exercise: bold, italic, strikethrough and their nesting;
+# emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways, with
+# numbers; a nested list (LTR and RTL); GFM tables with a bold cell; fenced code
+# with a language hint; a link; and a Hebrew paragraph. Later slices light up the
+# structure (real bullets, real table cells); the styling and bidi already do.
 MARKDOWN_TORTURE = """\
-**Bold** and a nested list:
+**Bold**, *italic*, and ***both at once***, then **bold that turns *italic* midway**:
 
 - one
   - one-a
   - one-b
 - two
 
-| Feature | Status |
-|---------|--------|
-| tables  | yes    |
-| code    | yes    |
+| **Feature** | Status |
+|-------------|--------|
+| **tables**  | yes    |
+| code        | yes    |
 
 ```python
 def hello() -> str:
     return "world"
 ```
 
+This part is ~~struck through~~ and this part is not.
+
 A [link](https://example.com), then a Hebrew paragraph:
 
 שלום עולם, זה טקסט בעברית שאמור להיות מיושר לימין.
 
+משפט בעברית עם **מילה מודגשת**, עוד *מילה נטויה*, וגם ~~מחיקה~~.
+
+עברית עם המילה English ומספר 42 באמצע המשפט.
+
 A mixed sentence: the agent said שלום and then carried on in English.
 
-| שם | תפקיד |
-|----|-------|
+- פריט ראשון בעברית
+- פריט שני
+  - תת-פריט מקונן
+
+| **שם** | תפקיד |
+|--------|-------|
 | רועי | מפתח |
-| ג'רוויס | עוזר |
+| ג'רוויס | **עוזר** |
 """
 
 

@@ -37,7 +37,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [~] **M2.5** Rich text + bidi
   - [x] **M2.5.1** Import `MessageDirection.kt` + its tests (scrub · repackage)
   - [x] **M2.5.2** Renderer skeleton — paragraphs + per-paragraph bidi + parse/cache + socket rewire
-  - [ ] **M2.5.3** Inline emphasis — bold · italic · strikethrough
+  - [x] **M2.5.3** Inline emphasis — bold · italic · strikethrough
   - [ ] **M2.5.4** Inline code span
   - [ ] **M2.5.5** Links — `http`/`https` allowlisted
   - [ ] **M2.5.6** Headings

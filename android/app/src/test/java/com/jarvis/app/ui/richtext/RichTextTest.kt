@@ -19,9 +19,9 @@ class RichTextTest {
     fun `a multi-paragraph message splits into one block per paragraph`() {
         val blocks = parseMessageBlocks("First paragraph.\n\nSecond paragraph.\n\nThird.")
         assertEquals(3, blocks.size)
-        assertEquals("First paragraph.", blocks[0].text)
-        assertEquals("Second paragraph.", blocks[1].text)
-        assertEquals("Third.", blocks[2].text)
+        assertEquals("First paragraph.", blocks[0].text.text)
+        assertEquals("Second paragraph.", blocks[1].text.text)
+        assertEquals("Third.", blocks[2].text.text)
     }
 
     @Test
@@ -50,10 +50,13 @@ class RichTextTest {
     }
 
     @Test
-    fun `inline markers are consumed - bold renders as plain text`() {
+    fun `inline markers are consumed from the plain text regardless of styling`() {
+        // Styling itself (the bold span) is RichTextInlineTest's job; this pins that the
+        // block's plain text — what direction resolution and any future plain-text
+        // consumer sees — never carries the ** delimiters.
         val blocks = parseMessageBlocks("**Bold** stays normal weight")
         assertEquals(1, blocks.size)
-        assertEquals("Bold stays normal weight", blocks[0].text)
+        assertEquals("Bold stays normal weight", blocks[0].text.text)
     }
 
     @Test
@@ -143,7 +146,7 @@ class RichTextTest {
         assertEquals(1, blocks.size)
         // Degraded, not parsed: the raw asterisks come back untouched, not consumed as
         // emphasis markers the way the bold test above shows for ordinary input.
-        assertEquals(huge, blocks[0].text)
+        assertEquals(huge, blocks[0].text.text)
     }
 
     @Test
@@ -153,6 +156,6 @@ class RichTextTest {
         val deep = ">".repeat(500) + " x"
         val blocks = parseMessageBlocks(deep)
         assertEquals(1, blocks.size)
-        assertEquals(deep, blocks[0].text)
+        assertEquals(deep, blocks[0].text.text)
     }
 }

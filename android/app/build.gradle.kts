@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp.eventsource)
     implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.gfm.strikethrough)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
