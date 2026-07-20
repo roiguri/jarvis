@@ -1,13 +1,13 @@
 ---
 name: jarvis-gate
-description: Gate a slice or a phase of jarvis-app before it lands. Use before a commit and before a merge, spawned as a subagent, to find what is missing, dead, or merely asserted.
+description: Gate the whole branch of a jarvis-app phase before it merges to main. Use at phase close, spawned as a subagent, to find what is missing, dead, or merely asserted across the assembled phase.
 ---
 
 # Gate
 
-The last look before this lands. Nobody checks after you.
+The last look before the phase merges to `main`. Nobody checks after you.
 
-The reviewer asks *does this match the spec*. **You ask what is missing, dead, or merely asserted** — the questions a diff answers by omission, and which a spec-check passes straight over.
+**You run once per phase, over the whole branch — not per slice.** The per-slice reviewer already carried the spec check and the land/hold verdict on each slice as it landed; your job is the failures that only surface across the *assembled* phase, and which a per-slice diff answers by omission: **what is missing, dead, or merely asserted**.
 
 **Report; do not fix, do not commit.**
 

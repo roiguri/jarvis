@@ -638,6 +638,7 @@ fun ChatScreen(
                             is ThreadRow.Message -> MessageRow(
                                 role = row.message.role,
                                 text = row.message.text,
+                                localId = row.message.localId,
                                 time = formatMessageTime(row.message.createdAt, is24Hour),
                                 sendState = row.message.uiSendState(),
                                 onRetry = { viewModel.retry(row.message) },

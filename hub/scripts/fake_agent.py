@@ -64,6 +64,7 @@ COMMANDS = [
     {"name": "card", "description": "Show a demo card"},
     {"name": "confirm", "description": "Ask a demo confirmation"},
     {"name": "markdown", "description": "Render the markdown torture test"},
+    {"name": "depth", "description": "Render a list nested past the parser's depth guard"},
 ]
 
 CARD_BLOCK = {
@@ -80,38 +81,205 @@ CARD_BLOCK = {
 CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 
 # Every renderer-stressing case in one message, so bidi and rich-text rendering
-# has real content to exercise: bold, a nested list, a GFM table, fenced code
-# with a language hint, a link, a Hebrew paragraph, a mixed Hebrew/English
-# sentence, and an RTL table.
+# has real content to exercise: a heading ladder, all six levels, so the type scale
+# is visibly distinct level to level; bold, italic, strikethrough and their
+# nesting; emphasis inside an RTL (Hebrew) sentence; Hebrew/English mixups both ways,
+# with numbers; flat and nested bullet lists (LTR, RTL, and mixed-direction), a
+# numbered list, a list mixing bullet and number markers across nesting levels, and
+# a list nested past RichText.kt's own depth guard; a nested blockquote (English
+# outer, Hebrew inner, so nesting and per-block direction both show); GFM tables
+# with a bold cell, a wide table and a mixed Hebrew/English table, both wide or
+# long enough to force horizontal scroll; fenced code across several languages
+# with a language hint, including one line long enough to force horizontal
+# scroll; inline code, including one inside a Hebrew sentence; a link, plus a
+# scheme-rejected one shown as inert text and one whose text is its own target
+# (dedup); and a Hebrew paragraph. Later slices light up the structure (real
+# table cells); the styling and bidi already do.
+#
+# Headings divide it into sections so a device capture reads top to bottom, one
+# feature area at a time - not a rendering requirement, just this fixture's own
+# organization.
+#
+# The "mixed bullets and numbers" case: commonmark has no single-level list that
+# mixes marker types - a marker switch starts a new list, not a mixed one - so this
+# nests a bullet sub-list one level under a numbered item instead, the representation
+# markdown actually allows.
+#
+# The "max nesting depth" case stays well under MAX_NODE_DEPTH on purpose: crossing
+# it degrades the WHOLE parsed document (see RichText.kt's guard KDoc), which would
+# blank out every other section in this same message. What crossing the guard looks
+# like is [MARKDOWN_LIST_DEPTH_GUARD]'s own, separate message instead.
 MARKDOWN_TORTURE = """\
-**Bold** and a nested list:
+## Headings demo
+
+# Heading level 1
+## Heading level 2
+### Heading level 3
+#### Heading level 4
+##### Heading level 5
+###### Heading level 6
+
+## Emphasis
+
+**Bold**, *italic*, and ***both at once***, then **bold that turns *italic* midway**:
+
+This part is ~~struck through~~ and this part is not.
+
+## Inline code
+
+Run `git status` before you commit anything.
+
+הרץ `git commit` כדי לשמור.
+
+## Links
+
+A [link](https://example.com), a [rejected one](javascript:alert(1)), and a bare [mailto:me@example.com](mailto:me@example.com).
+
+## Blockquotes
+
+> A quoted aside, first level.
+> > תגובה מקוננת בעברית, ברמה שנייה.
+
+## Lists
+
+### All-English bullet list
+
+- Coffee
+- Tea
+- Water
+
+### All-Hebrew bullet list
+
+- קפה
+- תה
+- מים
+
+### Mixed-language bullet list
+
+- Mixed list, first in English
+- פריט בעברית באמצע הרשימה
+- Back to English
+
+### Numbered list
+
+1. First
+2. Second
+3. Third
+
+### Nested list
 
 - one
   - one-a
   - one-b
 - two
 
-| Feature | Status |
-|---------|--------|
-| tables  | yes    |
-| code    | yes    |
+### Hebrew list with nesting
+
+- פריט ראשון בעברית
+- פריט שני
+  - תת-פריט מקונן
+
+### Mixed bullets and numbers
+
+1. First numbered item
+2. Second numbered item
+   - a bullet sub-item
+   - another bullet sub-item
+3. Third numbered item
+
+### Max nesting depth
+
+- depth 1
+  - depth 2
+    - depth 3
+      - depth 4
+        - depth 5
+          - depth 6
+            - depth 7
+              - depth 8
+
+8 levels deep, comfortably under the parser's nesting guard. Send "depth" to this bot to see the guard trip on a much deeper list.
+
+## Tables
+
+| **Feature** | Status |
+|-------------|--------|
+| **tables**  | yes    |
+| code        | yes    |
+
+| **שם** | תפקיד |
+|--------|-------|
+| רועי | מפתח |
+| ג'רוויס | **עוזר** |
+
+| ID | Name | Status | Assigned To | Notes |
+|----|------|--------|-------------|-------|
+| 1042 | Migrate SQLite schema to add per-message delivery receipts | In Progress | Roi | Blocked on the contract review scheduled for next sprint, needs another pass |
+| 1043 | Fix Android notification channel priority for background sync | Done | Jarvis | Verified on Pixel 7, landscape and portrait both pass |
+| 1044 | Add horizontal scroll support for wide code blocks and tables | In Review | Roi | Needs on-device confirmation before merging to main |
+
+| Task | Owner | Priority |
+|------|-------|----------|
+| Review pull request | Roi | High |
+| בדיקת קוד לפני מיזוג | רועי | גבוהה |
+| Deploy to production | Jarvis | Medium |
+| פריסה לסביבת הייצור | ג'רוויס | בינונית |
+
+## Code block
 
 ```python
 def hello() -> str:
     return "world"
 ```
 
-A [link](https://example.com), then a Hebrew paragraph:
+```javascript
+function hello(name) {
+  const API_ENDPOINT = "https://api.internal.example.com/v2/workspaces/jarvis-hub/notifications/preferences";
+  return `Hello, ${name}!`;
+}
+```
+
+```rust
+fn hello() -> &'static str {
+    "world"
+}
+```
+
+```bash
+#!/usr/bin/env bash
+find . -type f -name "*.kt" -not -path "*/build/*" -not -path "*/.gradle/*" -exec grep -l "TODO" {} \\;
+```
+
+## Hebrew paragraphs
 
 שלום עולם, זה טקסט בעברית שאמור להיות מיושר לימין.
 
-A mixed sentence: the agent said שלום and then carried on in English.
+משפט בעברית עם **מילה מודגשת**, עוד *מילה נטויה*, וגם ~~מחיקה~~.
 
-| שם | תפקיד |
-|----|-------|
-| רועי | מפתח |
-| ג'רוויס | עוזר |
+עברית עם המילה English ומספר 42 באמצע המשפט.
+
+## Mixed-direction sentence
+
+A mixed sentence: the agent said שלום and then carried on in English.
 """
+
+# A separate message, not folded into MARKDOWN_TORTURE: RichText.kt's node-depth
+# guard (MAX_NODE_DEPTH = 64) is computed once over the WHOLE parsed document, so
+# tripping it degrades everything in the message to one literal block, not just the
+# list that crossed the limit - see the guard's own KDoc in RichText.kt. Embedding a
+# guard-crossing list inside the combined torture message would blank out every
+# other section's demo in the same capture, so this ships as its own trigger
+# instead. 35 nesting levels of a flat bullet chain reaches a parse-tree depth of
+# 2*35+2 = 72, past the 64-level guard (empirically: 30 levels parses fine at
+# depth 62; 31 crosses at depth 64) - every "- depth N" line below should render as
+# raw, unstyled text, dashes and indentation intact, not as real list items.
+MARKDOWN_LIST_DEPTH_GUARD = (
+    "List nesting depth guard demo: the flat chain below nests 35 levels deep, past "
+    "RichText.kt's MAX_NODE_DEPTH. The guard degrades the WHOLE message to one literal "
+    "block, so every line - including this one - should render as raw text, not as a "
+    "styled list.\n\n"
+    + "\n".join("  " * level + f"- depth {level + 1}" for level in range(35))
+)
 
 
 async def _get_updates(client: httpx.AsyncClient, offset: int) -> list[dict]:
@@ -187,6 +355,8 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
         body = {"text": "Delete all your reminders?", "blocks": [CONFIRM_BLOCK]}
     elif "markdown" in lowered:
         body = {"text": MARKDOWN_TORTURE}
+    elif "depth" in lowered:
+        body = {"text": MARKDOWN_LIST_DEPTH_GUARD}
     else:
         body = {"text": f"You said: {text}" if text else "You said nothing at all."}
 

@@ -112,6 +112,9 @@ dependencies {
     implementation(libs.androidx.paging.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp.eventsource)
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.gfm.strikethrough)
+    implementation(libs.commonmark.ext.gfm.tables)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

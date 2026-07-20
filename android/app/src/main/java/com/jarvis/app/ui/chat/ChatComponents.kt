@@ -57,6 +57,7 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
+import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.splash.markFlightTarget
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -184,8 +185,9 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * are cut, because two signals for one fact is one too many.
  *
  * [role] is [com.jarvis.app.data.cache.CachedMessage.role] — `"user"` or `"assistant"` —
- * not a typed enum: this row renders straight off the cache. Text only, no markdown — the
- * renderer is a later phase.
+ * not a typed enum: this row renders straight off the cache. [text] renders as markdown
+ * via [RichText]; [localId] is [com.jarvis.app.data.cache.CachedMessage.localId], its
+ * cache key.
  *
  * [sendState] drives the delivery mark under a **user** message: a clock while it is
  * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
@@ -196,6 +198,7 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
 fun MessageRow(
     role: String,
     text: String,
+    localId: Long,
     modifier: Modifier = Modifier,
     time: String? = null,
     sendState: SendState? = null,
@@ -223,11 +226,13 @@ fun MessageRow(
                     .background(colors.userBubble)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(text = text, fontSize = 16.sp, lineHeight = 23.sp)
+                // No fillMaxWidth here or on RichText itself — the pill hugs its content.
+                RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
             }
         } else {
-            Text(
+            RichText(
                 text = text,
+                localId = localId,
                 fontSize = 16.sp,
                 lineHeight = 25.sp,
                 modifier = Modifier
