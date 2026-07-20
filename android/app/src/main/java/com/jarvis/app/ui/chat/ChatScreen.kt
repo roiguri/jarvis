@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -144,6 +145,29 @@ fun ChatScreen(
     // cross-process-death persistence is deferred (architecture §10). The state also carries the
     // field's scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = rememberTextFieldState()
+
+    // The slash menu's command list, and the pure state machine that filters it against the
+    // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
+    // class the JVM tests exercise directly), so its `current` snapshot is copied into
+    // `slashMenu` by hand on every edit, which is what makes recomposition see it change.
+    val commands by viewModel.commands.collectAsState()
+    val slashMenuState = remember(commands) { SlashMenuState(commands) }
+    var slashMenu by remember(slashMenuState) { mutableStateOf(slashMenuState.current) }
+
+    // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
+    // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
+    // rather than waiting for the next keystroke.
+    LaunchedEffect(slashMenuState) {
+        snapshotFlow { draftState.text.toString() }
+            .collect { draft ->
+                // The fetch itself only ever runs once per process (CommandsCache); calling this
+                // on every '/'-prefixed edit is just how the screen names "the first plausible
+                // need", not a repeated network request.
+                if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
+                slashMenuState.onDraftChanged(draft)
+                slashMenu = slashMenuState.current
+            }
+    }
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -800,6 +824,17 @@ fun ChatScreen(
                     // A send that reaches the hub proves it is reachable, so clear any stale
                     // "couldn't reach the hub" refresh error at the same time.
                     lazyPagingItems.retry()
+                },
+                slashMenu = slashMenu,
+                onSlashCommandSelected = { command ->
+                    // The trailing space is what closes the menu: the state machine above treats
+                    // any space as "the name is finished, an argument has started" and the next
+                    // collected draft change closes it — no separate dismiss call needed here.
+                    draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                },
+                onSlashMenuDismissed = {
+                    slashMenuState.onDismissed()
+                    slashMenu = slashMenuState.current
                 },
             )
         }
