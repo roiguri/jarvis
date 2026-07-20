@@ -2,6 +2,7 @@ package com.jarvis.app.ui.richtext
 
 import android.content.ClipData
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -162,6 +165,10 @@ fun RichText(
         // Same token as the inline code chip — a fenced block is the same "this is
         // code" surface, just bigger, not a second design decision.
         codeBlockSurfaceColor = LocalJarvisColors.current.chipBackground,
+        // One step past codeBlockSurfaceColor on the same ink-tint ramp — visibly a
+        // distinct strip without reading as the heavy GitHub-style header this app tried
+        // and rejected on glass.
+        codeBlockHeaderColor = LocalJarvisColors.current.borderField,
         tableBorderColor = LocalJarvisColors.current.borderHairline,
         // Same token as the inline code chip / fenced code card — a header row is the
         // same "this is a distinct surface" decision, not a second one.
@@ -238,6 +245,7 @@ fun RichText(
                             code = styledBlocks[index],
                             rawSource = codeBlockSource(block),
                             surfaceColor = palette.codeBlockSurfaceColor,
+                            headerColor = palette.codeBlockHeaderColor,
                             languageColor = palette.mutedColor,
                             color = color,
                             fontSize = fontSize,
@@ -355,15 +363,41 @@ private fun ListItemRow(
  * code opening with an RTL character (a Hebrew string literal, an Arabic comment) would
  * still resolve the paragraph itself back to RTL without this override.
  *
- * The header row — [language] (when present) beside the copy control — sits above the
- * horizontally-scrolling code [Row], never inside it: [CodeCopyButton] must stay outside
- * [code]'s own layout so a future `SelectionContainer` selecting/copying that text
- * never sweeps up the icon along with it. [rawSource] is [codeBlockSource]'s output, the
- * fence's own literal content — never [code], which is [style]'s themed rendering of the
- * same runs and not what a copy affordance should reproduce. The header sits directly on
- * [surfaceColor], the same background [code] does — no background of its own — and
- * [CODE_HEADER_GAP] is the deliberate breathing room between the header row and [code]
- * below it.
+ * The header row — [language] alone now, when present — sits above the
+ * horizontally-scrolling code [Row]. [CodeCopyButton] is **not** a child of it: the button's
+ * own [COPY_BUTTON_TOUCH_TARGET] touch target (the app's 48dp floor) used to force the whole
+ * coloured header tall enough to contain it, which read as an oversized strip for a single
+ * caption-sized label. Instead [CodeCopyButton] is a **card-level overlay**, a direct child
+ * of this function's own root [Box] aligned [Alignment.TopEnd] — so its 48dp reaches past
+ * the header into the gap/code area beneath rather than dictating the header's own height,
+ * while its *visible* glyph stays pinned near the top of that 48dp box (see
+ * [CodeCopyButton]'s own KDoc), lined up with the header label's line. The overlay sits
+ * outside both [code]'s own layout (so a future `SelectionContainer` selecting/copying that
+ * text never sweeps up the icon along with it) and the horizontally-scrolling code [Row]
+ * (so it stays pinned top-right rather than scrolling with wide code) — a card-level overlay
+ * satisfies both at once. [rawSource] is [codeBlockSource]'s output, the fence's own literal
+ * content — never [code], which is [style]'s themed rendering of the same runs and not what
+ * a copy affordance should reproduce.
+ *
+ * The header renders as a **compact strip**, only when [language] is non-null (nothing to
+ * show, nothing drawn, when it is not): its own [headerColor] — a subtle shade distinct from
+ * [surfaceColor] (the card, and [code]'s own, background), restrained rather than the heavy
+ * full-strip treatment this app tried and rejected on glass — is padded tightly around the
+ * label alone ([CODE_BLOCK_PADDING] on every side of the header [Row] itself), so the colour
+ * wraps only the label's own line, not the 48dp the copy overlay still needs. The label
+ * itself carries [CODE_LABEL_ICON_CLEARANCE] of its own end padding so a long language string
+ * runs out before the copy overlay's glyph, never under it. [CODE_HEADER_GAP] is **neutral**
+ * space below the strip, on the card's own [surfaceColor] — the code content's own top
+ * padding, never part of [headerColor]'s box — so the card always reads as strip, then
+ * breathing room, then code, regardless of what [headerColor] is. The root [Box] is
+ * `.clip()`ped to [CODE_BLOCK_CORNER_RADIUS] rather than carrying the shape on
+ * `.background()` alone: a shaped background only clips *that* modifier's own fill, not a
+ * child's — and the header row paints its own [headerColor] background, so an unclipped card
+ * would let a square header corner poke past the card's own rounding.
+ *
+ * A thin [HorizontalScrollIndicator] sits below the code [Row], reading the same
+ * [codeScrollState] the [Row]'s own [Modifier.horizontalScroll] drives — never a second
+ * source of truth for how far the block has scrolled.
  */
 @Composable
 private fun CodeBlockCard(
@@ -371,66 +405,94 @@ private fun CodeBlockCard(
     code: AnnotatedString,
     rawSource: String,
     surfaceColor: Color,
+    headerColor: Color,
     languageColor: Color,
     color: Color,
     fontSize: TextUnit,
     lineHeight: TextUnit,
 ) {
-    Column(
+    val codeScrollState = rememberScrollState()
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(surfaceColor, RoundedCornerShape(CODE_BLOCK_CORNER_RADIUS))
-            .padding(CODE_BLOCK_PADDING),
+            .clip(RoundedCornerShape(CODE_BLOCK_CORNER_RADIUS))
+            .background(surfaceColor),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = CODE_HEADER_GAP),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             if (language != null) {
-                Text(
-                    text = language,
-                    color = languageColor,
-                    fontSize = CODE_LANGUAGE_FONT_SIZE,
-                    lineHeight = CODE_LANGUAGE_FONT_SIZE,
-                    modifier = Modifier.weight(1f),
-                    // The ambient body TextStyle's line box (font padding plus its own
-                    // unspecified/inherited line height) is asymmetric around the glyph — it
-                    // was measured for prose, not an 11sp caption — so Alignment.CenterVertically
-                    // above centers that oversized, off-centre box, not the visible letters,
-                    // which is what read as bottom-aligned. Dropping the font padding and
-                    // centering the glyph inside its own tight line (same fix as
-                    // ChatComponents.kt's JumpButtonBadge count) makes the box and the glyph
-                    // coincide, so centering the box centers the label too.
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeightStyle = LineHeightStyle(
-                            alignment = LineHeightStyle.Alignment.Center,
-                            trim = LineHeightStyle.Trim.Both,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(headerColor)
+                        .padding(CODE_BLOCK_PADDING),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = language,
+                        color = languageColor,
+                        fontSize = CODE_LANGUAGE_FONT_SIZE,
+                        lineHeight = CODE_LANGUAGE_FONT_SIZE,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = CODE_LABEL_ICON_CLEARANCE),
+                        // The ambient body TextStyle's line box (font padding plus its own
+                        // unspecified/inherited line height) is asymmetric around the glyph — it
+                        // was measured for prose, not an 11sp caption — so Alignment.CenterVertically
+                        // above centers that oversized, off-centre box, not the visible letters,
+                        // which is what read as bottom-aligned. Dropping the font padding and
+                        // centering the glyph inside its own tight line (same fix as
+                        // ChatComponents.kt's JumpButtonBadge count) makes the box and the glyph
+                        // coincide, so centering the box centers the label too.
+                        style = TextStyle(
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both,
+                            ),
                         ),
-                    ),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
+                    )
+                }
             }
-            CodeCopyButton(source = rawSource, tint = languageColor)
+            Column(
+                modifier = Modifier.padding(
+                    start = CODE_BLOCK_PADDING,
+                    end = CODE_BLOCK_PADDING,
+                    top = CODE_HEADER_GAP,
+                    bottom = CODE_BLOCK_PADDING,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(codeScrollState),
+                ) {
+                    Text(
+                        text = code,
+                        color = color,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                    )
+                }
+                // languageColor doubles as the indicator's base tone — it is already the
+                // theme's muted/secondary token (see RenderPalette.mutedColor), the same
+                // "light, restrained" tone this indicator wants; alpha alone tells track from
+                // thumb apart, so no separate RenderPalette field earns its keep here.
+                HorizontalScrollIndicator(
+                    scrollState = codeScrollState,
+                    trackColor = languageColor.copy(alpha = SCROLL_TRACK_ALPHA),
+                    thumbColor = languageColor.copy(alpha = SCROLL_THUMB_ALPHA),
+                    modifier = Modifier.padding(top = SCROLL_INDICATOR_GAP),
+                )
+            }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            Text(
-                text = code,
-                color = color,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontFamily = FontFamily.Monospace,
-                softWrap = false,
-                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
-            )
-        }
+        CodeCopyButton(
+            source = rawSource,
+            tint = languageColor,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
     }
 }
 
@@ -470,6 +532,10 @@ private fun CodeBlockCard(
  * [TableGrid] carries that straight through: a column past a short row's own cell count
  * contributes nothing to that row (see [columnWidths]), and nothing here pads or
  * truncates a row to force a cell count every row does not have.
+ *
+ * A thin [HorizontalScrollIndicator] sits below [TableGrid], reading the same
+ * [scrollState] [TableGrid]'s own [Modifier.horizontalScroll] drives — hoisted here rather
+ * than [rememberScrollState]'d inside [TableGrid] so this sibling can read its progress.
  */
 @Composable
 private fun TableCard(
@@ -479,8 +545,15 @@ private fun TableCard(
     fontSize: TextUnit,
     lineHeight: TextUnit,
 ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-        TableGrid(rows, palette, color, fontSize, lineHeight)
+    val scrollState = rememberScrollState()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        TableGrid(rows, palette, color, fontSize, lineHeight, scrollState)
+        HorizontalScrollIndicator(
+            scrollState = scrollState,
+            trackColor = palette.mutedColor.copy(alpha = SCROLL_TRACK_ALPHA),
+            thumbColor = palette.mutedColor.copy(alpha = SCROLL_THUMB_ALPHA),
+            modifier = Modifier.padding(top = SCROLL_INDICATOR_GAP),
+        )
     }
 }
 
@@ -510,7 +583,9 @@ private fun TableCard(
  * [Modifier.horizontalScroll] and [Modifier.border] sit on this [SubcomposeLayout] itself
  * — the same two modifiers the old per-row [Column] carried before this change, just moved
  * to wrap the grid as a whole now that the grid is one custom layout instead of a [Column]
- * of [Row]s.
+ * of [Row]s. [scrollState] is [TableCard]'s own, not [rememberScrollState] here, so
+ * [TableCard]'s [HorizontalScrollIndicator] can read the same scroll position this
+ * [horizontalScroll] drives.
  */
 @Composable
 private fun TableGrid(
@@ -519,10 +594,11 @@ private fun TableGrid(
     color: Color,
     fontSize: TextUnit,
     lineHeight: TextUnit,
+    scrollState: ScrollState,
 ) {
     SubcomposeLayout(
         modifier = Modifier
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .border(TABLE_BORDER_WIDTH, palette.tableBorderColor),
     ) { _ ->
         val cell: @Composable (TableCellData) -> Unit = { cellData ->
@@ -642,11 +718,76 @@ private val TABLE_BORDER_WIDTH: Dp = 1.dp
 private val TABLE_CELL_PADDING: Dp = 6.dp
 
 /**
+ * A thin track-and-thumb beneath [CodeBlockCard]'s and [TableCard]'s own scrolling
+ * content, driven by the same [ScrollState] each card's [Modifier.horizontalScroll]
+ * already uses — never a second source of truth for how far a block has scrolled.
+ * Absent (draws nothing) when [ScrollState.maxValue] is 0: a block that already fits
+ * the column has nothing left to scroll to, and a thumb that can never move would claim
+ * otherwise (§7b honest UX). [scrollThumbGeometry] carries the fraction math, kept pure
+ * so it is unit-testable without a device; this composable only draws the result.
+ */
+@Composable
+private fun HorizontalScrollIndicator(
+    scrollState: ScrollState,
+    trackColor: Color,
+    thumbColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (scrollState.maxValue <= 0) return
+    val geometry = scrollThumbGeometry(
+        value = scrollState.value,
+        maxValue = scrollState.maxValue,
+        viewportSize = scrollState.viewportSize,
+    )
+    Canvas(modifier = modifier.fillMaxWidth().height(SCROLL_INDICATOR_HEIGHT)) {
+        val corner = CornerRadius(size.height / 2f)
+        drawRoundRect(color = trackColor, cornerRadius = corner)
+        drawRoundRect(
+            color = thumbColor,
+            topLeft = Offset(x = geometry.startFraction * size.width, y = 0f),
+            size = Size(width = geometry.lengthFraction * size.width, height = size.height),
+            cornerRadius = corner,
+        )
+    }
+}
+
+/**
+ * [HorizontalScrollIndicator]'s thumb geometry as two fractions of its track, computed
+ * from a [ScrollState]'s own numbers alone — pure, so it pins the math without a device.
+ * [lengthFraction] is the thumb's share of the track: the viewport against the total
+ * scrollable width ([viewportSize] + [maxValue], since [maxValue] is how much content
+ * extends past the viewport). [startFraction] is where the thumb's leading edge sits,
+ * scaled by `1 - lengthFraction` so a thumb short of the full track never overruns the
+ * track's far edge at [value] == [maxValue].
+ */
+internal data class ScrollThumbGeometry(val lengthFraction: Float, val startFraction: Float)
+
+internal fun scrollThumbGeometry(value: Int, maxValue: Int, viewportSize: Int): ScrollThumbGeometry {
+    if (maxValue <= 0 || viewportSize <= 0) return ScrollThumbGeometry(lengthFraction = 1f, startFraction = 0f)
+    val totalWidth = viewportSize + maxValue
+    val lengthFraction = (viewportSize.toFloat() / totalWidth).coerceIn(0f, 1f)
+    val startFraction = (value.toFloat() / maxValue).coerceIn(0f, 1f) * (1f - lengthFraction)
+    return ScrollThumbGeometry(lengthFraction, startFraction)
+}
+
+/** [HorizontalScrollIndicator]'s own thickness, the gap above it, and its track/thumb alpha. */
+private val SCROLL_INDICATOR_HEIGHT: Dp = 3.dp
+private val SCROLL_INDICATOR_GAP: Dp = 6.dp
+private const val SCROLL_TRACK_ALPHA = 0.12f
+private const val SCROLL_THUMB_ALPHA = 0.4f
+
+/**
  * The code card's copy control: taps [source] onto the system clipboard via the live
  * [LocalClipboard]. A 48dp touch target ([COPY_BUTTON_TOUCH_TARGET]) around a visually
  * smaller glyph ([CopyGlyph]) — the app's touch-target floor, same as every other
  * [androidx.compose.material3.IconButton] in this app (`ChatComponents.kt`'s menu button,
- * `MenuPanelScreen.kt`'s back button). [rememberCoroutineScope] is required because
+ * `MenuPanelScreen.kt`'s back button). [CodeBlockCard] places this as a card-level overlay
+ * that overflows past the (much shorter) header strip, so [CopyGlyph] is pinned to the *top*
+ * of the 48dp box — via the inner `Box(contentAlignment = Alignment.TopCenter)`, which
+ * overrides [IconButton]'s own default centring by claiming the full touch target with
+ * `Modifier.fillMaxSize()` and re-aligning within that — rather than [IconButton]'s own
+ * default centre, so the visible glyph lines up with the header label's line even though the
+ * touch target beneath it reaches well past it. [rememberCoroutineScope] is required because
  * [androidx.compose.ui.platform.Clipboard.setClipEntry] is a suspend function — the
  * platform clipboard write can block, so it is never called straight from the click
  * lambda.
@@ -663,7 +804,14 @@ private fun CodeCopyButton(source: String, tint: Color, modifier: Modifier = Mod
         },
         modifier = modifier.size(COPY_BUTTON_TOUCH_TARGET),
     ) {
-        CopyGlyph(tint = tint, modifier = Modifier.size(COPY_GLYPH_SIZE))
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            CopyGlyph(
+                tint = tint,
+                modifier = Modifier
+                    .padding(top = CODE_BLOCK_PADDING)
+                    .size(COPY_GLYPH_SIZE),
+            )
+        }
     }
 }
 
@@ -711,11 +859,22 @@ private val CODE_BLOCK_CORNER_RADIUS: Dp = 8.dp
 private val CODE_BLOCK_PADDING: Dp = 10.dp
 
 /**
- * The gap between the header row (language label + copy button) and [code] below it —
- * deliberately wider than [CODE_BLOCK_PADDING]'s own rhythm, so the header reads as a
- * separate row, not text crowding the code it labels.
+ * The **neutral** gap between the colored header strip (the language label alone, on
+ * [RenderPalette.codeBlockHeaderColor] — the copy control is a separate card-level overlay,
+ * see [CodeBlockCard]'s own KDoc) and [code] below it — rendered as the code content's own
+ * top padding, on the card's [RenderPalette.codeBlockSurfaceColor], never inside the
+ * header's own coloured box. So the card always reads as strip, then breathing room, then
+ * code — never the header's colour bleeding into the gap.
  */
 private val CODE_HEADER_GAP: Dp = 10.dp
+
+/**
+ * The language label's own end padding, so a long language string runs out before the
+ * copy overlay's glyph rather than under it — roughly the glyph's own [COPY_GLYPH_SIZE]
+ * plus a small margin, not the full [COPY_BUTTON_TOUCH_TARGET] the overlay's touch area
+ * claims (most of which overflows below the header strip, past the label's own line).
+ */
+private val CODE_LABEL_ICON_CLEARANCE: Dp = 24.dp
 
 /** The language label's own size — deliberately smaller than body text, a caption not prose. */
 private val CODE_LANGUAGE_FONT_SIZE = 11.sp
@@ -741,6 +900,9 @@ private val CODE_LANGUAGE_FONT_SIZE = 11.sp
  * card background (see [CodeBlockCard]) — the same token as the inline code chip
  * ([spanStyleFor]'s own [chipBackground] use), read again here rather than baked into the
  * cached model, for the same theme-switch-for-free reason as every other field above.
+ * [codeBlockHeaderColor] shades only the header row above the code (see [CodeBlockCard]) —
+ * a step past [codeBlockSurfaceColor] on the same ink-tint ramp, distinct enough to read as
+ * its own row without the heavy full-strip treatment this app tried and rejected on glass.
  * [tableBorderColor] draws a [BlockKind.Table]'s grid lines; [tableHeaderBackgroundColor]
  * shades a header cell's own background (see [TableCard]) — again the same
  * distinct-surface token as [codeBlockSurfaceColor], not a new design decision.
@@ -754,6 +916,7 @@ internal data class RenderPalette(
     val headingRuleColor: Color,
     val blockQuoteBarColor: Color,
     val codeBlockSurfaceColor: Color,
+    val codeBlockHeaderColor: Color,
     val tableBorderColor: Color,
     val tableHeaderBackgroundColor: Color,
 )
