@@ -88,10 +88,13 @@ CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
 # numbered list, a list mixing bullet and number markers across nesting levels, and
 # a list nested past RichText.kt's own depth guard; a nested blockquote (English
 # outer, Hebrew inner, so nesting and per-block direction both show); GFM tables
-# with a bold cell; fenced code with a language hint; inline code, including one
-# inside a Hebrew sentence; a link, plus a scheme-rejected one shown as inert text
-# and one whose text is its own target (dedup); and a Hebrew paragraph. Later
-# slices light up the structure (real table cells); the styling and bidi already do.
+# with a bold cell, a wide table and a mixed Hebrew/English table, both wide or
+# long enough to force horizontal scroll; fenced code across several languages
+# with a language hint, including one line long enough to force horizontal
+# scroll; inline code, including one inside a Hebrew sentence; a link, plus a
+# scheme-rejected one shown as inert text and one whose text is its own target
+# (dedup); and a Hebrew paragraph. Later slices light up the structure (real
+# table cells); the styling and bidi already do.
 #
 # Headings divide it into sections so a device capture reads top to bottom, one
 # feature area at a time - not a rendering requirement, just this fixture's own
@@ -209,11 +212,42 @@ A [link](https://example.com), a [rejected one](javascript:alert(1)), and a bare
 | רועי | מפתח |
 | ג'רוויס | **עוזר** |
 
+| ID | Name | Status | Assigned To | Notes |
+|----|------|--------|-------------|-------|
+| 1042 | Migrate SQLite schema to add per-message delivery receipts | In Progress | Roi | Blocked on the contract review scheduled for next sprint, needs another pass |
+| 1043 | Fix Android notification channel priority for background sync | Done | Jarvis | Verified on Pixel 7, landscape and portrait both pass |
+| 1044 | Add horizontal scroll support for wide code blocks and tables | In Review | Roi | Needs on-device confirmation before merging to main |
+
+| Task | Owner | Priority |
+|------|-------|----------|
+| Review pull request | Roi | High |
+| בדיקת קוד לפני מיזוג | רועי | גבוהה |
+| Deploy to production | Jarvis | Medium |
+| פריסה לסביבת הייצור | ג'רוויס | בינונית |
+
 ## Code block
 
 ```python
 def hello() -> str:
     return "world"
+```
+
+```javascript
+function hello(name) {
+  const API_ENDPOINT = "https://api.internal.example.com/v2/workspaces/jarvis-hub/notifications/preferences";
+  return `Hello, ${name}!`;
+}
+```
+
+```rust
+fn hello() -> &'static str {
+    "world"
+}
+```
+
+```bash
+#!/usr/bin/env bash
+find . -type f -name "*.kt" -not -path "*/build/*" -not -path "*/.gradle/*" -exec grep -l "TODO" {} \\;
 ```
 
 ## Hebrew paragraphs
