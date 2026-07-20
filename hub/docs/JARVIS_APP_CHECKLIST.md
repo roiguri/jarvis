@@ -55,7 +55,6 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [ ] **A5** Actions endpoint
 - [ ] **M5** Blocks renderer + action POSTs
 - [ ] **B2** Confirmations *(Track B)*
-- [ ] **B4** Rich payloads + first workout card *(Track B)*
 
 ## Stage 6 — Push
 
@@ -82,6 +81,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` *(Track B)*
 - [ ] **M8** Apps section + first app views
+- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar)
 
 ## Stage 9 — Settings & appearance *(post-MVP)*
 

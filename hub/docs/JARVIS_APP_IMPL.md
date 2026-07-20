@@ -341,7 +341,7 @@ Blocks slot into the message container below `text` and `attachments` (architect
 
 For the two open decisions above, there is considered prior art rather than a blank page: the old app had a complete, tested form-field taxonomy (text / number / select / toggle / date / time, with required, placeholder, options and default), built against a real "log a workout set" example. Read it before inventing one blind.
 
-**Between M5 and B4, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 comes after M5 in the build order. So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. This is fine and not worth reordering around: B4's own first consumer is a workout card that needs M5 to render it, so one of the two has to go first either way, and **both close inside Stage 5**.
+**Through MVP, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 is **post-MVP** (Stage 8). So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. That *is* the bar: the Telegram agent produces no rich cards, so above the line `confirmation` is the only kind a real agent sends, and the only one that needs a live handler. M5 still ships the whole renderer in MVP — the taxonomy is fixed and `fake_agent` is its executable producer — so when B4 arrives it adds the *producer* (the workout card, and the generic widget-action fall-through) with no new client work.
 
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification, with the body built client-side per architecture §5 (*Text*) — M2.5's renderer already owns the markdown-to-plain-text strip. Tapping it opens the chat at the bottom, not at the message: deep links are deferred (architecture §10).
@@ -432,7 +432,7 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2 → **M3.1** → M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3.2/M4/**B1.6** → B2+A5+M5 → B4 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → M9 → M10 → M11 → M12.
+**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2 → **M3.1** → M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3.2/M4/**B1.6** → B2+A5+M5 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → B4 → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 
