@@ -15,8 +15,9 @@ import org.junit.Test
  * resolve direction independently, the same per-unit discipline [RichTextListTest] already
  * covers for a list item. Same pattern as the other block tests: no Compose UI, no device,
  * a fake [RenderPalette] standing in for the live theme. [TableCard]'s actual grid/border
- * drawing is a composable and, like the width policy noted throughout this package, verified
- * on glass, not here.
+ * drawing is a composable, verified on glass, not here — but [columnWidths], the pure
+ * function [TableGrid] calls to decide each column's shared width, is Compose-free and
+ * covered below.
  */
 class RichTextTableTest {
 
@@ -185,5 +186,40 @@ class RichTextTableTest {
         assertEquals(1, table.rows.size)
         assertEquals(listOf("A", "B"), table.rows[0].cells.map { it.plainText })
         assertTrue(table.rows[0].cells.all { it.header })
+    }
+
+    // --- columnWidths: every cell in a column shares one width ---
+
+    @Test
+    fun `a column's width is the longer of its two cells, not each row's own`() {
+        // The bug the user hit on glass: row 1's short cell must not stay narrower than
+        // row 2's long cell in the same column - both end up at the long cell's width.
+        val widths = columnWidths(listOf(listOf(10, 80), listOf(60, 20)))
+        assertEquals(listOf(60, 80), widths)
+    }
+
+    @Test
+    fun `a column already agreeing across every row keeps that width`() {
+        val widths = columnWidths(listOf(listOf(40, 15), listOf(40, 15), listOf(40, 15)))
+        assertEquals(listOf(40, 15), widths)
+    }
+
+    @Test
+    fun `a row shorter than the widest row never shrinks a column another row already widened`() {
+        // The same tolerance buildTableBlock's KDoc documents for a mismatched cell count:
+        // a missing trailing cell contributes nothing, it never counts as a zero-width cell.
+        val widths = columnWidths(listOf(listOf(10, 20, 30), listOf(50)))
+        assertEquals(listOf(50, 20, 30), widths)
+    }
+
+    @Test
+    fun `a table with only one row still gets a width per column`() {
+        val widths = columnWidths(listOf(listOf(12, 34, 56)))
+        assertEquals(listOf(12, 34, 56), widths)
+    }
+
+    @Test
+    fun `no rows means no columns`() {
+        assertEquals(emptyList<Int>(), columnWidths(emptyList()))
     }
 }

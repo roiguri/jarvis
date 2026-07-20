@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -51,9 +53,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
@@ -356,7 +360,10 @@ private fun ListItemRow(
  * [code]'s own layout so a future `SelectionContainer` selecting/copying that text
  * never sweeps up the icon along with it. [rawSource] is [codeBlockSource]'s output, the
  * fence's own literal content — never [code], which is [style]'s themed rendering of the
- * same runs and not what a copy affordance should reproduce.
+ * same runs and not what a copy affordance should reproduce. The header sits directly on
+ * [surfaceColor], the same background [code] does — no background of its own — and
+ * [CODE_HEADER_GAP] is the deliberate breathing room between the header row and [code]
+ * below it.
  */
 @Composable
 private fun CodeBlockCard(
@@ -378,7 +385,7 @@ private fun CodeBlockCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = CODE_LANGUAGE_GAP),
+                .padding(bottom = CODE_HEADER_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (language != null) {
@@ -386,7 +393,23 @@ private fun CodeBlockCard(
                     text = language,
                     color = languageColor,
                     fontSize = CODE_LANGUAGE_FONT_SIZE,
+                    lineHeight = CODE_LANGUAGE_FONT_SIZE,
                     modifier = Modifier.weight(1f),
+                    // The ambient body TextStyle's line box (font padding plus its own
+                    // unspecified/inherited line height) is asymmetric around the glyph — it
+                    // was measured for prose, not an 11sp caption — so Alignment.CenterVertically
+                    // above centers that oversized, off-centre box, not the visible letters,
+                    // which is what read as bottom-aligned. Dropping the font padding and
+                    // centering the glyph inside its own tight line (same fix as
+                    // ChatComponents.kt's JumpButtonBadge count) makes the box and the glyph
+                    // coincide, so centering the box centers the label too.
+                    style = TextStyle(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                    ),
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
@@ -412,34 +435,41 @@ private fun CodeBlockCard(
 }
 
 /**
- * A [BlockKind.Table]'s grid: one [Row] per [TableRowData], each cell bordered and
- * padded, [palette]'s [RenderPalette.tableHeaderBackgroundColor] behind a header cell —
- * the same "this is a distinct surface" reasoning as [CodeBlockCard]'s own
+ * A [BlockKind.Table]'s grid: one row per [TableRowData], each cell bordered and padded,
+ * [palette]'s [RenderPalette.tableHeaderBackgroundColor] behind a header cell — the same
+ * "this is a distinct surface" reasoning as [CodeBlockCard]'s own
  * [RenderPalette.codeBlockSurfaceColor], not a second design decision. Like
  * [CodeBlockCard], this scrolls its own content horizontally rather than letting a wide
- * table force the row (or the vertical chat list) to overflow: the inner [Column] of
- * rows carries [Modifier.horizontalScroll] and is left unbounded so it can measure wider
- * than the outer [fillMaxWidth] viewport it scrolls within — the same split
- * [CodeBlockCard] already uses, for the same reason. Each cell's own [Text] carries
- * `softWrap = false` for the same reason [CodeBlockCard]'s code [Text] does: nothing here
- * gives one column a fixed width shared across rows, so a column only reads straight if
- * its cells are left free to measure their own natural width and the table as a whole
- * scrolls past the viewport, rather than wrapping a cell into a width nothing agreed on.
+ * table force the row (or the vertical chat list) to overflow: [TableGrid] carries
+ * [Modifier.horizontalScroll] and is left unbounded so it can measure wider than the
+ * outer [fillMaxWidth] viewport it scrolls within — the same split [CodeBlockCard]
+ * already uses, for the same reason. A real table's columns still have to line up though —
+ * column N of row 2 reading a different width than column N of row 1 does not read as a
+ * table — so [TableGrid] gives every column one shared width (the widest natural width
+ * any cell in that column measures to, via [columnWidths]) rather than letting each row
+ * size its own cells; a column that is genuinely wide still pushes the whole table past
+ * the viewport into the [horizontalScroll] above, it just no longer staggers.
  *
  * The render loop above already wraps this whole call in a
  * [CompositionLocalProvider]`(LocalLayoutDirection provides block.direction)` sourced
  * from the *table's* own first-strong text (see [buildTableBlock]) — which is what
  * mirrors an RTL table's columns right-to-left the same way a paragraph mirrors, for
  * free. Each [TableCellData] then installs a **second**, narrower
- * [CompositionLocalProvider] scoped to only its own [Text], from [TableCellData.direction]
- * — resolved independently at parse time, exactly like [flattenList]'s per-item
- * direction — so one cell's script never leaks into its neighbour's, the same discipline
- * every other per-line/per-item block in this file already holds to.
+ * [CompositionLocalProvider] (see [TableCellContent]) around its own cell — from
+ * [TableCellData.direction], resolved independently at parse time, exactly like
+ * [flattenList]'s per-item direction — so one cell's script never leaks into its
+ * neighbour's, the same discipline every other per-line/per-item block in this file
+ * already holds to. Unifying a column's *width* never touches this: the shared width only
+ * changes how much slack space a cell's own [Box] has to give away, and that slack is
+ * given away on the cell's own start side — which [TableCellData.direction] still
+ * decides — so a short Hebrew cell in a column a longer row widens still sits flush
+ * against its own right edge, not the table's left one.
  *
  * A row's own cell count can differ from another row's — commonmark's own tolerance for
  * a table whose row is short or long against its header (see [buildTableBlock]'s KDoc).
- * Nothing here pads or truncates to force alignment: each [Row] renders exactly the
- * cells its own [TableRowData] carries.
+ * [TableGrid] carries that straight through: a column past a short row's own cell count
+ * contributes nothing to that row (see [columnWidths]), and nothing here pads or
+ * truncates a row to force a cell count every row does not have.
  */
 @Composable
 private fun TableCard(
@@ -450,39 +480,162 @@ private fun TableCard(
     lineHeight: TextUnit,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .border(TABLE_BORDER_WIDTH, palette.tableBorderColor),
-        ) {
-            for (row in rows) {
-                Row {
-                    for (cell in row.cells) {
-                        Box(
-                            modifier = Modifier
-                                .border(TABLE_BORDER_WIDTH, palette.tableBorderColor)
-                                .let {
-                                    if (cell.header) it.background(palette.tableHeaderBackgroundColor) else it
-                                }
-                                .padding(TABLE_CELL_PADDING),
-                        ) {
-                            CompositionLocalProvider(LocalLayoutDirection provides cell.direction) {
-                                Text(
-                                    text = styleTableCell(cell, palette),
-                                    color = color,
-                                    fontSize = fontSize,
-                                    lineHeight = lineHeight,
-                                    fontWeight = if (cell.header) FontWeight.Bold else null,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
+        TableGrid(rows, palette, color, fontSize, lineHeight)
+    }
+}
+
+/**
+ * [TableCard]'s two-pass measurement: Compose has no built-in layout that gives every cell
+ * in a column one shared width, so this measures the whole grid itself via
+ * [SubcomposeLayout] rather than a plain [Row]/[Column] nesting. Two passes because the
+ * second pass needs numbers ([columnWidths]'s output) the first pass alone produces —
+ * a single [androidx.compose.ui.layout.Layout] measure lambda cannot re-measure the same
+ * [androidx.compose.ui.layout.Measurable] twice, which is exactly what "learn every cell's
+ * natural width, then re-lay-out every cell at its column's width" needs.
+ *
+ * Pass one composes and measures every cell (the [TABLE_MEASURE_SLOT] slot) with loose
+ * constraints — the same "give me your natural width" measurement [softWrap = false]
+ * already relied on before this change — and hands the per-row width lists to
+ * [columnWidths], the pure function that decides each column's shared width. Pass two
+ * composes the same cells again (the [TABLE_LAYOUT_SLOT] slot) and re-measures each with
+ * [Constraints.fixedWidth] pinned to its own column's width; a cell's own natural width is
+ * always ≤ its column's width by construction, so pass two never clips a cell, it only
+ * ever gives one slack space to place per [TableCellContent]'s own direction.
+ *
+ * Cells recompose across the two passes — [SubcomposeLayout]'s own cost for wanting real
+ * sizes before the second pass runs. Accepted, not solved: the expensive markdown work is
+ * already behind the parse cache, so this pass only re-lays-out a chat message's handful of
+ * table rows, bounded by the same parser depth/size guard every block shares.
+ *
+ * [Modifier.horizontalScroll] and [Modifier.border] sit on this [SubcomposeLayout] itself
+ * — the same two modifiers the old per-row [Column] carried before this change, just moved
+ * to wrap the grid as a whole now that the grid is one custom layout instead of a [Column]
+ * of [Row]s.
+ */
+@Composable
+private fun TableGrid(
+    rows: List<TableRowData>,
+    palette: RenderPalette,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+) {
+    SubcomposeLayout(
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .border(TABLE_BORDER_WIDTH, palette.tableBorderColor),
+    ) { _ ->
+        val cell: @Composable (TableCellData) -> Unit = { cellData ->
+            TableCellContent(cellData, palette, color, fontSize, lineHeight)
+        }
+
+        val naturalWidths = subcompose(TABLE_MEASURE_SLOT) {
+            for (row in rows) for (tableCell in row.cells) cell(tableCell)
+        }.map { it.measure(Constraints()).width }
+        var cursor = 0
+        val naturalWidthsByRow = rows.map { row ->
+            naturalWidths.subList(cursor, cursor + row.cells.size).also { cursor += row.cells.size }
+        }
+        val colWidths = columnWidths(naturalWidthsByRow)
+
+        val layoutMeasurables = subcompose(TABLE_LAYOUT_SLOT) {
+            for (row in rows) for (tableCell in row.cells) cell(tableCell)
+        }
+        cursor = 0
+        val rowPlaceables = rows.map { row ->
+            val placeables = row.cells.mapIndexed { columnIndex, _ ->
+                val width = colWidths.getOrElse(columnIndex) { 0 }
+                layoutMeasurables[cursor + columnIndex].measure(Constraints.fixedWidth(width))
+            }
+            cursor += row.cells.size
+            placeables
+        }
+
+        val tableWidth = rowPlaceables.maxOfOrNull { placeables -> placeables.sumOf { it.width } } ?: 0
+        val rowHeights = rowPlaceables.map { placeables -> placeables.maxOfOrNull { it.height } ?: 0 }
+        val tableHeight = rowHeights.sum()
+
+        layout(tableWidth, tableHeight) {
+            var y = 0
+            rowPlaceables.forEachIndexed { rowIndex, placeables ->
+                var x = 0
+                for (placeable in placeables) {
+                    placeable.placeRelative(x, y)
+                    x += placeable.width
                 }
+                y += rowHeights[rowIndex]
             }
         }
     }
 }
+
+/**
+ * Each column's shared width — the max of every row's own cell width in that column, so
+ * [TableGrid]'s second measurement pass can pin every cell in column N to the same
+ * [Constraints.fixedWidth] regardless of which row's cell measured widest there. Pure and
+ * Compose-free (plain `Int` widths, not [androidx.compose.ui.unit.Dp] or a [Constraints]),
+ * so it is unit-testable without a device or Robolectric — the same reasoning [style] and
+ * [styleTableCell] already follow for the render-time work around them.
+ *
+ * [rows] carries [TableCard]'s own leniency for a mismatched cell count (see
+ * [buildTableBlock]'s KDoc) straight through: a row shorter than the widest row simply has
+ * nothing to contribute past its own last column, never a zero that could shrink a column
+ * another row's cell already measured wider.
+ */
+internal fun columnWidths(rows: List<List<Int>>): List<Int> {
+    val columnCount = rows.maxOfOrNull { it.size } ?: 0
+    return (0 until columnCount).map { column ->
+        rows.mapNotNull { row -> row.getOrNull(column) }.max()
+    }
+}
+
+/**
+ * One [TableCellData]'s own bordered, padded cell — [TableGrid] composes this twice, once
+ * per measurement pass (see [TableGrid]'s KDoc), so it stays a plain, side-effect-free
+ * composable rather than something that assumes it runs once.
+ *
+ * The [CompositionLocalProvider]`(LocalLayoutDirection provides cell.direction)` here wraps
+ * the whole [Box] — border, background, padding, and the [Alignment.TopStart] default
+ * [Box] alignment resolves against — not just the [Text] inside it. Before column widths
+ * were unified a cell's [Box] never measured wider than its own content, so which side
+ * "start" fell on was moot; now [TableGrid]'s second pass can hand a cell more width than
+ * its content needs, and that slack has to collapse toward the cell's *own* start — the
+ * side [TableCellData.direction] says it should, independent of the table's own direction
+ * or its neighbours' — not toward whichever side the table's own [LocalLayoutDirection]
+ * happens to be ambient with.
+ */
+@Composable
+private fun TableCellContent(
+    cell: TableCellData,
+    palette: RenderPalette,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides cell.direction) {
+        Box(
+            modifier = Modifier
+                .border(TABLE_BORDER_WIDTH, palette.tableBorderColor)
+                .let {
+                    if (cell.header) it.background(palette.tableHeaderBackgroundColor) else it
+                }
+                .padding(TABLE_CELL_PADDING),
+        ) {
+            Text(
+                text = styleTableCell(cell, palette),
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = if (cell.header) FontWeight.Bold else null,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/** [TableGrid]'s own two [SubcomposeLayout] slot identities — never seen past this file. */
+private const val TABLE_MEASURE_SLOT = "table-measure"
+private const val TABLE_LAYOUT_SLOT = "table-layout"
 
 /** [TableCard]'s own grid line width and per-cell padding. */
 private val TABLE_BORDER_WIDTH: Dp = 1.dp
@@ -553,10 +706,16 @@ private const val COPY_GLYPH_SHEET_FRACTION = 0.68f
 /** The clipboard entry's label — never shown to the user, only to the system clipboard UI. */
 private const val CODE_CLIP_LABEL = "code"
 
-/** [CodeBlockCard]'s own corner radius, background padding, and internal spacing. */
+/** [CodeBlockCard]'s own corner radius and background padding. */
 private val CODE_BLOCK_CORNER_RADIUS: Dp = 8.dp
 private val CODE_BLOCK_PADDING: Dp = 10.dp
-private val CODE_LANGUAGE_GAP: Dp = 4.dp
+
+/**
+ * The gap between the header row (language label + copy button) and [code] below it —
+ * deliberately wider than [CODE_BLOCK_PADDING]'s own rhythm, so the header reads as a
+ * separate row, not text crowding the code it labels.
+ */
+private val CODE_HEADER_GAP: Dp = 10.dp
 
 /** The language label's own size — deliberately smaller than body text, a caption not prose. */
 private val CODE_LANGUAGE_FONT_SIZE = 11.sp
