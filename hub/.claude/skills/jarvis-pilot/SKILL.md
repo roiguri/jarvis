@@ -61,6 +61,10 @@ jarvis-review               blind — one pass over the diff and the spec, never
 
 **A UI slice is not verified until the user has looked.** The role proving it *runs* — driven, screencapped, no crash — is only half. End every UI slice by **leaving the app loaded on the device and handing the user a numbered manual-verification checklist**: one line per reachable screen and state (empty · filled · error · landscape · reduced-motion), covering only what *he* must judge, not what the tests already cover. Then **stop for his pass before you commit** — the looks-right verdict is made against that list, per slice, or it silently drifts to "looked fine." The list is where the real defects surface: the ones that only exist on glass.
 
+**A device-found refinement is a slice.** When the user looks on glass — mid-phase, or after the slices are done — and asks for a change, it runs the same loop: a builder makes it, the reviewer reads the diff for what glass can't see (comments, ballast, overclaims), the user re-checks on glass, then you commit. Never fold a device-found fix straight into a commit unseen.
+
+**But weigh the loop against the change.** A blind review earns its round on *logic* — a diff it can actually check. On a **UI-only** tweak (a colour, a spacing, a touch target) the reviewer's verdict is thin and the real one is on-glass, which only the user can give — so a second build↔review round chasing a look burns time a human glance would settle. For that class, have the builder make the change and hand it straight to the user's on-glass judgment; reserve the full iteration for what the reviewer can decide.
+
 ## Close a phase
 
 1. Run the phase's **Verify** step from IMPL. Paste the output — but the *Prove it* split still holds: where the Verify is on-glass judgment (a UI phase's "no jank", "holds position", "doesn't yank"), it is the **user's** to run, not yours. Hand it to him; don't reach for `adb`.
