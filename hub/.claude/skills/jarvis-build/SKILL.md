@@ -27,6 +27,8 @@ State what you are building and **what done will look like**. It is in `docs/pla
 
 **When you remove a duplicate, check you have not merely moved it.** The copy is gone only when it is gone.
 
+**Never write a plan coordinate into a code comment.** No `slice N`, no `M2.5.3`, no milestone name, no build-order phrase — not in a `//`, a KDoc, or a `TODO:`. This is the single most-repeated review BLOCKER across the pilot: the reviewer keeps flagging it because builders keep writing it. Name the *constraint* the code cannot show on its own (why an order is load-bearing, what breaks if it changes); the plan coordinate lives in the docs, never the source.
+
 **A deferral is a plan decision.** If this slice defers work, the doc owning the *receiving* phase learns about it in its own commit, **ahead of the code**. A deferral that lives only in a comment is invisible to the plan.
 
 ## Report
