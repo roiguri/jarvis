@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -58,14 +59,26 @@ private const val RISE_MILLIS = 150
  * out independent of what it visually floats above, so this is what makes the card span and
  * centre on the composer rather than the full window.
  *
- * Dismiss reaches [onDismissRequest] by two separate paths, not one. Tap-outside is [Popup]'s
- * own default (`dismissOnClickOutside`). System back is NOT: this popup stays `focusable = false`
- * on purpose, so that tapping a row never steals the composer's keyboard focus — and Android
- * only ever routes the BACK key to the focused window, so a non-focusable popup would otherwise
- * never see it. [BackHandler] is what closes that gap, intercepting back through the Activity's
- * own dispatcher instead of the window's key events. Touch has neither a hover state nor an Esc
- * key to drive a selection highlight or a key-hint footer, so neither exists (see
- * `SlashMenuState`).
+ * Dismiss reaches [onDismissRequest] by two paths, neither of them [Popup]'s own
+ * `dismissOnClickOutside` (turned off below). That default treats the composer beneath this
+ * popup as "outside" like everything else, so a touch meant for the composer — typing, placing
+ * the caret, or the ghost-text accept swipe — would dismiss the menu before the composer's own
+ * gesture ever resolved it. The caller instead dismisses on a tap over the chat/message area
+ * (never the composer) and passes that in through [onDismissRequest] the same as before; back
+ * is handled here directly, since it needs no anchor-area reasoning. This popup stays
+ * `focusable = false` on purpose, so that tapping a row never steals the composer's keyboard
+ * focus — and Android only ever routes the BACK key to the focused window, so a non-focusable
+ * popup would otherwise never see it. [BackHandler] is what closes that gap, intercepting back
+ * through the Activity's own dispatcher instead of the window's key events. Touch has neither a
+ * hover state nor an Esc key to drive a selection highlight or a key-hint footer, so neither
+ * exists (see `SlashMenuState`).
+ *
+ * [hasEnteredOnce] is read once, at first composition, to decide whether the rise-in plays at
+ * all: true skips it outright (the card starts already risen), so narrowing the filter while the
+ * menu stays open never replays the entrance — only the actual closed→open edge does. [onEntered]
+ * reports back once the card is showing (immediately, if [hasEnteredOnce] was already true), so
+ * the caller can hold that fact for as long as the menu stays open and hand back `true` here the
+ * next time a filter keystroke recomposes this popover.
  */
 @Composable
 fun SlashMenuPopover(
@@ -73,12 +86,18 @@ fun SlashMenuPopover(
     anchorWidthPx: Int,
     onSelect: (CommandDto) -> Unit,
     onDismissRequest: () -> Unit,
+    hasEnteredOnce: Boolean,
+    onEntered: () -> Unit,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { ANCHOR_GAP.roundToPx() }
     val positionProvider = remember(gapPx) { AboveAnchorPositionProvider(gapPx) }
 
-    Popup(popupPositionProvider = positionProvider, onDismissRequest = onDismissRequest) {
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+    ) {
         // The non-focusable window this Popup opens never receives the BACK key (see the KDoc
         // above), so back is caught here instead, through the Activity's OnBackPressedDispatcher
         // rather than window-level key routing — that dispatcher is what this reaches regardless
@@ -87,9 +106,12 @@ fun SlashMenuPopover(
 
         val colors = LocalJarvisColors.current
         val reducedMotion = rememberReducedMotion()
-        val riseIn = remember { Animatable(if (reducedMotion) 1f else 0f) }
+        val riseIn = remember { Animatable(if (reducedMotion || hasEnteredOnce) 1f else 0f) }
         LaunchedEffect(Unit) {
-            if (!reducedMotion) riseIn.animateTo(1f, tween(RISE_MILLIS, easing = LinearOutSlowInEasing))
+            if (!reducedMotion && !hasEnteredOnce) {
+                riseIn.animateTo(1f, tween(RISE_MILLIS, easing = LinearOutSlowInEasing))
+            }
+            onEntered()
         }
         val risePx = with(density) { RISE_DISTANCE.toPx() }
 

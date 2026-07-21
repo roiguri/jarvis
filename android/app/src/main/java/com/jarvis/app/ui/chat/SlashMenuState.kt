@@ -50,3 +50,24 @@ internal class SlashMenuState(private val commands: List<CommandDto>) {
         return SlashMenu(isOpen = !dismissed && matches.isNotEmpty(), matches = matches)
     }
 }
+
+/**
+ * The inline completion suffix for [draft] against [menu], or null when there is nothing
+ * unambiguous to show. Requires [menu] to be open with exactly one match — a "top match"
+ * among several is undefined, so two-or-more matches show no suffix, same as zero. An exact
+ * match (the draft already spells the full command name) also yields null: there is no
+ * remaining suffix to complete.
+ *
+ * [menu] carries the match set, not the query itself, so [draft] is read again here to
+ * recover it (`draft` minus its leading `/`) rather than threading a third value through
+ * [SlashMenu]. The match is case-insensitive (mirrors [compute]'s own filter), but the
+ * returned suffix is always sliced from the command's declared name, not from what was
+ * typed — so the casing shown is the agent's, not an echo of the user's keystrokes.
+ */
+internal fun ghostSuffix(menu: SlashMenu, draft: String): String? {
+    if (!menu.isOpen || menu.matches.size != 1) return null
+    val query = draft.removePrefix("/")
+    val name = menu.matches.single().name
+    if (!name.startsWith(query, ignoreCase = true)) return null
+    return name.substring(query.length).ifEmpty { null }
+}

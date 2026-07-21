@@ -47,7 +47,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [ ] **A3** Attachments + voice
 - [~] **M3.2** Slash menu + long-press message menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). **Split into two slices:** the `/` slash menu is taken ahead of Stage 3 (client-only — needs only `fake_agent`'s declared commands, not the real agent); the long-press menu is held.
-  - [~] **Slash menu** — plan in [docs/plans/m3.2.md](plans/m3.2.md). Built to the current `{name, description}` contract; lazy-fetch + cache refresh.
+  - [x] **Slash menu** — plan in [docs/plans/m3.2.md](plans/m3.2.md). Built to the current `{name, description}` contract; lazy-fetch + cache refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
   - [ ] **Long-press message menu** (Copy + Share) — a separate slice, to be discussed before it is built.
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*
