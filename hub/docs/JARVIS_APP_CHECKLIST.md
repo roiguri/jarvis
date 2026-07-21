@@ -46,9 +46,13 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [~] **M3.2** Slash menu + long-press message menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). **Split into two slices:** the `/` slash menu is taken ahead of Stage 3 (client-only — needs only `fake_agent`'s declared commands, not the real agent); the long-press menu is held.
+- [~] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). **Split into two halves:** the `/` slash menu is taken ahead of Stage 3 (client-only — needs only `fake_agent`'s declared commands, not the real agent); the long-press half follows in Part 2.
   - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
-  - [ ] **Long-press message menu** (Copy + Share) — a separate slice, to be discussed before it is built.
+  - [~] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select from the start. Plan: [docs/plans/m3.2.md](plans/m3.2.md) Part 2.
+    - [ ] **5** Select one message + Copy (end to end)
+    - [ ] **6** Multi-select + merged tint (uniform-alpha run band)
+    - [ ] **7** Share
+    - [ ] **8** Doc reconciliation — IMPL/checklist/design doc (`/jarvis-amend`)
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*
 
