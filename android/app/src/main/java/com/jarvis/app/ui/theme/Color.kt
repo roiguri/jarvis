@@ -29,6 +29,13 @@ val TextQuaternary = Color(0xFFB7AE9F)
 val Accent = Color(0xFF5B7893)       // dusty blue
 val OnAccent = Color(0xFFFBF7EF)
 
+/**
+ * The selected-message band: [Accent] at 15% alpha. Derived, not a fresh hex, so the tint
+ * always tracks whatever the accent is — the same reasoning the rest of this file's derived
+ * colours (e.g. [SuccessBorder]) already follow.
+ */
+val SelectionTint = Accent.copy(alpha = 0.15f)
+
 val Destructive = Color(0xFFB0563F)
 val OnDestructive = Color(0xFFFFF9F4)
 val DestructiveSurface = Color(0xFFF7EAE5)   // error banner + error-icon backdrop

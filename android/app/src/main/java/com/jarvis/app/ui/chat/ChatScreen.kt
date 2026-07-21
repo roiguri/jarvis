@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -120,6 +122,13 @@ private data class VisibleMessages(
 )
 
 /**
+ * Which of a selected message's own edges border an ALSO-selected neighbour — what
+ * `MessageRow`'s tint reads to bridge a run into one band instead of drawing the isolated shape
+ * on every row (see `selectedTint` in `ChatComponents.kt`).
+ */
+private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
+
+/**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
  * newest. Nothing here composes a message; that arrives with the outbox.
  */
@@ -178,6 +187,31 @@ fun ChatScreen(
                 slashMenu = slashMenuState.current
             }
     }
+
+    // The active message selection. `MessageSelection` holds no Compose state of its own — same
+    // split as `SlashMenuState` above — so `selectedIds` is copied out by hand on every mutation,
+    // which is what makes a long-press or an exit actually recompose the screen.
+    val messageSelection = remember { MessageSelection() }
+    var selectedIds by remember { mutableStateOf(messageSelection.selectedIds) }
+    val enterSelection: (Long) -> Unit = { id ->
+        messageSelection.enter(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    // Tap-to-extend, while a selection is already active: adds or removes exactly the tapped
+    // message, leaving the rest of the set untouched — the entry gesture (long-press) and the
+    // extend gesture (tap) are deliberately different calls, not one another's alias.
+    val toggleSelection: (Long) -> Unit = { id ->
+        messageSelection.toggle(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    val exitSelection: () -> Unit = {
+        messageSelection.clear()
+        selectedIds = messageSelection.selectedIds
+    }
+    // The bar's own ✕ calls `exitSelection` directly; this is the system-back half of the same
+    // exit, enabled only while there is a selection to leave — otherwise back does whatever it
+    // would do on this screen with none of this in play.
+    BackHandler(enabled = selectedIds.isNotEmpty(), onBack = exitSelection)
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -259,12 +293,58 @@ fun ChatScreen(
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
 
     val messages = lazyPagingItems.itemSnapshotList.items
+
+    // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
+    // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
+    // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
+    // Share over `Intent.ACTION_SEND`. Neither needs its own join logic; both read
+    // `joinForExport`, already thread-ordered.
+    val clipboard = LocalClipboard.current
+    val copyAction = remember(clipboard) { CopyAction(clipboard) }
+    val context = LocalContext.current
+    val shareAction = remember(context) { ShareAction(context) }
+    val actionScope = rememberCoroutineScope()
+    val onCopySelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { copyAction.perform(selected) }
+    }
+    val onShareSelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { shareAction.perform(selected) }
+    }
+
     val rows = remember(messages, today, zone, readSnapshot) {
         buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
     }
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
+    }
+
+    // Which edge of a selected row borders an ALSO-selected neighbour, keyed by `localId` — what
+    // `MessageRow`'s tint needs to bridge a run instead of drawing the isolated single-row shape
+    // on every row. `reversedRows` is newest-first, so for a message at index i, `i - 1` is the
+    // NEWER neighbour (the row below it on screen) and `i + 1` is the OLDER one (above) — a day
+    // divider or the unread divider sitting at that neighbouring index is, correctly, not a
+    // `ThreadRow.Message`, so it breaks the run exactly where the design calls for. Recomputed
+    // whenever the selection itself changes, not just when the rows do — a toggle mid-run has to
+    // reshape the band immediately.
+    val selectionRunEdges = remember(reversedRows, selectedIds) {
+        if (selectedIds.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                for (i in reversedRows.indices) {
+                    val row = reversedRows[i]
+                    if (row !is ThreadRow.Message || row.message.localId !in selectedIds) continue
+                    val newerSelected = (reversedRows.getOrNull(i - 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    val olderSelected = (reversedRows.getOrNull(i + 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    put(row.message.localId, RunEdges(mergeAbove = olderSelected, mergeBelow = newerSelected))
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- topmost visible message row
@@ -552,7 +632,20 @@ fun ChatScreen(
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
-        topBar = { if (!(imeVisible && isLandscape)) ChatTopBar(onOpenMenu = onOpenMenu) },
+        topBar = {
+            if (!(imeVisible && isLandscape)) {
+                if (selectedIds.isNotEmpty()) {
+                    SelectionBar(
+                        count = selectedIds.size,
+                        onExit = exitSelection,
+                        onCopy = onCopySelection,
+                        onShare = onShareSelection,
+                    )
+                } else {
+                    ChatTopBar(onOpenMenu = onOpenMenu)
+                }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
         // Zero, because this screen consumes its own bottom inset below. Scaffold's
         // default is `systemBars`, which would pad the content up by the NAV BAR — and
@@ -669,15 +762,24 @@ fun ChatScreen(
                                     if (row.epochDay == stickyDay) 0f else 1f,
                                 ),
                             )
-                            is ThreadRow.Message -> MessageRow(
-                                role = row.message.role,
-                                text = row.message.text,
-                                localId = row.message.localId,
-                                time = formatMessageTime(row.message.createdAt, is24Hour),
-                                sendState = row.message.uiSendState(),
-                                onRetry = { viewModel.retry(row.message) },
-                                modifier = itemModifier,
-                            )
+                            is ThreadRow.Message -> {
+                                val runEdges = selectionRunEdges[row.message.localId]
+                                MessageRow(
+                                    role = row.message.role,
+                                    text = row.message.text,
+                                    localId = row.message.localId,
+                                    time = formatMessageTime(row.message.createdAt, is24Hour),
+                                    sendState = row.message.uiSendState(),
+                                    onRetry = { viewModel.retry(row.message) },
+                                    isSelected = row.message.localId in selectedIds,
+                                    selectionActive = selectedIds.isNotEmpty(),
+                                    mergeAbove = runEdges?.mergeAbove ?: false,
+                                    mergeBelow = runEdges?.mergeBelow ?: false,
+                                    onLongPress = { enterSelection(row.message.localId) },
+                                    onTap = { toggleSelection(row.message.localId) },
+                                    modifier = itemModifier,
+                                )
+                            }
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }
                     }
