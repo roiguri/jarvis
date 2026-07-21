@@ -9,6 +9,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,22 +34,35 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.ui.theme.LocalJarvisColors
+
+/**
+ * The composer pill's own horizontal inset. Shared with [SlashMenuPopover]'s side margin, so the
+ * popover's edges land flush with the pill's rather than two independent literals silently
+ * drifting apart.
+ */
+internal val COMPOSER_HORIZONTAL_INSET = 12.dp
 
 /**
  * The composer.
@@ -57,8 +71,10 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * affordances that do nothing, and there is nothing yet to attach or dictate. The design
  * already hides Send when the draft is empty and shows the mic in its place, so omitting the
  * mic costs nothing structurally: an empty input simply has no trailing button, and the `+`
- * slot is likewise absent rather than disabled. The placeholder drops the design's "(try /)"
- * hint too — inviting a `/` that does nothing is worse than no invitation.
+ * slot is likewise absent rather than disabled. The placeholder stays plain — it does not
+ * advertise `/` — because the discovery affordance lives in the field itself now: start
+ * typing a command and the inline ghost-text completion below answers it, which a static
+ * hint in an empty field cannot.
  *
  * The field carries `TextDirection.Content`, so the text *run* flows by its own script; the
  * box, caret and placeholder alignment stay LTR until the shared bidi renderer lands and
@@ -67,111 +83,215 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * Built on the state-based `BasicTextField`: the `TextFieldState` owns the draft (so the caller
  * does not thread value/onValueChange), and its `scrollState` is what lets the composer show a
  * scroll thumb when a tall draft has text out of view — see [HiddenContentIndicator].
+ *
+ * [slashMenu] is rendered as a [SlashMenuPopover] anchored to this composer's own measured
+ * width, not the screen's — `onGloballyPositioned` on the wrapping `Box` is what a popup
+ * needs to size and centre the card against, since a popup's content is otherwise laid out
+ * with no relation to what it floats above.
+ *
+ * On a sole match, [ghostSuffix] also renders inline: the completion's remaining letters, in
+ * the placeholder's own tertiary gray, right after the caret. It is drawn as an invisible copy
+ * of the draft (reserving exactly the width the real text occupies) followed by the visible
+ * suffix, rather than measured off a `TextLayoutResult` — command names are short and never
+ * wrap inside this field, so the copy's width tracks the real text's closely enough. A
+ * horizontal swipe across that same region accepts it through [onSlashCommandSelected], the
+ * one insert path this shares with a popup-row tap; the gesture detector only exists in the
+ * tree while the ghost is showing, so ordinary typing, tap-to-place-caret and long-press-to-
+ * select never share a frame with it.
  */
 @Composable
-fun ChatInputBar(
+internal fun ChatInputBar(
     state: TextFieldState,
     onSend: () -> Unit,
+    slashMenu: SlashMenu,
+    onSlashCommandSelected: (CommandDto) -> Unit,
+    onSlashMenuDismissed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     val hasDraft = state.text.isNotBlank()
     val scrollState = rememberScrollState()
+    var anchorWidthPx by remember { mutableStateOf(0) }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
-            // Asymmetric on purpose: the send button brings its own optical margin on the
-            // right, but the text would otherwise start hard against the pill's left edge.
-            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
-            // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
-            // always at least the send button's 48dp touch target. Otherwise a single line of text
-            // is shorter than the button, and the bar's height jumps the moment the button appears
-            // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
-            // line limit drives the height (below), and because this composer is the chat Column's
-            // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
-            // height-animated: animating a growing box clips the very text it is revealing.
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // The field's own viewport height, captured so the scroll thumb can size itself against
-        // the content it is scrolling.
-        var viewportPx by remember { mutableStateOf(0) }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 10.dp)
-                .padding(vertical = 8.dp),
+    Box(modifier = Modifier.onGloballyPositioned { anchorWidthPx = it.size.width }) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
+                // Asymmetric on purpose: the send button brings its own optical margin on the
+                // right, but the text would otherwise start hard against the pill's left edge.
+                .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
+                // always at least the send button's 48dp touch target. Otherwise a single line of text
+                // is shorter than the button, and the bar's height jumps the moment the button appears
+                // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
+                // line limit drives the height (below), and because this composer is the chat Column's
+                // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
+                // height-animated: animating a growing box clips the very text it is revealing.
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (state.text.isEmpty()) {
-                Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
-            }
-            BasicTextField(
-                state = state,
-                textStyle = LocalTextStyle.current.merge(
+            // The field's own viewport height, captured so the scroll thumb can size itself against
+            // the content it is scrolling.
+            var viewportPx by remember { mutableStateOf(0) }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+                    .padding(vertical = 8.dp),
+            ) {
+                if (state.text.isEmpty()) {
+                    Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
+                }
+
+                // Shared with the real field below, so the invisible copy's glyphs measure at the
+                // same width as what the field actually draws.
+                val fieldTextStyle = LocalTextStyle.current.merge(
                     TextStyle(
                         fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onBackground,
                         // Resolve the paragraph direction from the text itself, so the caret
                         // sits on the correct edge rather than at the left of a Hebrew line.
                         textDirection = TextDirection.Content,
                     ),
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                // Grow with the text up to five lines, then scroll inside — the relayout is instant,
-                // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
-                // long paste would swallow the whole screen.
-                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-                scrollState = scrollState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { viewportPx = it.height },
-            )
+                )
 
-            HiddenContentIndicator(
-                scrollState = scrollState,
-                viewportPx = viewportPx,
-                thumbColor = colors.textTertiary,
-            )
-        }
+                // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
+                // undefined, so anything else shows nothing here.
+                val draftText = state.text.toString()
+                val ghost = ghostSuffix(slashMenu, draftText)
 
-        // Appears only once there is something to send — the design's own behaviour, and
-        // why the missing mic leaves no hole.
-        AnimatedVisibility(
-            visible = hasDraft,
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
-        ) {
-            // A 48dp touch target around a 40dp visual — the tap area meets the quality bar
-            // without inflating the button the design drew.
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onSend),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
+                if (ghost != null) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        // Invisible: its only job is to occupy exactly the width the real text
+                        // does, so the visible suffix after it lands right after the caret.
+                        Text(
+                            text = draftText,
+                            style = fieldTextStyle.copy(color = Color.Transparent),
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                        Text(
+                            text = ghost,
+                            style = fieldTextStyle.copy(color = colors.textTertiary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                }
+
+                BasicTextField(
+                    state = state,
+                    textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                    // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                    // long paste would swallow the whole screen.
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                    scrollState = scrollState,
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Send",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
+                        .fillMaxWidth()
+                        .onSizeChanged { viewportPx = it.height },
+                )
+
+                HiddenContentIndicator(
+                    scrollState = scrollState,
+                    viewportPx = viewportPx,
+                    thumbColor = colors.textTertiary,
+                )
+
+                // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
+                // every ordinary keystroke, tap and long-press: there is nothing here to
+                // arbitrate against when there is no ghost to accept.
+                //
+                // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
+                // drag's orientation against touch slop before ever firing, so a tap (no
+                // movement) or a long-press (held, no movement) never crosses that threshold and
+                // this detector never consumes anything for either — the field's own
+                // tap-to-place-caret and long-press-to-select see those events exactly as if this
+                // modifier were absent. Only a drag that reads as dominantly horizontal past slop
+                // fires `onDragStart`, and only from that point does it consume, so a vertical or
+                // diagonal drag (e.g. one meant to scroll something else) is left alone too.
+                // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
+                // read the CURRENT match on whichever frame the drag actually resolves, rather
+                // than whatever match was live when this box first entered composition.
+                if (ghost != null) {
+                    val latestSlashMenu by rememberUpdatedState(slashMenu)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { _ ->
+                                        latestSlashMenu.matches.singleOrNull()
+                                            ?.let(onSlashCommandSelected)
+                                    },
+                                    onHorizontalDrag = { change, _ -> change.consume() },
+                                )
+                            },
                     )
                 }
             }
+
+            // Appears only once there is something to send — the design's own behaviour, and
+            // why the missing mic leaves no hole.
+            AnimatedVisibility(
+                visible = hasDraft,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            ) {
+                // A 48dp touch target around a 40dp visual — the tap area meets the quality bar
+                // without inflating the button the design drew.
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onSend),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Send",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // anchorWidthPx starts at 0 before the first layout pass; skipping the popover for that
+        // one frame is cheaper than sizing it off a width that was never measured.
+        val popoverVisible = slashMenu.isOpen && anchorWidthPx > 0
+
+        // Held here, OUTSIDE the popup's own (separately windowed) content, so a filter
+        // keystroke narrowing `matches` — which recomposes that content — can never read this
+        // as freshly false: it only resets on the actual closed→open edge, via the effect below.
+        var hasEnteredOnce by remember { mutableStateOf(false) }
+        LaunchedEffect(popoverVisible) {
+            if (!popoverVisible) hasEnteredOnce = false
+        }
+
+        if (popoverVisible) {
+            SlashMenuPopover(
+                matches = slashMenu.matches,
+                anchorWidthPx = anchorWidthPx,
+                onSelect = onSlashCommandSelected,
+                onDismissRequest = onSlashMenuDismissed,
+                hasEnteredOnce = hasEnteredOnce,
+                onEntered = { hasEnteredOnce = true },
+            )
         }
     }
 }

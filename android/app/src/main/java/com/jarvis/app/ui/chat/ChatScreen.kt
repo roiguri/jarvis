@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,12 +48,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -144,6 +147,37 @@ fun ChatScreen(
     // cross-process-death persistence is deferred (architecture §10). The state also carries the
     // field's scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = rememberTextFieldState()
+
+    // The slash menu's command list, and the pure state machine that filters it against the
+    // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
+    // class the JVM tests exercise directly), so its `current` snapshot is copied into
+    // `slashMenu` by hand on every edit, which is what makes recomposition see it change.
+    val commands by viewModel.commands.collectAsState()
+    val slashMenuState = remember(commands) { SlashMenuState(commands) }
+    var slashMenu by remember(slashMenuState) { mutableStateOf(slashMenuState.current) }
+
+    // The one dismiss path shared by every trigger — back, and a tap over the chat/message area
+    // below — so neither has to know how to update `slashMenuState` and its mirrored `slashMenu`
+    // snapshot on its own.
+    val dismissSlashMenu: () -> Unit = {
+        slashMenuState.onDismissed()
+        slashMenu = slashMenuState.current
+    }
+
+    // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
+    // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
+    // rather than waiting for the next keystroke.
+    LaunchedEffect(slashMenuState) {
+        snapshotFlow { draftState.text.toString() }
+            .collect { draft ->
+                // The fetch itself only ever runs once per process (CommandsCache); calling this
+                // on every '/'-prefixed edit is just how the screen names "the first plausible
+                // need", not a repeated network request.
+                if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
+                slashMenuState.onDraftChanged(draft)
+                slashMenu = slashMenuState.current
+            }
+    }
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -769,6 +803,24 @@ fun ChatScreen(
                         // the composer, so an equal 16.dp reads as a larger gap below than beside.
                         .padding(end = 16.dp, bottom = 4.dp),
                 )
+
+                // Tap-outside-to-dismiss for the slash menu, scoped to the chat/message area only
+                // — the composer sits in its own `Row` below this `Box`, so it is never covered
+                // and keeps every one of its own gestures (typing, caret, the ghost-text accept
+                // swipe). The real popover floats in its own window above this content, so a tap
+                // that actually lands on it is caught there first and never reaches this layer;
+                // what lands here is, by construction, "outside" it. Last child, so it wins
+                // hit-testing over the list/pill/FAB beneath it while the menu is open — present
+                // only then, so it costs nothing the rest of the time.
+                if (slashMenu.isOpen) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { dismissSlashMenu() })
+                            },
+                    )
+                }
             }
 
             // Unobtrusive, and never in place of the history it doesn't touch: a refresh
@@ -801,6 +853,14 @@ fun ChatScreen(
                     // "couldn't reach the hub" refresh error at the same time.
                     lazyPagingItems.retry()
                 },
+                slashMenu = slashMenu,
+                onSlashCommandSelected = { command ->
+                    // The trailing space is what closes the menu: the state machine above treats
+                    // any space as "the name is finished, an argument has started" and the next
+                    // collected draft change closes it — no separate dismiss call needed here.
+                    draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                },
+                onSlashMenuDismissed = dismissSlashMenu,
             )
         }
     }

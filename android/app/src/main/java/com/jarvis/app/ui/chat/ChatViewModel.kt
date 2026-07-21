@@ -11,6 +11,8 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.chat.CommandDto
+import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.events.EventStream
@@ -38,9 +40,10 @@ import java.util.UUID
 class ChatViewModel(
     private val cache: MessageCache,
     history: HistoryApi,
-    session: SessionRepository,
+    private val session: SessionRepository,
     private val outbox: Outbox,
     private val eventStream: EventStream,
+    private val commandsCache: CommandsCache,
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
@@ -89,6 +92,31 @@ class ChatViewModel(
 
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
+
+    /**
+     * The agent-declared commands the slash menu lists. Empty until [loadCommandsIfNeeded]
+     * resolves them, and fixed for the rest of the process after that — [CommandsCache] holds
+     * the one fetch this process ever makes.
+     */
+    private val commandsFlow = MutableStateFlow<List<CommandDto>>(emptyList())
+    val commands: StateFlow<List<CommandDto>> = commandsFlow.asStateFlow()
+
+    private var commandsLoadStarted = false
+
+    /**
+     * Fetches the slash menu's commands the first time the draft could plausibly need them —
+     * the screen calls this once the draft starts with `/`, not on every chat open. A call
+     * after the first is a no-op; [CommandsCache] itself never fetches twice either, so this
+     * guard only spares a redundant coroutine launch, not a redundant network round-trip.
+     */
+    fun loadCommandsIfNeeded() {
+        if (commandsLoadStarted) return
+        commandsLoadStarted = true
+        viewModelScope.launch {
+            val active = session.currentSession() ?: return@launch
+            commandsFlow.value = commandsCache.commands(active.connection.baseUrl, active.token)
+        }
+    }
 
     /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
     fun connect() {
@@ -146,8 +174,9 @@ class ChatViewModel(
             session: SessionRepository,
             outbox: Outbox,
             eventStream: EventStream,
+            commandsCache: CommandsCache,
         ) = viewModelFactory {
-            initializer { ChatViewModel(cache, history, session, outbox, eventStream) }
+            initializer { ChatViewModel(cache, history, session, outbox, eventStream, commandsCache) }
         }
     }
 }
