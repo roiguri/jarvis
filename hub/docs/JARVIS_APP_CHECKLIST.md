@@ -52,6 +52,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [ ] **5** Select one message + Copy (end to end)
     - [ ] **6** Multi-select + merged tint (uniform-alpha run band)
     - [ ] **7** Share
+    - [ ] **7.5** Copy semantics — decide markdown-source vs rendered-text vs both (reopens §M3.2's one-copy-action); held to last after Share, before doc reconciliation
     - [ ] **8** Doc reconciliation — IMPL/checklist/design doc (`/jarvis-amend`)
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*
@@ -92,6 +93,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
 - [ ] **M9** Settings screen + dark theme
+- [ ] **Chat bar height (polish)** — deferred from M3.2. The chat top bar reads taller than wanted; reduce it. The top bar and the selection action bar share a base bar component, so the change moves **both** at once — one height, both bars.
 - [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — deferred from M2. A run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
 - [ ] **M3.1.8.6 (polish)** Divider recompute trigger — deferred from M3.1. The unread divider is snapshotted on **nav-entry** and held for the visit (§6c). Reconsider whether **foregrounding** the chat should re-snapshot it (so a divider drawn before a long background still reflects "since you last looked"). **MVP keeps nav-entry only; behaviour is correct, this is a refinement.** Decide the intended foreground behaviour with the user first — may be no-code.
 - [ ] **M3.1.8 (polish)** First-open read behaviour on a fresh box — deferred from M3.1. On a fresh account or a reinstall the open lands at the bottom with no divider (no read anchor is loaded), so advance-on-read marks the **whole backlog read at once** — at odds with §7c's "a wipe costs `last_read_id`, everything reads unread once." **Not a blocker; behaviour is defined, just not the intended one.** Decide the intended first-open behaviour with the user.
