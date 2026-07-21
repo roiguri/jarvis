@@ -2,33 +2,37 @@ package com.jarvis.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.connect.ConnectPayload
-import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
 import com.jarvis.app.ui.navigation.JarvisNavHost
 import com.jarvis.app.ui.navigation.Welcome
 import com.jarvis.app.ui.navigation.toStartDestination
-import com.jarvis.app.ui.splash.LocalMarkFlight
-import com.jarvis.app.ui.splash.MarkFlightOverlay
-import com.jarvis.app.ui.splash.MarkFlightState
 import com.jarvis.app.ui.theme.JarvisTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The splash's fade-out on a cold start into Chat. Long enough to read as a settle, not a blink. */
+private const val SPLASH_FADE_MS = 600L
+
+/**
+ * The ceiling on holding the splash for the chat's first load. A normal thread lands well inside
+ * it; the cap only covers a stalled load or an empty thread, so the splash can never hang there.
+ */
+private const val SPLASH_MAX_HOLD_MS = 1_000L
 
 /**
  * Hosts the onboarding NavHost.
@@ -38,6 +42,12 @@ import kotlinx.coroutines.launch
  * milliseconds), so the app opens directly on the right screen: a signed-in user
  * never sees Welcome flash past. That is the whole reason the splash is gated on a
  * condition rather than on first draw.
+ *
+ * A cold start into Chat extends that hold over the thread's first load and then
+ * dismisses the splash with a fade, so the splash icon dissolves onto the chat top
+ * bar's own icon rather than blinking out over a half-drawn thread. This leans on the
+ * system splash on purpose: it already owns a centered icon on our background and can
+ * cover the expensive first frame, so there is no second copy to hand-animate.
  *
  * Pairing links (`jarvisapp://connect?base_url=...`) arrive either in the launch
  * intent or, for an already-running app, via onNewIntent — which only works because
@@ -64,19 +74,39 @@ class MainActivity : ComponentActivity() {
 
         var startDestination by mutableStateOf<Destination?>(null)
 
-        // Hold the splash until we know where we're going.
-        splash.setKeepOnScreenCondition { startDestination == null }
-
-        // Remove the splash instantly, with no exit animation of its own. Our first
-        // frame draws the mark at exactly the position and size the splash showed it,
-        // so a default fade/scale-out here would make the icon visibly disappear and
-        // reappear. From that shared position the mark then flies into the chat top bar
-        // when a cold start lands directly on Chat (see [MarkFlightOverlay] below).
-        splash.setOnExitAnimationListener { it.remove() }
-
-        // A rotation must not re-fly the mark across the screen; only a genuine cold
-        // start does. Captured before the first frame — the recreate carries a bundle.
+        // A rotation must not replay the hand-off; only a genuine cold start does.
+        // Captured before the first frame — the recreate carries a bundle.
         val coldStart = savedInstanceState == null
+
+        // A cold start into Chat holds the splash over the thread's first load, so it fades
+        // out onto a populated chat rather than a blank one. `chatReady` is flipped from
+        // ChatScreen once its first page is loaded; `splashCapReached` is the backstop for a
+        // load that stalls or a genuinely empty thread, so the splash can never hang.
+        var chatReady by mutableStateOf(false)
+        var splashCapReached by mutableStateOf(false)
+
+        // Hold the splash until we know where we're going and — for a cold start into Chat —
+        // until the thread is ready. This gates ONLY the splash's own dismissal; the chat
+        // composes and lays out underneath the whole time, so the load is not on the splash.
+        splash.setKeepOnScreenCondition {
+            val dest = startDestination
+            dest == null || (coldStart && dest == Chat && !chatReady && !splashCapReached)
+        }
+
+        // On a cold start into Chat, dismiss with a fade, so the centered splash icon dissolves
+        // onto the bar's own icon underneath. Everywhere else — and under reduced motion —
+        // remove with no animation, the same instant hand-off Welcome has always used.
+        splash.setOnExitAnimationListener { provider ->
+            if (coldStart && startDestination == Chat && !animationsDisabled()) {
+                provider.view.animate()
+                    .alpha(0f)
+                    .setDuration(SPLASH_FADE_MS)
+                    .withEndAction { provider.remove() }
+                    .start()
+            } else {
+                provider.remove()
+            }
+        }
 
         val container = (application as JarvisApplication).container
         lifecycleScope.launch {
@@ -86,6 +116,15 @@ class MainActivity : ComponentActivity() {
             startDestination = runCatching {
                 container.sessionRepository.resolveStartup().toStartDestination()
             }.getOrDefault(Welcome)
+        }
+        // The cap ticks from launch; whichever comes first — the chat reporting ready or this
+        // — releases the hold, so a stalled or empty load can never strand the splash. The
+        // invalidate forces a draw pass so the keep-condition is re-checked even if the content
+        // has gone idle (an empty thread stops invalidating on its own once it has settled).
+        lifecycleScope.launch {
+            delay(SPLASH_MAX_HOLD_MS)
+            splashCapReached = true
+            window.decorView.invalidate()
         }
 
         readPairingLink(intent)
@@ -99,32 +138,28 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // Null only while the splash is still up, so nothing is drawn early.
                     startDestination?.let { start ->
-                        // The flight runs only on a cold start that lands on Chat — not a
-                        // rotation, not onboarding (start is Welcome there), not when the
-                        // user has asked for reduced motion. A null local means "no flight",
-                        // which every other screen and every warm start reads as "stay put".
-                        val reducedMotion = rememberReducedMotion()
-                        val markFlight = remember(start) {
-                            if (coldStart && start == Chat && !reducedMotion) MarkFlightState() else null
-                        }
-                        CompositionLocalProvider(LocalMarkFlight provides markFlight) {
-                            Box(Modifier.fillMaxSize()) {
-                                JarvisNavHost(
-                                    healthApi = container.healthApi,
-                                    startDestination = start,
-                                    pendingPairing = pendingPairing,
-                                    onPairingHandled = { pendingPairing = null },
-                                )
-                                // Above the NavHost so the flying copy is drawn over the
-                                // chat; it consumes no touches and gates nothing.
-                                markFlight?.let { MarkFlightOverlay(it) }
-                            }
-                        }
+                        JarvisNavHost(
+                            healthApi = container.healthApi,
+                            startDestination = start,
+                            pendingPairing = pendingPairing,
+                            onPairingHandled = { pendingPairing = null },
+                            // Only a cold start into Chat waits on this; flipping it releases
+                            // the splash hold above. The invalidate forces a draw pass so the
+                            // keep-condition is re-checked at once. Every other entry ignores it.
+                            onChatContentReady = {
+                                chatReady = true
+                                window.decorView.invalidate()
+                            },
+                        )
                     }
                 }
             }
         }
     }
+
+    /** True when the user has turned system animations off (developer options / accessibility). */
+    private fun animationsDisabled(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     /** Delivered here (not to a new activity) because the activity is singleTask. */
     override fun onNewIntent(intent: Intent) {

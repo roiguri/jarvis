@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -16,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,12 +49,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,7 +76,6 @@ import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
-import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,6 +121,13 @@ private data class VisibleMessages(
 )
 
 /**
+ * Which of a selected message's own edges border an ALSO-selected neighbour — what
+ * `MessageRow`'s tint reads to bridge a run into one band instead of drawing the isolated shape
+ * on every row (see `selectedTint` in `ChatComponents.kt`).
+ */
+private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
+
+/**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
  * newest. Nothing here composes a message; that arrives with the outbox.
  */
@@ -124,6 +135,7 @@ private data class VisibleMessages(
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenMenu: () -> Unit,
+    onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -140,10 +152,79 @@ fun ChatScreen(
         onStopOrDispose { viewModel.disconnect() }
     }
 
+    // Report to the splash (MainActivity) when the thread's first page is ready, so the splash
+    // is held over the load and fades out onto a populated chat rather than a blank one. Fires
+    // on first content OR a settled-empty refresh; both are data-driven, so this resolves whether
+    // or not the frame has been allowed to draw (the held splash blocks the draw). Fires once —
+    // a no-op callback on every entry that isn't the cold start into Chat waiting on it.
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            lazyPagingItems.itemCount > 0 ||
+                lazyPagingItems.loadState.refresh is LoadState.NotLoading
+        }.first { it }
+        onContentReady()
+    }
+
     // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation;
     // cross-process-death persistence is deferred (architecture §10). The state also carries the
     // field's scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = rememberTextFieldState()
+
+    // The slash menu's command list, and the pure state machine that filters it against the
+    // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
+    // class the JVM tests exercise directly), so its `current` snapshot is copied into
+    // `slashMenu` by hand on every edit, which is what makes recomposition see it change.
+    val commands by viewModel.commands.collectAsState()
+    val slashMenuState = remember(commands) { SlashMenuState(commands) }
+    var slashMenu by remember(slashMenuState) { mutableStateOf(slashMenuState.current) }
+
+    // The one dismiss path shared by every trigger — back, and a tap over the chat/message area
+    // below — so neither has to know how to update `slashMenuState` and its mirrored `slashMenu`
+    // snapshot on its own.
+    val dismissSlashMenu: () -> Unit = {
+        slashMenuState.onDismissed()
+        slashMenu = slashMenuState.current
+    }
+
+    // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
+    // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
+    // rather than waiting for the next keystroke.
+    LaunchedEffect(slashMenuState) {
+        snapshotFlow { draftState.text.toString() }
+            .collect { draft ->
+                // The fetch itself only ever runs once per process (CommandsCache); calling this
+                // on every '/'-prefixed edit is just how the screen names "the first plausible
+                // need", not a repeated network request.
+                if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
+                slashMenuState.onDraftChanged(draft)
+                slashMenu = slashMenuState.current
+            }
+    }
+
+    // The active message selection. `MessageSelection` holds no Compose state of its own — same
+    // split as `SlashMenuState` above — so `selectedIds` is copied out by hand on every mutation,
+    // which is what makes a long-press or an exit actually recompose the screen.
+    val messageSelection = remember { MessageSelection() }
+    var selectedIds by remember { mutableStateOf(messageSelection.selectedIds) }
+    val enterSelection: (Long) -> Unit = { id ->
+        messageSelection.enter(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    // Tap-to-extend, while a selection is already active: adds or removes exactly the tapped
+    // message, leaving the rest of the set untouched — the entry gesture (long-press) and the
+    // extend gesture (tap) are deliberately different calls, not one another's alias.
+    val toggleSelection: (Long) -> Unit = { id ->
+        messageSelection.toggle(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    val exitSelection: () -> Unit = {
+        messageSelection.clear()
+        selectedIds = messageSelection.selectedIds
+    }
+    // The bar's own ✕ calls `exitSelection` directly; this is the system-back half of the same
+    // exit, enabled only while there is a selection to leave — otherwise back does whatever it
+    // would do on this screen with none of this in play.
+    BackHandler(enabled = selectedIds.isNotEmpty(), onBack = exitSelection)
 
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
@@ -225,12 +306,58 @@ fun ChatScreen(
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
 
     val messages = lazyPagingItems.itemSnapshotList.items
+
+    // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
+    // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
+    // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
+    // Share over `Intent.ACTION_SEND`. Neither needs its own join logic; both read
+    // `joinForExport`, already thread-ordered.
+    val clipboard = LocalClipboard.current
+    val copyAction = remember(clipboard) { CopyAction(clipboard) }
+    val context = LocalContext.current
+    val shareAction = remember(context) { ShareAction(context) }
+    val actionScope = rememberCoroutineScope()
+    val onCopySelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { copyAction.perform(selected) }
+    }
+    val onShareSelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { shareAction.perform(selected) }
+    }
+
     val rows = remember(messages, today, zone, readSnapshot) {
         buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
     }
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
+    }
+
+    // Which edge of a selected row borders an ALSO-selected neighbour, keyed by `localId` — what
+    // `MessageRow`'s tint needs to bridge a run instead of drawing the isolated single-row shape
+    // on every row. `reversedRows` is newest-first, so for a message at index i, `i - 1` is the
+    // NEWER neighbour (the row below it on screen) and `i + 1` is the OLDER one (above) — a day
+    // divider or the unread divider sitting at that neighbouring index is, correctly, not a
+    // `ThreadRow.Message`, so it breaks the run exactly where the design calls for. Recomputed
+    // whenever the selection itself changes, not just when the rows do — a toggle mid-run has to
+    // reshape the band immediately.
+    val selectionRunEdges = remember(reversedRows, selectedIds) {
+        if (selectedIds.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                for (i in reversedRows.indices) {
+                    val row = reversedRows[i]
+                    if (row !is ThreadRow.Message || row.message.localId !in selectedIds) continue
+                    val newerSelected = (reversedRows.getOrNull(i - 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    val olderSelected = (reversedRows.getOrNull(i + 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    put(row.message.localId, RunEdges(mergeAbove = olderSelected, mergeBelow = newerSelected))
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- topmost visible message row
@@ -518,7 +645,20 @@ fun ChatScreen(
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
-        topBar = { if (!(imeVisible && isLandscape)) ChatTopBar(onOpenMenu = onOpenMenu) },
+        topBar = {
+            if (!(imeVisible && isLandscape)) {
+                if (selectedIds.isNotEmpty()) {
+                    SelectionBar(
+                        count = selectedIds.size,
+                        onExit = exitSelection,
+                        onCopy = onCopySelection,
+                        onShare = onShareSelection,
+                    )
+                } else {
+                    ChatTopBar(onOpenMenu = onOpenMenu)
+                }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
         // Zero, because this screen consumes its own bottom inset below. Scaffold's
         // default is `systemBars`, which would pad the content up by the NAV BAR — and
@@ -545,11 +685,6 @@ fun ChatScreen(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
                     ),
                 )
-                // On a cold start, the thread settles in behind the splash mark's flight
-                // into the top bar. A no-op on every other entry to this screen, notably
-                // backing out of the menu, which must not re-fade the whole conversation.
-                // See ui/splash/MarkFlight.kt.
-                .markFlightEntrance(delayMillis = 360),
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
@@ -635,15 +770,24 @@ fun ChatScreen(
                                     if (row.epochDay == stickyDay) 0f else 1f,
                                 ),
                             )
-                            is ThreadRow.Message -> MessageRow(
-                                role = row.message.role,
-                                text = row.message.text,
-                                localId = row.message.localId,
-                                time = formatMessageTime(row.message.createdAt, is24Hour),
-                                sendState = row.message.uiSendState(),
-                                onRetry = { viewModel.retry(row.message) },
-                                modifier = itemModifier,
-                            )
+                            is ThreadRow.Message -> {
+                                val runEdges = selectionRunEdges[row.message.localId]
+                                MessageRow(
+                                    role = row.message.role,
+                                    text = row.message.text,
+                                    localId = row.message.localId,
+                                    time = formatMessageTime(row.message.createdAt, is24Hour),
+                                    sendState = row.message.uiSendState(),
+                                    onRetry = { viewModel.retry(row.message) },
+                                    isSelected = row.message.localId in selectedIds,
+                                    selectionActive = selectedIds.isNotEmpty(),
+                                    mergeAbove = runEdges?.mergeAbove ?: false,
+                                    mergeBelow = runEdges?.mergeBelow ?: false,
+                                    onLongPress = { enterSelection(row.message.localId) },
+                                    onTap = { toggleSelection(row.message.localId) },
+                                    modifier = itemModifier,
+                                )
+                            }
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }
                     }
@@ -769,6 +913,24 @@ fun ChatScreen(
                         // the composer, so an equal 16.dp reads as a larger gap below than beside.
                         .padding(end = 16.dp, bottom = 4.dp),
                 )
+
+                // Tap-outside-to-dismiss for the slash menu, scoped to the chat/message area only
+                // — the composer sits in its own `Row` below this `Box`, so it is never covered
+                // and keeps every one of its own gestures (typing, caret, the ghost-text accept
+                // swipe). The real popover floats in its own window above this content, so a tap
+                // that actually lands on it is caught there first and never reaches this layer;
+                // what lands here is, by construction, "outside" it. Last child, so it wins
+                // hit-testing over the list/pill/FAB beneath it while the menu is open — present
+                // only then, so it costs nothing the rest of the time.
+                if (slashMenu.isOpen) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { dismissSlashMenu() })
+                            },
+                    )
+                }
             }
 
             // Unobtrusive, and never in place of the history it doesn't touch: a refresh
@@ -801,6 +963,14 @@ fun ChatScreen(
                     // "couldn't reach the hub" refresh error at the same time.
                     lazyPagingItems.retry()
                 },
+                slashMenu = slashMenu,
+                onSlashCommandSelected = { command ->
+                    // The trailing space is what closes the menu: the state machine above treats
+                    // any space as "the name is finished, an argument has started" and the next
+                    // collected draft change closes it — no separate dismiss call needed here.
+                    draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                },
+                onSlashMenuDismissed = dismissSlashMenu,
             )
         }
     }

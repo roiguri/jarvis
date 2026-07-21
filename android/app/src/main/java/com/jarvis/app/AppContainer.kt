@@ -8,6 +8,9 @@ import com.jarvis.app.data.auth.AuthApiImpl
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.chat.CommandsApi
+import com.jarvis.app.data.chat.CommandsApiImpl
+import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryApiImpl
 import com.jarvis.app.data.chat.MessagesApi
@@ -55,6 +58,8 @@ class AppContainer(context: Context) {
     val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase) }
     val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
+    private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
+    val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
 
     private val messageSender by lazy { MessageSender(messageCache, messagesApi, sessionRepository) }
 

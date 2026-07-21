@@ -42,6 +42,7 @@ data class JarvisColors(
     val chipBackground: Color,
     val menuFooter: Color,
     val emptyStateSurface: Color,
+    val selectionTint: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -69,6 +70,7 @@ private val warmColors = JarvisColors(
     chipBackground = ChipBackground,
     menuFooter = MenuFooter,
     emptyStateSurface = EmptyStateSurface,
+    selectionTint = SelectionTint,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }

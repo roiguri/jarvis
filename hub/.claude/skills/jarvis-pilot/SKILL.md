@@ -65,6 +65,8 @@ jarvis-review               blind — one pass over the diff and the spec, never
 
 **But weigh the loop against the change.** A blind review earns its round on *logic* — a diff it can actually check. On a **UI-only** tweak (a colour, a spacing, a touch target) the reviewer's verdict is thin and the real one is on-glass, which only the user can give — so a second build↔review round chasing a look burns time a human glance would settle. For that class, have the builder make the change and hand it straight to the user's on-glass judgment; reserve the full iteration for what the reviewer can decide.
 
+**When an interaction has no mock, confirm the *model*, not the trim.** A phrase like "swipe to fill" fixes the verb, not the surface — and M3.2 burned a full build→review→commit→revert because the pilot clarified the swipe's *direction* while silently assuming it lived on the popup, when the user meant a ghost-hint in the composer. If a slice invents an interaction the design does not mock, put the competing *models* to the user — where it lives, what triggers it — with a concrete before/after, **before** a builder writes it. Options that all sit inside one interpretation confirm the wrong thing as surely as asking nothing.
+
 ## Close a phase
 
 1. Run the phase's **Verify** step from IMPL. Paste the output — but the *Prove it* split still holds: where the Verify is on-glass judgment (a UI phase's "no jank", "holds position", "doesn't yank"), it is the **user's** to run, not yours. Hand it to him; don't reach for `adb`.
@@ -76,3 +78,5 @@ jarvis-review               blind — one pass over the diff and the spec, never
    - What did I decide that no doc or skill covered?
    - Did the reviewer and the gate earn their invocations?
    - What did the user correct that a rule could have prevented?
+
+**A phase can close in parts.** When a phase splits and only one half is built (M3.2 shipped the slash menu; the long-press menu was held for a later session), close the *shipped* half fully — Verify, gate, `docs/design/<subsystem>.md`, merge the coherent subsystem `--no-ff` — but leave the parent checklist item `[~]` and **keep `docs/plans/<phase>.md` alive** for the unbuilt half. Tick the phase and delete the plan only when the last half lands.

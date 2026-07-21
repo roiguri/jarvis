@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +25,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -58,8 +56,6 @@ import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.richtext.RichText
-import com.jarvis.app.ui.splash.markFlightEntrance
-import com.jarvis.app.ui.splash.markFlightTarget
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -80,19 +76,14 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
- * Top bar: the app's own mark, the wordmark beside it, the menu on the right.
+ * Top bar: the app's own mark, the wordmark beside it, the menu on the right, on the shared
+ * [ChatBar] housing (height, inset handling, horizontal padding) with a bottom hairline.
  *
  * **This is the launcher icon's foreground, not a re-crop of the source art** — the face
  * in the app has to be the face on the home screen. It sits straight on the page with no
  * circle: the icon's background layer is the app's own cream background colour, so a disc
  * drawn behind it would be invisible anyway — and a ring around it turned out to be a
  * border in search of a reason.
- *
- * The inset padding is load-bearing twice over. The app draws edge-to-edge and Scaffold
- * does NOT inset its own `topBar` slot — only its content — so without it the bar renders
- * straight through the clock. And it must be `safeDrawing`, not `statusBars`: in
- * LANDSCAPE the status bar and the selfie-camera cutout move to the SIDE, and a
- * top-only padding leaves the mark and the menu button running underneath them.
  *
  * [MARK_CANVAS] / [TOP_BAR_START_PADDING] / [TOP_BAR_TITLE_SIZE] are shared with the menu
  * header (`ui/components/TopBarMetrics.kt`), so the title does not jump when one screen
@@ -101,57 +92,35 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 @Composable
 fun ChatTopBar(onOpenMenu: () -> Unit) {
     val colors = LocalJarvisColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // The bar's bottom edge. Drawn HERE, before any padding — a draw modifier sees
-            // the size of the node at its own position in the chain, so placed lower down
-            // it would measure the padded content box and the line would stop short of
-            // both screen edges and float above the bar's real bottom.
-            .drawBehind {
-                val thickness = 1.dp.toPx()
-                drawRect(
-                    color = colors.borderHairline,
-                    topLeft = Offset(0f, size.height - thickness),
-                    size = Size(size.width, thickness),
-                )
-            }
-            // Top AND horizontal. `statusBarsPadding()` alone was a portrait-shaped
-            // assumption: rotate the phone and the status bar and the selfie-camera
-            // CUTOUT move to the SIDE, where nothing was padding for them, so the mark
-            // and the menu button ran straight under them. safeDrawing knows about the
-            // cutout; statusBars does not.
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+    ChatBar(
+        backgroundColor = Color.Transparent,
+        // The bar's bottom edge. Drawn at the bar's full, un-padded bounds (see [ChatBar]) —
+        // measured lower down, past the content's own padding, the line would stop short of
+        // both screen edges and float above the bar's real bottom.
+        decoration = {
+            val thickness = 1.dp.toPx()
+            drawRect(
+                color = colors.borderHairline,
+                topLeft = Offset(0f, size.height - thickness),
+                size = Size(size.width, thickness),
             )
-            .padding(start = TOP_BAR_START_PADDING, end = 10.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // The leading slot. Its width is the contract with the menu's header.
-            //
-            // On a cold start this is also where the splash mark is flying to, so it hides
-            // itself until the flying copy arrives on top of it (ui/splash/MarkFlight.kt).
-            // It still LAYS OUT the whole time — hidden, not absent — which is what keeps
-            // the title from sliding left and then back as the flight lands.
+            // The leading slot. Its width is the contract with the menu's header. On a cold
+            // start into Chat this icon is what the system splash's own centered icon dissolves
+            // onto as the splash fades out (see MainActivity) — same drawable, so the hand-off
+            // is seamless with nothing here to animate.
             Image(
                 painter = painterResource(R.mipmap.ic_launcher_foreground),
                 contentDescription = null,
-                modifier = Modifier
-                    .size(MARK_CANVAS)
-                    .markFlightTarget(),
+                modifier = Modifier.size(MARK_CANVAS),
             )
-            // Held back until the mark has LANDED (the flight is 520ms), not merely
-            // started. Faded in early, the still-oversized mark flies straight over the
-            // top of it and the wordmark reads "arvis" for a third of a second — the
-            // canvas is opaque cream on cream, so it silently eats the J.
             Text(
                 text = "Jarvis",
                 fontSize = TOP_BAR_TITLE_SIZE,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.markFlightEntrance(delayMillis = 520),
             )
         }
 
@@ -162,9 +131,7 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
             onClick = onOpenMenu,
             // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
             // the tappable box grows.
-            modifier = Modifier
-                .size(48.dp)
-                .markFlightEntrance(delayMillis = 580),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 imageVector = Icons.Filled.Menu,
@@ -193,6 +160,22 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
  * retry" footer if the hub rejected it (FAILED). Null on Jarvis's messages — they carry no
  * such mark.
+ *
+ * [isSelected] draws the selection band behind this row's content — see [selectedTint], attached
+ * to this same [Column]'s own modifier chain so it cannot disturb the alignment [isUser] already
+ * decides (a wrapping `Box` here previously did, silently, by defaulting every row to its own
+ * `TopStart` regardless of [isUser] — the tint must never again arrive via a new aligning parent).
+ * [mergeAbove]/[mergeBelow] name which of this row's own edges border an ALSO-selected
+ * neighbour, so [selectedTint] can bridge that gap from exactly one side — see its own KDoc for
+ * why never both.
+ *
+ * [onLongPress] is the selection entry point while nothing is selected yet. [selectionActive]
+ * and [onTap] are what selection turns an ordinary tap into once it is: the gesture detector
+ * below wires `onTap` only while [selectionActive] holds, so an inactive tap keeps the proven
+ * long-press-only shape (no `onTap`/`onPress` at all — a quick tap-release is consumed, if at
+ * all, by [RichText]'s own link handling further down the tree first, since the Main
+ * pointer-event pass visits a descendant before its ancestor), and an active tap toggles this
+ * row without needing a second gesture path.
  */
 @Composable
 fun MessageRow(
@@ -203,9 +186,21 @@ fun MessageRow(
     time: String? = null,
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+    selectionActive: Boolean = false,
+    mergeAbove: Boolean = false,
+    mergeBelow: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onTap: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
+    val currentOnLongPress = rememberUpdatedState(onLongPress)
+    val currentOnTap = rememberUpdatedState(onTap)
+    // The row's own trailing gap to the next message — computed once here rather than at each
+    // call site, since [selectedTint]'s bridge needs to extend by exactly this amount to reach
+    // the next row's node with no shortfall and no overshoot into it.
+    val trailingGap = if (time != null) 8.dp else 22.dp
 
     Column(
         modifier = modifier
@@ -216,7 +211,27 @@ fun MessageRow(
             // rhythm the thread already had. A row with no time (a message whose
             // `created_at` could not be parsed) keeps the original gap rather than
             // collapsing.
-            .padding(bottom = if (time != null) 8.dp else 22.dp),
+            .padding(bottom = trailingGap)
+            // Both ADDED AFTER the bottom padding above, not before: a draw modifier sees the
+            // size of the node at its own position in the chain, so placed here the tint spans
+            // only the bubble-and-footer content, not the trailing gap to the next message —
+            // and the gesture region matches it, rather than reaching into that dead space too.
+            .selectedTint(isSelected, colors.selectionTint, mergeAbove, mergeBelow, trailingGap)
+            // Two distinct shapes, not one detector with a conditionally-null onTap: an inactive
+            // tap must reach RichText's own link handling untouched (see the KDoc above), which
+            // only holds if `onTap` is never even PRESENT in that state, not merely unused. Keyed
+            // on `selectionActive` so entering/exiting selection restarts this with the right
+            // shape rather than living with whichever one was there on first composition.
+            .pointerInput(selectionActive) {
+                if (selectionActive) {
+                    detectTapGestures(
+                        onTap = { currentOnTap.value?.invoke() },
+                        onLongPress = { currentOnLongPress.value?.invoke() },
+                    )
+                } else {
+                    detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
+                }
+            },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         if (isUser) {
@@ -276,6 +291,53 @@ fun MessageRow(
         }
     }
 }
+
+/**
+ * How far an ISOLATED selected row's tint bleeds past its edge when that edge has no
+ * ALSO-selected neighbour to bridge into. Horizontally it bleeds exactly
+ * [CHAT_LIST_HORIZONTAL_INSET] — the same amount the list insets every row by — so the band
+ * reaches the screen edges precisely the way [bleedHorizontally] already does for the unread
+ * band, rather than a second, independently-drifting literal.
+ *
+ * Vertically it stays small on purpose: this modifier already excludes the trailing
+ * message-to-message gap (see where it sits in `MessageRow`'s own modifier chain — after that
+ * gap's own padding, not before), so a few dp here just rounds the band off the text and
+ * timestamp it covers. A value close to that gap's own size would eat the visible space between
+ * one selected row and its unselected neighbour — a selected row with no selected neighbour must
+ * always keep that space visible.
+ */
+private val SELECTION_TINT_BLEED_VERTICAL = 2.dp
+
+/**
+ * The selected-row band: a flat, unrounded rectangle in [tint], drawn behind whatever this
+ * modifier decorates rather than clipped to it — no corner radius, at any run position.
+ *
+ * [mergeAbove]/[mergeBelow] are what turn a run of selected rows into one seamless band without
+ * ever compounding two translucent fills into a darker seam where they meet: each gap between
+ * two mutually-selected rows is owned by exactly ONE side. The EARLIER (older) row extends its
+ * own bottom edge the full [gapBelow] to reach the next row's node exactly — [mergeBelow] true —
+ * while the LATER (newer) row contributes NOTHING on its top edge for that same gap —
+ * [mergeAbove] true collapses that bleed to zero, rather than also drawing across space the row
+ * above already filled. An edge with no selected neighbour keeps the isolated
+ * [SELECTION_TINT_BLEED_VERTICAL] bleed, exactly as a lone selection needs.
+ */
+private fun Modifier.selectedTint(
+    isSelected: Boolean,
+    tint: Color,
+    mergeAbove: Boolean,
+    mergeBelow: Boolean,
+    gapBelow: Dp,
+): Modifier =
+    if (!isSelected) this else drawBehind {
+        val bleedX = CHAT_LIST_HORIZONTAL_INSET.toPx()
+        val topBleed = if (mergeAbove) 0f else SELECTION_TINT_BLEED_VERTICAL.toPx()
+        val bottomBleed = if (mergeBelow) gapBelow.toPx() else SELECTION_TINT_BLEED_VERTICAL.toPx()
+        drawRect(
+            color = tint,
+            topLeft = Offset(-bleedX, -topBleed),
+            size = Size(size.width + bleedX * 2, size.height + topBleed + bottomBleed),
+        )
+    }
 
 /**
  * The delivery mark beside a user message's time: a clock while QUEUED, a ✓ once SENT.

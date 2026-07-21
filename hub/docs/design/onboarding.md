@@ -76,23 +76,24 @@ flashing past. Two constraints ride with it:
   authenticated probe, and blocking the first frame on a network round-trip is the
   wrong trade — a stale or revoked token is discovered on the first authenticated
   call and handled there.
-- **The persisted-session read still runs on the main thread — an owed off-main fix.**
-  `resolveStartup()` is launched on the default `Main` dispatcher, so
-  `KeystoreTokenStore.read`'s AES-GCM unwrap is a disk read on the UI thread —
-  StrictMode flags it as a `DiskReadViolation` at launch, and the mark flight stalls
-  through it. It is correctness-invisible (the splash is held regardless), so it was
-  not worth blocking a phase on, but it is a real defect: move the read to
-  `Dispatchers.IO`.
-- **The splash hands off with no exit animation** (`setOnExitAnimationListener {
-  it.remove() }`): the first frame draws the mark at the exact position and size the
-  splash showed it, so a default fade/scale-out would make the icon visibly
-  disappear and reappear. This is seamless **on Welcome only** — the one screen that
-  reproduces the mark. Cold-starting a returning user straight to the Menu (or the
-  rare `SignIn` recovery) is *not* seamless: those screens have no centered mark, so
-  the icon pops. **Accepted for M1**, because the Menu is a stand-in landing — the
-  real signed-in home is Chat (M2), and the splash→chat hand-off is the mark's
-  *flight* into the top bar, which lands with chat. Do not paper over the M1 pop with
-  a per-route fade; solve it properly when chat arrives.
+- **The persisted-session read runs off the main thread.** `resolveStartup()` is
+  launched on the default `Main` dispatcher, but `KeystoreTokenStore.read` wraps its
+  Keystore/AES-GCM unwrap in `Dispatchers.IO` — it used to run inline on the UI
+  thread, which StrictMode flagged as a `DiskReadViolation` at launch and stalled the
+  cold-start first frame through it. Correctness was never at stake (the splash is
+  held regardless either way), but the stall was real.
+- **The splash hands off differently per destination.** On a cold start into **Chat**
+  the splash is *held over the thread's first load* (`setKeepOnScreenCondition`, until
+  the chat reports its first page ready — capped so it can never hang) and then
+  dismissed with a fade (`setOnExitAnimationListener`), so its centered icon dissolves
+  onto the top bar's own icon underneath. This leans on the system splash on purpose:
+  it already owns a centered icon on our background and covers the expensive first
+  frame, so there is no second copy to hand-animate (`MainActivity`, `SPLASH_FADE_MS`).
+  Everywhere else the splash is removed **instantly**, with no exit animation: **Welcome**
+  reproduces the mark at the exact splash position and size, so an instant hand-off is
+  seamless there; the **Menu** stand-in and the rare `SignIn` recovery have no centered
+  mark, so the icon pops — **accepted**, they are not the signed-in home. Reduced motion
+  removes instantly too.
 
 ## The signed-in home is a moving target
 

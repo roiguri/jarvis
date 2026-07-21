@@ -7,7 +7,9 @@ import android.util.Base64
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -47,12 +49,16 @@ class KeystoreTokenStore(context: Context) : SecureTokenStore {
         }
     }
 
-    override suspend fun read(): String? {
+    // Keystore access is a disk read (StrictMode DiskReadViolation if it lands on Main) —
+    // resolveStartup() calls this from the cold-start launch, before the mark flight, so
+    // an on-thread read stalls the animation. See docs/design/onboarding.md.
+    override suspend fun read(): String? = withContext(Dispatchers.IO) {
         val prefs = dataStore.data.first()
-        val iv = prefs[IV]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
-        val ciphertext = prefs[CIPHERTEXT]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
-        return runCatching {
-            val key = existingKey() ?: return null
+        val iv = prefs[IV]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return@withContext null
+        val ciphertext =
+            prefs[CIPHERTEXT]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return@withContext null
+        runCatching {
+            val key = existingKey() ?: return@withContext null
             val cipher = Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             }
