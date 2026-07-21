@@ -52,7 +52,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [x] **5** Select one message + Copy (end to end) — + shared `ChatBar` base, both bars tightened to match
     - [x] **6** Multi-select + merged tint (uniform-alpha run band); Copy orders by thread position
     - [x] **7** Share
-    - [ ] **7.5** Copy semantics — decide markdown-source vs rendered-text vs both (reopens §M3.2's one-copy-action); held to last after Share, before doc reconciliation
+    - [x] **7.5** Copy semantics — Copy/Share emit **sanitized plain text** (plain-only; links → `label (url)`; code verbatim), reusing M2.5's plain-text pipeline. Reverses §M3.2's one-copy-action; reconciled in Slice 8
     - [ ] **8** Doc reconciliation — IMPL/checklist/design doc (`/jarvis-amend`)
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*

@@ -6,6 +6,9 @@ import android.content.Intent
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import com.jarvis.app.data.cache.CachedMessage
+import com.jarvis.app.ui.richtext.LABEL_AND_URL
+import com.jarvis.app.ui.richtext.parseAndCache
+import com.jarvis.app.ui.richtext.plainTextOfBlocks
 
 /**
  * Something the selection bar can dispatch to the current selection. `perform` always takes the
@@ -29,16 +32,31 @@ private val THREAD_ORDER: Comparator<CachedMessage> =
 
 /**
  * The plain-text export of a selection, in the order the thread reads: a single message is its
- * own [CachedMessage.text] unmodified — pristine markdown you can paste straight back in, with
- * no separator or sender label to strip — because a lone message is never a "conversation" to
- * label. Multiple messages join in [THREAD_ORDER], one blank line apart, with no sender label
- * either: a mixed selection reads only as the messages themselves, never as "You:" / "Jarvis:"
- * turns.
+ * own [CachedMessage.text] sanitized (see [sanitizedText]) — a plain-text paste, not the raw
+ * markdown source, per the decision that Copy and Share never offer a markdown option. No
+ * separator or sender label on a lone message, because a lone message is never a "conversation"
+ * to label. Multiple messages sanitize the same way, then join in [THREAD_ORDER], one blank
+ * line apart, with no sender label either: a mixed selection reads only as the messages
+ * themselves, never as "You:" / "Jarvis:" turns.
  */
 internal fun joinForExport(messages: List<CachedMessage>): String {
-    if (messages.size == 1) return messages.single().text
-    return messages.sortedWith(THREAD_ORDER).joinToString(separator = "\n\n") { it.text }
+    if (messages.size == 1) return sanitizedText(messages.single())
+    return messages.sortedWith(THREAD_ORDER).joinToString(separator = "\n\n") { sanitizedText(it) }
 }
+
+/**
+ * [message]'s own markdown, reduced to plain text via the same parsed block model
+ * `RichText` (`ui/richtext/RichText.kt`) renders from — never a parallel regex stripper, so
+ * this can never drift from what the message actually rendered as on screen. [parseAndCache]
+ * over a bare `parseMessageBlocks` call: a selected message was necessarily on screen to be
+ * long-pressed, so its blocks are very likely already in the shared cache `RichText` populated
+ * when it first rendered — this reads that entry instead of re-parsing. [LABEL_AND_URL] is what
+ * makes this an *export's* reduction and not the notification body's own `markdownToPlainText`
+ * default: a link keeps both its display text and its destination, because a plain-text paste
+ * has no underline left to carry the URL.
+ */
+private fun sanitizedText(message: CachedMessage): String =
+    plainTextOfBlocks(parseAndCache(message.localId, message.text), LABEL_AND_URL)
 
 /**
  * Copies the selection's export to the system clipboard — the same [Clipboard]/[ClipEntry]
