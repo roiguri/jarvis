@@ -1,0 +1,40 @@
+package com.jarvis.app.ui.chat
+
+import android.content.ClipData
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import com.jarvis.app.data.cache.CachedMessage
+
+/**
+ * Something the selection bar can dispatch to the current selection. `perform` always takes the
+ * whole set of selected messages — a single selected message is the size-1 case, not a separate
+ * code path, so an action added later (Share, Save, Star) never needs a per-message fork either.
+ */
+internal interface MessageAction {
+    suspend fun perform(messages: List<CachedMessage>)
+}
+
+/**
+ * The plain-text export of a selection, in the order the thread reads: a single message is its
+ * own [CachedMessage.text] unmodified — pristine markdown you can paste straight back in, with
+ * no separator or sender label to strip — because a lone message is never a "conversation" to
+ * label. Multiple messages join chronologically (`createdAt` sorts correctly as a plain string —
+ * it is ISO-8601), one blank line apart, with no sender label either: a mixed selection reads
+ * only as the messages themselves, never as "You:" / "Jarvis:" turns.
+ */
+internal fun joinForExport(messages: List<CachedMessage>): String {
+    if (messages.size == 1) return messages.single().text
+    return messages.sortedBy { it.createdAt }.joinToString(separator = "\n\n") { it.text }
+}
+
+/**
+ * Copies the selection's export to the system clipboard — the same [Clipboard]/[ClipEntry]
+ * pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block.
+ */
+internal class CopyAction(private val clipboard: Clipboard) : MessageAction {
+    override suspend fun perform(messages: List<CachedMessage>) {
+        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, joinForExport(messages))))
+    }
+}
+
+private const val MESSAGE_CLIP_LABEL = "message"

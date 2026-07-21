@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -179,6 +181,24 @@ fun ChatScreen(
             }
     }
 
+    // The active message selection. `MessageSelection` holds no Compose state of its own — same
+    // split as `SlashMenuState` above — so `selectedIds` is copied out by hand on every mutation,
+    // which is what makes a long-press or an exit actually recompose the screen.
+    val messageSelection = remember { MessageSelection() }
+    var selectedIds by remember { mutableStateOf(messageSelection.selectedIds) }
+    val enterSelection: (Long) -> Unit = { id ->
+        messageSelection.enter(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    val exitSelection: () -> Unit = {
+        messageSelection.clear()
+        selectedIds = messageSelection.selectedIds
+    }
+    // The bar's own ✕ calls `exitSelection` directly; this is the system-back half of the same
+    // exit, enabled only while there is a selection to leave — otherwise back does whatever it
+    // would do on this screen with none of this in play.
+    BackHandler(enabled = selectedIds.isNotEmpty(), onBack = exitSelection)
+
     // Stick to the bottom. When a new message lands — a live reply, or your own send — follow
     // it down IF you were at the bottom watching. Scrolled up to read something old, stay put:
     // the jump-to-newest affordance for that case belongs to the unread model (§6c). A
@@ -259,6 +279,18 @@ fun ChatScreen(
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
 
     val messages = lazyPagingItems.itemSnapshotList.items
+
+    // Copy resolves the CURRENT selection against this same paged snapshot, then hands it to
+    // `CopyAction` over the same `LocalClipboard`/`ClipEntry` pattern `CodeCopyButton`
+    // (`ui/richtext/RichText.kt`) already uses for a single code block.
+    val clipboard = LocalClipboard.current
+    val copyAction = remember(clipboard) { CopyAction(clipboard) }
+    val actionScope = rememberCoroutineScope()
+    val onCopySelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { copyAction.perform(selected) }
+    }
+
     val rows = remember(messages, today, zone, readSnapshot) {
         buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
     }
@@ -552,7 +584,15 @@ fun ChatScreen(
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
-        topBar = { if (!(imeVisible && isLandscape)) ChatTopBar(onOpenMenu = onOpenMenu) },
+        topBar = {
+            if (!(imeVisible && isLandscape)) {
+                if (selectedIds.isNotEmpty()) {
+                    SelectionBar(count = selectedIds.size, onExit = exitSelection, onCopy = onCopySelection)
+                } else {
+                    ChatTopBar(onOpenMenu = onOpenMenu)
+                }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
         // Zero, because this screen consumes its own bottom inset below. Scaffold's
         // default is `systemBars`, which would pad the content up by the NAV BAR — and
@@ -676,6 +716,8 @@ fun ChatScreen(
                                 time = formatMessageTime(row.message.createdAt, is24Hour),
                                 sendState = row.message.uiSendState(),
                                 onRetry = { viewModel.retry(row.message) },
+                                isSelected = row.message.localId in selectedIds,
+                                onLongPress = { enterSelection(row.message.localId) },
                                 modifier = itemModifier,
                             )
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)

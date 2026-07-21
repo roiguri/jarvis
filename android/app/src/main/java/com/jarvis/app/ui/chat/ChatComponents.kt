@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,15 +25,18 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -169,6 +173,14 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
  * retry" footer if the hub rejected it (FAILED). Null on Jarvis's messages — they carry no
  * such mark.
+ *
+ * [isSelected] draws the selection band behind this row's content — see [selectedTint], attached
+ * to this same [Column]'s own modifier chain so it cannot disturb the alignment [isUser] already
+ * decides (a wrapping `Box` here previously did, silently, by defaulting every row to its own
+ * `TopStart` regardless of [isUser] — the tint must never again arrive via a new aligning parent).
+ * [onLongPress] is the selection entry point: the gesture detector below asks only for a
+ * long-press (no `onTap`, no `onPress`), so it never claims the ordinary tap [RichText]'s own
+ * links need underneath it.
  */
 @Composable
 fun MessageRow(
@@ -179,9 +191,12 @@ fun MessageRow(
     time: String? = null,
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
+    val currentOnLongPress = rememberUpdatedState(onLongPress)
 
     Column(
         modifier = modifier
@@ -192,7 +207,20 @@ fun MessageRow(
             // rhythm the thread already had. A row with no time (a message whose
             // `created_at` could not be parsed) keeps the original gap rather than
             // collapsing.
-            .padding(bottom = if (time != null) 8.dp else 22.dp),
+            .padding(bottom = if (time != null) 8.dp else 22.dp)
+            // Both ADDED AFTER the bottom padding above, not before: a draw modifier sees the
+            // size of the node at its own position in the chain, so placed here the tint spans
+            // only the bubble-and-footer content, not the trailing gap to the next message —
+            // and the gesture region matches it, rather than reaching into that dead space too.
+            .selectedTint(isSelected, colors.selectionTint)
+            // `onLongPress` alone (no `onTap`/`onPress`) is what keeps this from stealing an
+            // ordinary tap: `detectTapGestures` only starts its own long-press timer off an
+            // unconsumed down, and a quick tap-release resolves — and is consumed, if at all —
+            // by RichText's own link handling further down the tree first, since the Main
+            // pointer-event pass visits a descendant before its ancestor.
+            .pointerInput(Unit) {
+                detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
+            },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         if (isUser) {
@@ -252,6 +280,38 @@ fun MessageRow(
         }
     }
 }
+
+/**
+ * How far the selected-message tint bleeds past its row vertically. Horizontally it bleeds
+ * exactly [CHAT_LIST_HORIZONTAL_INSET] — the same amount the list insets every row by — so the
+ * band reaches the screen edges precisely the way [bleedHorizontally] already does for the
+ * unread band, rather than a second, independently-drifting literal.
+ *
+ * Vertically it stays small on purpose: this modifier already excludes the trailing
+ * message-to-message gap (see where it sits in `MessageRow`'s own modifier chain — after that
+ * gap's own padding, not before), so a few dp here just rounds the band off the text and
+ * timestamp it covers. A value close to that gap's own size would eat the visible space between
+ * one selected row and its unselected neighbour — a selected row with no selected neighbour must
+ * always keep that space visible; only two *mutually* selected neighbours read as one band.
+ */
+private val SELECTION_TINT_BLEED_VERTICAL = 2.dp
+
+/**
+ * The selected-row band: a flat, unrounded rectangle in [tint], drawn behind whatever this
+ * modifier decorates rather than clipped to it. No corner radius and no run-awareness — an
+ * isolated selected row is the whole shape a single selection needs; merging an adjacent run
+ * into one seamless band is a later concern, once more than one row can be selected at once.
+ */
+private fun Modifier.selectedTint(isSelected: Boolean, tint: Color): Modifier =
+    if (!isSelected) this else drawBehind {
+        val bleedX = CHAT_LIST_HORIZONTAL_INSET.toPx()
+        val bleedY = SELECTION_TINT_BLEED_VERTICAL.toPx()
+        drawRect(
+            color = tint,
+            topLeft = Offset(-bleedX, -bleedY),
+            size = Size(size.width + bleedX * 2, size.height + bleedY * 2),
+        )
+    }
 
 /**
  * The delivery mark beside a user message's time: a clock while QUEUED, a ✓ once SENT.
