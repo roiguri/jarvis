@@ -14,11 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -80,19 +74,14 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
- * Top bar: the app's own mark, the wordmark beside it, the menu on the right.
+ * Top bar: the app's own mark, the wordmark beside it, the menu on the right, on the shared
+ * [ChatBar] housing (height, inset handling, horizontal padding) with a bottom hairline.
  *
  * **This is the launcher icon's foreground, not a re-crop of the source art** — the face
  * in the app has to be the face on the home screen. It sits straight on the page with no
  * circle: the icon's background layer is the app's own cream background colour, so a disc
  * drawn behind it would be invisible anyway — and a ring around it turned out to be a
  * border in search of a reason.
- *
- * The inset padding is load-bearing twice over. The app draws edge-to-edge and Scaffold
- * does NOT inset its own `topBar` slot — only its content — so without it the bar renders
- * straight through the clock. And it must be `safeDrawing`, not `statusBars`: in
- * LANDSCAPE the status bar and the selfie-camera cutout move to the SIDE, and a
- * top-only padding leaves the mark and the menu button running underneath them.
  *
  * [MARK_CANVAS] / [TOP_BAR_START_PADDING] / [TOP_BAR_TITLE_SIZE] are shared with the menu
  * header (`ui/components/TopBarMetrics.kt`), so the title does not jump when one screen
@@ -101,32 +90,19 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 @Composable
 fun ChatTopBar(onOpenMenu: () -> Unit) {
     val colors = LocalJarvisColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // The bar's bottom edge. Drawn HERE, before any padding — a draw modifier sees
-            // the size of the node at its own position in the chain, so placed lower down
-            // it would measure the padded content box and the line would stop short of
-            // both screen edges and float above the bar's real bottom.
-            .drawBehind {
-                val thickness = 1.dp.toPx()
-                drawRect(
-                    color = colors.borderHairline,
-                    topLeft = Offset(0f, size.height - thickness),
-                    size = Size(size.width, thickness),
-                )
-            }
-            // Top AND horizontal. `statusBarsPadding()` alone was a portrait-shaped
-            // assumption: rotate the phone and the status bar and the selfie-camera
-            // CUTOUT move to the SIDE, where nothing was padding for them, so the mark
-            // and the menu button ran straight under them. safeDrawing knows about the
-            // cutout; statusBars does not.
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+    ChatBar(
+        backgroundColor = Color.Transparent,
+        // The bar's bottom edge. Drawn at the bar's full, un-padded bounds (see [ChatBar]) —
+        // measured lower down, past the content's own padding, the line would stop short of
+        // both screen edges and float above the bar's real bottom.
+        decoration = {
+            val thickness = 1.dp.toPx()
+            drawRect(
+                color = colors.borderHairline,
+                topLeft = Offset(0f, size.height - thickness),
+                size = Size(size.width, thickness),
             )
-            .padding(start = TOP_BAR_START_PADDING, end = 10.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The leading slot. Its width is the contract with the menu's header.
