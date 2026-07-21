@@ -46,7 +46,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 4 — Media
 
 - [ ] **A3** Attachments + voice
-- [~] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). **Split into two halves:** the `/` slash menu is taken ahead of Stage 3 (client-only — needs only `fake_agent`'s declared commands, not the real agent); the long-press half follows in Part 2.
+- [x] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). Shipped in two halves: the `/` slash menu ahead of Stage 3, then the long-press selection menu (Part 2).
   - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
   - [x] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select. Copy/Share emit sanitized plain text. Invariants in [docs/design/selection-menu.md](design/selection-menu.md).
     - [x] **5** Select one message + Copy (end to end) — + shared `ChatBar` base, both bars tightened to match
@@ -93,6 +93,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
 - [ ] **M9** Settings screen + dark theme
+- [ ] **Mark-flight speed (polish)** — deferred from M3.2. The cold-start Jarvis mark-flight entrance runs quicker than Roi wants. An A/B rebuild confirmed it is **pre-existing**, not caused by M3.2's `ChatBar` work. Roi wants it looked at now that the long-press menu is complete — a near-term follow-up, not indefinite backlog.
 - [ ] **M2.7 (polish)** Collapse repeated per-minute timestamps — deferred from M2. A run of messages from the same sender within one minute shows the time once, not under each row. **Implementation to be discussed and agreed before building** (grouping rule — per-sender or global; which row carries the time; how it interacts with the delivery tick, the day dividers, and a message that arrives a minute later).
 - [ ] **M3.1.8.6 (polish)** Divider recompute trigger — deferred from M3.1. The unread divider is snapshotted on **nav-entry** and held for the visit (§6c). Reconsider whether **foregrounding** the chat should re-snapshot it (so a divider drawn before a long background still reflects "since you last looked"). **MVP keeps nav-entry only; behaviour is correct, this is a refinement.** Decide the intended foreground behaviour with the user first — may be no-code.
 - [ ] **M3.1.8 (polish)** First-open read behaviour on a fresh box — deferred from M3.1. On a fresh account or a reinstall the open lands at the bottom with no divider (no read anchor is loaded), so advance-on-read marks the **whole backlog read at once** — at odds with §7c's "a wipe costs `last_read_id`, everything reads unread once." **Not a blocker; behaviour is defined, just not the intended one.** Decide the intended first-open behaviour with the user.
