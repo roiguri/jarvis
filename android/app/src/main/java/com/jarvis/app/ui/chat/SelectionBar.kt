@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -36,8 +37,9 @@ import androidx.compose.ui.unit.sp
  * and the swap between the two never jumps the thread beneath the status bar or, in landscape,
  * the display cutout. [ChatBar]'s own `Row` arranges its direct children `SpaceBetween` — the
  * same shape [ChatTopBar] uses for its own leading group and trailing button — so the ✕+count
- * group and the Copy button are the only two children here, pushed to opposite ends with no
- * extra spacer needed.
+ * group and a Copy+Share group are the only two children here, pushed to opposite ends with no
+ * extra spacer needed; Copy and Share sit together inside their own group so `SpaceBetween`
+ * cannot drift one of them into the middle of the bar.
  *
  * Colour is [MaterialTheme.colorScheme.primary]/`onPrimary` — the same accent/near-white pair
  * already named for actions elsewhere in the theme — never a literal hex here.
@@ -47,6 +49,7 @@ fun SelectionBar(
     count: Int,
     onExit: () -> Unit,
     onCopy: () -> Unit,
+    onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ChatBar(
@@ -77,8 +80,17 @@ fun SelectionBar(
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             )
         }
-        IconButton(onClick = onCopy, modifier = Modifier.minimumInteractiveComponentSize()) {
-            SelectionCopyGlyph(tint = MaterialTheme.colorScheme.onPrimary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            IconButton(onClick = onCopy, modifier = Modifier.minimumInteractiveComponentSize()) {
+                SelectionCopyGlyph(tint = MaterialTheme.colorScheme.onPrimary)
+            }
+            IconButton(onClick = onShare, modifier = Modifier.minimumInteractiveComponentSize()) {
+                Icon(
+                    imageVector = Icons.Filled.Share,
+                    contentDescription = "Share selection",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
     }
 }

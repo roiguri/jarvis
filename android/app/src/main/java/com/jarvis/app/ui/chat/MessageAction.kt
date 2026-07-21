@@ -1,6 +1,8 @@
 package com.jarvis.app.ui.chat
 
 import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import com.jarvis.app.data.cache.CachedMessage
@@ -49,3 +51,19 @@ internal class CopyAction(private val clipboard: Clipboard) : MessageAction {
 }
 
 private const val MESSAGE_CLIP_LABEL = "message"
+
+/**
+ * Hands the selection's export to the system share sheet — the same [joinForExport] [CopyAction]
+ * uses, so single or multi needs no separate join logic here either. `createChooser` rather than
+ * a bare `startActivity`: without it, the OS remembers whatever app answered *this* intent shape
+ * last time as the default, silently skipping the picker on every later share.
+ */
+internal class ShareAction(private val context: Context) : MessageAction {
+    override suspend fun perform(messages: List<CachedMessage>) {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, joinForExport(messages))
+        }
+        context.startActivity(Intent.createChooser(sendIntent, null))
+    }
+}

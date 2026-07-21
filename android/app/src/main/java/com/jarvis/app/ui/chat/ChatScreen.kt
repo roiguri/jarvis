@@ -294,15 +294,23 @@ fun ChatScreen(
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
-    // Copy resolves the CURRENT selection against this same paged snapshot, then hands it to
-    // `CopyAction` over the same `LocalClipboard`/`ClipEntry` pattern `CodeCopyButton`
-    // (`ui/richtext/RichText.kt`) already uses for a single code block.
+    // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
+    // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
+    // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
+    // Share over `Intent.ACTION_SEND`. Neither needs its own join logic; both read
+    // `joinForExport`, already thread-ordered.
     val clipboard = LocalClipboard.current
     val copyAction = remember(clipboard) { CopyAction(clipboard) }
+    val context = LocalContext.current
+    val shareAction = remember(context) { ShareAction(context) }
     val actionScope = rememberCoroutineScope()
     val onCopySelection: () -> Unit = {
         val selected = messages.filter { it.localId in selectedIds }
         actionScope.launch { copyAction.perform(selected) }
+    }
+    val onShareSelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        actionScope.launch { shareAction.perform(selected) }
     }
 
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -627,7 +635,12 @@ fun ChatScreen(
         topBar = {
             if (!(imeVisible && isLandscape)) {
                 if (selectedIds.isNotEmpty()) {
-                    SelectionBar(count = selectedIds.size, onExit = exitSelection, onCopy = onCopySelection)
+                    SelectionBar(
+                        count = selectedIds.size,
+                        onExit = exitSelection,
+                        onCopy = onCopySelection,
+                        onShare = onShareSelection,
+                    )
                 } else {
                     ChatTopBar(onOpenMenu = onOpenMenu)
                 }

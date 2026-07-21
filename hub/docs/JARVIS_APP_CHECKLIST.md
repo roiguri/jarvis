@@ -51,7 +51,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [~] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select from the start. Plan: [docs/plans/m3.2.md](plans/m3.2.md) Part 2.
     - [x] **5** Select one message + Copy (end to end) — + shared `ChatBar` base, both bars tightened to match
     - [x] **6** Multi-select + merged tint (uniform-alpha run band); Copy orders by thread position
-    - [ ] **7** Share
+    - [x] **7** Share
     - [ ] **7.5** Copy semantics — decide markdown-source vs rendered-text vs both (reopens §M3.2's one-copy-action); held to last after Share, before doc reconciliation
     - [ ] **8** Doc reconciliation — IMPL/checklist/design doc (`/jarvis-amend`)
 - [ ] **M4** Attachments + voice (client)
