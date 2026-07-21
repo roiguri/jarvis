@@ -48,12 +48,12 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [ ] **A3** Attachments + voice
 - [~] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). **Split into two halves:** the `/` slash menu is taken ahead of Stage 3 (client-only — needs only `fake_agent`'s declared commands, not the real agent); the long-press half follows in Part 2.
   - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
-  - [~] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select from the start. Plan: [docs/plans/m3.2.md](plans/m3.2.md) Part 2.
+  - [x] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select. Copy/Share emit sanitized plain text. Invariants in [docs/design/selection-menu.md](design/selection-menu.md).
     - [x] **5** Select one message + Copy (end to end) — + shared `ChatBar` base, both bars tightened to match
     - [x] **6** Multi-select + merged tint (uniform-alpha run band); Copy orders by thread position
     - [x] **7** Share
     - [x] **7.5** Copy semantics — Copy/Share emit **sanitized plain text** (plain-only; links → `label (url)`; code verbatim), reusing M2.5's plain-text pipeline. Reverses §M3.2's one-copy-action; reconciled in Slice 8
-    - [ ] **8** Doc reconciliation — IMPL/checklist/design doc (`/jarvis-amend`)
+    - [x] **8** Doc reconciliation — IMPL §M3.2 (selection model + source→plain) + §M4 media guard; invariants in [docs/design/selection-menu.md](design/selection-menu.md). Client-only, no contract change (verified in the branch gate rather than a standalone `/jarvis-amend`)
 - [ ] **M4** Attachments + voice (client)
 - [ ] **B1.6** Media inbound *(Track B)*
 
