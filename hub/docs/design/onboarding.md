@@ -76,13 +76,12 @@ flashing past. Two constraints ride with it:
   authenticated probe, and blocking the first frame on a network round-trip is the
   wrong trade — a stale or revoked token is discovered on the first authenticated
   call and handled there.
-- **The persisted-session read still runs on the main thread — an owed off-main fix.**
-  `resolveStartup()` is launched on the default `Main` dispatcher, so
-  `KeystoreTokenStore.read`'s AES-GCM unwrap is a disk read on the UI thread —
-  StrictMode flags it as a `DiskReadViolation` at launch, and the mark flight stalls
-  through it. It is correctness-invisible (the splash is held regardless), so it was
-  not worth blocking a phase on, but it is a real defect: move the read to
-  `Dispatchers.IO`.
+- **The persisted-session read runs off the main thread.** `resolveStartup()` is
+  launched on the default `Main` dispatcher, but `KeystoreTokenStore.read` wraps its
+  Keystore/AES-GCM unwrap in `Dispatchers.IO` — it used to run inline on the UI
+  thread, which StrictMode flagged as a `DiskReadViolation` at launch and stalled the
+  mark flight through it. Correctness was never at stake (the splash is held
+  regardless either way), but the stall was real.
 - **The splash hands off with no exit animation** (`setOnExitAnimationListener {
   it.remove() }`): the first frame draws the mark at the exact position and size the
   splash showed it, so a default fade/scale-out would make the icon visibly
