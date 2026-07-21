@@ -76,7 +76,6 @@ import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
-import com.jarvis.app.ui.splash.markFlightEntrance
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -136,6 +135,7 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenMenu: () -> Unit,
+    onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -150,6 +150,19 @@ fun ChatScreen(
         viewModel.connect()
         lazyPagingItems.refresh()
         onStopOrDispose { viewModel.disconnect() }
+    }
+
+    // Report to the splash (MainActivity) when the thread's first page is ready, so the splash
+    // is held over the load and fades out onto a populated chat rather than a blank one. Fires
+    // on first content OR a settled-empty refresh; both are data-driven, so this resolves whether
+    // or not the frame has been allowed to draw (the held splash blocks the draw). Fires once —
+    // a no-op callback on every entry that isn't the cold start into Chat waiting on it.
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            lazyPagingItems.itemCount > 0 ||
+                lazyPagingItems.loadState.refresh is LoadState.NotLoading
+        }.first { it }
+        onContentReady()
     }
 
     // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation;
@@ -672,11 +685,6 @@ fun ChatScreen(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
                     ),
                 )
-                // On a cold start, the thread settles in behind the splash mark's flight
-                // into the top bar. A no-op on every other entry to this screen, notably
-                // backing out of the menu, which must not re-fade the whole conversation.
-                // See ui/splash/MarkFlight.kt.
-                .markFlightEntrance(delayMillis = 360),
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(

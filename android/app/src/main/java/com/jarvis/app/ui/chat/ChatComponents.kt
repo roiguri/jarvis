@@ -56,8 +56,6 @@ import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.richtext.RichText
-import com.jarvis.app.ui.splash.markFlightEntrance
-import com.jarvis.app.ui.splash.markFlightTarget
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -109,29 +107,20 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // The leading slot. Its width is the contract with the menu's header.
-            //
-            // On a cold start this is also where the splash mark is flying to, so it hides
-            // itself until the flying copy arrives on top of it (ui/splash/MarkFlight.kt).
-            // It still LAYS OUT the whole time — hidden, not absent — which is what keeps
-            // the title from sliding left and then back as the flight lands.
+            // The leading slot. Its width is the contract with the menu's header. On a cold
+            // start into Chat this icon is what the system splash's own centered icon dissolves
+            // onto as the splash fades out (see MainActivity) — same drawable, so the hand-off
+            // is seamless with nothing here to animate.
             Image(
                 painter = painterResource(R.mipmap.ic_launcher_foreground),
                 contentDescription = null,
-                modifier = Modifier
-                    .size(MARK_CANVAS)
-                    .markFlightTarget(),
+                modifier = Modifier.size(MARK_CANVAS),
             )
-            // Held back until the mark has LANDED (the flight is 520ms), not merely
-            // started. Faded in early, the still-oversized mark flies straight over the
-            // top of it and the wordmark reads "arvis" for a third of a second — the
-            // canvas is opaque cream on cream, so it silently eats the J.
             Text(
                 text = "Jarvis",
                 fontSize = TOP_BAR_TITLE_SIZE,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.markFlightEntrance(delayMillis = 520),
             )
         }
 
@@ -142,9 +131,7 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
             onClick = onOpenMenu,
             // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
             // the tappable box grows.
-            modifier = Modifier
-                .size(48.dp)
-                .markFlightEntrance(delayMillis = 580),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 imageVector = Icons.Filled.Menu,

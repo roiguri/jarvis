@@ -44,6 +44,7 @@ fun JarvisNavHost(
     navController: NavHostController = rememberNavController(),
     pendingPairing: ConnectPayload.Parsed? = null,
     onPairingHandled: () -> Unit = {},
+    onChatContentReady: () -> Unit = {},
 ) {
     // A pairing link never navigates straight into verify: it routes to a
     // confirmation, because the link chose the host we are about to ask for a
@@ -186,7 +187,11 @@ fun JarvisNavHost(
                     container.commandsCache,
                 ),
             )
-            ChatScreen(viewModel = vm, onOpenMenu = { navController.navigate(Menu) })
+            ChatScreen(
+                viewModel = vm,
+                onOpenMenu = { navController.navigate(Menu) },
+                onContentReady = onChatContentReady,
+            )
         }
         composable<Menu> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
