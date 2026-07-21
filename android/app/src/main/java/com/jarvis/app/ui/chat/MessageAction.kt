@@ -15,16 +15,27 @@ internal interface MessageAction {
 }
 
 /**
+ * The thread's own order, oldest to newest — the same key `MessageDao.all()` orders by
+ * (`docs/design/chat.md`): a synced message by its `serverId`, ascending; an unsent one (no
+ * `serverId` yet) sorts after every synced one, tiebroken by `localId`. `createdAt` is NOT this
+ * key — it is minute-granularity in this app's seed data and in practice, so two messages a
+ * human sent seconds apart can tie on it, and a tie falls back to whatever order the caller
+ * happened to pass them in (selection order) rather than the thread's.
+ */
+private val THREAD_ORDER: Comparator<CachedMessage> =
+    compareBy<CachedMessage> { it.serverId == null }.thenBy { it.serverId }.thenBy { it.localId }
+
+/**
  * The plain-text export of a selection, in the order the thread reads: a single message is its
  * own [CachedMessage.text] unmodified — pristine markdown you can paste straight back in, with
  * no separator or sender label to strip — because a lone message is never a "conversation" to
- * label. Multiple messages join chronologically (`createdAt` sorts correctly as a plain string —
- * it is ISO-8601), one blank line apart, with no sender label either: a mixed selection reads
- * only as the messages themselves, never as "You:" / "Jarvis:" turns.
+ * label. Multiple messages join in [THREAD_ORDER], one blank line apart, with no sender label
+ * either: a mixed selection reads only as the messages themselves, never as "You:" / "Jarvis:"
+ * turns.
  */
 internal fun joinForExport(messages: List<CachedMessage>): String {
     if (messages.size == 1) return messages.single().text
-    return messages.sortedBy { it.createdAt }.joinToString(separator = "\n\n") { it.text }
+    return messages.sortedWith(THREAD_ORDER).joinToString(separator = "\n\n") { it.text }
 }
 
 /**

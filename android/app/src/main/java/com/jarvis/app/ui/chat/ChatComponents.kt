@@ -178,9 +178,17 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * to this same [Column]'s own modifier chain so it cannot disturb the alignment [isUser] already
  * decides (a wrapping `Box` here previously did, silently, by defaulting every row to its own
  * `TopStart` regardless of [isUser] — the tint must never again arrive via a new aligning parent).
- * [onLongPress] is the selection entry point: the gesture detector below asks only for a
- * long-press (no `onTap`, no `onPress`), so it never claims the ordinary tap [RichText]'s own
- * links need underneath it.
+ * [mergeAbove]/[mergeBelow] name which of this row's own edges border an ALSO-selected
+ * neighbour, so [selectedTint] can bridge that gap from exactly one side — see its own KDoc for
+ * why never both.
+ *
+ * [onLongPress] is the selection entry point while nothing is selected yet. [selectionActive]
+ * and [onTap] are what selection turns an ordinary tap into once it is: the gesture detector
+ * below wires `onTap` only while [selectionActive] holds, so an inactive tap keeps the proven
+ * long-press-only shape (no `onTap`/`onPress` at all — a quick tap-release is consumed, if at
+ * all, by [RichText]'s own link handling further down the tree first, since the Main
+ * pointer-event pass visits a descendant before its ancestor), and an active tap toggles this
+ * row without needing a second gesture path.
  */
 @Composable
 fun MessageRow(
@@ -192,11 +200,20 @@ fun MessageRow(
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
     isSelected: Boolean = false,
+    selectionActive: Boolean = false,
+    mergeAbove: Boolean = false,
+    mergeBelow: Boolean = false,
     onLongPress: (() -> Unit)? = null,
+    onTap: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
     val currentOnLongPress = rememberUpdatedState(onLongPress)
+    val currentOnTap = rememberUpdatedState(onTap)
+    // The row's own trailing gap to the next message — computed once here rather than at each
+    // call site, since [selectedTint]'s bridge needs to extend by exactly this amount to reach
+    // the next row's node with no shortfall and no overshoot into it.
+    val trailingGap = if (time != null) 8.dp else 22.dp
 
     Column(
         modifier = modifier
@@ -207,19 +224,26 @@ fun MessageRow(
             // rhythm the thread already had. A row with no time (a message whose
             // `created_at` could not be parsed) keeps the original gap rather than
             // collapsing.
-            .padding(bottom = if (time != null) 8.dp else 22.dp)
+            .padding(bottom = trailingGap)
             // Both ADDED AFTER the bottom padding above, not before: a draw modifier sees the
             // size of the node at its own position in the chain, so placed here the tint spans
             // only the bubble-and-footer content, not the trailing gap to the next message —
             // and the gesture region matches it, rather than reaching into that dead space too.
-            .selectedTint(isSelected, colors.selectionTint)
-            // `onLongPress` alone (no `onTap`/`onPress`) is what keeps this from stealing an
-            // ordinary tap: `detectTapGestures` only starts its own long-press timer off an
-            // unconsumed down, and a quick tap-release resolves — and is consumed, if at all —
-            // by RichText's own link handling further down the tree first, since the Main
-            // pointer-event pass visits a descendant before its ancestor.
-            .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
+            .selectedTint(isSelected, colors.selectionTint, mergeAbove, mergeBelow, trailingGap)
+            // Two distinct shapes, not one detector with a conditionally-null onTap: an inactive
+            // tap must reach RichText's own link handling untouched (see the KDoc above), which
+            // only holds if `onTap` is never even PRESENT in that state, not merely unused. Keyed
+            // on `selectionActive` so entering/exiting selection restarts this with the right
+            // shape rather than living with whichever one was there on first composition.
+            .pointerInput(selectionActive) {
+                if (selectionActive) {
+                    detectTapGestures(
+                        onTap = { currentOnTap.value?.invoke() },
+                        onLongPress = { currentOnLongPress.value?.invoke() },
+                    )
+                } else {
+                    detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
+                }
             },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
@@ -282,34 +306,49 @@ fun MessageRow(
 }
 
 /**
- * How far the selected-message tint bleeds past its row vertically. Horizontally it bleeds
- * exactly [CHAT_LIST_HORIZONTAL_INSET] — the same amount the list insets every row by — so the
- * band reaches the screen edges precisely the way [bleedHorizontally] already does for the
- * unread band, rather than a second, independently-drifting literal.
+ * How far an ISOLATED selected row's tint bleeds past its edge when that edge has no
+ * ALSO-selected neighbour to bridge into. Horizontally it bleeds exactly
+ * [CHAT_LIST_HORIZONTAL_INSET] — the same amount the list insets every row by — so the band
+ * reaches the screen edges precisely the way [bleedHorizontally] already does for the unread
+ * band, rather than a second, independently-drifting literal.
  *
  * Vertically it stays small on purpose: this modifier already excludes the trailing
  * message-to-message gap (see where it sits in `MessageRow`'s own modifier chain — after that
  * gap's own padding, not before), so a few dp here just rounds the band off the text and
  * timestamp it covers. A value close to that gap's own size would eat the visible space between
  * one selected row and its unselected neighbour — a selected row with no selected neighbour must
- * always keep that space visible; only two *mutually* selected neighbours read as one band.
+ * always keep that space visible.
  */
 private val SELECTION_TINT_BLEED_VERTICAL = 2.dp
 
 /**
  * The selected-row band: a flat, unrounded rectangle in [tint], drawn behind whatever this
- * modifier decorates rather than clipped to it. No corner radius and no run-awareness — an
- * isolated selected row is the whole shape a single selection needs; merging an adjacent run
- * into one seamless band is a later concern, once more than one row can be selected at once.
+ * modifier decorates rather than clipped to it — no corner radius, at any run position.
+ *
+ * [mergeAbove]/[mergeBelow] are what turn a run of selected rows into one seamless band without
+ * ever compounding two translucent fills into a darker seam where they meet: each gap between
+ * two mutually-selected rows is owned by exactly ONE side. The EARLIER (older) row extends its
+ * own bottom edge the full [gapBelow] to reach the next row's node exactly — [mergeBelow] true —
+ * while the LATER (newer) row contributes NOTHING on its top edge for that same gap —
+ * [mergeAbove] true collapses that bleed to zero, rather than also drawing across space the row
+ * above already filled. An edge with no selected neighbour keeps the isolated
+ * [SELECTION_TINT_BLEED_VERTICAL] bleed, exactly as a lone selection needs.
  */
-private fun Modifier.selectedTint(isSelected: Boolean, tint: Color): Modifier =
+private fun Modifier.selectedTint(
+    isSelected: Boolean,
+    tint: Color,
+    mergeAbove: Boolean,
+    mergeBelow: Boolean,
+    gapBelow: Dp,
+): Modifier =
     if (!isSelected) this else drawBehind {
         val bleedX = CHAT_LIST_HORIZONTAL_INSET.toPx()
-        val bleedY = SELECTION_TINT_BLEED_VERTICAL.toPx()
+        val topBleed = if (mergeAbove) 0f else SELECTION_TINT_BLEED_VERTICAL.toPx()
+        val bottomBleed = if (mergeBelow) gapBelow.toPx() else SELECTION_TINT_BLEED_VERTICAL.toPx()
         drawRect(
             color = tint,
-            topLeft = Offset(-bleedX, -bleedY),
-            size = Size(size.width + bleedX * 2, size.height + bleedY * 2),
+            topLeft = Offset(-bleedX, -topBleed),
+            size = Size(size.width + bleedX * 2, size.height + topBleed + bottomBleed),
         )
     }
 

@@ -122,6 +122,13 @@ private data class VisibleMessages(
 )
 
 /**
+ * Which of a selected message's own edges border an ALSO-selected neighbour — what
+ * `MessageRow`'s tint reads to bridge a run into one band instead of drawing the isolated shape
+ * on every row (see `selectedTint` in `ChatComponents.kt`).
+ */
+private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
+
+/**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
  * newest. Nothing here composes a message; that arrives with the outbox.
  */
@@ -188,6 +195,13 @@ fun ChatScreen(
     var selectedIds by remember { mutableStateOf(messageSelection.selectedIds) }
     val enterSelection: (Long) -> Unit = { id ->
         messageSelection.enter(id)
+        selectedIds = messageSelection.selectedIds
+    }
+    // Tap-to-extend, while a selection is already active: adds or removes exactly the tapped
+    // message, leaving the rest of the set untouched — the entry gesture (long-press) and the
+    // extend gesture (tap) are deliberately different calls, not one another's alias.
+    val toggleSelection: (Long) -> Unit = { id ->
+        messageSelection.toggle(id)
         selectedIds = messageSelection.selectedIds
     }
     val exitSelection: () -> Unit = {
@@ -297,6 +311,32 @@ fun ChatScreen(
     val reversedRows = remember(rows) { rows.asReversed() }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
+    }
+
+    // Which edge of a selected row borders an ALSO-selected neighbour, keyed by `localId` — what
+    // `MessageRow`'s tint needs to bridge a run instead of drawing the isolated single-row shape
+    // on every row. `reversedRows` is newest-first, so for a message at index i, `i - 1` is the
+    // NEWER neighbour (the row below it on screen) and `i + 1` is the OLDER one (above) — a day
+    // divider or the unread divider sitting at that neighbouring index is, correctly, not a
+    // `ThreadRow.Message`, so it breaks the run exactly where the design calls for. Recomputed
+    // whenever the selection itself changes, not just when the rows do — a toggle mid-run has to
+    // reshape the band immediately.
+    val selectionRunEdges = remember(reversedRows, selectedIds) {
+        if (selectedIds.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                for (i in reversedRows.indices) {
+                    val row = reversedRows[i]
+                    if (row !is ThreadRow.Message || row.message.localId !in selectedIds) continue
+                    val newerSelected = (reversedRows.getOrNull(i - 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    val olderSelected = (reversedRows.getOrNull(i + 1) as? ThreadRow.Message)
+                        ?.message?.localId in selectedIds
+                    put(row.message.localId, RunEdges(mergeAbove = olderSelected, mergeBelow = newerSelected))
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- topmost visible message row
@@ -709,17 +749,24 @@ fun ChatScreen(
                                     if (row.epochDay == stickyDay) 0f else 1f,
                                 ),
                             )
-                            is ThreadRow.Message -> MessageRow(
-                                role = row.message.role,
-                                text = row.message.text,
-                                localId = row.message.localId,
-                                time = formatMessageTime(row.message.createdAt, is24Hour),
-                                sendState = row.message.uiSendState(),
-                                onRetry = { viewModel.retry(row.message) },
-                                isSelected = row.message.localId in selectedIds,
-                                onLongPress = { enterSelection(row.message.localId) },
-                                modifier = itemModifier,
-                            )
+                            is ThreadRow.Message -> {
+                                val runEdges = selectionRunEdges[row.message.localId]
+                                MessageRow(
+                                    role = row.message.role,
+                                    text = row.message.text,
+                                    localId = row.message.localId,
+                                    time = formatMessageTime(row.message.createdAt, is24Hour),
+                                    sendState = row.message.uiSendState(),
+                                    onRetry = { viewModel.retry(row.message) },
+                                    isSelected = row.message.localId in selectedIds,
+                                    selectionActive = selectedIds.isNotEmpty(),
+                                    mergeAbove = runEdges?.mergeAbove ?: false,
+                                    mergeBelow = runEdges?.mergeBelow ?: false,
+                                    onLongPress = { enterSelection(row.message.localId) },
+                                    onTap = { toggleSelection(row.message.localId) },
+                                    modifier = itemModifier,
+                                )
+                            }
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }
                     }
