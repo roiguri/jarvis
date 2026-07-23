@@ -1,0 +1,139 @@
+"""`POST /v1/attachments` — the client's pre-upload step (architecture §5:
+attachments are ids on send, never inline parts).
+
+`file` carries the bytes; `duration_ms`/`width`/`height`/`blur_preview` ride
+alongside as optional form fields, uploader-computed passthrough the hub
+only stores (architecture §4).
+
+The upload must stream to disk and never buffer the whole body in memory or
+block the loop (architecture §4 — one worker means the loop is the whole
+server):
+
+- Starlette already streams a file part to a `SpooledTemporaryFile` (spilling
+  to disk past 1 MiB) using threadpool writes, so nothing here ever holds a
+  whole upload in this process's memory. `File(...)`'s own `max_part_size`
+  (`Request.form()`'s per-part ceiling) only bounds non-file form *fields* —
+  a part with a filename is never size-checked by it — so there is no hidden
+  ceiling on the attachment itself to route around; our own cap below is the
+  only size check that applies to it.
+- Copying the received part to its final home (`_persist`) reads and writes
+  in fixed-size chunks, each write on the threadpool — a plain `write()` is a
+  blocking syscall, and this route runs on the one event loop every other
+  client and the bot long-poll share.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from starlette.concurrency import run_in_threadpool
+
+from .. import db
+from ..attachments.db import attachment_from_row, insert_attachment
+from ..attachments.models import Attachment, AttachmentKind
+from ..auth.dependencies import AuthContext, auth_conn, require_device
+from ..config import load_config
+from ..errors import ApiException
+from ..ids import new_ulid
+
+router = APIRouter()
+
+# Read-and-write granularity for `_persist`. Small enough to keep any one
+# chunk's memory footprint trivial, large enough that a 50 MB attachment is a
+# few dozen round trips through the threadpool, not thousands.
+_CHUNK_BYTES = 1024 * 1024
+
+
+def _kind_for_mime(mime_type: str) -> AttachmentKind:
+    if mime_type.startswith("image/"):
+        return "image"
+    if mime_type.startswith("audio/"):
+        return "audio"
+    # Video, PDF, and anything else the allowlist admits render the same way
+    # on the client: a file chip (architecture §5) — there is no separate
+    # `video` kind for the same reason there is no `document` kind.
+    return "file"
+
+
+async def _persist(upload: UploadFile, dest: Path) -> None:
+    await upload.seek(0)
+    handle = await run_in_threadpool(dest.open, "wb")
+    try:
+        while True:
+            chunk = await upload.read(_CHUNK_BYTES)
+            if not chunk:
+                break
+            await run_in_threadpool(handle.write, chunk)
+    finally:
+        await run_in_threadpool(handle.close)
+
+
+def _unlink_best_effort(path: Path) -> None:
+    """Clean up a persisted-but-never-rowed file. Best-effort: a failure here
+    would only hide the original error, and a stray blob with no row is a
+    problem for the orphan sweep, not for this request's caller."""
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+@router.post("/attachments", response_model=Attachment, status_code=status.HTTP_201_CREATED)
+async def upload_attachment(
+    file: UploadFile = File(...),
+    duration_ms: int | None = Form(default=None),
+    width: int | None = Form(default=None),
+    height: int | None = Form(default=None),
+    blur_preview: str | None = Form(default=None),
+    ctx: AuthContext = Depends(require_device),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> Attachment:
+    cfg = load_config()
+
+    mime_type = file.content_type or ""
+    if mime_type not in cfg.attachment_mime_allowlist:
+        raise ApiException(
+            422,
+            "validation_error",
+            f"`{mime_type}` is not an allowed attachment type.",
+        )
+
+    size = file.size or 0
+    if size > cfg.attachment_max_bytes:
+        raise ApiException(
+            413,
+            "payload_too_large",
+            f"Attachment exceeds the {cfg.attachment_max_bytes}-byte cap.",
+        )
+
+    attachment_id = new_ulid("att_")
+    dest = cfg.attachments_dir / attachment_id
+    await _persist(file, dest)
+
+    def _write() -> sqlite3.Row:
+        with db.transaction(conn):
+            return insert_attachment(
+                conn,
+                attachment_id=attachment_id,
+                device_id=ctx.device_id,
+                kind=_kind_for_mime(mime_type),
+                mime_type=mime_type,
+                size=size,
+                storage_path=str(dest),
+                duration_ms=duration_ms,
+                width=width,
+                height=height,
+                blur_preview=blur_preview,
+            )
+
+    try:
+        row = await run_in_threadpool(_write)
+    except Exception:
+        # The bytes are already on disk at this point; a failed insert must
+        # not leave them behind with no row to ever reference them.
+        await run_in_threadpool(_unlink_best_effort, dest)
+        raise
+
+    return attachment_from_row(row)

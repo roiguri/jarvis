@@ -22,7 +22,7 @@ from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import auth, bot, commands, events, health, messages
+from .routes import attachments, auth, bot, commands, events, health, messages
 
 
 @asynccontextmanager
@@ -30,7 +30,9 @@ async def _lifespan(app: FastAPI):
     # Deferred to ASGI startup rather than run at import time: `load_config()`
     # raises if config.yaml does not exist yet, and importing this module must
     # not depend on an operator having created one already.
-    db.init_db(load_config().db_path)
+    config = load_config()
+    db.init_db(config.db_path)
+    config.attachments_dir.mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -71,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
+    app.include_router(attachments.router, prefix="/v1", tags=["attachments"])
     app.include_router(events.router, prefix="/v1", tags=["events"])
     app.include_router(commands.router, prefix="/v1", tags=["commands"])
     app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])

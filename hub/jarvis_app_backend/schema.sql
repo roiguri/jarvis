@@ -61,3 +61,22 @@ CREATE TABLE IF NOT EXISTS bot_updates (
   type     TEXT NOT NULL,
   payload  TEXT NOT NULL
 );
+
+-- One row per uploaded blob (architecture §5: attachments are bytes,
+-- referenced by id). id is a prefixed ULID minted by the caller, not the
+-- schema, same discipline as devices.device_id. Bytes only, owned by
+-- device_id — nothing here yet ties a row to the message that will
+-- reference it; a later phase adds that column when something reads it.
+CREATE TABLE IF NOT EXISTS attachments (
+  id            TEXT PRIMARY KEY,
+  device_id     TEXT NOT NULL REFERENCES devices(device_id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL,
+  mime_type     TEXT NOT NULL,
+  size          INTEGER NOT NULL,
+  storage_path  TEXT NOT NULL,
+  duration_ms   INTEGER,
+  width         INTEGER,
+  height        INTEGER,
+  blur_preview  TEXT,
+  created_at    TEXT NOT NULL
+);

@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "fastapi>=0.110,<0.140",
     "pydantic>=2.7",
+    "python-multipart>=0.0.9",
     "pyyaml>=6.0",
     "segno>=1.6",
     "uvicorn[standard]>=0.27",
