@@ -70,27 +70,43 @@ def _discover_endpoints() -> list[tuple[str, str, str]]:
 
 
 def _render_body() -> str:
-    lines: list[str] = ["## Endpoints", ""]
+    """Zero endpoints or zero models is never a real state to render past
+    this point in the build — every phase since A1 mounts routes and
+    registers models at import time, so an empty one here means the render
+    itself is broken (most likely: this interpreter's `jarvis_app_backend`
+    import failed partway — `_discover_endpoints`'s `ModuleNotFoundError`
+    catch reads that the same as "nothing mounted yet"). Writing the empty
+    render's stub text to `docs/CONTRACT.md` would silently blow away every
+    endpoint and model already documented there, and the drift check would
+    then rubber-stamp the wipeout as "current" — so this raises instead of
+    ever producing that stub, in either the exporter or the drift test.
+    """
     endpoints = _discover_endpoints()
-    if endpoints:
-        for method, path, summary in endpoints:
-            lines.append(f"- `{method} {path}`" + (f" — {summary}" if summary else ""))
-    else:
-        lines.append("_No endpoints are mounted yet._")
+    if not endpoints:
+        raise RuntimeError(
+            "contract render found zero mounted endpoints — refusing to write "
+            "a stub contract. Check that this interpreter can actually import "
+            "jarvis_app_backend.app (a missing dependency import-errors "
+            "silently into '0 endpoints' here)."
+        )
+    if not _MODELS:
+        raise RuntimeError(
+            "contract render found zero contract models — refusing to write a stub contract."
+        )
+
+    lines: list[str] = ["## Endpoints", ""]
+    for method, path, summary in endpoints:
+        lines.append(f"- `{method} {path}`" + (f" — {summary}" if summary else ""))
     lines.append("")
     lines.append("## Models")
     lines.append("")
-    if _MODELS:
-        for name in sorted(_MODELS):
-            schema = json.dumps(_MODELS[name].model_json_schema(), indent=2, sort_keys=True)
-            lines.append(f"### {name}")
-            lines.append("")
-            lines.append("```json")
-            lines.append(schema)
-            lines.append("```")
-            lines.append("")
-    else:
-        lines.append("_No contract models are defined yet._")
+    for name in sorted(_MODELS):
+        schema = json.dumps(_MODELS[name].model_json_schema(), indent=2, sort_keys=True)
+        lines.append(f"### {name}")
+        lines.append("")
+        lines.append("```json")
+        lines.append(schema)
+        lines.append("```")
         lines.append("")
     return "\n".join(lines) + "\n"
 
