@@ -8,7 +8,7 @@ import org.junit.Test
 class AttachmentCellKindTest {
 
     private fun attachment(kind: String) =
-        Attachment(id = "att_1", kind = kind, mimeType = "x/y")
+        Attachment(id = "att_1", kind = kind, mimeType = "x/y", size = 1024)
 
     @Test
     fun `image kind maps to the image cell`() {
@@ -16,9 +16,13 @@ class AttachmentCellKindTest {
     }
 
     @Test
-    fun `audio and file kinds fall through to the unsupported placeholder for now`() {
+    fun `file kind maps to the file chip`() {
+        assertEquals(AttachmentCellKind.FILE, cellKindFor(attachment("file")))
+    }
+
+    @Test
+    fun `audio still falls through to the unsupported placeholder — its player is a later feature`() {
         assertEquals(AttachmentCellKind.UNSUPPORTED, cellKindFor(attachment("audio")))
-        assertEquals(AttachmentCellKind.UNSUPPORTED, cellKindFor(attachment("file")))
     }
 
     @Test

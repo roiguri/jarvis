@@ -451,6 +451,7 @@ class MessageCacheTest {
             id = "att_1",
             kind = "image",
             mimeType = "image/jpeg",
+            size = 48_000,
             width = 240,
             height = 160,
             blurPreview = "UklGRlYAAABXRUJQVlA4",

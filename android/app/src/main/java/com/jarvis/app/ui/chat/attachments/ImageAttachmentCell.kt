@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -16,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -28,7 +26,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.jarvis.app.data.model.Attachment
-import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -143,31 +140,9 @@ fun ImageAttachmentCell(
         }
 
         when (loadState) {
-            is AsyncImagePainter.State.Error -> RetryOverlay(spinning = false)
-            is AsyncImagePainter.State.Loading -> if (retryTrigger > 0) RetryOverlay(spinning = true)
+            is AsyncImagePainter.State.Error -> AttachmentRetryOverlay(spinning = false)
+            is AsyncImagePainter.State.Loading -> if (retryTrigger > 0) AttachmentRetryOverlay(spinning = true)
             else -> Unit
-        }
-    }
-}
-
-/**
- * The uncached+offline treatment (architecture — bytes-handling decisions): a scrim over the
- * blur/placeholder, a retry glyph while idle, an in-place spinner the moment a retry is
- * actually in flight ([spinning]) — never a bare "broken image" box.
- */
-@Composable
-private fun RetryOverlay(spinning: Boolean, modifier: Modifier = Modifier) {
-    val colors = LocalJarvisColors.current
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.chipBackground.copy(alpha = 0.9f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (spinning) {
-            CircularProgressIndicator(color = colors.textSecondary, strokeWidth = 2.dp)
-        } else {
-            RetryGlyph(tint = colors.textSecondary)
         }
     }
 }

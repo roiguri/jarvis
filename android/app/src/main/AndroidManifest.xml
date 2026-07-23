@@ -49,6 +49,20 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!-- Hands a downloaded attachment's cache file to the system viewer as a content://
+             URI (AttachmentFileCache.kt) — never a file:// path, which Android N+ forbids
+             exposing to another app. grantUriPermissions is what lets that one URI, not the
+             whole provider, be read by whichever app the user's ACTION_VIEW resolves to. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

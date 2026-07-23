@@ -19,15 +19,22 @@ import kotlinx.serialization.Serializable
  * placeholder-then-measure for that one image, never a hard error. [blurPreview] is base64
  * bytes of a tiny downscaled thumbnail (architecture §5), not a perceptual hash.
  *
- * The wire also sends `size` and `duration_ms`; neither is modeled here because nothing
- * reads them yet, and `protocolJson`'s `ignoreUnknownKeys` drops them without error.
+ * [size] is the hub's own byte count, always present. [filename] is captured from the
+ * uploading multipart part and may be absent (an uploader that omits it, or a bare byte
+ * stream with none to give) — the file chip then falls back to a type-based name (§7b),
+ * never a blank one.
+ *
+ * The wire also sends `duration_ms`; not modeled here because nothing reads it yet, and
+ * `protocolJson`'s `ignoreUnknownKeys` drops it without error.
  */
 @Serializable
 data class Attachment(
     val id: String,
     val kind: String,
     @SerialName("mime_type") val mimeType: String,
+    val size: Int,
     val width: Int? = null,
     val height: Int? = null,
     @SerialName("blur_preview") val blurPreview: String? = null,
+    val filename: String? = null,
 )

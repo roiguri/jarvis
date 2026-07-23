@@ -23,10 +23,12 @@ import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
+import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.data.network.AttachmentImageLoaderFactory
 import com.jarvis.app.data.network.Connectivity
 import com.jarvis.app.data.network.HttpClientFactory
 import com.jarvis.app.data.network.JsonHttp
+import com.jarvis.app.data.network.attachmentAuthedClient
 import com.jarvis.app.data.session.ConnectionStore
 import com.jarvis.app.data.session.DataStoreConnectionStore
 import com.jarvis.app.data.session.KeystoreTokenStore
@@ -75,9 +77,14 @@ class AppContainer(context: Context) {
     /**
      * Shares [httpClient]'s connection pool and adds the attachment auth interceptor on top
      * (architecture §6) — a second, unrelated [OkHttpClient][okhttp3.OkHttpClient] would be a
-     * second token mechanism in spirit, even reading the same store.
+     * second token mechanism in spirit, even reading the same store. Every attachment fetch —
+     * Coil's inline images and the file chip's download-to-cache alike — rides this one client.
      */
+    private val attachmentHttpClient by lazy { attachmentAuthedClient(httpClient, sessionRepository) }
+
     val attachmentImageLoader by lazy {
-        AttachmentImageLoaderFactory.create(appContext, httpClient, sessionRepository)
+        AttachmentImageLoaderFactory.create(appContext, attachmentHttpClient)
     }
+
+    val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
 }

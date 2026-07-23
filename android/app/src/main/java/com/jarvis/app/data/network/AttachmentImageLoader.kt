@@ -38,26 +38,26 @@ private class AttachmentAuthInterceptor(private val sessionRepository: SessionRe
 }
 
 /**
+ * The one authed client every attachment fetch shares — Coil's inline-image loader below, and
+ * [AttachmentFileDownloader]'s download-to-cache for the file chip — rather than each building
+ * its own copy of the same interceptor. A new client sharing [httpClient]'s connection
+ * pool/dispatcher (OkHttp's own guidance for adding a request-scoped interceptor), not a
+ * second client with its own pool.
+ */
+fun attachmentAuthedClient(httpClient: OkHttpClient, sessionRepository: SessionRepository): OkHttpClient =
+    httpClient.newBuilder()
+        .addInterceptor(AttachmentAuthInterceptor(sessionRepository))
+        .build()
+
+/**
  * Builds the Coil [ImageLoader] attachment images fetch through: the URL is formed
  * client-side by the caller (`ui/chat/attachments/attachmentUrl`, architecture §6 — the wire
- * never carries one), and every request picks up the device token via
- * [AttachmentAuthInterceptor], reusing the app's existing token source rather than a second
- * one Coil owns.
+ * never carries one), and every request rides [authedClient] — the app's one attachment token
+ * mechanism, not a second one Coil owns.
  */
 object AttachmentImageLoaderFactory {
-    fun create(
-        context: Context,
-        httpClient: OkHttpClient,
-        sessionRepository: SessionRepository,
-    ): ImageLoader {
-        // A new client sharing the original's connection pool/dispatcher (OkHttp's own
-        // guidance for adding a request-scoped interceptor) rather than a second client with
-        // its own pool.
-        val authedClient = httpClient.newBuilder()
-            .addInterceptor(AttachmentAuthInterceptor(sessionRepository))
-            .build()
-
-        return ImageLoader.Builder(context)
+    fun create(context: Context, authedClient: OkHttpClient): ImageLoader =
+        ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { authedClient })) }
             .diskCache {
                 DiskCache.Builder()
@@ -67,5 +67,4 @@ object AttachmentImageLoaderFactory {
             }
             .crossfade(true)
             .build()
-    }
 }

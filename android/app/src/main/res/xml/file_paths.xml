@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one path the file chip's FileProvider ever exposes: its own download-to-cache
+     subdirectory (AttachmentFileCache.kt) — never the app's whole cache, and never a
+     public-storage path (a "view" is not a "save"). -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="attachment_files" path="attachment_files/" />
+</paths>

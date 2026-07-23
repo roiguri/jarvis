@@ -61,6 +61,17 @@ val EmptyStateSurface = Color(0xFFFBF8F1)
 val BorderHairline = Color(0x0D1C1815)
 
 /**
+ * The file chip's type-tinted icon square (design "G · document") — a closed, per-category
+ * set, not a per-mime-type palette: PDF gets the design's own rust tint, video gets a blue,
+ * and every other file kind reuses [ChipBackground]/[TextSecondary] (already the app's
+ * neutral pairing) rather than a third bespoke tone.
+ */
+val FileTintPdfSurface = Color(0xFFF1E7E2)
+val FileTintPdfOn = Color(0xFFB0563F)
+val FileTintVideoSurface = Color(0xFFE3EAEF)
+val FileTintVideoOn = Color(0xFF5B7893)
+
+/**
  * The date divider's pill: the screen's own background, very slightly translucent.
  *
  * **The design says 82% + a 6px backdrop blur. We have the translucency and not the blur**,

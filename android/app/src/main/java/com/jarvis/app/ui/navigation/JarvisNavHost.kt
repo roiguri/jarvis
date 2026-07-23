@@ -191,6 +191,7 @@ fun JarvisNavHost(
                 viewModel = vm,
                 onOpenMenu = { navController.navigate(Menu) },
                 imageLoader = container.attachmentImageLoader,
+                fileDownloader = container.attachmentFileDownloader,
                 onContentReady = onChatContentReady,
             )
         }

@@ -54,6 +54,7 @@ import coil3.ImageLoader
 import com.jarvis.app.R
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
@@ -193,6 +194,7 @@ fun MessageRow(
     text: String,
     localId: Long,
     imageLoader: ImageLoader,
+    fileDownloader: AttachmentFileDownloader,
     modifier: Modifier = Modifier,
     time: String? = null,
     sendState: SendState? = null,
@@ -282,6 +284,7 @@ fun MessageRow(
             attachments = attachments,
             baseUrl = baseUrl,
             imageLoader = imageLoader,
+            fileDownloader = fileDownloader,
             modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
         )
 

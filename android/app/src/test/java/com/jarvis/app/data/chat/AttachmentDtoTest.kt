@@ -39,9 +39,9 @@ class AttachmentDtoTest {
     }
 
     @Test
-    fun `an attachment's unmodeled size and duration_ms are ignored, not a decode failure`() {
-        // The hub still sends both (CONTRACT.md); the client doesn't model them yet, and
-        // ignoreUnknownKeys must drop them silently rather than throw.
+    fun `size decodes, and the still-unmodeled duration_ms is ignored, not a decode failure`() {
+        // duration_ms is the one field this client still doesn't model (CONTRACT.md carries
+        // it regardless) — ignoreUnknownKeys must drop it silently rather than throw.
         val json = """
             {"id":44,"role":"assistant","text":null,"client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
@@ -53,6 +53,31 @@ class AttachmentDtoTest {
 
         assertEquals("att_01HZQK1234567890ABCDEFGJ", attachment.id)
         assertEquals("audio", attachment.kind)
+        assertEquals(30000, attachment.size)
+    }
+
+    @Test
+    fun `a filename decodes when the uploader sent one`() {
+        val json = """
+            {"id":45,"role":"assistant","text":null,"client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "attachments":[{"id":"att_01HZQK1234567890ABCDEFGK","kind":"file",
+               "mime_type":"application/pdf","size":123456,"filename":"Lease-2026.pdf"}]}
+        """.trimIndent()
+
+        assertEquals("Lease-2026.pdf", decode(json).toMessage().attachments.single().filename)
+    }
+
+    @Test
+    fun `a missing filename decodes to null, not a decode failure`() {
+        val json = """
+            {"id":46,"role":"assistant","text":null,"client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "attachments":[{"id":"att_01HZQK1234567890ABCDEFGL","kind":"file",
+               "mime_type":"application/pdf","size":123456}]}
+        """.trimIndent()
+
+        assertNull(decode(json).toMessage().attachments.single().filename)
     }
 
     @Test

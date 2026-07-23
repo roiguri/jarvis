@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
@@ -134,12 +135,15 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  *
  * [imageLoader] is Coil's, wired once in `AppContainer` with the attachment auth interceptor
  * and disk cache — every image cell in the thread shares it rather than each building its own.
+ * [fileDownloader] is the file chip's download-to-cache counterpart, sharing the same authed
+ * client `AppContainer` builds [imageLoader] from.
  */
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenMenu: () -> Unit,
     imageLoader: ImageLoader,
+    fileDownloader: AttachmentFileDownloader,
     onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
@@ -784,6 +788,7 @@ fun ChatScreen(
                                     text = row.message.text,
                                     localId = row.message.localId,
                                     imageLoader = imageLoader,
+                                    fileDownloader = fileDownloader,
                                     time = formatMessageTime(row.message.createdAt, is24Hour),
                                     sendState = row.message.uiSendState(),
                                     onRetry = { viewModel.retry(row.message) },
