@@ -45,7 +45,10 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 4 — Media
 
-- [ ] **A3** Attachments + voice
+- [~] **A3** Attachments + voice — hub half; planned with M4 as one feature in [docs/plans/a3-m4.md](plans/a3-m4.md)
+  - [ ] **A3.1** Attachment store + streaming upload — the single-worker rule (§4) in isolation
+  - [ ] **A3.2** Reference + serve — `attachment_ids` on send, `attachments[]` on read, device-token `GET`
+  - [ ] **A3.3** Bot-side attachments + `fake_agent` image/voice/file fixtures
 - [x] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). Shipped in two halves: the `/` slash menu ahead of Stage 3, then the long-press selection menu (Part 2).
   - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
   - [x] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select. Copy/Share emit sanitized plain text. Invariants in [docs/design/selection-menu.md](design/selection-menu.md).
@@ -54,7 +57,12 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [x] **7** Share
     - [x] **7.5** Copy semantics — Copy/Share emit **sanitized plain text** (plain-only; links → `label (url)`; code verbatim), reusing M2.5's plain-text pipeline. Reverses §M3.2's one-copy-action; reconciled in Slice 8
     - [x] **8** Doc reconciliation — IMPL §M3.2 (selection model + source→plain) + §M4 media guard; invariants in [docs/design/selection-menu.md](design/selection-menu.md). Client-only, no contract change (verified in the branch gate rather than a standalone `/jarvis-amend`)
-- [ ] **M4** Attachments + voice (client)
+- [~] **M4** Attachments + voice (client) — client half; planned with A3 in [docs/plans/a3-m4.md](plans/a3-m4.md)
+  - [ ] **M4.1** Inbound image + file chip — Coil + auth, aspect from wire dims, `blur_preview` blur-up
+  - [ ] **M4.2** Inbound audio player — Media3, download-first, one-clip-at-a-time
+  - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox
+  - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`
+  - [ ] **M4.5** Save to device + kind-aware Copy/Share
 - [ ] **B1.6** Media inbound *(Track B)*
 
 ## Stage 5 — Widgets & confirmations
