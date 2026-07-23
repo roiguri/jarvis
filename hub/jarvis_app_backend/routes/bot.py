@@ -57,9 +57,8 @@ async def get_updates(
 
         # Back on the loop, the one place the event hub may be touched: each
         # message this poll acked gets its delivered_at receipt as a
-        # message_updated.
-        for row in newly_stamped:
-            msg = message_from_row(row)
+        # message_updated. `fetch_and_ack` already built these off the loop.
+        for msg in newly_stamped:
             hub.publish(
                 {"id": msg.id, "type": "message_updated", "data": msg.model_dump(mode="json")}
             )
@@ -87,8 +86,8 @@ async def bot_send(
     _: None = Depends(require_agent),
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
-    def _write() -> sqlite3.Row:
-        return insert_message(
+    def _write() -> Message:
+        row = insert_message(
             conn,
             client_msg_id=None,
             role="assistant",
@@ -97,9 +96,12 @@ async def bot_send(
             meta=body.meta.model_dump(),
             client_ts=None,
         )
+        # Reads the attachments table (always empty for an agent message
+        # today — nothing yet lets the agent upload one), so it belongs in
+        # here, off the loop, same as the row fetch above it.
+        return message_from_row(conn, row)
 
-    row = await run_in_threadpool(_write)
-    message = message_from_row(row)
+    message = await run_in_threadpool(_write)
     # Back on the loop: the agent's message reaches the phone as a
     # message_created, the same event a client send publishes. It is not
     # enqueued as a bot_update — the agent wrote it; it does not poll for it.
@@ -118,10 +120,14 @@ async def bot_patch(
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
     blocks = [b.model_dump(mode="json") for b in body.blocks]
-    row = await run_in_threadpool(update_message_blocks, conn, message_id, blocks)
-    if row is None:
+
+    def _write() -> Message | None:
+        row = update_message_blocks(conn, message_id, blocks)
+        return message_from_row(conn, row) if row is not None else None
+
+    message = await run_in_threadpool(_write)
+    if message is None:
         raise ApiException(404, "not_found", "No such message.")
-    message = message_from_row(row)
     request.app.state.event_hub.publish(
         {"id": message.id, "type": "message_updated", "data": message.model_dump(mode="json")}
     )

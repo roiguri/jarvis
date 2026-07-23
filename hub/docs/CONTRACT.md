@@ -6,11 +6,12 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `44448fd894612fe2`
+`contract_version`: `d4b81295bae2c002`
 
 ## Endpoints
 
 - `GET /bot/v1/updates` — Get Updates
+- `GET /v1/attachments/{attachment_id}` — Download Attachment
 - `GET /v1/commands` — Get Commands
 - `GET /v1/events` — Events
 - `GET /v1/health` — Health
@@ -848,6 +849,90 @@ the mounted routes under `backend/jarvis_app_backend`.
       "title": "Action",
       "type": "object"
     },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "One uploaded blob, as it rides `attachments[]` on a `Message` or the\nresponse of `POST /v1/attachments`.",
+      "properties": {
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime_type": {
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mime_type",
+        "size"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
     "ButtonsBlock": {
       "additionalProperties": false,
       "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
@@ -1059,6 +1144,13 @@ the mounted routes under `backend/jarvis_app_backend`.
     "Message": {
       "description": "The persistent unit; `id` is the sync cursor (architecture \u00a75).",
       "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
         "blocks": {
           "anyOf": [
             {
@@ -1169,6 +1261,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         "role",
         "text",
         "blocks",
+        "attachments",
         "meta",
         "client_ts",
         "delivered_at",
@@ -1649,6 +1742,90 @@ the mounted routes under `backend/jarvis_app_backend`.
       "title": "Action",
       "type": "object"
     },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "One uploaded blob, as it rides `attachments[]` on a `Message` or the\nresponse of `POST /v1/attachments`.",
+      "properties": {
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime_type": {
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mime_type",
+        "size"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
     "ButtonsBlock": {
       "additionalProperties": false,
       "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
@@ -1882,6 +2059,13 @@ the mounted routes under `backend/jarvis_app_backend`.
   },
   "description": "The persistent unit; `id` is the sync cursor (architecture \u00a75).",
   "properties": {
+    "attachments": {
+      "items": {
+        "$ref": "#/$defs/Attachment"
+      },
+      "title": "Attachments",
+      "type": "array"
+    },
     "blocks": {
       "anyOf": [
         {
@@ -1992,6 +2176,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     "role",
     "text",
     "blocks",
+    "attachments",
     "meta",
     "client_ts",
     "delivered_at",
@@ -2053,6 +2238,90 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "Action",
+      "type": "object"
+    },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "One uploaded blob, as it rides `attachments[]` on a `Message` or the\nresponse of `POST /v1/attachments`.",
+      "properties": {
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime_type": {
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mime_type",
+        "size"
+      ],
+      "title": "Attachment",
       "type": "object"
     },
     "ButtonsBlock": {
@@ -2266,6 +2535,13 @@ the mounted routes under `backend/jarvis_app_backend`.
     "Message": {
       "description": "The persistent unit; `id` is the sync cursor (architecture \u00a75).",
       "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
         "blocks": {
           "anyOf": [
             {
@@ -2376,6 +2652,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         "role",
         "text",
         "blocks",
+        "attachments",
         "meta",
         "client_ts",
         "delivered_at",
@@ -2668,6 +2945,14 @@ the mounted routes under `backend/jarvis_app_backend`.
   "additionalProperties": false,
   "description": "`POST /v1/messages`'s body. `client_msg_id` is the idempotency key \u2014\na replay returns the row it already produced rather than a new one.",
   "properties": {
+    "attachment_ids": {
+      "items": {
+        "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "title": "Attachment Ids",
+      "type": "array"
+    },
     "blocks": {
       "anyOf": [
         {

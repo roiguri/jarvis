@@ -34,6 +34,12 @@ DEFAULT_ATTACHMENT_MIME_ALLOWLIST = (
     "application/pdf",
 )
 
+# A per-message limit, not a per-upload one — enforced where a message and its
+# id list actually exist (send), not at upload, when no message exists yet to
+# count against. Corroborated independently by the composer's own "up to 10"
+# design rather than copied from either.
+DEFAULT_ATTACHMENT_COUNT_CAP = 10
+
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -60,6 +66,7 @@ class Config(BaseModel):
     # whatever the client claims.
     attachment_max_bytes: int = DEFAULT_ATTACHMENT_MAX_BYTES
     attachment_mime_allowlist: tuple[str, ...] = DEFAULT_ATTACHMENT_MIME_ALLOWLIST
+    attachment_count_cap: int = DEFAULT_ATTACHMENT_COUNT_CAP
 
     @field_validator("public_base_url")
     @classmethod

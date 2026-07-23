@@ -1,11 +1,11 @@
 """The message contract: `Message`, its four block kinds, and the inbound
 send body.
 
-A message carries `text` and `blocks`, each optional — `SendMessageRequest`
-validates that at least one is present, so a message with neither is a 422
-rather than an empty bubble (architecture §5, *Composing a message*).
-`attachments` is not here yet: a hub with nowhere to store bytes could only
-refuse an `attachment_id`, so the field waits for the table that backs it.
+A message carries `text`, `blocks`, and `attachments`, each optional on send
+— `SendMessageRequest` validates that at least one is present, so a message
+with none of the three is a 422 rather than an empty bubble (architecture §5,
+*Composing a message*). `attachments` on `Message` is not optional on read:
+every message reports the list it has, empty or not.
 
 `buttons` and `confirmation` carry no prose field at all — no `title`, no
 `prompt`, no `body` — so a question has exactly one place to live (the
@@ -35,8 +35,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, TypeAdapter, model_validator
 
+from ..attachments.models import Attachment
 from ..contract import contract_model
-from ..ids import ClientMsgId
+from ..ids import AttachmentId, ClientMsgId
 
 Role = Literal["user", "assistant"]
 
@@ -182,6 +183,7 @@ class Message(BaseModel):
     role: Role
     text: str | None
     blocks: list[Block] | None
+    attachments: list[Attachment]
     meta: MessageMeta
     client_ts: str | None
     delivered_at: str | None
@@ -211,11 +213,14 @@ class SendMessageRequest(BaseModel):
     client_ts: str
     text: str | None = None
     blocks: list[Block] | None = None
+    attachment_ids: list[AttachmentId] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _requires_a_carrier(self) -> SendMessageRequest:
         # Empty string / empty list count as absent — a carrier with nothing
         # in it is not really a carrier (architecture §5, Composing a message).
-        if not self.text and not self.blocks:
-            raise ValueError("A message needs text or blocks.")
+        # A bare-attachment message (an image with no caption) is valid: the
+        # rule is "at least one of the three", not "text or blocks".
+        if not self.text and not self.blocks and not self.attachment_ids:
+            raise ValueError("A message needs text, blocks, or attachments.")
         return self

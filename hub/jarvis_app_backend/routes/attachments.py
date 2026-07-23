@@ -1,5 +1,8 @@
 """`POST /v1/attachments` — the client's pre-upload step (architecture §5:
-attachments are ids on send, never inline parts).
+attachments are ids on send, never inline parts). `GET /v1/attachments/{id}`
+— fetching the bytes back, the other half of that same design: a client
+reads an attachment by forming the URL itself from `base_url` + this path
+(architecture §6), never from a `url` field on the wire.
 
 `file` carries the bytes; `duration_ms`/`width`/`height`/`blur_preview` ride
 alongside as optional form fields, uploader-computed passthrough the hub
@@ -20,6 +23,10 @@ server):
   in fixed-size chunks, each write on the threadpool — a plain `write()` is a
   blocking syscall, and this route runs on the one event loop every other
   client and the bot long-poll share.
+
+The fetch side carries the same rule the other way: `FileResponse` reads the
+file in chunks off the loop as the response streams out, rather than loading
+it whole before the first byte is sent.
 """
 
 from __future__ import annotations
@@ -28,10 +35,11 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import db
-from ..attachments.db import attachment_from_row, insert_attachment
+from ..attachments.db import attachment_from_row, get_attachment, insert_attachment
 from ..attachments.models import Attachment, AttachmentKind
 from ..auth.dependencies import AuthContext, auth_conn, require_device
 from ..config import load_config
@@ -137,3 +145,21 @@ async def upload_attachment(
         raise
 
     return attachment_from_row(row)
+
+
+@router.get("/attachments/{attachment_id}")
+async def download_attachment(
+    attachment_id: str,
+    ctx: AuthContext = Depends(require_device),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> FileResponse:
+    # Gated on a valid device token and nothing else: any attachment id that
+    # exists is fetchable by any device on the account, whether or not it has
+    # been linked to a message yet. Safe in practice because an id is never
+    # guessable (an 80-bit-random ULID, architecture §5) and is only ever
+    # handed to the device that uploaded it — not because this route checks
+    # who that was. It is device-token auth'd, not public.
+    row = await run_in_threadpool(get_attachment, conn, attachment_id)
+    if row is None:
+        raise ApiException(404, "not_found", "No such attachment.")
+    return FileResponse(row["storage_path"], media_type=row["mime_type"])
