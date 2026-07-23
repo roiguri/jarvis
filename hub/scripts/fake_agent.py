@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import contextlib
 import os
 import signal
@@ -65,6 +66,7 @@ COMMANDS = [
     {"name": "confirm", "description": "Ask a demo confirmation"},
     {"name": "markdown", "description": "Render the markdown torture test"},
     {"name": "depth", "description": "Render a list nested past the parser's depth guard"},
+    {"name": "attach", "description": "Send a demo attachment bundle (image, voice, file)"},
 ]
 
 CARD_BLOCK = {
@@ -79,6 +81,211 @@ CARD_BLOCK = {
 }
 
 CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
+
+# ---------------------------------------------------------------- attachment fixtures
+#
+# One of each attachment kind the client renders differently — an image
+# (inline), a voice note with duration_ms (inline player), and a file
+# (chip) — sent as a single bundle on "attach". Real, decodable bytes in
+# each of the three formats — not placeholder content standing in for one —
+# so a client renders the actual thing rather than an error path.
+
+# A real 240x160 JPEG (a plain gradient, encoded once with Pillow and
+# embedded here as a literal) rather than a runtime image-encoding
+# dependency this script would otherwise need just to produce a fixture.
+DEMO_IMAGE_WIDTH = 240
+DEMO_IMAGE_HEIGHT = 160
+_DEMO_IMAGE_JPEG_B64 = """
+/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAd
+Hx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3
+Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCACgAPADASIA
+AhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQA
+AAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3
+ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWm
+p6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEA
+AwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSEx
+BhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElK
+U1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3
+uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDyILTg
+tShacEr9AcjjjIjC04LUgWnBKlyN4yIwtOC1KFpwWocjeMiMLTgtSBKeEqXI3jIiC04JUoSnBaly
+NoyIwtOC1IEp4WocjeMiILTwtSBKcEqXI3jIjC04LUgSnhKlyN4yIgtPC1IEpwWocjeMiMLTgtSB
+aeEqXI2jIiC08LUgWnBKlyN4yIwtOC1KEpwWpcjeMiILTwtSBacEqHI3jMjC04LUoWnBKlyN4yIw
+tOC1IFpwSpcjeMjhAtPC1IFpwWvZcj8XjIjC04LUoWnBalyNoyIgtPC1IFpwWocjeMiMLTgtShac
+FqXI3jIiC08LUgWnBalyN4yIwtOC1KFpwWpcjeMiMLTgtSBaeFqHI2jIiC04LUoWnBalyN4yIwtO
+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
+""".strip().replace("\n", "")
+DEMO_IMAGE_JPEG = base64.b64decode(_DEMO_IMAGE_JPEG_B64)
+
+
+# A real ~2.5s 440Hz tone, encoded once with a real Opus encoder (ffmpeg +
+# libopus: `ffmpeg -f lavfi -i "sine=frequency=440:duration=2.5" -c:a libopus
+# -b:a 16k demo-voice.ogg`) and embedded as a literal, the same reasoning as
+# `DEMO_IMAGE_JPEG` above — a hand-built container with no encoded audio
+# packets would round-trip and pass mime validation, but would decode to
+# silence at 0:00 in a real player, which a wire-carried `duration_ms` would
+# then contradict (architecture §7b). `DEMO_VOICE_DURATION_MS` is this exact
+# clip's own decoded duration (120312 samples / 48000 Hz, read back with
+# ffprobe), not a number chosen to look plausible.
+_DEMO_VOICE_OGG_B64 = """
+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
+""".strip().replace("\n", "")
+DEMO_VOICE_OGG = base64.b64decode(_DEMO_VOICE_OGG_B64)
+DEMO_VOICE_DURATION_MS = 2506
+
+
+def _build_demo_pdf(text: bytes) -> bytes:
+    """A minimal, spec-conformant one-page PDF (a title/pages/page/font/
+    content-stream object graph plus a real `xref` table) rather than
+    arbitrary bytes wearing a PDF mime type — a real PDF viewer opens this
+    one and shows `text`."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> "
+        b"/MediaBox [0 0 200 100] /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    stream = b"BT /F1 14 Tf 12 60 Td (" + text + b") Tj ET"
+    objects.append(
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+    )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+
+    xref_offset = len(out)
+    n = len(objects) + 1
+    out += f"xref\n0 {n}\n".encode() + b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {n} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF".encode()
+    return bytes(out)
+
+
+DEMO_FILE_PDF = _build_demo_pdf(b"Jarvis demo attachment")
 
 # Every renderer-stressing case in one message, so bidi and rich-text rendering
 # has real content to exercise: a heading ladder, all six levels, so the type scale
@@ -293,6 +500,50 @@ async def _bot_send(client: httpx.AsyncClient, body: dict) -> None:
     r.raise_for_status()
 
 
+async def _upload_attachment(
+    client: httpx.AsyncClient, *, filename: str, content: bytes, content_type: str, **fields
+) -> dict:
+    data = {k: str(v) for k, v in fields.items() if v is not None}
+    r = await client.post(
+        "/bot/v1/attachments",
+        files={"file": (filename, content, content_type)},
+        data=data,
+    )
+    r.raise_for_status()
+    return r.json()
+
+
+async def _send_attachment_bundle(client: httpx.AsyncClient) -> None:
+    """One message carrying one of each attachment kind the client renders
+    differently: an inline image, a voice note with `duration_ms`, and a
+    file chip."""
+    image = await _upload_attachment(
+        client,
+        filename="demo-photo.jpg",
+        content=DEMO_IMAGE_JPEG,
+        content_type="image/jpeg",
+        width=DEMO_IMAGE_WIDTH,
+        height=DEMO_IMAGE_HEIGHT,
+    )
+    voice = await _upload_attachment(
+        client,
+        filename="demo-voice.ogg",
+        content=DEMO_VOICE_OGG,
+        content_type="audio/ogg",
+        duration_ms=DEMO_VOICE_DURATION_MS,
+    )
+    file_ = await _upload_attachment(
+        client, filename="demo-file.pdf", content=DEMO_FILE_PDF, content_type="application/pdf"
+    )
+    await _bot_send(
+        client,
+        {
+            "text": "One of each: a photo, a voice note, and a file.",
+            "attachment_ids": [image["id"], voice["id"], file_["id"]],
+        },
+    )
+
+
 async def _emit_chip(client: httpx.AsyncClient, chip_type: str, data: dict) -> None:
     r = await client.post("/bot/v1/events", json={"type": chip_type, "data": data})
     r.raise_for_status()
@@ -336,6 +587,12 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
             await asyncio.sleep(think_delay)
         for i in range(1, seed_n + 1):
             await _bot_send(client, {"text": f"Seeded message {i} of {seed_n}"})
+        return
+
+    if "attach" in lowered:
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _send_attachment_bundle(client)
         return
 
     # Tool chips go out during the "thinking" gap, before the reply — the demo

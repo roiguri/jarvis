@@ -27,6 +27,12 @@ server):
 The fetch side carries the same rule the other way: `FileResponse` reads the
 file in chunks off the loop as the response streams out, rather than loading
 it whole before the first byte is sent.
+
+`upload_attachment_core` and `download_attachment_core` are this module's
+routes with the auth dependency lifted out — `routes/bot.py`'s
+`/bot/v1/attachments` routes call the same two functions under `require_agent`
+instead of `require_device`, so the streaming discipline above is written
+once.
 """
 
 from __future__ import annotations
@@ -88,16 +94,22 @@ def _unlink_best_effort(path: Path) -> None:
         pass
 
 
-@router.post("/attachments", response_model=Attachment, status_code=status.HTTP_201_CREATED)
-async def upload_attachment(
-    file: UploadFile = File(...),
-    duration_ms: int | None = Form(default=None),
-    width: int | None = Form(default=None),
-    height: int | None = Form(default=None),
-    blur_preview: str | None = Form(default=None),
-    ctx: AuthContext = Depends(require_device),
-    conn: sqlite3.Connection = Depends(auth_conn),
+async def upload_attachment_core(
+    *,
+    file: UploadFile,
+    duration_ms: int | None,
+    width: int | None,
+    height: int | None,
+    blur_preview: str | None,
+    device_id: str | None,
+    conn: sqlite3.Connection,
 ) -> Attachment:
+    """The streaming-upload core: validate, mint an id, persist the bytes,
+    insert the row. Shared by the device-auth route below and the bot-auth
+    one in `routes/bot.py` — `device_id` is the only thing that differs
+    between the two callers (`None` for a bot upload, since the agent
+    authenticates as one static token, not a per-row identity — see the
+    `attachments` table's own comment in `schema.sql`)."""
     cfg = load_config()
 
     mime_type = file.content_type or ""
@@ -125,7 +137,7 @@ async def upload_attachment(
             return insert_attachment(
                 conn,
                 attachment_id=attachment_id,
-                device_id=ctx.device_id,
+                device_id=device_id,
                 kind=_kind_for_mime(mime_type),
                 mime_type=mime_type,
                 size=size,
@@ -147,6 +159,38 @@ async def upload_attachment(
     return attachment_from_row(row)
 
 
+async def download_attachment_core(attachment_id: str, conn: sqlite3.Connection) -> FileResponse:
+    """The fetch core: any attachment id that exists is servable to any
+    caller who cleared this process's auth dependency, whether that is
+    `require_device` or `require_agent` — see the docstring on the route
+    below for why the row itself carries no further ownership check here."""
+    row = await run_in_threadpool(get_attachment, conn, attachment_id)
+    if row is None:
+        raise ApiException(404, "not_found", "No such attachment.")
+    return FileResponse(row["storage_path"], media_type=row["mime_type"])
+
+
+@router.post("/attachments", response_model=Attachment, status_code=status.HTTP_201_CREATED)
+async def upload_attachment(
+    file: UploadFile = File(...),
+    duration_ms: int | None = Form(default=None),
+    width: int | None = Form(default=None),
+    height: int | None = Form(default=None),
+    blur_preview: str | None = Form(default=None),
+    ctx: AuthContext = Depends(require_device),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> Attachment:
+    return await upload_attachment_core(
+        file=file,
+        duration_ms=duration_ms,
+        width=width,
+        height=height,
+        blur_preview=blur_preview,
+        device_id=ctx.device_id,
+        conn=conn,
+    )
+
+
 @router.get("/attachments/{attachment_id}")
 async def download_attachment(
     attachment_id: str,
@@ -159,7 +203,4 @@ async def download_attachment(
     # guessable (an 80-bit-random ULID, architecture §5) and is only ever
     # handed to the device that uploaded it — not because this route checks
     # who that was. It is device-token auth'd, not public.
-    row = await run_in_threadpool(get_attachment, conn, attachment_id)
-    if row is None:
-        raise ApiException(404, "not_found", "No such attachment.")
-    return FileResponse(row["storage_path"], media_type=row["mime_type"])
+    return await download_attachment_core(attachment_id, conn)

@@ -6,10 +6,11 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `d4b81295bae2c002`
+`contract_version`: `4eb05fbde695db56`
 
 ## Endpoints
 
+- `GET /bot/v1/attachments/{attachment_id}` — Bot Download Attachment
 - `GET /bot/v1/updates` — Get Updates
 - `GET /v1/attachments/{attachment_id}` — Download Attachment
 - `GET /v1/commands` — Get Commands
@@ -17,6 +18,7 @@ the mounted routes under `backend/jarvis_app_backend`.
 - `GET /v1/health` — Health
 - `GET /v1/messages` — Get Messages
 - `PATCH /bot/v1/messages/{message_id}` — Bot Patch
+- `POST /bot/v1/attachments` — Bot Upload Attachment
 - `POST /bot/v1/commands` — Declare Commands
 - `POST /bot/v1/events` — Bot Event
 - `POST /bot/v1/messages` — Bot Send
@@ -766,6 +768,14 @@ the mounted routes under `backend/jarvis_app_backend`.
   },
   "additionalProperties": false,
   "properties": {
+    "attachment_ids": {
+      "items": {
+        "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "title": "Attachment Ids",
+      "type": "array"
+    },
     "blocks": {
       "anyOf": [
         {

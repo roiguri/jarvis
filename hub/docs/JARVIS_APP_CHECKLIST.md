@@ -48,7 +48,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [~] **A3** Attachments + voice — hub half; planned with M4 as one feature in [docs/plans/a3-m4.md](plans/a3-m4.md)
   - [x] **A3.1** Attachment store + streaming upload — the single-worker rule (§4) in isolation
   - [x] **A3.2** Reference + serve — `attachment_ids` on send, `attachments[]` on read, device-token `GET`
-  - [ ] **A3.3** Bot-side attachments + `fake_agent` image/voice/file fixtures
+  - [x] **A3.3** Bot-side attachments + `fake_agent` image/voice/file fixtures
 - [x] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). Shipped in two halves: the `/` slash menu ahead of Stage 3, then the long-press selection menu (Part 2).
   - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
   - [x] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select. Copy/Share emit sanitized plain text. Invariants in [docs/design/selection-menu.md](design/selection-menu.md).

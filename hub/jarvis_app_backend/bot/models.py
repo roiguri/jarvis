@@ -12,12 +12,15 @@ a value nothing produces yet would be a kind the agent could never receive.
 *has* the update, never that it finished the turn (§7).
 
 `BotSendRequest` / `BotPatchRequest` are the agent's write path. Send composes
-like the client's `SendMessageRequest` — at least one of `text`/`blocks`, blocks
-validated strict so an agent typo is a loud 422 — but carries `meta` and no
-`client_msg_id` (the agent does not reconcile an optimistic local row).
-`attachment_ids` is absent, not optional: there is nowhere to store bytes yet,
-so `extra="forbid"` turns one in the body into a 422 rather than a field the hub
-silently drops.
+like the client's `SendMessageRequest` — at least one of `text`/`blocks`/
+`attachment_ids`, blocks validated strict so an agent typo is a loud 422 —
+but carries `meta` and no `client_msg_id` (the agent does not reconcile an
+optimistic local row). `attachment_ids` validates and links exactly like the
+client send (`routes/messages.py`): each id must already exist and belong to
+the caller, and the per-message count cap applies the same way — "belongs to
+the caller" for the agent means the row's `device_id` is `None` (a bot
+upload, not a device's), since the agent has no per-row identity of its own
+to compare against (`routes/bot.py`).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..contract import contract_model
+from ..ids import AttachmentId
 from ..messages.models import Block, Message, MessageMeta
 
 
@@ -54,13 +58,14 @@ class BotSendRequest(BaseModel):
 
     text: str | None = None
     blocks: list[Block] | None = None
+    attachment_ids: list[AttachmentId] = Field(default_factory=list)
     # Optional on the wire; a bare send is a plain agent reply, source "agent".
     meta: BotMessageMeta = Field(default_factory=BotMessageMeta)
 
     @model_validator(mode="after")
     def _requires_a_carrier(self) -> BotSendRequest:
-        if not self.text and not self.blocks:
-            raise ValueError("A message needs text or blocks.")
+        if not self.text and not self.blocks and not self.attachment_ids:
+            raise ValueError("A message needs text, blocks, or attachments.")
         return self
 
 

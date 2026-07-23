@@ -11,6 +11,10 @@ already makes is the signal.
 The wait is a real `await` on the shared `UpdateNotifier`, so it yields the one
 event loop the whole hub runs on (§4); a busy-wait here would freeze every SSE
 stream and every other request at once.
+
+`POST`/`GET /bot/v1/attachments` let the agent upload and re-fetch bytes under
+this same bearer, reusing `routes/attachments.py`'s streaming core rather than
+a second copy of it (§4 still applies: nothing here buffers or blocks either).
 """
 
 from __future__ import annotations
@@ -18,19 +22,45 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
+from .. import db
+from ..attachments.db import get_attachments_by_ids, link_attachments_to_message
+from ..attachments.models import Attachment
 from ..auth.agent import require_agent
 from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
 from ..bot.models import BotEvent, BotPatchRequest, BotSendRequest, BotUpdate
 from ..commands import Command
+from ..config import load_config
 from ..errors import ApiException
 from ..messages.db import insert_message, message_from_row, update_message_blocks
 from ..messages.models import Message
+from .attachments import download_attachment_core, upload_attachment_core
 
 router = APIRouter()
+
+
+def _validate_bot_attachment_ids(conn: sqlite3.Connection, attachment_ids: list[str]) -> None:
+    """Mirrors `routes.messages._validate_attachment_ids`, scoped to the
+    agent's own uploads rather than a device's: a bot-uploaded row's
+    `device_id` is `None` (the agent authenticates as one static credential,
+    not a per-row identity — see `schema.sql`'s comment on `attachments`), so
+    "belongs to the caller" here means the row was never claimed by a
+    device's own upload."""
+    by_id = {row["id"]: row for row in get_attachments_by_ids(conn, attachment_ids)}
+    for attachment_id in attachment_ids:
+        row = by_id.get(attachment_id)
+        if row is None:
+            raise ApiException(422, "validation_error", f"Unknown attachment `{attachment_id}`.")
+        if row["device_id"] is not None:
+            raise ApiException(
+                422,
+                "validation_error",
+                f"Attachment `{attachment_id}` does not belong to the agent.",
+            )
 
 
 @router.get("/updates", response_model=list[BotUpdate])
@@ -86,20 +116,32 @@ async def bot_send(
     _: None = Depends(require_agent),
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
-    def _write() -> Message:
-        row = insert_message(
-            conn,
-            client_msg_id=None,
-            role="assistant",
-            text=body.text,
-            blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
-            meta=body.meta.model_dump(),
-            client_ts=None,
+    cfg = load_config()
+    if len(body.attachment_ids) > cfg.attachment_count_cap:
+        raise ApiException(
+            422,
+            "validation_error",
+            f"A message may carry at most {cfg.attachment_count_cap} attachments.",
         )
-        # Reads the attachments table (always empty for an agent message
-        # today — nothing yet lets the agent upload one), so it belongs in
-        # here, off the loop, same as the row fetch above it.
-        return message_from_row(conn, row)
+
+    def _write() -> Message:
+        with db.transaction(conn):
+            if body.attachment_ids:
+                _validate_bot_attachment_ids(conn, body.attachment_ids)
+            row = insert_message(
+                conn,
+                client_msg_id=None,
+                role="assistant",
+                text=body.text,
+                blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
+                meta=body.meta.model_dump(),
+                client_ts=None,
+            )
+            if body.attachment_ids:
+                link_attachments_to_message(conn, body.attachment_ids, row["id"])
+            # Reads the attachments table, so it belongs in here, off the
+            # loop, same as the row fetch and the link call above it.
+            return message_from_row(conn, row)
 
     message = await run_in_threadpool(_write)
     # Back on the loop: the agent's message reaches the phone as a
@@ -132,6 +174,42 @@ async def bot_patch(
         {"id": message.id, "type": "message_updated", "data": message.model_dump(mode="json")}
     )
     return message
+
+
+@router.post("/attachments", response_model=Attachment, status_code=status.HTTP_201_CREATED)
+async def bot_upload_attachment(
+    file: UploadFile = File(...),
+    duration_ms: int | None = Form(default=None),
+    width: int | None = Form(default=None),
+    height: int | None = Form(default=None),
+    blur_preview: str | None = Form(default=None),
+    _: None = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> Attachment:
+    # `device_id=None`: this row is not any device's — see
+    # `_validate_bot_attachment_ids` for what that means at send time.
+    return await upload_attachment_core(
+        file=file,
+        duration_ms=duration_ms,
+        width=width,
+        height=height,
+        blur_preview=blur_preview,
+        device_id=None,
+        conn=conn,
+    )
+
+
+@router.get("/attachments/{attachment_id}")
+async def bot_download_attachment(
+    attachment_id: str,
+    _: None = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> FileResponse:
+    # Same permissive fetch as the device route: a valid agent token and a
+    # known id is enough, regardless of who uploaded it — the agent may need
+    # to re-read an attachment a device sent (Track B's inbound-media path),
+    # not only ones it uploaded itself.
+    return await download_attachment_core(attachment_id, conn)
 
 
 @router.post("/events", status_code=status.HTTP_204_NO_CONTENT)

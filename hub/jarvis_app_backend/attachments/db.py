@@ -21,7 +21,7 @@ def insert_attachment(
     conn: sqlite3.Connection,
     *,
     attachment_id: str,
-    device_id: str,
+    device_id: str | None,
     kind: str,
     mime_type: str,
     size: int,
@@ -36,7 +36,8 @@ def insert_attachment(
     `attachment_id` is minted by the caller, before this call — the route
     needs it to name the file on disk before the row that describes it can
     exist, so the id can't be minted here the way `auth.db.create_device`
-    mints its own.
+    mints its own. `device_id` is `None` for a bot upload — the agent has no
+    per-row identity to record (see the table's own comment in `schema.sql`).
     """
     conn.execute(
         "INSERT INTO attachments "

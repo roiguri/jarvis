@@ -3,10 +3,13 @@ path.
 
 Pins: a bot send persists an `assistant` row (source defaults to `agent`, never
 delivered) and fires one `message_created` that reaches the client · a bare
-send, an unknown block kind, and an `attachment_ids` field are each a 422 · the
-surface is agent-only · a patch replaces the blocks and fires one
-`message_updated` · a patch of an unknown id, or of a *user* message, is a 404 ·
-a patch with an unknown block kind is a 422.
+send and an unknown block kind are each a 422 · the surface is agent-only · a
+patch replaces the blocks and fires one `message_updated` · a patch of an
+unknown id, or of a *user* message, is a 404 · a patch with an unknown block
+kind is a 422.
+
+`attachment_ids` on a bot send — validation, linking, the count cap, and the
+trust boundary — is `test_bot_attachments.py`'s, not this file's.
 """
 
 from __future__ import annotations
@@ -149,16 +152,6 @@ async def test_bot_send_rejects_an_unknown_block_kind(client, agent_headers):
     r = await client.post(
         "/bot/v1/messages",
         json={"blocks": [{"kind": "not_a_real_kind"}]},
-        headers=agent_headers,
-    )
-    assert r.status_code == 422
-
-
-async def test_bot_send_rejects_attachment_ids(client, agent_headers):
-    # There is nowhere to store bytes yet, so the field is forbidden, not dropped.
-    r = await client.post(
-        "/bot/v1/messages",
-        json={"text": "see attached", "attachment_ids": ["a1"]},
         headers=agent_headers,
     )
     assert r.status_code == 422
