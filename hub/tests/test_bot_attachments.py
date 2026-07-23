@@ -130,6 +130,16 @@ async def test_bot_uploads_and_sends_with_ids(client):
     assert body["attachments"][0]["size"] == len(content)
 
 
+async def test_bot_upload_captures_the_multipart_filename(client):
+    r = await client.post(
+        "/bot/v1/attachments",
+        headers={"Authorization": f"Bearer {AGENT_TOKEN}"},
+        files={"file": ("demo-file.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "demo-file.pdf"
+
+
 async def test_the_agents_attachments_reach_the_client_read_path(client, auth_headers):
     """The client's own `GET /v1/messages` — not a bot-only view — carries
     the bot-sent message's `attachments[]`."""

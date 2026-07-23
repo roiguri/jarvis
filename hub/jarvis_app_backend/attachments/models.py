@@ -12,6 +12,11 @@ choosing (architecture §5).
 uploader-computed passthrough: the hub carries them and decodes nothing
 (architecture §4). All four are optional — an uploader that omits them
 degrades the client to placeholder-then-measure, never a hard error.
+
+`filename` differs from those four: the hub itself captures it, off the
+multipart part header, rather than trusting an uploader-supplied field —
+see `routes/attachments.py`'s `upload_attachment_core`. Optional, since a
+part can arrive with no filename; the client falls back to a type label.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ class Attachment(BaseModel):
     kind: AttachmentKind
     mime_type: str
     size: int
+    filename: str | None = None
     duration_ms: int | None = None
     width: int | None = None
     height: int | None = None

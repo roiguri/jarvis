@@ -133,6 +133,31 @@ async def test_upload_send_fetch_round_trip(client, auth_headers):
     assert fetched.headers["content-type"] == "image/jpeg"
 
 
+async def test_filename_round_trips_through_send_and_read(client, auth_headers):
+    """`filename` rides the multipart part header at upload, not a `send`
+    field — it must still be there on both the send response's `attachments[]`
+    and a later `GET /v1/messages` read, since it lives on the row the whole
+    way through."""
+    uploaded = (
+        await client.post(
+            "/v1/attachments",
+            headers=auth_headers,
+            files={"file": ("Lease-2026.pdf", b"%PDF-1.4 fake", "application/pdf")},
+        )
+    ).json()
+    assert uploaded["filename"] == "Lease-2026.pdf"
+
+    sent = await _send(
+        client, auth_headers, text="here's the lease", attachment_ids=[uploaded["id"]]
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["attachments"][0]["filename"] == "Lease-2026.pdf"
+
+    hist = await client.get("/v1/messages", headers=auth_headers)
+    row = next(m for m in hist.json()["items"] if m["id"] == sent.json()["id"])
+    assert row["attachments"][0]["filename"] == "Lease-2026.pdf"
+
+
 async def test_attachments_also_come_back_over_get_messages(client, auth_headers):
     uploaded = (await _upload(client, auth_headers)).json()
     sent = (await _send(client, auth_headers, text="hi", attachment_ids=[uploaded["id"]])).json()

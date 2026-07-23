@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `4eb05fbde695db56`
+`contract_version`: `3b3a48f330f09a39`
 
 ## Endpoints
 
@@ -123,6 +123,18 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "default": null,
       "title": "Duration Ms"
+    },
+    "filename": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Filename"
     },
     "height": {
       "anyOf": [
@@ -886,6 +898,18 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Duration Ms"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
         },
         "height": {
           "anyOf": [
@@ -1780,6 +1804,18 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Duration Ms"
         },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        },
         "height": {
           "anyOf": [
             {
@@ -2277,6 +2313,18 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Duration Ms"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
         },
         "height": {
           "anyOf": [

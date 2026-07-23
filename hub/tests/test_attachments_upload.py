@@ -180,6 +180,106 @@ async def test_image_upload_carries_dimensions_and_blur_preview_through_untouche
     assert body["blur_preview"] == "a-thumbhash-string"
 
 
+async def test_upload_captures_the_multipart_filename(client, auth_headers):
+    r = await client.post(
+        "/v1/attachments",
+        headers=auth_headers,
+        files={"file": ("Lease-2026.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "Lease-2026.pdf"
+
+
+def _raw_multipart_upload(client, headers, *, filename: str, content: bytes, content_type: str):
+    """Post a multipart body built by hand, its `Content-Disposition` filename
+    given as raw bytes rather than run through httpx's own `files=` tuple API.
+
+    That API can't produce every filename this route must tolerate: a falsy
+    filename (`None`/`""`) is dropped from the header entirely rather than
+    sent as `filename=""`, and control/bidi codepoints in the filename get
+    HTML5-form-percent-escaped (a literal `%00`, three printable characters —
+    not the raw NUL byte a hostile or malformed client could actually send).
+    Building the body ourselves puts the exact bytes on the wire.
+    """
+    boundary = b"testboundary"
+    body = (
+        b"--" + boundary + b"\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="'
+        + filename.encode("utf-8")
+        + b'"\r\n'
+        b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + content + b"\r\n"
+        b"--" + boundary + b"--\r\n"
+    )
+    return client.post(
+        "/v1/attachments",
+        headers={
+            **headers,
+            "Content-Type": f"multipart/form-data; boundary={boundary.decode()}",
+        },
+        content=body,
+    )
+
+
+async def test_upload_with_no_filename_leaves_it_null(client, auth_headers):
+    """A part with an empty `filename` in its Content-Disposition (still a
+    file part — `filename` present, just empty; httpx's own tuple API can't
+    produce this, since it treats a falsy filename as "omit the attribute
+    entirely", so the body is built by hand) must degrade to `filename: null`,
+    not error.
+    """
+    r = await _raw_multipart_upload(
+        client,
+        auth_headers,
+        filename="",
+        content=b"\xff\xd8\xff jpeg bytes",
+        content_type="image/jpeg",
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] is None
+
+
+async def test_upload_strips_control_and_bidi_override_characters(client, auth_headers):
+    """A filename can originate from a file an agent relays from an external
+    source, so it's untrusted display text: a bidi-override codepoint
+    (U+202E — the RTL-override trick that can make a hidden extension render
+    as something else) and a raw NUL byte must both be gone from the stored
+    and returned filename, not just escaped or passed through."""
+    r = await _raw_multipart_upload(
+        client,
+        auth_headers,
+        filename="‮Lease\x00-2026.pdf",
+        content=b"%PDF-1.4 fake",
+        content_type="application/pdf",
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "Lease-2026.pdf"
+
+
+async def test_upload_does_not_over_strip_a_legitimate_unicode_filename(client, auth_headers):
+    """The control/bidi strip is narrow — real non-ASCII text (here, Hebrew)
+    must pass through unchanged, same as any other ordinary filename."""
+    r = await client.post(
+        "/v1/attachments",
+        headers=auth_headers,
+        files={"file": ("דוח.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "דוח.pdf"
+
+
+async def test_upload_strips_a_path_from_a_client_supplied_filename(client, auth_headers):
+    """`filename` is display-only text, never a filesystem path — a client
+    that hands over a path (deliberately or via a sloppy picker) must not
+    have any of it beyond the base name land in the row."""
+    r = await client.post(
+        "/v1/attachments",
+        headers=auth_headers,
+        files={"file": ("../../etc/passwd", b"\xff\xd8\xff jpeg bytes", "image/jpeg")},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "passwd"
+
+
 @pytest.mark.parametrize(
     "mime_type,expected_kind",
     [

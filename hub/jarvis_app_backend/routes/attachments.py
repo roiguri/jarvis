@@ -6,7 +6,14 @@ reads an attachment by forming the URL itself from `base_url` + this path
 
 `file` carries the bytes; `duration_ms`/`width`/`height`/`blur_preview` ride
 alongside as optional form fields, uploader-computed passthrough the hub
-only stores (architecture §4).
+only stores (architecture §4). `filename` is different: there is no form
+field for it — the hub captures it straight from the multipart part header
+Starlette already exposes on `UploadFile.filename`, since a client that had
+to also restate it as a field could send one that disagrees with the part
+it names. It is display-only text (the file chip's title), never a
+filesystem path — the bytes are always named by the server-minted
+`attachment_id` on disk — so `_sanitize_filename` only trims it defensively
+for display: any path separators a client might smuggle in, and its length.
 
 The upload must stream to disk and never buffer the whole body in memory or
 block the loop (architecture §4 — one worker means the loop is the whole
@@ -58,6 +65,43 @@ router = APIRouter()
 # chunk's memory footprint trivial, large enough that a 50 MB attachment is a
 # few dozen round trips through the threadpool, not thousands.
 _CHUNK_BYTES = 1024 * 1024
+
+# A display label, not a path segment — long enough for any real filename,
+# short enough that a client can't use it to smuggle an unbounded string
+# into the row.
+_MAX_FILENAME_LEN = 255
+
+# Dropped outright, not replaced with a space: C0 controls + DEL (null bytes,
+# CR/LF, tabs, ...) and the Unicode bidi-override/isolate formatting chars
+# (RLO/LRO/RLE/LRE/PDF and the RLI/LRI/FSI/PDI isolates, plus the bare
+# LRM/RLM marks) — the set a spoofed filename uses to make a hidden
+# extension render as something else (e.g. U+202E flipping "exe.cod" into
+# what displays as "doc.exe").
+_STRIP_CODEPOINTS = frozenset(
+    {chr(c) for c in range(0x00, 0x20)}  # C0 controls
+    | {"\x7f"}  # DEL
+    | {chr(0x200E), chr(0x200F)}  # LRM, RLM
+    | {chr(c) for c in range(0x202A, 0x202F)}  # LRE..RLO, PDF
+    | {chr(c) for c in range(0x2066, 0x206A)}  # LRI, RLI, FSI, PDI
+)
+
+
+def _sanitize_filename(filename: str | None) -> str | None:
+    """`filename` rides display-only, in the file chip's title — never as a
+    filesystem path (the bytes are always named by the server-minted
+    `attachment_id` on disk). It can still originate from a file an agent
+    relays from an external source, so it's untrusted display text: keep
+    only the last path segment (strip any `/` or `\\` a client might smuggle
+    in), drop control and bidi-override characters that spoof how the name
+    renders, then cap the length. An empty or whitespace-only result is
+    treated as absent, the same as no filename at all."""
+    if not filename:
+        return None
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    name = "".join(ch for ch in name if ch not in _STRIP_CODEPOINTS).strip()
+    if not name:
+        return None
+    return name[:_MAX_FILENAME_LEN]
 
 
 def _kind_for_mime(mime_type: str) -> AttachmentKind:
@@ -131,6 +175,7 @@ async def upload_attachment_core(
     attachment_id = new_ulid("att_")
     dest = cfg.attachments_dir / attachment_id
     await _persist(file, dest)
+    filename = _sanitize_filename(file.filename)
 
     def _write() -> sqlite3.Row:
         with db.transaction(conn):
@@ -142,6 +187,7 @@ async def upload_attachment_core(
                 mime_type=mime_type,
                 size=size,
                 storage_path=str(dest),
+                filename=filename,
                 duration_ms=duration_ms,
                 width=width,
                 height=height,

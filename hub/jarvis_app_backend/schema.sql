@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS attachments (
   mime_type     TEXT NOT NULL,
   size          INTEGER NOT NULL,
   storage_path  TEXT NOT NULL,
+  filename      TEXT,
   duration_ms   INTEGER,
   width         INTEGER,
   height        INTEGER,

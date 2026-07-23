@@ -26,6 +26,7 @@ def insert_attachment(
     mime_type: str,
     size: int,
     storage_path: str,
+    filename: str | None,
     duration_ms: int | None,
     width: int | None,
     height: int | None,
@@ -41,9 +42,9 @@ def insert_attachment(
     """
     conn.execute(
         "INSERT INTO attachments "
-        "(id, device_id, kind, mime_type, size, storage_path, "
+        "(id, device_id, kind, mime_type, size, storage_path, filename, "
         " duration_ms, width, height, blur_preview, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             attachment_id,
             device_id,
@@ -51,6 +52,7 @@ def insert_attachment(
             mime_type,
             size,
             storage_path,
+            filename,
             duration_ms,
             width,
             height,
@@ -134,6 +136,7 @@ def attachment_from_row(row: sqlite3.Row) -> Attachment:
         kind=row["kind"],
         mime_type=row["mime_type"],
         size=row["size"],
+        filename=row["filename"],
         duration_ms=row["duration_ms"],
         width=row["width"],
         height=row["height"],
