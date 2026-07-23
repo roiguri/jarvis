@@ -45,7 +45,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 4 — Media
 
-- [~] **A3** Attachments + voice — hub half; planned with M4 as one feature in [docs/plans/a3-m4.md](plans/a3-m4.md)
+- [x] **A3** Attachments + voice — hub half; planned with M4 as one feature in [docs/plans/a3-m4.md](plans/a3-m4.md)
   - [x] **A3.1** Attachment store + streaming upload — the single-worker rule (§4) in isolation
   - [x] **A3.2** Reference + serve — `attachment_ids` on send, `attachments[]` on read, device-token `GET`
   - [x] **A3.3** Bot-side attachments + `fake_agent` image/voice/file fixtures
