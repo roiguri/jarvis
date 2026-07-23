@@ -75,6 +75,16 @@ class ChatViewModel(
     }.asStateFlow()
 
     /**
+     * The signed-in `base_url`, resolved once for the life of this ViewModel — what an image
+     * cell needs to form its attachment URL client-side (architecture §6). Null only for the
+     * one frame before the session resolves; the attachment slot degrades a null to its
+     * placeholder rather than crashing, so there is nothing for the screen to gate on.
+     */
+    val baseUrl: StateFlow<String?> = MutableStateFlow<String?>(null).also { flow ->
+        viewModelScope.launch { flow.value = session.currentSession()?.connection?.baseUrl }
+    }.asStateFlow()
+
+    /**
      * True once THIS visit's initial catch-up has landed every message the hub has, so the open
      * position can be decided without racing a still-in-flight sync. Cleared here at construction —
      * before any UI effect reads it — because the [EventStream] is a process-wide singleton whose

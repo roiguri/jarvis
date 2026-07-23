@@ -1,5 +1,6 @@
 package com.jarvis.app.data.chat
 
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import kotlinx.serialization.SerialName
@@ -30,13 +31,16 @@ data class MessageDto(
     // Absent until the agent receives the message; the client reads leniently (§5), so a
     // missing key is the same as a null one here.
     @SerialName("delivered_at") val deliveredAt: String? = null,
+    val attachments: List<Attachment> = emptyList(),
 )
 
 /**
- * A message with no `text` cannot occur yet — this app sends and shows nothing but prose,
- * so the hub has no other content to hand back. The empty-string fallback is a floor that
- * only matters the day attachments or blocks let a text-less message exist, at which point
- * the model's `text` widens to nullable and this coalesce goes away.
+ * A text-less message is now real (a bare inbound image) rather than the theoretical case
+ * this coalesce used to guard: the composing rule (architecture §5) allows text/attachments/
+ * blocks to be independently absent, and [attachments] is how a bare-media message actually
+ * arrives. The empty-string floor stays — `MessageRow` skips rendering a blank text slot —
+ * so this never widens `Message.text` to nullable; there is nothing a `null` would let the
+ * renderer do that an empty string, skipped, does not already do.
  */
 fun MessageDto.toMessage(): Message = Message(
     id = id,
@@ -45,4 +49,5 @@ fun MessageDto.toMessage(): Message = Message(
     text = text ?: "",
     clientMsgId = clientMsgId,
     deliveredAt = deliveredAt,
+    attachments = attachments,
 )

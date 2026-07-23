@@ -143,6 +143,17 @@ hKcEqXI3jMiC08JUgSnBKlyNoyIwtOCVKEpwSocjeMj/2Q==
 """.strip().replace("\n", "")
 DEMO_IMAGE_JPEG = base64.b64decode(_DEMO_IMAGE_JPEG_B64)
 
+# `blur_preview` is the bytes of a tiny downscaled thumbnail, not a perceptual hash
+# (architecture §5) — a ~24px-longest-side WebP of `DEMO_IMAGE_JPEG` above, made the
+# same way any uploader would: resize with Pillow, re-encode, base64 for the wire.
+# Real, decodable bytes so the client exercises its actual blur-up decode against this
+# exact fixture, not a placeholder standing in for one.
+DEMO_IMAGE_BLUR_PREVIEW = (
+    "UklGRmwAAABXRUJQVlA4IGAAAAAQBACdASoYABAAPrVOoUmnJKOhMAgA4BaJbACdMoRwN6AAPy1B"
+    "GmAhwAD+8t0IEsjDDvyw1PgB/ukL2xddofTbHPMJzmYAMMeyDqk7nuYBKowTG7lUOz+CTqSZfdQA"
+    "AAA="
+)
+
 
 # A real ~2.5s 440Hz tone, encoded once with a real Opus encoder (ffmpeg +
 # libopus: `ffmpeg -f lavfi -i "sine=frequency=440:duration=2.5" -c:a libopus
@@ -524,6 +535,7 @@ async def _send_attachment_bundle(client: httpx.AsyncClient) -> None:
         content_type="image/jpeg",
         width=DEMO_IMAGE_WIDTH,
         height=DEMO_IMAGE_HEIGHT,
+        blur_preview=DEMO_IMAGE_BLUR_PREVIEW,
     )
     voice = await _upload_attachment(
         client,

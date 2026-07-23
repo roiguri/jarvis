@@ -3,6 +3,7 @@ package com.jarvis.app.data.cache
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.jarvis.app.data.model.Attachment
 
 /**
  * One row of the cached thread.
@@ -43,6 +44,12 @@ data class CachedMessage(
     val text: String,
     val createdAt: String,
     val sendState: String,
+    /**
+     * Stored as a JSON blob via [AttachmentListConverter] — Room has no column type for a
+     * list, and there is exactly one caller of this column (the message row), so a child
+     * table would be machinery with nothing to join against yet.
+     */
+    val attachments: List<Attachment> = emptyList(),
 )
 
 /** Where a message is in its journey to the hub. Only [SENT] rows have a [CachedMessage.serverId]. */

@@ -166,6 +166,7 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         dao.update(
             row.copy(
                 text = message.text,
+                attachments = message.attachments,
                 sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
             ),
         )
@@ -273,6 +274,7 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         text = text,
         createdAt = createdAt,
         sendState = deliveredState(),
+        attachments = attachments,
     )
 
     // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live

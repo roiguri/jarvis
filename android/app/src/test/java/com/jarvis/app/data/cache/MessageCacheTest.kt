@@ -3,6 +3,7 @@ package com.jarvis.app.data.cache
 import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import kotlinx.coroutines.flow.first
@@ -442,5 +443,22 @@ class MessageCacheTest {
         // Sign-out: a different user reads everything unread.
         cache.clear()
         assertEquals(0, cache.lastReadId())
+    }
+
+    @Test
+    fun `an inbound image's attachment fields survive a Room round-trip`() = runTest {
+        val attachment = Attachment(
+            id = "att_1",
+            kind = "image",
+            mimeType = "image/jpeg",
+            width = 240,
+            height = 160,
+            blurPreview = "UklGRlYAAABXRUJQVlA4",
+        )
+        cache.merge(listOf(serverMessage("a photo", id = 1).copy(attachments = listOf(attachment))))
+
+        val row = db.messages().findByServerId(1)
+
+        assertEquals(listOf(attachment), row?.attachments)
     }
 }

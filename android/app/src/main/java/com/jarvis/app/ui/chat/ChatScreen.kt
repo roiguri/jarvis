@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
+import coil3.ImageLoader
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -130,11 +131,15 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 /**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
  * newest. Nothing here composes a message; that arrives with the outbox.
+ *
+ * [imageLoader] is Coil's, wired once in `AppContainer` with the attachment auth interceptor
+ * and disk cache — every image cell in the thread shares it rather than each building its own.
  */
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenMenu: () -> Unit,
+    imageLoader: ImageLoader,
     onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
@@ -298,6 +303,8 @@ fun ChatScreen(
     // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
     // divider holds its place while advance-on-read moves the live cursor past it.
     val readSnapshot by viewModel.readSnapshot.collectAsState()
+    // What an inbound image cell needs to form its own fetch URL (architecture §6).
+    val baseUrl by viewModel.baseUrl.collectAsState()
     // The two signals the open-position decision needs: has this visit's catch-up finished (the
     // unread often arrive through it, not Paging's load), and how many unread there are per Room
     // (which updates on the merge, ahead of Paging's reload).
@@ -776,6 +783,7 @@ fun ChatScreen(
                                     role = row.message.role,
                                     text = row.message.text,
                                     localId = row.message.localId,
+                                    imageLoader = imageLoader,
                                     time = formatMessageTime(row.message.createdAt, is24Hour),
                                     sendState = row.message.uiSendState(),
                                     onRetry = { viewModel.retry(row.message) },
@@ -785,6 +793,8 @@ fun ChatScreen(
                                     mergeBelow = runEdges?.mergeBelow ?: false,
                                     onLongPress = { enterSelection(row.message.localId) },
                                     onTap = { toggleSelection(row.message.localId) },
+                                    attachments = row.message.attachments,
+                                    baseUrl = baseUrl,
                                     modifier = itemModifier,
                                 )
                             }

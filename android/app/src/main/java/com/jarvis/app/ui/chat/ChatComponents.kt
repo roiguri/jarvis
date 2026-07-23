@@ -50,8 +50,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.geometry.Size
+import coil3.ImageLoader
 import com.jarvis.app.R
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -176,12 +179,20 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * all, by [RichText]'s own link handling further down the tree first, since the Main
  * pointer-event pass visits a descendant before its ancestor), and an active tap toggles this
  * row without needing a second gesture path.
+ *
+ * [attachments] renders below the text, above where `blocks` will land (architecture §5) via
+ * [AttachmentSlot], which owns the kind→cell mapping. Empty on every message today except an
+ * inbound image; a blank [text] alongside a non-empty [attachments] renders no text pill at
+ * all rather than an empty one — the one place this row treats `text` as possibly absent.
+ * [baseUrl] and [imageLoader] are what an image cell needs to fetch its bytes: the URL is
+ * built client-side (architecture §6) and the loader carries the auth interceptor.
  */
 @Composable
 fun MessageRow(
     role: String,
     text: String,
     localId: Long,
+    imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
     time: String? = null,
     sendState: SendState? = null,
@@ -192,6 +203,8 @@ fun MessageRow(
     mergeBelow: Boolean = false,
     onLongPress: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
+    attachments: List<Attachment> = emptyList(),
+    baseUrl: String? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -234,30 +247,43 @@ fun MessageRow(
             },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        if (isUser) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.userBubble)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                // No fillMaxWidth here or on RichText itself — the pill hugs its content.
-                RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+        // A message can be all attachment and no words (architecture §5) — an empty text
+        // pill would be a blank bubble with nothing in it, so this is the one place `text`
+        // is treated as possibly absent rather than always rendered.
+        if (text.isNotBlank()) {
+            if (isUser) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.userBubble)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    // No fillMaxWidth here or on RichText itself — the pill hugs its content.
+                    RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                }
+            } else {
+                RichText(
+                    text = text,
+                    localId = localId,
+                    fontSize = 16.sp,
+                    lineHeight = 25.sp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        // A little air. Jarvis's words have no pill to inset them, so they sat
+                        // closer to the screen edge than the user's do — the pill's own 16dp of
+                        // padding had quietly been doing this job on the other side.
+                        .padding(horizontal = 4.dp),
+                )
             }
-        } else {
-            RichText(
-                text = text,
-                localId = localId,
-                fontSize = 16.sp,
-                lineHeight = 25.sp,
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    // A little air. Jarvis's words have no pill to inset them, so they sat
-                    // closer to the screen edge than the user's do — the pill's own 16dp of
-                    // padding had quietly been doing this job on the other side.
-                    .padding(horizontal = 4.dp),
-            )
         }
+
+        // A no-op when `attachments` is empty — every existing text-only message.
+        AttachmentSlot(
+            attachments = attachments,
+            baseUrl = baseUrl,
+            imageLoader = imageLoader,
+            modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
+        )
 
         // A rejected send replaces the timestamp with the retry affordance — the state of
         // the row IS the failure, so there is nothing else to say about when it was sent.

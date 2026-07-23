@@ -190,6 +190,7 @@ fun JarvisNavHost(
             ChatScreen(
                 viewModel = vm,
                 onOpenMenu = { navController.navigate(Menu) },
+                imageLoader = container.attachmentImageLoader,
                 onContentReady = onChatContentReady,
             )
         }

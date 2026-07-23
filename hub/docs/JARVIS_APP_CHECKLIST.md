@@ -58,9 +58,10 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [x] **7.5** Copy semantics — Copy/Share emit **sanitized plain text** (plain-only; links → `label (url)`; code verbatim), reusing M2.5's plain-text pipeline. Reverses §M3.2's one-copy-action; reconciled in Slice 8
     - [x] **8** Doc reconciliation — IMPL §M3.2 (selection model + source→plain) + §M4 media guard; invariants in [docs/design/selection-menu.md](design/selection-menu.md). Client-only, no contract change (verified in the branch gate rather than a standalone `/jarvis-amend`)
 - [~] **M4** Attachments + voice (client) — client half; planned with A3 in [docs/plans/a3-m4.md](plans/a3-m4.md)
-  - [ ] **M4.1** Inbound image + file chip — Coil + auth, aspect from wire dims, `blur_preview` blur-up. Split by kind (`docs/plans/a3-m4.md`)
-    - [ ] **M4.1a** Inbound images end-to-end — Coil loader + auth, aspect/blur-up, fullscreen pinch-zoom, offline retry; stands up the shared slot/DTO/kind→cell plumbing
+  - [~] **M4.1** Inbound image + file chip — Coil + auth, aspect from wire dims, `blur_preview` blur-up. Split by kind (`docs/plans/a3-m4.md`)
+    - [x] **M4.1a** Inbound images inline — Coil loader + auth, blur-up, offline retry, sized to the imported design; stands up the shared slot/DTO/kind→cell plumbing. Fullscreen descoped to M4.1c
     - [ ] **M4.1b** Inbound file chip end-to-end — `FileProvider` + `ACTION_VIEW` download-to-cache, offline retry; reuses M4.1a's scaffolding
+    - [ ] **M4.1c** Image viewer + gallery — deferred (device-found); fullscreen viewer (pinch + double-tap zoom, survives rotation), grid/mosaic for 2+ images, swipe-paging between them. Designed as one unit at build (`docs/plans/a3-m4.md`)
   - [ ] **M4.2** Inbound audio player — Media3, download-first, one-clip-at-a-time
   - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox
   - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`

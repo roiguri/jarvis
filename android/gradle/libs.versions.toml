@@ -32,6 +32,11 @@ ksp = "2.3.10"
 # styling; this just hands us the parsed Document. gfm-tables and gfm-strikethrough
 # are separate artifacts from the core module, both pinned to the same release.
 commonmark = "0.29.0"
+# Coil 3 (io.coil-kt.coil3, not the old io.coil-kt). The network engine is a separate
+# artifact from core specifically so a caller supplies its own OkHttpClient — this app's
+# auth interceptor rides on the SAME client the rest of the app already builds requests
+# with, not a second one Coil owns.
+coil = "3.5.0"
 
 # Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
 # which ship in every new Android project and which nothing here imports. A catalog
@@ -69,6 +74,8 @@ okhttp-eventsource = { group = "com.launchdarkly", name = "okhttp-eventsource", 
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 # Test-only. TestListenableWorkerBuilder drives a worker's doWork() and
 # WorkManagerTestInitHelper lets the outbox enqueue against a real WorkManager — the only
 # way to prove the KEEP/REPLACE dispatch and the worker's Result mapping, which are the

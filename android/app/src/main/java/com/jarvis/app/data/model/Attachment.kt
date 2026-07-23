@@ -1,0 +1,33 @@
+package com.jarvis.app.data.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * One inline attachment on a message — bytes, not interaction (architecture §5). Decoded
+ * straight off the wire (`MessageDto.attachments`) and carried unchanged into [Message] and
+ * the cache: unlike `role`, nothing here needs a domain-side transform, so one shape serves
+ * the wire, the domain type, and Room's stored copy alike.
+ *
+ * [kind] mirrors the wire string (`"image"|"audio"|"file"`) rather than a typed enum — the
+ * kind→cell mapping switches on it directly, and an unrecognised value (a future kind an old
+ * APK doesn't know yet) still round-trips and degrades to the same placeholder a known
+ * non-image kind gets, never a decode failure.
+ *
+ * [width]/[height]/[blurPreview] are optional, uploader-computed passthrough the hub never
+ * inspects (architecture §4) — an uploader that omits them leaves the client to degrade to
+ * placeholder-then-measure for that one image, never a hard error. [blurPreview] is base64
+ * bytes of a tiny downscaled thumbnail (architecture §5), not a perceptual hash.
+ *
+ * The wire also sends `size` and `duration_ms`; neither is modeled here because nothing
+ * reads them yet, and `protocolJson`'s `ignoreUnknownKeys` drops them without error.
+ */
+@Serializable
+data class Attachment(
+    val id: String,
+    val kind: String,
+    @SerialName("mime_type") val mimeType: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    @SerialName("blur_preview") val blurPreview: String? = null,
+)

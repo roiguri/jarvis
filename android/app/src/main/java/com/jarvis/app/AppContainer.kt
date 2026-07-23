@@ -23,6 +23,7 @@ import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
+import com.jarvis.app.data.network.AttachmentImageLoaderFactory
 import com.jarvis.app.data.network.Connectivity
 import com.jarvis.app.data.network.HttpClientFactory
 import com.jarvis.app.data.network.JsonHttp
@@ -69,5 +70,14 @@ class AppContainer(context: Context) {
 
     val eventStream: EventStream by lazy {
         EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
+    }
+
+    /**
+     * Shares [httpClient]'s connection pool and adds the attachment auth interceptor on top
+     * (architecture §6) — a second, unrelated [OkHttpClient][okhttp3.OkHttpClient] would be a
+     * second token mechanism in spirit, even reading the same store.
+     */
+    val attachmentImageLoader by lazy {
+        AttachmentImageLoaderFactory.create(appContext, httpClient, sessionRepository)
     }
 }
