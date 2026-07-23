@@ -123,7 +123,7 @@ It also ships the **markdown torture-test message** — a heading ladder, all si
 
 **Table: `attachments`** — created here. **And the contract grows here too:** `attachment_ids` on `POST /v1/messages`, and `attachments[]` on the message. A1 ships neither, because until this phase there is nowhere to store the bytes an id would point at, and the only thing the hub could do with an `attachment_id` is refuse it (architecture §7b, and the standing rule against a field nothing reads). `CONTRACT.md` regenerates, `contract_version` moves, and both repos redeploy — which is the §7c posture, not an exception to it.
 
-Multipart upload, disk store, `duration_ms` passthrough, size cap and mime allowlist enforced server-side. No `waveform` — deferred (architecture §10).
+Multipart upload, disk store, size cap and mime allowlist enforced server-side. **Passthrough metadata the uploader computes and the hub only carries** (it opens no attachment, decodes no image — architecture §4): `duration_ms` for audio, and `width`/`height` + a `blur_preview` (ThumbHash-encoded, algorithm-neutral field name) for images; all optional. No `waveform` — deferred (architecture §10).
 
 **Stream the upload to disk. Never buffer it.** This is the phase the single-worker rule (architecture §4) was written for. Ten attachments at 50 MB each is not a problem *unless* the body is read into memory on the event loop — at which point it is 500 MB of RAM and a stalled hub, and every SSE stream and bot long-poll stops with it. Streamed to disk, off the loop, the same ten uploads are ordinary I/O. **The fix for big uploads is a correct upload path, not a stricter limit.**
 
@@ -301,7 +301,7 @@ Date pills landed early — built in M2 alongside Paging 3 (`ThreadRows`, the da
 ### M4 — Attachments + voice
 Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. Attachments render inline by kind — image, audio player, and a **file chip** for everything else (PDF and friends); there is no `document` block, so this is the only path a file takes. The long-press menu gains **Save to device**. And Copy/Share must become **kind-aware** here (honest-UX guard, §7b): a media message's payload is not in `text`, so M3.2's text-only export would silently drop it — Copy the image to the clipboard, Share via `ACTION_SEND`/`ACTION_SEND_MULTIPLE` with the real stream + MIME, or don't offer text-copy on a media-only message. Never the degraded-but-silent version.
 
-**Sending:** the `+` sheet offers **Android Photo Picker** (no storage permission), **SAF file picker**, and **camera capture** (`CAMERA` + `FileProvider`) — up to 10 attachments, thumbnail strip with per-item remove.
+**Sending:** the `+` sheet offers **Android Photo Picker** (no storage permission), **SAF file picker**, and **camera capture** (`CAMERA` + `FileProvider`) — up to 10 attachments, thumbnail strip with per-item remove. The client computes each image's `width`/`height` and `blur_preview` at send — it already decodes the picture to draw the queued bubble — and uploads them as passthrough fields (a ThumbHash encoder off the main thread; the same lib decodes inbound blurs). This is a new dependency beyond Coil/Media3.
 
 **Starts from — nothing, and the reason is worth keeping.** The old app shipped *zero* attachment or voice UI, deliberately: its composer carries no `+` and no mic, with the comment *"this project does not ship affordances that do nothing."* That is §7b, written by someone else, and it governs this milestone's own open decision below — **a tap that appears to do nothing while a 40 MB file downloads is exactly the failure that rule exists to prevent.**
 
@@ -313,7 +313,7 @@ Coil images with an auth interceptor, MediaRecorder OGG/Opus, Media3 playback. A
 
 Audio player: play/pause, elapsed/total, seek. Plain progress bar — no waveform (§10).
 
-**Open — decide before building: what the client does with the bytes.** The contract settles only how the URL is *formed* (the client builds `base_url` + `/v1/attachments/{id}`; there is no `url` on the wire, because the hub does not reliably know its own public address and one hostname resolves two ways — architecture §6). It says nothing about the client's behaviour, and these are UX calls, not protocol ones:
+**Open — decide before building: what the client does with the bytes.** The contract settles how the URL is *formed* (the client builds `base_url` + `/v1/attachments/{id}`; there is no `url` on the wire, because the hub does not reliably know its own public address and one hostname resolves two ways — architecture §6), and it now carries an image's `width`/`height` + `blur_preview` so layout and a blur placeholder are known before the bytes are. What it still says nothing about is the client's *behaviour* with the bytes, and these are UX calls, not protocol ones:
 
 - **Images** — streamed and cached by Coil on demand, or fetched once and kept? What is the cache ceiling, and does M9's "clear cache" evict them?
 - **Voice notes** — streamed for playback, or fully downloaded first? Streaming over a flaky mobile link stutters; downloading makes playback late.

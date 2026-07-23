@@ -89,7 +89,7 @@ Verified against Slack / Telegram / Matrix / Discord / Anthropic primary docs:
 ```json
 {"id": 412, "client_msg_id": "…|null", "role": "user|assistant",
  "text": "markdown|null", "blocks": [{"kind": "…", …}]|null,
- "attachments": [{"id", "kind", "mime_type", "size", "duration_ms?"}],
+ "attachments": [{"id", "kind", "mime_type", "size", "duration_ms?", "width?", "height?", "blur_preview?"}],
  "meta": {"source": "user|agent|heartbeat|reminder|notifier"},
  "client_ts": "…|null", "delivered_at": "…|null",
  "created_at", "updated_at"}
@@ -139,6 +139,8 @@ Link schemes are allowlisted — **`http` and `https` only**; anything else rend
 ### Blocks
 
 **Attachments are bytes; blocks are interaction.** A block is something you *tap*. An image, a voice note, a PDF is an **attachment**, rendered inline by the client (image, audio player, or a file chip for everything else) — there is no `document` kind, and no `image`/`audio`/`file` kind, because a file arriving two different ways would leave the agent with no rule for choosing. The mime allowlist on `attachments` already covers them.
+
+An image attachment also carries `width`/`height` and a `blur_preview` (a ~28-char ThumbHash-encoded blurred preview; the field name stays algorithm-neutral) — **uploader-computed passthrough, exactly like `duration_ms`**: the hub carries them and decodes nothing (§4), the client reserves exact layout from the dimensions so the thread never reflows when an image lands, and shows the blur while the bytes download. Optional — an uploader that omits them degrades to placeholder-then-measure, never an error.
 
 The same principle removes `table` and `code`: everything **presentational** is markdown in `text`. So blocks are only what is interactive.
 
