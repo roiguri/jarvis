@@ -66,7 +66,11 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
       - [x] **M4.1c.3** Gallery paging — viewer swipes between a message's images (entered from the interim stack), counter + prev/next + follow-along thumbnail strip, tap-toggle overlay chrome, zoom resets on leave. Built before the grid; exposes the `(images, startIndex)` entry c.2 reuses
       - [x] **M4.1c.2** Multi-image grid — 2 side-by-side · 3 one-big-two-small · 4 as 2×2 · 5+ 2×2 with `+N` overflow; tiles open the c.3 pager at their own index. Replaces the interim stack
   - [ ] **M4.2** Inbound audio player — Media3, download-first, one-clip-at-a-time
-  - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox
+  - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox. Re-sliced in four after a one-slice attempt was reverted (`docs/plans/a3-m4.md` §M4.3); the cut is by risk area — drawer UI · pick/stage · send pipeline · sources
+    - [ ] **M4.3a1** The `+` drawer — interaction shell only (button + sheet to the mock, popup anchor shared with the slash menu, mutual-exclusion, keyboard-retract); tiles inert, no picking
+    - [ ] **M4.3a2** Photo Picker + thumbnail strip + per-item remove + the 10-cap — picks stage only, no send yet
+    - [ ] **M4.3b** Upload → `attachment_ids` → send, images end-to-end — outbox rework + partial-upload resume + queued-bubble local render (reuses the stashed, review-passed data layer)
+    - [ ] **M4.3c** SAF file picker + camera capture (`CAMERA` + `FileProvider`, honest denied path) — thin reuse over the same strip + pipeline
   - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`
   - [ ] **M4.5** Save to device + kind-aware Copy/Share
 - [ ] **B1.6** Media inbound *(Track B)*
