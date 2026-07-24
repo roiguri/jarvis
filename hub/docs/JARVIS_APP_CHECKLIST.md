@@ -63,8 +63,8 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [x] **M4.1b** Inbound file chip end-to-end — WhatsApp-style download states (button → progress ring → tap-to-open), `FileProvider` + `ACTION_VIEW`, `filename` on the contract; reuses M4.1a's scaffolding
     - [~] **M4.1c** Image viewer + gallery — deferred (device-found), sliced in three (`docs/plans/a3-m4.md`)
       - [x] **M4.1c.1** Fullscreen viewer (single) — tap → fullscreen on a scrim, pinch + double-tap zoom, survives rotation, close-X + Back dismiss. Close-X floats over an edge-to-edge image (a reserved bar squeezed landscape). Re-adds the tap-to-fullscreen M4.1a removed
-      - [ ] **M4.1c.2** Multi-image grid — 2×2 mosaic + `+N` overflow (Content-Types design), replaces the interim stack; tiles open the viewer
-      - [ ] **M4.1c.3** Gallery paging — viewer swipes between a message's images; a grid tile opens at its own index; page indicator
+      - [x] **M4.1c.3** Gallery paging — viewer swipes between a message's images (entered from the interim stack), counter + prev/next + follow-along thumbnail strip, tap-toggle overlay chrome, zoom resets on leave. Built before the grid; exposes the `(images, startIndex)` entry c.2 reuses
+      - [ ] **M4.1c.2** Multi-image grid — 2×2 mosaic + `+N` overflow (Content-Types design), replaces the interim stack; tiles open the c.3 pager at their own index
   - [ ] **M4.2** Inbound audio player — Media3, download-first, one-clip-at-a-time
   - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox
   - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`

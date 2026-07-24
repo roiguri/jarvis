@@ -1,84 +1,215 @@
 package com.jarvis.app.ui.chat.attachments
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val CLOSE_BUTTON_VISUAL_SIZE = 38.dp
 private val CLOSE_ICON_SIZE = 18.dp
 private val VIEWER_IMAGE_CORNER = 12.dp
 
+/** How far the image sits from the screen's own edges — small on purpose (design feedback: the
+ * prior 12dp read as too much dead scrim beside the photo). Not zero: the rounded corner
+ * ([VIEWER_IMAGE_CORNER]) still needs a sliver of scrim around it to read as rounded at all. */
+private val VIEWER_IMAGE_EDGE_INSET = 2.dp
+private val ARROW_BUTTON_VISUAL_SIZE = 38.dp
+private val ARROW_ICON_SIZE = 20.dp
+private val THUMBNAIL_SIZE = 44.dp
+private val THUMBNAIL_CORNER = 8.dp
+private val THUMBNAIL_BORDER_WIDTH = 2.dp
+private val GALLERY_COUNTER_FONT_SIZE = 14.sp
+
 /** [ImageZoomTransform]'s `rememberSaveable` saver — the other half of what survives a
- * rotation, alongside [ViewerTargetSaver]. Internal (not private) so its save/restore round
- * trip is unit-testable directly, the same way [ViewerTargetSaver] is. */
+ * rotation, alongside [GalleryTargetSaver]. Internal (not private) so its save/restore round
+ * trip is unit-testable directly, the same way [GalleryTargetSaver] is. */
 internal val ImageZoomTransformSaver: Saver<ImageZoomTransform, Any> = listSaver(
     save = { listOf(it.scale, it.offset.x, it.offset.y) },
     restore = { ImageZoomTransform(scale = it[0], offset = Offset(it[1], it[2])) },
 )
 
 /**
- * The single-image fullscreen viewer (design: lightbox `bOpen`/`closeLB`) — a near-black scrim,
- * the image filling it edge to edge, and a round close-X floating over the top-start corner
- * rather than sitting in a bar that reserves its own height — a reserved bar squeezed the image
- * noticeably in landscape, where the viewport is short. [target] is hoisted by the caller
- * (`ChatScreen`) in `rememberSaveable` ([ViewerTargetSaver]) rather than owned here, and this
- * composable's own zoom transform is saved the same way ([ImageZoomTransformSaver]) — that pair
- * is what survives a rotation rather than resetting the zoom or closing the viewer outright.
- * Keyed on [ViewerTarget.attachmentId], so opening a *different* image starts fresh at fit.
+ * Every open page's zoom, keyed by [GalleryImage.attachmentId] rather than page index — flattened
+ * the same way [ImageZoomTransformSaver] flattens one transform, just repeated per entry. An
+ * untouched page has no entry at all (its transform defaults to fit), so a gallery nobody has
+ * zoomed into saves nothing, the same "empty list saves as null" behaviour [GalleryTargetSaver]
+ * documents. Internal (not private) so its round trip is unit-testable directly.
+ */
+internal val PageZoomMapSaver: Saver<Map<String, ImageZoomTransform>, Any> = listSaver(
+    save = { map -> map.flatMap { (id, transform) -> listOf(id, transform.scale, transform.offset.x, transform.offset.y) } },
+    restore = { saved ->
+        saved.chunked(4).associate { (id, scale, x, y) ->
+            (id as String) to ImageZoomTransform(scale as Float, Offset(x as Float, y as Float))
+        }
+    },
+)
+
+/**
+ * A `detectTransformGestures`-style pinch/pan detector, gated by [transformGestureEligible] so a
+ * LONE finger's drag is consumed only once the image is already zoomed past fit — at fit scale it
+ * is left completely untouched (never even marked past touch slop), which is what lets the
+ * ancestor `HorizontalPager`'s own drag recognition claim that same raw movement for paging
+ * instead. A second finger joining is always eligible regardless of zoom, since two fingers is
+ * never mistaken for a swipe. Modeled on Compose's own `detectTransformGestures` (same touch-slop
+ * accumulation, same per-frame callback) with that one gate added — `userScrollEnabled` toggling
+ * on the pager alone was not enough, since the pager can only page a drag nobody upstream of it
+ * already consumed, and the plain `detectTransformGestures` this replaced consumed every drag
+ * regardless of zoom.
+ */
+private suspend fun PointerInputScope.detectZoomAndConditionalPan(
+    isZoomedIn: () -> Boolean,
+    onGesture: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
+) {
+    awaitEachGesture {
+        var zoom = 1f
+        var pan = Offset.Zero
+        var pastTouchSlop = false
+        val touchSlop = viewConfiguration.touchSlop
+
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            val canceled = event.changes.any { it.isConsumed }
+            if (!canceled) {
+                val pointerCount = event.changes.count { it.pressed }
+                if (transformGestureEligible(pointerCount, isZoomedIn())) {
+                    val zoomChange = event.calculateZoom()
+                    val panChange = event.calculatePan()
+
+                    if (!pastTouchSlop) {
+                        zoom *= zoomChange
+                        pan += panChange
+                        val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                        val zoomMotion = abs(1 - zoom) * centroidSize
+                        val panMotion = pan.getDistance()
+                        if (zoomMotion > touchSlop || panMotion > touchSlop) {
+                            pastTouchSlop = true
+                        }
+                    }
+
+                    if (pastTouchSlop) {
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        if (zoomChange != 1f || panChange != Offset.Zero) {
+                            onGesture(centroid, panChange, zoomChange)
+                        }
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
+                }
+                // Not eligible (one finger, still at fit): leave every change unconsumed, so the
+                // ancestor pager sees the same untouched raw movement and can claim it as a page.
+            }
+        } while (!canceled && event.changes.any { it.pressed })
+    }
+}
+
+/**
+ * The fullscreen viewer over a message's images (design: lightbox `bOpen`/`closeLB` for one
+ * image, `lbMulti` for the gallery chrome) — a near-black scrim, each image paged full-bleed
+ * behind a floating close-X, and — only once [GalleryTarget.images] holds more than one image —
+ * a top-center page counter, prev/next arrows, and a bottom thumbnail strip. A single-image
+ * gallery renders none of the gallery-only chrome: there is nothing to page or pick between, so
+ * only the close-X shows (§7b — chrome with nothing to do is a dead affordance).
+ *
+ * ALL of that chrome — close-X included — is one overlay a single tap on the image fades in or
+ * out ([overlayVisible], `rememberSaveable` so a rotation keeps whatever the reader last chose).
+ * Double-tap must still zoom, and a tap that is really the tail end of a pan or pinch must not
+ * toggle anything: both fall out of `detectTapGestures` itself, which only fires `onTap` when the
+ * gesture never crossed touch slop and nothing consumed it first — no extra coordination needed
+ * beyond giving it both callbacks. Hidden chrome is not merely faded: `AnimatedVisibility` removes
+ * it from composition once the fade-out finishes, so a hidden arrow or thumbnail cannot be tapped.
+ *
+ * [target] is hoisted by the caller (`ChatScreen`) in `rememberSaveable` ([GalleryTargetSaver])
+ * rather than owned here. The CURRENT PAGE is not separately saved here: `rememberPagerState`
+ * carries its own `Saver`, so `pagerState.currentPage` already survives a rotation on its own.
+ * What this composable does save is every page's own zoom ([PageZoomMapSaver]), keyed by
+ * [GalleryImage.attachmentId] — an index is only ever meaningful relative to one particular
+ * [target], so keying by the image's own identity is what keeps swiping away and back from
+ * bleeding one image's zoom onto another, regardless of how the pages are ordered.
+ *
+ * Paging and per-image pan compete for the same horizontal drag, so only one may own it, via two
+ * mechanisms working together (the pager can only page a drag nobody upstream already consumed,
+ * so neither alone is enough): the pager's own `userScrollEnabled` ([pagerScrollEnabled]) disables
+ * its drag once the SETTLED page — [settledPageScale] reads `pagerState.settledPage`, deliberately
+ * never `currentPage`, which is the live scroll position and flips mid-drag before a swipe settles
+ * — is zoomed past fit; and, separately, [detectZoomAndConditionalPan] stops that same page's own
+ * pan detector from EATING a fit-scale one-finger drag before the pager ever sees it. The second
+ * mechanism has no settled-vs-current distinction to get wrong in the first place: each page's own
+ * gesture detector gates on THAT page's own zoom (closed over its own [GalleryImage.attachmentId]
+ * from the pager's `pageContent` slot), never on which page the pager currently reports as active.
  *
  * Dismiss is exactly two paths: [onDismiss] from the close button, and Android Back via
- * [BackHandler] — no swipe-down.
- *
- * Zoom starts fit-to-screen ([VIEWER_FIT_SCALE]); double-tap toggles fit↔[VIEWER_DOUBLE_TAP_SCALE]
- * centered on the tap; pinch scales freely up to [VIEWER_MAX_SCALE]; pan only exists once zoomed
- * past fit ([clampPanOffset] zeroes it out at fit, so "pan only while zoomed in" needs no separate
- * gate here). The transform math itself is [applyPinch] and [toggleDoubleTapZoom] — this
- * composable only wires gestures to it and paints the result via `graphicsLayer`.
- *
- * The design's `lbMulti` gallery chrome — page counter, prev/next, thumbnail strip — is out of
- * scope for a single-image viewer; this shows exactly one image and nothing else. The design's
- * right-side expand glyph is omitted outright rather than kept as a dead affordance (§7b) —
- * floating the close button removes the row that would otherwise need it as a balance spacer.
+ * [BackHandler] — no swipe-down. Zoom itself — fit↔[VIEWER_DOUBLE_TAP_SCALE] double-tap, pinch to
+ * [VIEWER_MAX_SCALE], pan bounds — is unchanged from the single-image case; see [applyPinch] and
+ * [toggleDoubleTapZoom].
  */
 @Composable
 internal fun FullscreenImageViewer(
-    target: ViewerTarget,
+    target: GalleryTarget,
     imageLoader: ImageLoader,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -86,65 +217,184 @@ internal fun FullscreenImageViewer(
     val colors = LocalJarvisColors.current
     BackHandler(onBack = onDismiss)
 
-    var transform by rememberSaveable(target.attachmentId, stateSaver = ImageZoomTransformSaver) {
-        mutableStateOf(ImageZoomTransform())
+    val pagerState = rememberPagerState(initialPage = target.startIndex) { target.images.size }
+    val scope = rememberCoroutineScope()
+
+    var pageTransforms by rememberSaveable(stateSaver = PageZoomMapSaver) {
+        mutableStateOf(emptyMap<String, ImageZoomTransform>())
     }
-    // The gesture math needs the region the image is actually drawn into, not the window — read
-    // once the image `Box` is laid out and kept only for the currently open image.
-    var viewportSize by remember(target.attachmentId) { mutableStateOf(Size.Zero) }
+    // Leaving an image resets its zoom — keyed on the SETTLED page (never a live/in-flight one,
+    // same reasoning as `settledPageScale`) so this fires once a swipe, arrow tap, or thumbnail
+    // tap actually lands on a new page, and never while the reader is still on the page they just
+    // zoomed.
+    LaunchedEffect(pagerState.settledPage) {
+        val settledId = target.images.getOrNull(pagerState.settledPage)?.attachmentId
+        pageTransforms = resetTransformsOnPageChange(pageTransforms, settledId)
+    }
+    // The pager's own content area — every page is laid out at this same size, so it is measured
+    // once here rather than once per page.
+    var viewportSize by remember { mutableStateOf(Size.Zero) }
+
+    // Whether the close-X / counter / arrows / thumbnails are shown — one flag for all of them
+    // (see the class KDoc); starts shown, a tap on the image flips it.
+    var overlayVisible by rememberSaveable { mutableStateOf(true) }
+
+    // The thumbnail strip's own scroll position, driven to follow the open page below — not
+    // saved: a rotation reopens on the same page, and the effect re-centers on it from scratch.
+    val thumbnailListState = rememberLazyListState()
+    var thumbnailStripWidthPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+
+    // `settledPage`, not `currentPage` — see `settledPageScale`'s own KDoc for the bug that comes
+    // from gating on the live scroll position instead.
+    val settledPageScale = settledPageScale(target.images, pagerState.settledPage, pageTransforms)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.imageViewerScrim),
     ) {
-        Box(
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = pagerScrollEnabled(settledPageScale),
+            key = { target.images[it].attachmentId },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp)
-                .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                .clip(RoundedCornerShape(VIEWER_IMAGE_CORNER))
-                .pointerInput(target.attachmentId) {
-                    detectTapGestures(
-                        onDoubleTap = { tapPoint ->
-                            transform = toggleDoubleTapZoom(transform, tapPoint, viewportSize)
-                        },
-                    )
-                }
-                .pointerInput(target.attachmentId) {
-                    detectTransformGestures { centroid, pan, zoom, _ ->
-                        transform = applyPinch(transform, centroid, pan, zoom, viewportSize)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = target.imageUrl,
-                contentDescription = "Image attachment",
-                imageLoader = imageLoader,
-                contentScale = ContentScale.Fit,
+                .padding(horizontal = VIEWER_IMAGE_EDGE_INSET)
+                .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) },
+        ) { page ->
+            val image = target.images[page]
+            val transform = pageTransforms[image.attachmentId] ?: ImageZoomTransform()
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = transform.scale
-                        scaleY = transform.scale
-                        translationX = transform.offset.x
-                        translationY = transform.offset.y
+                    .clip(RoundedCornerShape(VIEWER_IMAGE_CORNER))
+                    .pointerInput(image.attachmentId) {
+                        detectTapGestures(
+                            onTap = { overlayVisible = toggleOverlayVisible(overlayVisible) },
+                            onDoubleTap = { tapPoint ->
+                                // Read fresh here, not the `transform` captured above: this
+                                // gesture coroutine is launched once (the key never changes for
+                                // a given page) and never re-launched on recomposition, so a
+                                // captured local would go stale after the first zoom. Reading
+                                // `pageTransforms` — a state-backed property — inside the
+                                // callback instead re-reads its live value on every tap.
+                                val current = pageTransforms[image.attachmentId] ?: ImageZoomTransform()
+                                pageTransforms = pageTransforms +
+                                    (image.attachmentId to toggleDoubleTapZoom(current, tapPoint, viewportSize))
+                            },
+                        )
+                    }
+                    .pointerInput(image.attachmentId) {
+                        detectZoomAndConditionalPan(
+                            isZoomedIn = {
+                                (pageTransforms[image.attachmentId]?.scale ?: VIEWER_FIT_SCALE) > VIEWER_FIT_SCALE
+                            },
+                            onGesture = { centroid, pan, zoom ->
+                                val current = pageTransforms[image.attachmentId] ?: ImageZoomTransform()
+                                pageTransforms = pageTransforms +
+                                    (image.attachmentId to applyPinch(current, centroid, pan, zoom, viewportSize))
+                            },
+                        )
                     },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = image.imageUrl,
+                    contentDescription = "Image attachment",
+                    imageLoader = imageLoader,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            translationX = transform.offset.x
+                            translationY = transform.offset.y
+                        },
+                )
+            }
         }
 
-        // Floats over the image rather than sitting in a bar that reserves its own height
-        // above it (see the class KDoc) — `safeDrawingPadding` alone keeps it clear of the
-        // status bar/cutout in portrait, and the extra 16/14dp is the design's own breathing
-        // room around the glyph, applied on top of whatever inset that padding already added.
-        ViewerCloseButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .safeDrawingPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        )
+        // One overlay, one fade, for every piece of chrome (see the class KDoc) — a tap on any
+        // page flips `overlayVisible`; `AnimatedVisibility` both animates the fade and, once
+        // hidden, drops this whole subtree from composition so nothing in it is tappable.
+        AnimatedVisibility(
+            visible = overlayVisible,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ViewerCloseButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .safeDrawingPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+
+                // Gallery-only chrome — a single-image target renders none of it (class KDoc).
+                if (target.images.size > 1) {
+                    Text(
+                        text = pageCounterLabel(pagerState.currentPage, target.images.size),
+                        color = colors.imageViewerCloseStroke,
+                        fontSize = GALLERY_COUNTER_FONT_SIZE,
+                        fontWeight = FontWeight.Bold,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .safeDrawingPadding()
+                            .padding(vertical = 14.dp),
+                    )
+
+                    if (canGoToPreviousPage(pagerState.currentPage)) {
+                        GalleryArrowButton(
+                            direction = GalleryArrowDirection.PREVIOUS,
+                            onClick = {
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                            },
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 8.dp),
+                        )
+                    }
+                    if (canGoToNextPage(pagerState.currentPage, target.images.size)) {
+                        GalleryArrowButton(
+                            direction = GalleryArrowDirection.NEXT,
+                            onClick = {
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 8.dp),
+                        )
+                    }
+
+                    // Keeps the highlighted tile centered under the open image as the page
+                    // changes — by swipe, arrow, or a thumbnail tap, all three of which move
+                    // `currentPage` the same way, so one effect covers all three. Keyed on
+                    // `currentPage` (not `settledPage`): the strip should track a swipe smoothly
+                    // as it happens, not just snap once it lands.
+                    LaunchedEffect(pagerState.currentPage, thumbnailStripWidthPx) {
+                        if (thumbnailStripWidthPx > 0) {
+                            val itemWidthPx = with(density) { THUMBNAIL_SIZE.toPx() }.toInt()
+                            val offset = centeredThumbnailScrollOffset(thumbnailStripWidthPx, itemWidthPx)
+                            thumbnailListState.animateScrollToItem(pagerState.currentPage, offset)
+                        }
+                    }
+
+                    GalleryThumbnailStrip(
+                        images = target.images,
+                        currentPage = pagerState.currentPage,
+                        imageLoader = imageLoader,
+                        listState = thumbnailListState,
+                        onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .safeDrawingPadding()
+                            .padding(vertical = 12.dp)
+                            .onSizeChanged { thumbnailStripWidthPx = it.width },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -173,5 +423,97 @@ private fun ViewerCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier
             tint = colors.imageViewerCloseStroke,
             modifier = Modifier.size(CLOSE_ICON_SIZE),
         )
+    }
+}
+
+private enum class GalleryArrowDirection { PREVIOUS, NEXT }
+
+/** One prev/next arrow (design `lbPrev`/`lbNext`) — dark translucent circle, chevron glyph. Not
+ * shown at all at either end of the gallery (no wrap-around) — see [canGoToPreviousPage] /
+ * [canGoToNextPage] at the call site — rather than shown disabled, so there is never a visible
+ * button with nothing to do (§7b). */
+@Composable
+private fun GalleryArrowButton(
+    direction: GalleryArrowDirection,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val icon = if (direction == GalleryArrowDirection.PREVIOUS) {
+        Icons.AutoMirrored.Filled.KeyboardArrowLeft
+    } else {
+        Icons.AutoMirrored.Filled.KeyboardArrowRight
+    }
+    val label = if (direction == GalleryArrowDirection.PREVIOUS) "Previous image" else "Next image"
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(ARROW_BUTTON_VISUAL_SIZE)
+            .clip(CircleShape)
+            .background(colors.imageViewerArrowBackground)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.imageViewerCloseStroke,
+            modifier = Modifier.size(ARROW_ICON_SIZE),
+        )
+    }
+}
+
+/** The bottom thumbnail strip (design `lbThumbs`) — one [THUMBNAIL_SIZE] tile per image, the
+ * current page bordered and at full opacity, the rest dimmed ([thumbnailAlpha]); tapping a tile
+ * jumps the pager to it. Scrolls horizontally rather than wrapping or clipping once the strip is
+ * wider than the screen. [listState] is owned by the caller, which drives it to follow the open
+ * page — this composable only renders against whatever position it currently holds. */
+@Composable
+private fun GalleryThumbnailStrip(
+    images: List<GalleryImage>,
+    currentPage: Int,
+    imageLoader: ImageLoader,
+    listState: LazyListState,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val shape = RoundedCornerShape(THUMBNAIL_CORNER)
+    LazyRow(
+        state = listState,
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        itemsIndexed(images, key = { _, image -> image.attachmentId }) { index, image ->
+            val isSelected = index == currentPage
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(THUMBNAIL_SIZE)
+                    .alpha(thumbnailAlpha(isSelected))
+                    .clip(shape)
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(THUMBNAIL_BORDER_WIDTH, colors.imageViewerCloseStroke, shape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Image ${index + 1}",
+                        onClick = { onSelect(index) },
+                    ),
+            ) {
+                AsyncImage(
+                    model = image.imageUrl,
+                    contentDescription = null,
+                    imageLoader = imageLoader,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
 }

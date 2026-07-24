@@ -85,6 +85,11 @@ val ImageViewerCloseFill = Color(0x1FFFFFFF)
 /** The viewer's close-X stroke and glyph — the same warm cream as [Background], legible on the scrim. */
 val ImageViewerCloseStroke = Color(0xFFF8F4ED)
 
+/** The gallery pager's prev/next arrow buttons — dark translucent (design: `rgba(0,0,0,.5)`),
+ * distinct from [ImageViewerCloseFill]'s lighter tint because an arrow can sit over any part of
+ * the photo, light or dark, and needs to read clearly either way. */
+val ImageViewerArrowBackground = Color(0x80000000)
+
 /**
  * The date divider's pill: the screen's own background, very slightly translucent.
  *

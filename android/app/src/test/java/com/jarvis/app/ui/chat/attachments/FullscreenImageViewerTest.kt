@@ -4,14 +4,17 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * The fullscreen viewer's zoom transform (clamp, zoom-toward-a-point, pan bounds), its tap
- * gating (retry vs. open), and the two `rememberSaveable` savers that are what keep it open —
- * and zoomed where it was — across a rotation.
+ * gating (retry vs. open), the gallery pager's pure logic (page counter, prev/next enablement,
+ * start-index clamping, swipe-vs-pan gating, thumbnail dimming), and the `rememberSaveable`
+ * savers that are what keep the viewer open — at the right page, zoomed where it was — across a
+ * rotation.
  */
 class FullscreenImageViewerTest {
 
@@ -153,21 +156,38 @@ class FullscreenImageViewerTest {
         assertEquals(Offset.Zero, result.offset)
     }
 
-    // ------------------------------------------------------------------ ViewerTargetSaver
+    // ------------------------------------------------------------------ GalleryTargetSaver
 
     @Test
-    fun `ViewerTargetSaver saves nothing for a closed (null) target`() {
+    fun `GalleryTargetSaver saves nothing for a closed (null) target`() {
         // listSaver returns null, not an empty list, for an empty save — a closed viewer is
-        // never written to the Bundle at all (see the KDoc on ViewerTargetSaver).
-        val saved = with(ViewerTargetSaver) { saverScope.save(null) }
+        // never written to the Bundle at all (see the KDoc on GalleryTargetSaver).
+        val saved = with(GalleryTargetSaver) { saverScope.save(null) }
         assertNull(saved)
     }
 
     @Test
-    fun `ViewerTargetSaver round-trips an open target`() {
-        val target = ViewerTarget(attachmentId = "att-1", imageUrl = "https://hub.example/v1/attachments/att-1")
-        val saved = with(ViewerTargetSaver) { saverScope.save(target) }
-        assertEquals(target, ViewerTargetSaver.restore(saved!!))
+    fun `GalleryTargetSaver round-trips a single-image target`() {
+        val target = GalleryTarget(
+            images = listOf(GalleryImage("att-1", "https://hub.example/v1/attachments/att-1")),
+            startIndex = 0,
+        )
+        val saved = with(GalleryTargetSaver) { saverScope.save(target) }
+        assertEquals(target, GalleryTargetSaver.restore(saved!!))
+    }
+
+    @Test
+    fun `GalleryTargetSaver round-trips a multi-image target at a non-zero start index`() {
+        val target = GalleryTarget(
+            images = listOf(
+                GalleryImage("att-1", "https://hub.example/v1/attachments/att-1"),
+                GalleryImage("att-2", "https://hub.example/v1/attachments/att-2"),
+                GalleryImage("att-3", "https://hub.example/v1/attachments/att-3"),
+            ),
+            startIndex = 2,
+        )
+        val saved = with(GalleryTargetSaver) { saverScope.save(target) }
+        assertEquals(target, GalleryTargetSaver.restore(saved!!))
     }
 
     // ------------------------------------------------------------------ ImageZoomTransformSaver
@@ -183,5 +203,210 @@ class FullscreenImageViewerTest {
         val transform = ImageZoomTransform(scale = 2.75f, offset = Offset(-42f, 13f))
         val saved = with(ImageZoomTransformSaver) { saverScope.save(transform) }
         assertEquals(transform, ImageZoomTransformSaver.restore(saved!!))
+    }
+
+    // ------------------------------------------------------------------ PageZoomMapSaver
+
+    @Test
+    fun `PageZoomMapSaver saves nothing when no page has ever been zoomed`() {
+        val saved = with(PageZoomMapSaver) { saverScope.save(emptyMap()) }
+        assertNull(saved)
+    }
+
+    @Test
+    fun `PageZoomMapSaver round-trips one zoomed page among several untouched ones`() {
+        val map = mapOf("att-2" to ImageZoomTransform(scale = 3f, offset = Offset(12f, -7f)))
+        val saved = with(PageZoomMapSaver) { saverScope.save(map) }
+        assertEquals(map, PageZoomMapSaver.restore(saved!!))
+    }
+
+    @Test
+    fun `PageZoomMapSaver round-trips multiple zoomed pages independently`() {
+        val map = mapOf(
+            "att-1" to ImageZoomTransform(scale = 2f, offset = Offset(5f, 5f)),
+            "att-2" to ImageZoomTransform(),
+            "att-3" to ImageZoomTransform(scale = 4f, offset = Offset(-30f, 0f)),
+        )
+        val saved = with(PageZoomMapSaver) { saverScope.save(map) }
+        assertEquals(map, PageZoomMapSaver.restore(saved!!))
+    }
+
+    // ------------------------------------------------------------------ pageCounterLabel
+
+    @Test
+    fun `page counter is 1-based`() {
+        assertEquals("1 / 3", pageCounterLabel(currentPage = 0, pageCount = 3))
+        assertEquals("3 / 3", pageCounterLabel(currentPage = 2, pageCount = 3))
+    }
+
+    // ------------------------------------------------------------------ prev-next enablement
+
+    @Test
+    fun `no previous on the first page, no next on the last, no wrap-around`() {
+        assertFalse(canGoToPreviousPage(currentPage = 0))
+        assertTrue(canGoToPreviousPage(currentPage = 1))
+        assertTrue(canGoToNextPage(currentPage = 0, pageCount = 3))
+        assertFalse(canGoToNextPage(currentPage = 2, pageCount = 3))
+    }
+
+    @Test
+    fun `a single-image gallery has neither previous nor next`() {
+        assertFalse(canGoToPreviousPage(currentPage = 0))
+        assertFalse(canGoToNextPage(currentPage = 0, pageCount = 1))
+    }
+
+    // ------------------------------------------------------------------ clampGalleryStartIndex
+
+    @Test
+    fun `an in-range start index passes through unchanged`() {
+        assertEquals(2, clampGalleryStartIndex(2, imageCount = 5))
+    }
+
+    @Test
+    fun `a not-found tap (-1) falls back to the first image`() {
+        assertEquals(0, clampGalleryStartIndex(-1, imageCount = 5))
+    }
+
+    @Test
+    fun `an out-of-range index clamps to the last image`() {
+        assertEquals(4, clampGalleryStartIndex(9, imageCount = 5))
+    }
+
+    // ------------------------------------------------------------------ pagerScrollEnabled
+
+    @Test
+    fun `the pager scrolls at fit scale`() {
+        assertTrue(pagerScrollEnabled(VIEWER_FIT_SCALE))
+    }
+
+    @Test
+    fun `the pager does not scroll once zoomed past fit`() {
+        assertFalse(pagerScrollEnabled(1.5f))
+    }
+
+    // ------------------------------------------------------------------ thumbnailAlpha
+
+    @Test
+    fun `the selected thumbnail is full opacity, the rest are dimmed`() {
+        assertEquals(1f, thumbnailAlpha(isSelected = true), 0.001f)
+        assertEquals(THUMBNAIL_DIMMED_ALPHA, thumbnailAlpha(isSelected = false), 0.001f)
+    }
+
+    // ------------------------------------------------------------------ transformGestureEligible
+
+    @Test
+    fun `a single finger at fit scale is not eligible - it must reach the pager instead`() {
+        assertFalse(transformGestureEligible(pointerCount = 1, isZoomedIn = false))
+    }
+
+    @Test
+    fun `a single finger once zoomed in is eligible - it pans`() {
+        assertTrue(transformGestureEligible(pointerCount = 1, isZoomedIn = true))
+    }
+
+    @Test
+    fun `two fingers are always eligible, zoomed or not - a pinch is never a swipe`() {
+        assertTrue(transformGestureEligible(pointerCount = 2, isZoomedIn = false))
+        assertTrue(transformGestureEligible(pointerCount = 2, isZoomedIn = true))
+    }
+
+    // ------------------------------------------------------------------ toggleOverlayVisible
+
+    @Test
+    fun `a tap flips the overlay's shown state either way`() {
+        assertFalse(toggleOverlayVisible(true))
+        assertTrue(toggleOverlayVisible(false))
+    }
+
+    // ------------------------------------------------------------------ settledPageScale
+
+    @Test
+    fun `swipe gating reads the SETTLED page's zoom, not an adjacent zoomed page's`() {
+        // Page 0 is at rest and at fit; page 1 was left zoomed from an earlier visit (zoom is
+        // never reset on leaving a page). Gating must key off page 0's fit scale here, or a drag
+        // FROM page 0 TOWARD page 1 would cut off mid-swipe the instant the live scroll position
+        // (never read here — see the function's own KDoc) crosses the snap threshold.
+        val images = listOf(GalleryImage("att-1", "url-1"), GalleryImage("att-2", "url-2"))
+        val transforms = mapOf("att-2" to ImageZoomTransform(scale = 3f))
+        assertEquals(VIEWER_FIT_SCALE, settledPageScale(images, settledPage = 0, pageTransforms = transforms), 0.001f)
+    }
+
+    @Test
+    fun `swipe gating reads the settled page's own zoom when that IS the zoomed page`() {
+        val images = listOf(GalleryImage("att-1", "url-1"), GalleryImage("att-2", "url-2"))
+        val transforms = mapOf("att-2" to ImageZoomTransform(scale = 3f))
+        assertEquals(3f, settledPageScale(images, settledPage = 1, pageTransforms = transforms), 0.001f)
+    }
+
+    @Test
+    fun `settledPageScale defaults to fit for an untouched page`() {
+        val images = listOf(GalleryImage("att-1", "url-1"))
+        assertEquals(VIEWER_FIT_SCALE, settledPageScale(images, settledPage = 0, pageTransforms = emptyMap()), 0.001f)
+    }
+
+    // ------------------------------------------------------------------ resetTransformsOnPageChange
+
+    @Test
+    fun `leaving a zoomed page resets it to fit`() {
+        val zoomedOnLeave = mapOf("att-1" to ImageZoomTransform(scale = 3f))
+        val result = resetTransformsOnPageChange(zoomedOnLeave, settledAttachmentId = "att-2")
+        assertNull(result["att-1"])
+    }
+
+    @Test
+    fun `the arriving page has no entry either - it reads fit by default`() {
+        val zoomedOnLeave = mapOf("att-1" to ImageZoomTransform(scale = 3f))
+        val result = resetTransformsOnPageChange(zoomedOnLeave, settledAttachmentId = "att-2")
+        assertNull(result["att-2"])
+    }
+
+    @Test
+    fun `the newly-settled page's own entry, if any, survives the reset`() {
+        val map = mapOf(
+            "att-1" to ImageZoomTransform(scale = 2f),
+            "att-2" to ImageZoomTransform(scale = 3f),
+        )
+        val result = resetTransformsOnPageChange(map, settledAttachmentId = "att-2")
+        assertEquals(ImageZoomTransform(scale = 3f), result["att-2"])
+        assertNull(result["att-1"])
+    }
+
+    @Test
+    fun `returning to a previously-zoomed page reads fit again`() {
+        // Zoom att-1, leave (settle on att-2) — resets att-1. Later, return (settle back on
+        // att-1) — still nothing there, since leaving it the first time already cleared it.
+        val afterLeaving = resetTransformsOnPageChange(
+            mapOf("att-1" to ImageZoomTransform(scale = 3f)),
+            settledAttachmentId = "att-2",
+        )
+        val afterReturning = resetTransformsOnPageChange(afterLeaving, settledAttachmentId = "att-1")
+        assertNull(afterReturning["att-1"])
+    }
+
+    @Test
+    fun `no settled image (an empty gallery target) clears everything`() {
+        val map = mapOf("att-1" to ImageZoomTransform(scale = 3f))
+        assertEquals(emptyMap<String, ImageZoomTransform>(), resetTransformsOnPageChange(map, settledAttachmentId = null))
+    }
+
+    // ------------------------------------------------------------------ centeredThumbnailScrollOffset
+
+    @Test
+    fun `a thumbnail exactly half its own width narrower than the viewport centers to zero offset`() {
+        // viewport 100, item 20: -(100/2 - 20/2) = -(50 - 10) = -40 — sanity-check the arithmetic
+        // directly against the formula's own two terms rather than a magic expected number.
+        assertEquals(-40, centeredThumbnailScrollOffset(viewportWidthPx = 100, itemWidthPx = 20))
+    }
+
+    @Test
+    fun `a wider viewport asks for a more negative offset - the tile must travel further to center`() {
+        val narrower = centeredThumbnailScrollOffset(viewportWidthPx = 200, itemWidthPx = 40)
+        val wider = centeredThumbnailScrollOffset(viewportWidthPx = 400, itemWidthPx = 40)
+        assertTrue(wider < narrower)
+    }
+
+    @Test
+    fun `a viewport no wider than the item itself asks for no negative offset`() {
+        assertEquals(0, centeredThumbnailScrollOffset(viewportWidthPx = 40, itemWidthPx = 40))
     }
 }

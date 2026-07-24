@@ -29,9 +29,10 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * placeholder an unsupported kind gets, rather than crashing on a null.
  *
  * [onImageTap], when supplied, opens the fullscreen viewer for the tapped image cell — passed
- * the same [Attachment] and URL this slot already resolved, so the caller (`ChatScreen`) never
- * re-derives either. Null is a valid, working state (see [ImageAttachmentCell]'s own `onTap`):
- * the cell simply has no open-tap affordance.
+ * this message's own images (in inline order, resolved to [GalleryImage]s once for every cell to
+ * share) and the tapped cell's own position among them, so the caller (`ChatScreen`) can open the
+ * gallery pager at exactly that image without re-deriving either. Null is a valid, working state
+ * (see [ImageAttachmentCell]'s own `onTap`): the cell simply has no open-tap affordance.
  */
 @Composable
 fun AttachmentSlot(
@@ -40,21 +41,36 @@ fun AttachmentSlot(
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     modifier: Modifier = Modifier,
-    onImageTap: ((Attachment, String) -> Unit)? = null,
+    onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
     if (attachments.isEmpty()) return
+
+    // Every image attachment in this message, in order, with its resolved URL — the gallery a
+    // tap on any one of this message's image cells opens, starting at that cell's own position.
+    val galleryImages = if (baseUrl == null) {
+        emptyList()
+    } else {
+        attachments.filter { cellKindFor(it) == AttachmentCellKind.IMAGE }
+            .map { GalleryImage(it.id, attachmentUrl(baseUrl, it.id)) }
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (attachment in attachments) {
             val url = baseUrl?.let { attachmentUrl(it, attachment.id) }
             when {
-                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE ->
+                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE -> {
+                    val indexInGallery = galleryImages.indexOfFirst { it.attachmentId == attachment.id }
                     ImageAttachmentCell(
                         attachment = attachment,
                         imageUrl = url,
                         imageLoader = imageLoader,
-                        onTap = onImageTap?.let { tap -> { tap(attachment, url) } },
+                        onTap = onImageTap?.let { tap ->
+                            {
+                                tap(galleryImages, clampGalleryStartIndex(indexInGallery, galleryImages.size))
+                            }
+                        },
                     )
+                }
                 url != null && cellKindFor(attachment) == AttachmentCellKind.FILE ->
                     FileAttachmentCell(attachment = attachment, fileUrl = url, downloader = fileDownloader)
                 else -> UnsupportedAttachmentPlaceholder(attachment)

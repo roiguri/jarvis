@@ -56,6 +56,7 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
+import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -187,8 +188,9 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * all rather than an empty one — the one place this row treats `text` as possibly absent.
  * [baseUrl] and [imageLoader] are what an image cell needs to fetch its bytes: the URL is
  * built client-side (architecture §6) and the loader carries the auth interceptor. [onImageTap]
- * opens the fullscreen viewer for a tapped image cell — owned by `ChatScreen`, above this row,
- * so every row's image opens the same viewer instance rather than each owning one.
+ * opens the fullscreen gallery pager for a tapped image cell, at that image's own position among
+ * this message's other images — owned by `ChatScreen`, above this row, so every row's image
+ * opens the same viewer instance rather than each owning one.
  */
 @Composable
 fun MessageRow(
@@ -209,7 +211,7 @@ fun MessageRow(
     onTap: (() -> Unit)? = null,
     attachments: List<Attachment> = emptyList(),
     baseUrl: String? = null,
-    onImageTap: ((Attachment, String) -> Unit)? = null,
+    onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
