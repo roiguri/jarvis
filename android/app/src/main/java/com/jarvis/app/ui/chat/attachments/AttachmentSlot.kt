@@ -19,20 +19,25 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * The attachment slot in a message container — below `text`, above `blocks` (architecture
  * §5; there are no blocks yet, so this is the bottom of the row for now). Maps each
  * attachment's wire `kind` to its cell via [cellKindFor]: `image` gets the bounded inline
- * cell, `file` gets the named chip; `audio` — its player is a later, separate feature — falls
- * through to a plain placeholder, the same seam [AttachmentCellKind.FILE] just left behind.
- * Multiple images stack vertically, each its own bounded cell — a grid is a later, separate
- * layout, not built here.
+ * cell (a lone image) or the mosaic grid (2+ — see [ImageAttachmentGrid]), `file` gets the
+ * named chip; `audio` — its player is a later, separate feature — falls through to a plain
+ * placeholder, the same seam [AttachmentCellKind.FILE] just left behind.
+ *
+ * Multiple images render as ONE [ImageAttachmentGrid], not one cell per image: it takes the
+ * position of the FIRST image attachment in the message, and every other image is skipped in
+ * this loop (already accounted for inside it) — any non-image attachment keeps rendering at its
+ * own original position, so a mixed message still reads in wire order everywhere except the
+ * images, which read as the single block the grid already is.
  *
  * [baseUrl] is null only in the pathological case of a rendered message with no active
  * session — the attachment then has no URL to fetch and falls through to the same
  * placeholder an unsupported kind gets, rather than crashing on a null.
  *
- * [onImageTap], when supplied, opens the fullscreen viewer for the tapped image cell — passed
- * this message's own images (in inline order, resolved to [GalleryImage]s once for every cell to
- * share) and the tapped cell's own position among them, so the caller (`ChatScreen`) can open the
- * gallery pager at exactly that image without re-deriving either. Null is a valid, working state
- * (see [ImageAttachmentCell]'s own `onTap`): the cell simply has no open-tap affordance.
+ * [onImageTap], when supplied, opens the fullscreen viewer for the tapped image cell or tile —
+ * passed this message's own images (in inline order, resolved to [GalleryImage]s once for every
+ * cell/tile to share) and the tapped one's position among them, so the caller (`ChatScreen`) can
+ * open the gallery pager at exactly that image without re-deriving either. Null is a valid,
+ * working state (see [ImageAttachmentCell]'s own `onTap`): nothing here gets an open-tap affordance.
  */
 @Composable
 fun AttachmentSlot(
@@ -46,18 +51,32 @@ fun AttachmentSlot(
     if (attachments.isEmpty()) return
 
     // Every image attachment in this message, in order, with its resolved URL — the gallery a
-    // tap on any one of this message's image cells opens, starting at that cell's own position.
+    // tap on any one of this message's image cells/tiles opens, starting at that one's own
+    // position. `imageAttachments` (kept alongside, not re-filtered) is what the grid renders
+    // from — it needs `blurPreview`, which `GalleryImage` deliberately doesn't carry.
+    val imageAttachments = attachments.filter { cellKindFor(it) == AttachmentCellKind.IMAGE }
     val galleryImages = if (baseUrl == null) {
         emptyList()
     } else {
-        attachments.filter { cellKindFor(it) == AttachmentCellKind.IMAGE }
-            .map { GalleryImage(it.id, attachmentUrl(baseUrl, it.id)) }
+        imageAttachments.map { GalleryImage(it.id, attachmentUrl(baseUrl, it.id)) }
     }
+    val useGrid = baseUrl != null && imageAttachments.size > 1
+    val firstImageId = imageAttachments.firstOrNull()?.id
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (attachment in attachments) {
             val url = baseUrl?.let { attachmentUrl(it, attachment.id) }
             when {
+                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE && useGrid &&
+                    attachment.id == firstImageId ->
+                    ImageAttachmentGrid(
+                        imageAttachments = imageAttachments,
+                        galleryImages = galleryImages,
+                        imageLoader = imageLoader,
+                        onImageTap = onImageTap,
+                    )
+                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE && useGrid ->
+                    Unit // folded into the grid above, not a cell of its own
                 url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE -> {
                     val indexInGallery = galleryImages.indexOfFirst { it.attachmentId == attachment.id }
                     ImageAttachmentCell(

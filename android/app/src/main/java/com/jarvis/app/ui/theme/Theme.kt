@@ -51,6 +51,7 @@ data class JarvisColors(
     val imageViewerCloseFill: Color,
     val imageViewerCloseStroke: Color,
     val imageViewerArrowBackground: Color,
+    val imageGridOverflowScrim: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -87,6 +88,7 @@ private val warmColors = JarvisColors(
     imageViewerCloseFill = ImageViewerCloseFill,
     imageViewerCloseStroke = ImageViewerCloseStroke,
     imageViewerArrowBackground = ImageViewerArrowBackground,
+    imageGridOverflowScrim = ImageGridOverflowScrim,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }

@@ -90,6 +90,11 @@ val ImageViewerCloseStroke = Color(0xFFF8F4ED)
  * the photo, light or dark, and needs to read clearly either way. */
 val ImageViewerArrowBackground = Color(0x80000000)
 
+/** The multi-image grid's `+N` overflow tile scrim (design: `rgba(28,24,21,.5)`) — that RGB is
+ * [Ink] itself, so this is [Ink] at 50% rather than a fresh hex, the same reasoning [SelectionTint]
+ * above already follows for a derived tint. */
+val ImageGridOverflowScrim = Ink.copy(alpha = 0.5f)
+
 /**
  * The date divider's pill: the screen's own background, very slightly translucent.
  *
