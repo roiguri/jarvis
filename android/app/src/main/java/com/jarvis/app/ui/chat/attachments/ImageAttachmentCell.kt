@@ -44,6 +44,18 @@ private val IMAGE_CELL_SHAPE = RoundedCornerShape(
 
 private val IMAGE_CELL_BORDER_WIDTH = 1.dp
 
+/** Which action a tap on the cell performs. */
+internal enum class ImageCellTapAction { RETRY, OPEN_VIEWER }
+
+/**
+ * [isError] is the cell's only "something is wrong" signal — a failed or uncached-offline load
+ * — and its only affordance is retrying that same load, never opening the viewer on top of a
+ * broken cell. Anything else opens it, including a still-loading cell: the viewer fetches the
+ * same URL independently, so there is nothing to wait for before it can be opened.
+ */
+internal fun imageCellTapAction(isError: Boolean): ImageCellTapAction =
+    if (isError) ImageCellTapAction.RETRY else ImageCellTapAction.OPEN_VIEWER
+
 /**
  * An inbound image, inline, bounded to the design's fixed cell width ([IMAGE_CELL_WIDTH]) —
  * never the message column's full width. [imageCellSize] gives the height: wire
@@ -52,8 +64,10 @@ private val IMAGE_CELL_BORDER_WIDTH = 1.dp
  * aspect once Coil reports it (`onSuccess`) — a brief reflow for that one image, never a hard
  * error. The image always `Crop`s into the bounded, clipped box.
  *
- * No tap-to-fullscreen here — fullscreen, pinch/double-tap zoom, and the multi-image grid are
- * deferred; the only tap this cell recognises is retrying an uncached+offline load (below).
+ * A tap opens [onTap] (the fullscreen viewer, wired by the caller) — see [imageCellTapAction]
+ * for the one exception: a cell in the error state retries instead, and never opens the viewer
+ * over a load that hasn't succeeded. The multi-image grid is a separate, later layout; this
+ * cell only ever renders as one bounded box regardless of what opens when it is tapped.
  *
  * [Attachment.blurPreview], when present, decodes off the main thread ([decodeBlurPreview])
  * into a blurred placeholder Coil crossfades from while the bytes download; missing or
@@ -69,6 +83,7 @@ fun ImageAttachmentCell(
     imageUrl: String,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    onTap: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val hasWireDimensions = attachment.width != null && attachment.height != null
@@ -94,6 +109,11 @@ fun ImageAttachmentCell(
     // identity (architecture §6) and must not vary between attempts.
     var retryTrigger by remember(attachment.id) { mutableStateOf(0) }
 
+    val isError = loadState is AsyncImagePainter.State.Error
+    // No affordance where there is nothing to do (§7b): with no `onTap` wired and the load not
+    // in error, there is no click modifier at all, same as before this cell could open anything.
+    val canTap = isError || onTap != null
+
     Box(
         modifier = modifier
             .width(size.width)
@@ -101,14 +121,17 @@ fun ImageAttachmentCell(
             .clip(IMAGE_CELL_SHAPE)
             .background(colors.chipBackground)
             .border(IMAGE_CELL_BORDER_WIDTH, colors.borderDivider, IMAGE_CELL_SHAPE)
-            // No affordance where there is nothing to do (§7b): only an error state offers a
-            // tap, and only then does this become clickable at all.
             .then(
-                if (loadState is AsyncImagePainter.State.Error) {
+                if (canTap) {
                     Modifier.clickable(
                         role = Role.Button,
-                        onClickLabel = "Retry",
-                        onClick = { retryTrigger++ },
+                        onClickLabel = if (isError) "Retry" else "Open image",
+                        onClick = {
+                            when (imageCellTapAction(isError)) {
+                                ImageCellTapAction.RETRY -> retryTrigger++
+                                ImageCellTapAction.OPEN_VIEWER -> onTap?.invoke()
+                            }
+                        },
                     )
                 } else {
                     Modifier

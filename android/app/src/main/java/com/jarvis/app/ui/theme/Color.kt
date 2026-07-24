@@ -72,6 +72,20 @@ val FileTintVideoSurface = Color(0xFFE3EAEF)
 val FileTintVideoOn = Color(0xFF5B7893)
 
 /**
+ * The fullscreen image viewer's scrim (design: lightbox `bOpen`/`closeLB`, `#141210`) — near-
+ * black, full-bleed behind the photo. Its own colour, not [Ink]: nothing else in the system
+ * goes this dark, and deriving it from a lighter neutral would drift the moment that neutral
+ * changed for an unrelated reason.
+ */
+val ImageViewerScrim = Color(0xFF141210)
+
+/** The viewer's close-X button fill — translucent white over the scrim (design: `rgba(255,255,255,.12)`). */
+val ImageViewerCloseFill = Color(0x1FFFFFFF)
+
+/** The viewer's close-X stroke and glyph — the same warm cream as [Background], legible on the scrim. */
+val ImageViewerCloseStroke = Color(0xFFF8F4ED)
+
+/**
  * The date divider's pill: the screen's own background, very slightly translucent.
  *
  * **The design says 82% + a 6px backdrop blur. We have the translucency and not the blur**,

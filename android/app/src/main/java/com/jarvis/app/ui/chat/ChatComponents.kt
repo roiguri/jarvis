@@ -186,7 +186,9 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * inbound image; a blank [text] alongside a non-empty [attachments] renders no text pill at
  * all rather than an empty one — the one place this row treats `text` as possibly absent.
  * [baseUrl] and [imageLoader] are what an image cell needs to fetch its bytes: the URL is
- * built client-side (architecture §6) and the loader carries the auth interceptor.
+ * built client-side (architecture §6) and the loader carries the auth interceptor. [onImageTap]
+ * opens the fullscreen viewer for a tapped image cell — owned by `ChatScreen`, above this row,
+ * so every row's image opens the same viewer instance rather than each owning one.
  */
 @Composable
 fun MessageRow(
@@ -207,6 +209,7 @@ fun MessageRow(
     onTap: (() -> Unit)? = null,
     attachments: List<Attachment> = emptyList(),
     baseUrl: String? = null,
+    onImageTap: ((Attachment, String) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -286,6 +289,7 @@ fun MessageRow(
             imageLoader = imageLoader,
             fileDownloader = fileDownloader,
             modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
+            onImageTap = onImageTap,
         )
 
         // A rejected send replaces the timestamp with the retry affordance — the state of

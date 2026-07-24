@@ -27,6 +27,11 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * [baseUrl] is null only in the pathological case of a rendered message with no active
  * session — the attachment then has no URL to fetch and falls through to the same
  * placeholder an unsupported kind gets, rather than crashing on a null.
+ *
+ * [onImageTap], when supplied, opens the fullscreen viewer for the tapped image cell — passed
+ * the same [Attachment] and URL this slot already resolved, so the caller (`ChatScreen`) never
+ * re-derives either. Null is a valid, working state (see [ImageAttachmentCell]'s own `onTap`):
+ * the cell simply has no open-tap affordance.
  */
 @Composable
 fun AttachmentSlot(
@@ -35,6 +40,7 @@ fun AttachmentSlot(
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     modifier: Modifier = Modifier,
+    onImageTap: ((Attachment, String) -> Unit)? = null,
 ) {
     if (attachments.isEmpty()) return
 
@@ -43,7 +49,12 @@ fun AttachmentSlot(
             val url = baseUrl?.let { attachmentUrl(it, attachment.id) }
             when {
                 url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE ->
-                    ImageAttachmentCell(attachment = attachment, imageUrl = url, imageLoader = imageLoader)
+                    ImageAttachmentCell(
+                        attachment = attachment,
+                        imageUrl = url,
+                        imageLoader = imageLoader,
+                        onTap = onImageTap?.let { tap -> { tap(attachment, url) } },
+                    )
                 url != null && cellKindFor(attachment) == AttachmentCellKind.FILE ->
                     FileAttachmentCell(attachment = attachment, fileUrl = url, downloader = fileDownloader)
                 else -> UnsupportedAttachmentPlaceholder(attachment)

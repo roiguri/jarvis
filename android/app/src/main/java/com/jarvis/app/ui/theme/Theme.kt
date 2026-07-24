@@ -47,6 +47,9 @@ data class JarvisColors(
     val fileTintPdfOn: Color,
     val fileTintVideoSurface: Color,
     val fileTintVideoOn: Color,
+    val imageViewerScrim: Color,
+    val imageViewerCloseFill: Color,
+    val imageViewerCloseStroke: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -79,6 +82,9 @@ private val warmColors = JarvisColors(
     fileTintPdfOn = FileTintPdfOn,
     fileTintVideoSurface = FileTintVideoSurface,
     fileTintVideoOn = FileTintVideoOn,
+    imageViewerScrim = ImageViewerScrim,
+    imageViewerCloseFill = ImageViewerCloseFill,
+    imageViewerCloseStroke = ImageViewerCloseStroke,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }

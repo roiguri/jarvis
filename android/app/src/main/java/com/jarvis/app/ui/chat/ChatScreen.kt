@@ -47,6 +47,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -74,6 +75,9 @@ import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.network.AttachmentFileDownloader
+import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
+import com.jarvis.app.ui.chat.attachments.ViewerTarget
+import com.jarvis.app.ui.chat.attachments.ViewerTargetSaver
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
@@ -137,6 +141,10 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * and disk cache — every image cell in the thread shares it rather than each building its own.
  * [fileDownloader] is the file chip's download-to-cache counterpart, sharing the same authed
  * client `AppContainer` builds [imageLoader] from.
+ *
+ * The fullscreen image viewer's open/closed state lives here, not in any one row: every row's
+ * tap writes to the same `viewerTarget`, so [FullscreenImageViewer] renders once, as a sibling
+ * of the `Scaffold` below, over the whole screen rather than only its content area.
  */
 @Composable
 fun ChatScreen(
@@ -655,6 +663,13 @@ fun ChatScreen(
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // The fullscreen image viewer's own open/closed state, hoisted above the message list (every
+    // row's `onImageTap` writes here, so any image opens the same viewer instance) and saved
+    // ([ViewerTargetSaver]) rather than merely remembered — a rotation recreates this composable
+    // from scratch, and only a saved value survives that to reopen the same image rather than
+    // silently closing the viewer.
+    var viewerTarget by rememberSaveable(stateSaver = ViewerTargetSaver) { mutableStateOf<ViewerTarget?>(null) }
+
     Scaffold(
         topBar = {
             if (!(imeVisible && isLandscape)) {
@@ -800,6 +815,9 @@ fun ChatScreen(
                                     onTap = { toggleSelection(row.message.localId) },
                                     attachments = row.message.attachments,
                                     baseUrl = baseUrl,
+                                    onImageTap = { attachment, url ->
+                                        viewerTarget = ViewerTarget(attachment.id, url)
+                                    },
                                     modifier = itemModifier,
                                 )
                             }
@@ -988,6 +1006,17 @@ fun ChatScreen(
                 onSlashMenuDismissed = dismissSlashMenu,
             )
         }
+    }
+
+    // A sibling of `Scaffold`, not nested inside it: the viewer is full-bleed over the WHOLE
+    // screen (status bar included, via its own `safeDrawing` inset handling — see
+    // `FullscreenImageViewer`), not just the Scaffold's content area under its top bar.
+    viewerTarget?.let { target ->
+        FullscreenImageViewer(
+            target = target,
+            imageLoader = imageLoader,
+            onDismiss = { viewerTarget = null },
+        )
     }
 }
 
