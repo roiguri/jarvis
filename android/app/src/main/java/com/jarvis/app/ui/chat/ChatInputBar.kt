@@ -341,14 +341,17 @@ private fun AttachButton(active: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * A thin scroll thumb on the right edge, shown only when a tall draft (past five lines) has text
+ * A thin scroll thumb on the right edge, shown only when a tall multi-line field has text
  * scrolled out of view. It is sized to the visible fraction of the content and moved by the
  * scroll position, so it says *how much* is hidden and *where you are* — not merely that some
  * text exists off-screen. Keys off the field's own [scrollState]; [viewportPx] is the field's
- * measured height, the visible slice of the content being scrolled.
+ * measured height, the visible slice of the content being scrolled. Internal, not private: this
+ * takes nothing composer-specific (a generic [ScrollState] plus two primitives), so the media
+ * preview's caption field reuses it directly for the same "grow, then scroll" treatment rather
+ * than a second copy.
  */
 @Composable
-private fun BoxScope.HiddenContentIndicator(
+internal fun BoxScope.HiddenContentIndicator(
     scrollState: ScrollState,
     viewportPx: Int,
     thumbColor: Color,

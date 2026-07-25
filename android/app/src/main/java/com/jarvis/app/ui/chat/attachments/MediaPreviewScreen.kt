@@ -1,0 +1,617 @@
+package com.jarvis.app.ui.chat.attachments
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.chat.HiddenContentIndicator
+import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/** How long the screen takes to fade in from the scrim once it opens. */
+private const val PREVIEW_FADE_MILLIS = 180
+
+/** How long a dot's width takes to grow or shrink as the active page changes. */
+private const val PREVIEW_DOT_ANIMATION_MILLIS = 180
+
+/** How many lines the caption grows to before it scrolls internally. Deliberately shorter than
+ * `ChatInputBar`'s own draft cap: the caption sits over the image it describes, so every line it
+ * grows is a line of that image it covers. */
+private const val PREVIEW_CAPTION_MAX_LINES = 3
+
+private val PREVIEW_BACK_BUTTON_VISUAL_SIZE = 42.dp
+private val PREVIEW_BACK_ICON_SIZE = 18.dp
+private val PREVIEW_SLIDE_ASPECT_RATIO = 3f / 4f
+private val PREVIEW_SLIDE_CORNER = 6.dp
+private val PREVIEW_DOT_SIZE = 6.dp
+private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
+private val PREVIEW_THUMBNAIL_SIZE = 52.dp
+private val PREVIEW_THUMBNAIL_CORNER = 8.dp
+private val PREVIEW_THUMBNAIL_BORDER_WIDTH = 2.dp
+private val PREVIEW_REMOVE_BADGE_VISUAL_SIZE = 21.dp
+private val PREVIEW_REMOVE_ICON_SIZE = 11.dp
+private val PREVIEW_SEND_FAB_SIZE = 52.dp
+private val PREVIEW_SEND_ICON_SIZE = 20.dp
+private val PREVIEW_COUNT_BADGE_MIN_SIZE = 18.dp
+private val PREVIEW_COUNT_BADGE_RING_WIDTH = 1.dp
+private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
+
+/**
+ * The fullscreen preview a Photo Picker bundle opens into (design "Jarvis Chat - Attachments",
+ * the `previewOpen` block) — a swipeable carousel of the picks, a caption field, and a send FAB.
+ * [state] is `ChatViewModel`'s own, not remembered here, so a rotation (which recreates this
+ * whole composable) reopens on the same picks, page and caption rather than discarding them.
+ *
+ * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
+ * screen is full-bleed over the whole device, status bar included, each piece of chrome taking
+ * its own `safeDrawing` edge rather than the tree consuming one shared inset (see the top/bottom
+ * bars below).
+ *
+ * The bundle-only chrome (dots, prev/next arrows, thumbnail strip) renders only once
+ * [MediaPreviewState.picks] holds more than one pick — a single pick has nothing to page between,
+ * so none of it would have anything to do (§7b).
+ *
+ * The send FAB does not upload or send anything yet — [onSend] only closes the preview; wiring it
+ * to the outbox and the caption through to a real send is separate, later work.
+ */
+@Composable
+internal fun MediaPreviewScreen(
+    state: MediaPreviewState,
+    imageLoader: ImageLoader,
+    onIndexChange: (Int) -> Unit,
+    onRemoveCurrent: () -> Unit,
+    onCaptionChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onDismiss)
+    val colors = LocalJarvisColors.current
+
+    // Fades in once, the instant this screen first opens — never again on a recomposition
+    // triggered by a page change, a caption edit, or a remove, and — `rememberSaveable`, not
+    // `remember` — never again on a rotation either: a plain `remember` is lost when the
+    // composable is torn down and rebuilt, so it would replay the fade from scratch every time
+    // the device turns; the saved `true` restores immediately instead, before `AnimatedVisibility`
+    // below ever observes a false-to-true edge to animate.
+    val reducedMotion = rememberReducedMotion()
+    var visible by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(if (reducedMotion) 0 else PREVIEW_FADE_MILLIS)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val isBundle = state.picks.size > 1
+        val scope = rememberCoroutineScope()
+        val pagerState = rememberPagerState(initialPage = state.currentIndex) { state.picks.size }
+
+        // The pager is the live source of truth for "which page is open" — arrows, thumbnail
+        // taps and swipes all resolve through it, and only its SETTLED page (never the live,
+        // in-flight one) is reported back to the ViewModel, the same reasoning
+        // `FullscreenImageViewer`'s own `settledPage` effects follow.
+        LaunchedEffect(pagerState.settledPage) {
+            onIndexChange(pagerState.settledPage)
+        }
+        // The other direction: a remove can move the ViewModel's own index (clamping past the end
+        // of a shrunken list) without the pager ever having scrolled there itself.
+        LaunchedEffect(state.currentIndex) {
+            if (pagerState.currentPage != state.currentIndex) {
+                pagerState.scrollToPage(state.currentIndex)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.imageViewerScrim),
+        ) {
+            PreviewTopBar(
+                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
+                currentIndex = pagerState.currentPage,
+                pickCount = state.picks.size,
+                onBack = onDismiss,
+            )
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                HorizontalPager(
+                    state = pagerState,
+                    key = { state.picks[it].localId },
+                    pageSpacing = 10.dp,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AsyncImage(
+                            model = state.picks[page].uri,
+                            contentDescription = "Photo attachment",
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(PREVIEW_SLIDE_ASPECT_RATIO, matchHeightConstraintsFirst = true)
+                                .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER)),
+                        )
+                    }
+                }
+
+                if (isBundle) {
+                    if (canGoToPreviousPage(pagerState.currentPage)) {
+                        GalleryArrowButton(
+                            direction = GalleryArrowDirection.PREVIOUS,
+                            onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp),
+                        )
+                    }
+                    if (canGoToNextPage(pagerState.currentPage, state.picks.size)) {
+                        GalleryArrowButton(
+                            direction = GalleryArrowDirection.NEXT,
+                            onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 6.dp),
+                        )
+                    }
+                    PreviewDotsIndicator(
+                        count = state.picks.size,
+                        currentIndex = pagerState.currentPage,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                    )
+                }
+            }
+
+            if (isBundle) {
+                val thumbnailListState = rememberLazyListState()
+                val density = LocalDensity.current
+                var thumbnailStripWidthPx by remember { mutableStateOf(0) }
+                // Keeps the current tile centred under the open slide as the page changes — by
+                // swipe, arrow or a thumbnail tap, all three of which move `currentPage` the same
+                // way (see `FullscreenImageViewer`'s own identical effect).
+                LaunchedEffect(pagerState.currentPage, thumbnailStripWidthPx) {
+                    if (thumbnailStripWidthPx > 0) {
+                        val itemWidthPx = with(density) { PREVIEW_THUMBNAIL_SIZE.toPx() }.toInt()
+                        val offset = centeredThumbnailScrollOffset(thumbnailStripWidthPx, itemWidthPx)
+                        thumbnailListState.animateScrollToItem(pagerState.currentPage, offset)
+                    }
+                }
+                PreviewThumbnailStrip(
+                    picks = state.picks,
+                    currentIndex = pagerState.currentPage,
+                    imageLoader = imageLoader,
+                    listState = thumbnailListState,
+                    onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                    onRemoveCurrent = onRemoveCurrent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { thumbnailStripWidthPx = it.width }
+                        .padding(vertical = 10.dp),
+                )
+            }
+
+            PreviewBottomBar(
+                caption = state.caption,
+                onCaptionChange = onCaptionChange,
+                scopeHint = mediaPreviewScopeHint(state.picks.size),
+                sendBadgeCount = state.picks.size,
+                onSend = onSend,
+            )
+        }
+    }
+}
+
+/** The back button + monospace meta line ("{name} · photo", plus a page count once it's a
+ * bundle). Only the top edge (and the sides, for a landscape cutout) needs `safeDrawing` here —
+ * unlike a floating, alignment-positioned button, a linear `Column` child would also pick up the
+ * BOTTOM inset (the keyboard, once the caption field is focused) if this took the unrestricted
+ * `safeDrawingPadding()`, pushing an unwanted gap in below it. */
+@Composable
+private fun PreviewTopBar(
+    displayName: String?,
+    currentIndex: Int,
+    pickCount: Int,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(PREVIEW_BACK_BUTTON_VISUAL_SIZE)
+                .clip(CircleShape)
+                .background(colors.imageViewerCloseFill)
+                .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Close preview", onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = colors.imageViewerCloseStroke,
+                modifier = Modifier.size(PREVIEW_BACK_ICON_SIZE),
+            )
+        }
+        Text(
+            text = previewMetaLabel(displayName, currentIndex, pickCount),
+            color = colors.imageViewerCloseStroke.copy(alpha = 0.6f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+/** The dot indicator (design `lbMulti`'s page dots) — the active page a wide pill, the rest
+ * plain circles, width animating between the two so the run of dots never jump-cuts. */
+@Composable
+private fun PreviewDotsIndicator(count: Int, currentIndex: Int, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) { index ->
+            val isActive = index == currentIndex
+            val width by animateDpAsState(
+                targetValue = if (isActive) PREVIEW_DOT_ACTIVE_WIDTH else PREVIEW_DOT_SIZE,
+                animationSpec = tween(PREVIEW_DOT_ANIMATION_MILLIS),
+                label = "previewDotWidth",
+            )
+            Box(
+                modifier = Modifier
+                    .height(PREVIEW_DOT_SIZE)
+                    .width(width)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.imageViewerCloseStroke.copy(alpha = if (isActive) 1f else 0.38f)),
+            )
+        }
+    }
+}
+
+/** The bottom thumbnail strip — one [PREVIEW_THUMBNAIL_SIZE] tile per pick, the current tile at
+ * full opacity with a border ([thumbnailAlpha] — the same current-vs-rest treatment
+ * [FullscreenImageViewer]'s own gallery strip uses) and carrying the ✕ remove badge; tapping any
+ * other tile jumps the pager to it. */
+@Composable
+private fun PreviewThumbnailStrip(
+    picks: List<PendingAttachment>,
+    currentIndex: Int,
+    imageLoader: ImageLoader,
+    listState: LazyListState,
+    onSelect: (Int) -> Unit,
+    onRemoveCurrent: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val shape = RoundedCornerShape(PREVIEW_THUMBNAIL_CORNER)
+    LazyRow(
+        state = listState,
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        itemsIndexed(picks, key = { _, pick -> pick.localId }) { index, pick ->
+            val isSelected = index == currentIndex
+            Box(modifier = Modifier.size(PREVIEW_THUMBNAIL_SIZE)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(thumbnailAlpha(isSelected))
+                        .clip(shape)
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(PREVIEW_THUMBNAIL_BORDER_WIDTH, colors.imageViewerCloseStroke, shape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Photo ${index + 1}",
+                            onClick = { onSelect(index) },
+                        ),
+                ) {
+                    AsyncImage(
+                        model = pick.uri,
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (isSelected) {
+                    PreviewRemoveBadge(onClick = onRemoveCurrent, modifier = Modifier.align(Alignment.TopEnd))
+                }
+            }
+        }
+    }
+}
+
+/** The current thumbnail's own ✕ badge — a small drawn circle, but `minimumInteractiveComponentSize`
+ * is the OUTER modifier, so the actual tap target grows to the platform's 48dp floor (bounded by
+ * the 52dp tile it sits inside, so it never spills into a neighbour's own tap area). */
+@Composable
+private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(PREVIEW_REMOVE_BADGE_VISUAL_SIZE)
+            .clip(CircleShape)
+            .background(colors.imageViewerScrim)
+            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Remove this photo", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = null,
+            tint = colors.imageViewerCloseStroke,
+            modifier = Modifier.size(PREVIEW_REMOVE_ICON_SIZE),
+        )
+    }
+}
+
+/** The caption field + send FAB. Only the bottom edge (and the sides) takes `safeDrawing` here —
+ * this is the LAST element in the column, so it alone absorbs the keyboard/nav-bar inset; a
+ * thumbnail strip above it never also claims that same inset (see `PreviewTopBar`'s own note on
+ * why each edge is claimed exactly once).
+ *
+ * `verticalAlignment = Bottom` (the design's own `flex-end`): the caption field grows upward as
+ * its text wraps past one line, and the FAB — fixed size, never taller than a couple of lines —
+ * must stay pinned to the bottom of that growth rather than drifting toward the middle of an
+ * increasingly tall row.
+ */
+@Composable
+private fun PreviewBottomBar(
+    caption: String,
+    onCaptionChange: (String) -> Unit,
+    scopeHint: String?,
+    sendBadgeCount: Int,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CaptionField(
+            caption = caption,
+            onCaptionChange = onCaptionChange,
+            scopeHint = scopeHint,
+            modifier = Modifier.weight(1f),
+        )
+        PreviewSendFab(count = sendBadgeCount, onClick = onSend)
+    }
+}
+
+/**
+ * The caption field itself (design: translucent light fill, hairline border, 24dp corners) — both
+ * derived from the viewer's own cream stroke token at different alphas rather than a fresh hex,
+ * the same "one token, several alphas" pattern [DateDividerSurface]/[SelectionTint] already use
+ * elsewhere in the palette.
+ *
+ * Grows up to [PREVIEW_CAPTION_MAX_LINES], then scrolls internally with a [HiddenContentIndicator]
+ * thumb — exactly `ChatInputBar`'s own draft-field treatment, reused rather than a second
+ * "cap, scroll, thumb" implementation. That reuse is *why* this needs the `TextFieldState`-based
+ * `BasicTextField` overload instead of the plain `String` one the field used before: only the
+ * state-based overload exposes the `ScrollState` the thumb reads. [caption] seeds the local
+ * [rememberTextFieldState] once; edits are mirrored back up to [onCaptionChange] (`ChatViewModel`
+ * stays the source of truth `MediaPreviewState` is built and tested against) via a
+ * `snapshotFlow`, the same draft-sync shape `ChatScreen` already uses for the composer's own field.
+ */
+@Composable
+private fun CaptionField(
+    caption: String,
+    onCaptionChange: (String) -> Unit,
+    scopeHint: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val light = colors.imageViewerCloseStroke
+
+    val textFieldState = rememberTextFieldState(initialText = caption)
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect(onCaptionChange)
+    }
+    val scrollState = rememberScrollState()
+    var viewportPx by remember { mutableStateOf(0) }
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(light.copy(alpha = 0.10f))
+            .border(1.dp, light.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            if (textFieldState.text.isEmpty()) {
+                Text(text = "Add a caption…", color = light.copy(alpha = 0.5f), fontSize = 15.5.sp)
+            }
+            BasicTextField(
+                state = textFieldState,
+                textStyle = LocalTextStyle.current.copy(color = light, fontSize = 15.5.sp),
+                cursorBrush = SolidColor(light),
+                // Grow with the text up to the cap, then scroll inside — see
+                // `PREVIEW_CAPTION_MAX_LINES`'s own note on why the cap is what it is.
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = PREVIEW_CAPTION_MAX_LINES),
+                scrollState = scrollState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { viewportPx = it.height },
+            )
+            HiddenContentIndicator(scrollState = scrollState, viewportPx = viewportPx, thumbColor = light)
+        }
+        if (scopeHint != null) {
+            Text(
+                text = scopeHint,
+                color = light.copy(alpha = 0.5f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+    }
+}
+
+/** The send FAB — the same accent circle + arrow glyph `ChatInputBar`'s own send button already
+ * draws, at the design's larger 52dp size; a bundle's count rides in [PreviewCountBadge]. */
+@Composable
+private fun PreviewSendFab(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.size(PREVIEW_SEND_FAB_SIZE)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .clickable(role = Role.Button, onClickLabel = "Send", onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(PREVIEW_SEND_ICON_SIZE),
+            )
+        }
+        if (count > 1) {
+            PreviewCountBadge(count = count, modifier = Modifier.align(Alignment.TopEnd))
+        }
+    }
+}
+
+/**
+ * The send FAB's bundle-count badge — a light fill and accent text (the inverse of the FAB
+ * itself), ringed in the screen's own scrim colour so it reads as a cutout sitting on top of the
+ * FAB rather than a shape merging into it.
+ *
+ * A `percent`-based corner radius, not a fixed [CircleShape], on a [defaultMinSize] floor rather
+ * than a fixed [size] — the same "radius tracks the smaller dimension" technique
+ * [PreviewDotsIndicator]'s own dots use for their width change: a single digit's content is
+ * narrower than the floor, so the floor wins and draws a plain circle, while two digits ("10")
+ * widen the box past the floor and the shape follows into a pill, rather than clipping.
+ *
+ * The digit itself uses the same font-padding/line-height fix `ChatComponents.kt`'s own
+ * `JumpButtonBadge` already applies — Compose's default text metrics otherwise sit a lone glyph
+ * visibly low in a box this small, which is what made the count read as off-centre.
+ */
+@Composable
+private fun PreviewCountBadge(count: Int, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = PREVIEW_COUNT_BADGE_MIN_SIZE, minHeight = PREVIEW_COUNT_BADGE_MIN_SIZE)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.onPrimary)
+            .border(PREVIEW_COUNT_BADGE_RING_WIDTH, colors.imageViewerScrim, shape)
+            .padding(horizontal = PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            fontSize = 9.sp,
+            lineHeight = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+            ),
+        )
+    }
+}

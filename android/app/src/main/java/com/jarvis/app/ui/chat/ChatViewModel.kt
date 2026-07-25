@@ -16,14 +16,20 @@ import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import com.jarvis.app.ui.chat.attachments.removeCurrentPick
+import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -175,6 +181,43 @@ class ChatViewModel(
             cache.markQueued(clientMsgId)
             outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = row.text, replace = true)
         }
+    }
+
+    /**
+     * The fullscreen media preview a Photo Picker bundle opens into — `null` when closed. Held
+     * here, not `remember`ed in the composable, so a rotation (which recreates the whole screen)
+     * reopens on the exact same picks, page and caption rather than discarding them. Every
+     * transition below is a thin wrapper over a pure function in `ui.chat.attachments` — the
+     * state class and its transitions are what carry the actual logic and what the unit tests
+     * exercise directly, the same split `SlashMenuState`/`AttachSheetState` already follow.
+     */
+    private val mediaPreviewFlow = MutableStateFlow<MediaPreviewState?>(null)
+    internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
+
+    /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
+    fun openMediaPreview(picks: List<PendingAttachment>) {
+        mediaPreviewFor(picks)?.let { mediaPreviewFlow.value = it }
+    }
+
+    /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only
+     * ever reports a pager's `settledPage`), so a rotation reopens on the same slide. */
+    fun setMediaPreviewIndex(index: Int) {
+        mediaPreviewFlow.update { it?.let { state -> withCurrentIndex(state, index) } }
+    }
+
+    fun setMediaPreviewCaption(caption: String) {
+        mediaPreviewFlow.update { it?.copy(caption = caption) }
+    }
+
+    /** Drops the CURRENT pick, closing the preview outright once the last one is gone. */
+    fun removeCurrentMediaPreviewPick() {
+        mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
+    }
+
+    /** Back, or the send FAB (uploading is separate, later work — see `MediaPreviewScreen`'s own
+     * KDoc): both collapse to discarding whatever was staged. */
+    fun closeMediaPreview() {
+        mediaPreviewFlow.value = null
     }
 
     companion object {

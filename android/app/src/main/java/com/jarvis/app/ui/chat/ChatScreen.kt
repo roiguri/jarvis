@@ -2,7 +2,11 @@ package com.jarvis.app.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -72,6 +76,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewModelScope
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.ImageLoader
@@ -81,12 +86,16 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.AttachSheetState
 import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
+import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
+import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
@@ -230,6 +239,40 @@ fun ChatScreen(
         attachSheetOpen = attachSheetState.isOpen
     }
 
+    val context = LocalContext.current
+
+    // The Photo Picker's own multi-select, capped at the per-message limit before any per-pick
+    // work runs (bounds decode, permission persist — `PendingAttachmentFactory`). `maxItems` also
+    // caps the SYSTEM picker's own UI where the device honours it, but a device that falls back to
+    // the legacy multi-select picker does not enforce it there — so `capPicks` stays the one place
+    // a bundle can never exceed the cap regardless of which picker path the device took.
+    val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS_PER_MESSAGE),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val capped = capPicks(uris)
+        if (capped.size < uris.size) {
+            // §7b: a dropped pick is said out loud, never silently discarded.
+            Toast.makeText(
+                context,
+                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE photos were added",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        // `viewModel.viewModelScope`, not a composition-scoped `rememberCoroutineScope()`: the
+        // picker can return moments before a rotation tears this composable down, and a
+        // composition-scoped launch would be cancelled mid-decode — the picks would vanish with
+        // no preview and no signal, exactly the silent loss §7b forbids. The ViewModel outlives
+        // that teardown, so the preview still opens once processing finishes.
+        viewModel.viewModelScope.launch {
+            viewModel.openMediaPreview(capped.map { uri -> pendingAttachmentFactory.create(uri) })
+        }
+    }
+    val onPickPhotos: () -> Unit = {
+        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
     // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
     // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
     // rather than waiting for the next keystroke.
@@ -367,7 +410,6 @@ fun ChatScreen(
     // `joinForExport`, already thread-ordered.
     val clipboard = LocalClipboard.current
     val copyAction = remember(clipboard) { CopyAction(clipboard) }
-    val context = LocalContext.current
     val shareAction = remember(context) { ShareAction(context) }
     val actionScope = rememberCoroutineScope()
     val onCopySelection: () -> Unit = {
@@ -1074,10 +1116,10 @@ fun ChatScreen(
                 ) {
                     AttachSheet(
                         onDismissRequest = onDismissAttachSheet,
-                        // No source is wired to a tile yet — each one already dismisses the tray
-                        // before invoking its callback (see `AttachSheet`'s own KDoc), so a no-op
-                        // here means tapping a tile closes it, never a silent dead tap.
-                        onPickPhotos = {},
+                        onPickPhotos = onPickPhotos,
+                        // Camera and Files stay wired to nothing yet — the tile still dismisses
+                        // the tray before invoking its (no-op) callback, so tapping either closes
+                        // the tray rather than sitting there as a silent dead affordance.
                         onCapturePhoto = {},
                         onPickFiles = {},
                     )
@@ -1112,6 +1154,24 @@ fun ChatScreen(
             target = target,
             imageLoader = imageLoader,
             onDismiss = { galleryTarget = null },
+        )
+    }
+
+    // Hoisted in the ViewModel, not remembered here (see `MediaPreviewState`'s own KDoc) — a
+    // rotation recreates this whole composable, and only a ViewModel-owned value survives that to
+    // reopen the same picks, page and caption rather than discarding them.
+    val mediaPreview by viewModel.mediaPreview.collectAsState()
+    mediaPreview?.let { state ->
+        MediaPreviewScreen(
+            state = state,
+            imageLoader = imageLoader,
+            onIndexChange = viewModel::setMediaPreviewIndex,
+            onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
+            onCaptionChange = viewModel::setMediaPreviewCaption,
+            onDismiss = viewModel::closeMediaPreview,
+            // The send FAB does not upload or send anything yet — closing the preview is its
+            // whole behaviour here; wiring it to the outbox is separate work.
+            onSend = viewModel::closeMediaPreview,
         )
     }
 }

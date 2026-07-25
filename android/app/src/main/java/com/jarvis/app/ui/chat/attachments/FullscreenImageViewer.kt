@@ -441,14 +441,15 @@ private fun ViewerCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-private enum class GalleryArrowDirection { PREVIOUS, NEXT }
+internal enum class GalleryArrowDirection { PREVIOUS, NEXT }
 
 /** One prev/next arrow (design `lbPrev`/`lbNext`) — dark translucent circle, chevron glyph. Not
  * shown at all at either end of the gallery (no wrap-around) — see [canGoToPreviousPage] /
  * [canGoToNextPage] at the call site — rather than shown disabled, so there is never a visible
- * button with nothing to do (§7b). */
+ * button with nothing to do (§7b). Internal, not private: [MediaPreviewScreen]'s own bundle
+ * chrome reuses this exact button rather than a second translucent-arrow implementation. */
 @Composable
-private fun GalleryArrowButton(
+internal fun GalleryArrowButton(
     direction: GalleryArrowDirection,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
