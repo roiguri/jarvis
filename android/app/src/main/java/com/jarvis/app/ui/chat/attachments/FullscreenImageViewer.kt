@@ -61,6 +61,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,6 +218,19 @@ internal fun FullscreenImageViewer(
 ) {
     val colors = LocalJarvisColors.current
     BackHandler(onBack = onDismiss)
+
+    // The viewer takes over the whole screen, so a keyboard left open behind it reads as broken.
+    // `clearFocus()` runs first: on top of hiding the IME as a side effect, it also stops whatever
+    // field was focused from re-requesting it — `hide()` alone would leave that field focused, and
+    // the IME could reassert itself. Keyed on `Unit` so it fires once when the viewer appears,
+    // never again on zoom or page-change recompositions (both of which touch state read elsewhere
+    // in this composable).
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
 
     val pagerState = rememberPagerState(initialPage = target.startIndex) { target.images.size }
     val scope = rememberCoroutineScope()
