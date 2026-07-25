@@ -47,6 +47,10 @@ private fun safeCacheExtension(filename: String?): String? {
  * The `content://` URI a cached file opens through — [FileProvider] never hands out a `file://`
  * path (Android N+ forbids exposing one to another app), and the authority here must match the
  * one declared for the `<provider>` in `AndroidManifest.xml` exactly.
+ *
+ * [FileProvider.getUriForFile] resolves [file] against its declared roots via
+ * `File.getCanonicalPath`, which is a disk read — every caller must run this off the main
+ * thread.
  */
 internal fun attachmentFileProviderUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

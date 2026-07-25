@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat.attachments
 
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -144,15 +145,18 @@ fun FileAttachmentCell(
         }
     }
 
-    fun open(cached: File) {
-        val uri = attachmentFileProviderUri(context, cached)
+    fun open(uri: Uri) {
         context.startActivity(viewFileIntent(uri, attachment.mimeType))
     }
 
     fun openDownloaded() {
         scope.launch {
             val (destination, _) = resolveDestination()
-            open(destination)
+            // getUriForFile canonicalises the path to resolve the provider root, which is a
+            // disk read — it must stay off Main the same as resolveDestination above; only the
+            // startActivity call below needs to run on Main.
+            val uri = withContext(Dispatchers.IO) { attachmentFileProviderUri(context, destination) }
+            open(uri)
         }
     }
 

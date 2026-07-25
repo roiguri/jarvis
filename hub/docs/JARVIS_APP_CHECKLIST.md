@@ -75,7 +75,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [ ] **M4.5** Save to device + kind-aware Copy/Share
   - **Device-found bugfixes** (surfaced on glass during M4; each its own small slice on this branch, must clear before the phase merges)
     - [x] **M4.fix-fullscreen-ime** Opening the fullscreen image viewer (M4.1c) while the keyboard is up kept the keyboard instead of collapsing it — the viewer now retracts the IME on open, from inside the viewer so the behaviour travels with it
-    - [ ] **M4.fix-fileopen-strictmode** File-chip open path (M4.1b/c) runs `FileProvider.getUriForFile`'s `getCanonicalPath()` disk read on the main thread → StrictMode violation; move it off the main thread. Fix was drafted in the reverted one-slice attempt (now in `git stash@{0}`), never landed
+    - [x] **M4.fix-fileopen-strictmode** File-chip open path (M4.1b/c) ran `FileProvider.getUriForFile`'s `getCanonicalPath()` disk read on the main thread → StrictMode violation. `open()` now takes a resolved `Uri`, so the read can only happen in the IO hop and `startActivity` stays on Main
 - [ ] **B1.6** Media inbound *(Track B)*
 
 ## Stage 5 — Widgets & confirmations
