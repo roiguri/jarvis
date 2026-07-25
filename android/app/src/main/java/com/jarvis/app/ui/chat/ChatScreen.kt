@@ -1168,7 +1168,9 @@ fun ChatScreen(
             onIndexChange = viewModel::setMediaPreviewIndex,
             onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
             onCaptionChange = viewModel::setMediaPreviewCaption,
-            onDismiss = viewModel::closeMediaPreview,
+            onRequestDiscard = viewModel::requestCloseMediaPreview,
+            onConfirmDiscard = viewModel::closeMediaPreview,
+            onCancelDiscard = viewModel::cancelCloseMediaPreview,
             // The send FAB does not upload or send anything yet — closing the preview is its
             // whole behaviour here; wiring it to the outbox is separate work.
             onSend = viewModel::closeMediaPreview,

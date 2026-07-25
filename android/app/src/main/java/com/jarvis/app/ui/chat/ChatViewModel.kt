@@ -20,8 +20,10 @@ import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.cancelDiscard
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
+import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -209,13 +211,27 @@ class ChatViewModel(
         mediaPreviewFlow.update { it?.copy(caption = caption) }
     }
 
-    /** Drops the CURRENT pick, closing the preview outright once the last one is gone. */
+    /** Drops the CURRENT pick, closing the preview outright once the last one is gone — the one
+     * exit that does NOT go through [requestCloseMediaPreview]: emptying the bundle is the
+     * deliberate act, not an accidental one to guard against. */
     fun removeCurrentMediaPreviewPick() {
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
     }
 
-    /** Back, or the send FAB (uploading is separate, later work — see `MediaPreviewScreen`'s own
-     * KDoc): both collapse to discarding whatever was staged. */
+    /** The top-bar arrow and system Back both land here — raises the leave-confirm rather than
+     * closing outright, since every pick staged here is real work with nowhere else it survives. */
+    fun requestCloseMediaPreview() {
+        mediaPreviewFlow.update { it?.let(::requestDiscard) }
+    }
+
+    /** Keep editing — drops the pending confirm, leaving the preview exactly as it was. */
+    fun cancelCloseMediaPreview() {
+        mediaPreviewFlow.update { it?.let(::cancelDiscard) }
+    }
+
+    /** The actual close — the confirm's own "Discard", or the send FAB (uploading is separate,
+     * later work — see `MediaPreviewScreen`'s own KDoc): both collapse to discarding whatever was
+     * staged. */
     fun closeMediaPreview() {
         mediaPreviewFlow.value = null
     }

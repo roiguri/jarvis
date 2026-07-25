@@ -78,6 +78,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.HiddenContentIndicator
+import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -128,6 +129,12 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  *
  * The send FAB does not upload or send anything yet — [onSend] only closes the preview; wiring it
  * to the outbox and the caption through to a real send is separate, later work.
+ *
+ * Leaving the screen (the top-bar arrow or system Back, wired to [onRequestDiscard]) never closes
+ * it directly: every pick staged here is real work with nowhere else it survives, so both routes
+ * raise [MediaPreviewState.discardPending] instead, and the confirm dialog below settles it —
+ * [onConfirmDiscard] to actually leave, [onCancelDiscard] to stay exactly where the user was. Not
+ * [onSend]'s path: closing on send is the point, not a loss to guard against.
  */
 @Composable
 internal fun MediaPreviewScreen(
@@ -136,11 +143,13 @@ internal fun MediaPreviewScreen(
     onIndexChange: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
     onCaptionChange: (String) -> Unit,
-    onDismiss: () -> Unit,
+    onRequestDiscard: () -> Unit,
+    onConfirmDiscard: () -> Unit,
+    onCancelDiscard: () -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onDismiss)
+    BackHandler(onBack = onRequestDiscard)
     val colors = LocalJarvisColors.current
 
     // Fades in once, the instant this screen first opens — never again on a recomposition
@@ -186,7 +195,7 @@ internal fun MediaPreviewScreen(
                 displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
                 currentIndex = pagerState.currentPage,
                 pickCount = state.picks.size,
-                onBack = onDismiss,
+                onBack = onRequestDiscard,
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -272,6 +281,21 @@ internal fun MediaPreviewScreen(
                 onSend = onSend,
             )
         }
+    }
+
+    // Outside the fade above: the confirm must stay up through whatever `visible` is doing, and
+    // [MediaPreviewState.discardPending] — not a remembered flag — is what makes it survive a
+    // rotation, the same way the rest of this screen's state does.
+    if (state.discardPending) {
+        ConfirmDialog(
+            title = "Discard attachments?",
+            body = "Leaving now discards your photos and caption.",
+            confirmLabel = "Discard",
+            dismissLabel = "Keep editing",
+            onConfirm = onConfirmDiscard,
+            onDismiss = onCancelDiscard,
+            destructive = true,
+        )
     }
 }
 

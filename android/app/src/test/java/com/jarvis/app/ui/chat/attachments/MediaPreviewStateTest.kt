@@ -6,8 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The media preview's own state transitions: opening a batch of picks, moving the settled page,
- * removing the current pick (including the last one, which closes the preview), and the two
- * label helpers the top bar and caption field render from. */
+ * removing the current pick (including the last one, which closes the preview), raising and
+ * settling the leave-confirm, and the two label helpers the top bar and caption field render
+ * from. */
 class MediaPreviewStateTest {
 
     private fun pick(localId: String, displayName: String? = "IMG_$localId.jpg") = PendingAttachment(
@@ -102,6 +103,49 @@ class MediaPreviewStateTest {
         val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 0, caption = "hello")
 
         assertEquals("hello", removeCurrentPick(state)?.caption)
+    }
+
+    // ---------------------------------------------------------------- requestDiscard / cancelDiscard
+
+    @Test
+    fun `a freshly opened preview has no pending discard`() {
+        assertEquals(false, mediaPreviewFor(listOf(pick("1")))?.discardPending)
+    }
+
+    @Test
+    fun `requesting a discard raises the pending flag alone`() {
+        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 1, caption = "hello")
+
+        val result = requestDiscard(state)
+
+        assertEquals(true, result.discardPending)
+        assertEquals(state.picks, result.picks)
+        assertEquals(state.currentIndex, result.currentIndex)
+        assertEquals(state.caption, result.caption)
+    }
+
+    @Test
+    fun `cancelling a pending discard leaves picks, caption and index untouched`() {
+        val state = MediaPreviewState(
+            listOf(pick("1"), pick("2")),
+            currentIndex = 1,
+            caption = "hello",
+            discardPending = true,
+        )
+
+        val result = cancelDiscard(state)
+
+        assertEquals(false, result.discardPending)
+        assertEquals(state.picks, result.picks)
+        assertEquals(state.currentIndex, result.currentIndex)
+        assertEquals(state.caption, result.caption)
+    }
+
+    @Test
+    fun `removing the last pick closes the preview outright, with no pending discard to cancel`() {
+        val state = MediaPreviewState(listOf(pick("1")), currentIndex = 0, caption = "cap")
+
+        assertNull(removeCurrentPick(state))
     }
 
     // ---------------------------------------------------------------- mediaPreviewScopeHint

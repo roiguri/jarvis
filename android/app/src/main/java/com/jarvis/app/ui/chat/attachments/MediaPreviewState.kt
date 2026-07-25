@@ -13,6 +13,10 @@ internal data class MediaPreviewState(
     val picks: List<PendingAttachment>,
     val currentIndex: Int,
     val caption: String,
+    /** Set while the leave-this-preview confirm is up. Lives on this ViewModel-held state rather
+     * than being remembered in the composable, for the same reason [picks]/[caption] do — a
+     * rotation must reopen on the dialog still showing, not silently drop it. */
+    val discardPending: Boolean = false,
 )
 
 /**
@@ -40,6 +44,19 @@ internal fun removeCurrentPick(state: MediaPreviewState): MediaPreviewState? {
     if (remaining.isEmpty()) return null
     return state.copy(picks = remaining, currentIndex = state.currentIndex.coerceIn(0, remaining.lastIndex))
 }
+
+/**
+ * Leaving the preview (the top-bar arrow or system Back) never closes it outright — it raises the
+ * confirm instead, since every pick still staged here is real work (a re-pick, not an undo) with
+ * nowhere else it survives. Unconditional: this runs whenever the preview is open at all, and
+ * [MediaPreviewState.picks] is never empty while it is (see [mediaPreviewFor], [removeCurrentPick]).
+ */
+internal fun requestDiscard(state: MediaPreviewState): MediaPreviewState =
+    state.copy(discardPending = true)
+
+/** Keep editing — drops the pending confirm, leaving picks, caption and page exactly as found. */
+internal fun cancelDiscard(state: MediaPreviewState): MediaPreviewState =
+    state.copy(discardPending = false)
 
 /** The caption field's own trailing scope hint ("all N") — shown only once there is more than one
  * pick to scope the caption across; a single pick needs no such hint. */
