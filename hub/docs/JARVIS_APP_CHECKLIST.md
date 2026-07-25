@@ -73,6 +73,9 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
     - [ ] **M4.3c** SAF file picker + camera capture (`CAMERA` + `FileProvider`, honest denied path) — thin reuse over the same strip + pipeline
   - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`
   - [ ] **M4.5** Save to device + kind-aware Copy/Share
+  - **Device-found bugfixes** (surfaced on glass during M4; each its own small slice on this branch, must clear before the phase merges)
+    - [ ] **M4.fix-fullscreen-ime** Opening the fullscreen image viewer (M4.1c) while the keyboard is up keeps the keyboard instead of collapsing it — the viewer should retract the IME on open
+    - [ ] **M4.fix-fileopen-strictmode** File-chip open path (M4.1b/c) runs `FileProvider.getUriForFile`'s `getCanonicalPath()` disk read on the main thread → StrictMode violation; move it off the main thread. Fix was drafted in the reverted one-slice attempt (now in `git stash@{0}`), never landed
 - [ ] **B1.6** Media inbound *(Track B)*
 
 ## Stage 5 — Widgets & confirmations
