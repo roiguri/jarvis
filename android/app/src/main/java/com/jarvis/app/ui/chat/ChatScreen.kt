@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,20 +12,26 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -75,6 +82,8 @@ import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.network.AttachmentFileDownloader
+import com.jarvis.app.ui.chat.attachments.AttachSheet
+import com.jarvis.app.ui.chat.attachments.AttachSheetState
 import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
@@ -101,6 +110,9 @@ import java.time.ZonedDateTime
  * it. See `MessageCache.merge`. The animation is honest only because the data is.
  */
 private const val MESSAGE_FADE_MILLIS = 260
+
+/** How long the attach tray takes to grow into view from the bottom, and shrink back on dismiss. */
+private const val ATTACH_TRAY_ANIMATION_MILLIS = 240
 
 /**
  * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
@@ -203,11 +215,33 @@ fun ChatScreen(
         slashMenu = slashMenuState.current
     }
 
+    // The `+` sheet's own open/closed state — same plain-holder-plus-mirror split as
+    // `slashMenuState` above. Non-modal (see `AttachSheetState`'s own KDoc): the tray coexists
+    // with typing and with the slash menu, so opening or closing it has nothing else to
+    // coordinate with — `onAddAttachmentsClick` (the `+`/`×` button's own tap) is a plain toggle.
+    val attachSheetState = remember { AttachSheetState() }
+    var attachSheetOpen by remember { mutableStateOf(attachSheetState.isOpen) }
+    val onAddAttachmentsClick: () -> Unit = {
+        attachSheetState.toggle()
+        attachSheetOpen = attachSheetState.isOpen
+    }
+    val onDismissAttachSheet: () -> Unit = {
+        attachSheetState.dismiss()
+        attachSheetOpen = attachSheetState.isOpen
+    }
+
     // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
     // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
     // rather than waiting for the next keystroke.
+    //
+    // `distinctUntilChanged()`: `TextFieldState.text` carries selection/composition alongside
+    // the characters, so it invalidates on more than an edit — losing focus, or the system
+    // reclaiming it, touches it too. Without this, that non-edit would still reach
+    // `onDraftChanged`, which resets a prior dismissal (see its own KDoc: "any edit... clears a
+    // prior dismissal") for an interaction that was never an edit at all.
     LaunchedEffect(slashMenuState) {
         snapshotFlow { draftState.text.toString() }
+            .distinctUntilChanged()
             .collect { draft ->
                 // The fetch itself only ever runs once per process (CommandsCache); calling this
                 // on every '/'-prefixed edit is just how the screen names "the first plausible
@@ -701,16 +735,13 @@ fun ChatScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
                 // safeDrawing is the UNION of the system bars, the IME and the display
-                // CUTOUT, resolved for us: the nav bar when the keyboard is closed, the
-                // keyboard when it is open, never both — and, in landscape, the notch.
-                // Horizontal is not optional: rotate the phone and the cutout is on the
-                // side, where the list would otherwise run underneath it.
-                // Top is omitted because the top bar consumes it itself.
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                    ),
-                )
+                // CUTOUT, resolved for us — and, in landscape, the notch. Horizontal is not
+                // optional: rotate the phone and the cutout is on the side, where the list
+                // would otherwise run underneath it. Top is omitted because the top bar
+                // consumes it itself. Bottom rides on the composer+tray Column's own
+                // `imePadding()` plus its trailing nav-bar strip instead (below), so neither
+                // inset is a padding this Column has to re-derive.
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
@@ -984,27 +1015,92 @@ fun ChatScreen(
                 )
             }
 
-            ChatInputBar(
-                state = draftState,
-                onSend = {
-                    viewModel.send(draftState.text.toString())
-                    draftState.clearText()
-                    // A send is a deliberate "show me what I just wrote": snap the follow flag on
-                    // so the newest-row effect above scrolls to it, even if you had scrolled up.
-                    followBottom = true
-                    // A send that reaches the hub proves it is reachable, so clear any stale
-                    // "couldn't reach the hub" refresh error at the same time.
-                    lazyPagingItems.retry()
+            // The composer's own inset is the keyboard alone. The nav bar is handled below, as a
+            // fixed-height coloured strip rather than a padding — so the only thing that animates
+            // on open/close is the tray's own content height, never an inset riding along inside it.
+            val reducedMotion = rememberReducedMotion()
+            val trayAnimationMillis = if (reducedMotion) 0 else ATTACH_TRAY_ANIMATION_MILLIS
+
+            // The strip's colour crossfades between the tray's own surface (open — it reads as
+            // that surface continuing down to the physical edge) and the ordinary chat background
+            // (closed), on the tray's own timing. A colour has no layout impact, unlike the inset
+            // it replaces, so animating it here can never reintroduce the geometry the tray's own
+            // transition is built to hold constant.
+            val stripColor by animateColorAsState(
+                targetValue = if (attachSheetOpen) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.background
                 },
-                slashMenu = slashMenu,
-                onSlashCommandSelected = { command ->
-                    // The trailing space is what closes the menu: the state machine above treats
-                    // any space as "the name is finished, an argument has started" and the next
-                    // collected draft change closes it — no separate dismiss call needed here.
-                    draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
-                },
-                onSlashMenuDismissed = dismissSlashMenu,
+                animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                label = "navBarStripColor",
             )
+
+            Column(modifier = Modifier.imePadding()) {
+                ChatInputBar(
+                    state = draftState,
+                    onSend = {
+                        viewModel.send(draftState.text.toString())
+                        draftState.clearText()
+                        // A send is a deliberate "show me what I just wrote": snap the follow flag on
+                        // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                        followBottom = true
+                        // A send that reaches the hub proves it is reachable, so clear any stale
+                        // "couldn't reach the hub" refresh error at the same time.
+                        lazyPagingItems.retry()
+                    },
+                    slashMenu = slashMenu,
+                    onSlashCommandSelected = { command ->
+                        // The trailing space is what closes the menu: the state machine above treats
+                        // any space as "the name is finished, an argument has started" and the next
+                        // collected draft change closes it — no separate dismiss call needed here.
+                        draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                    },
+                    onSlashMenuDismissed = dismissSlashMenu,
+                    onAddAttachmentsClick = onAddAttachmentsClick,
+                    attachSheetOpen = attachSheetOpen,
+                )
+
+                AnimatedVisibility(
+                    visible = attachSheetOpen,
+                    enter = expandVertically(
+                        animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                        expandFrom = Alignment.Top,
+                    ) + fadeIn(tween(trayAnimationMillis, easing = LinearOutSlowInEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                        shrinkTowards = Alignment.Top,
+                    ) + fadeOut(tween(trayAnimationMillis, easing = LinearOutSlowInEasing)),
+                ) {
+                    AttachSheet(
+                        onDismissRequest = onDismissAttachSheet,
+                        // No source is wired to a tile yet — each one already dismisses the tray
+                        // before invoking its callback (see `AttachSheet`'s own KDoc), so a no-op
+                        // here means tapping a tile closes it, never a silent dead tap.
+                        onPickPhotos = {},
+                        onCapturePhoto = {},
+                        onPickFiles = {},
+                    )
+                }
+
+                // The nav bar's own footprint, painted rather than padded, so the tray's surface
+                // (or the chat background) reaches the physical bottom edge instead of stopping
+                // above the bar. Its height tracks only the IME inset, never `attachSheetOpen` —
+                // that is what keeps it out of the tray's animation entirely. Ordinarily that is
+                // exactly the nav bar's own height; once the keyboard rises far enough to already
+                // cover that same strip (its own inset reaches past the nav bar's), the strip
+                // collapses to zero rather than doubling the gap between the keyboard and the tray.
+                val density = LocalDensity.current
+                val stripHeightPx = (
+                    WindowInsets.navigationBars.getBottom(density) - WindowInsets.ime.getBottom(density)
+                    ).coerceAtLeast(0)
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { stripHeightPx.toDp() })
+                        .background(stripColor),
+                )
+            }
         }
     }
 

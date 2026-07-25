@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,14 +69,21 @@ internal val COMPOSER_HORIZONTAL_INSET = 12.dp
 /**
  * The composer.
  *
- * **A text field and a send button — no `+` and no mic.** This project does not ship
- * affordances that do nothing, and there is nothing yet to attach or dictate. The design
- * already hides Send when the draft is empty and shows the mic in its place, so omitting the
- * mic costs nothing structurally: an empty input simply has no trailing button, and the `+`
- * slot is likewise absent rather than disabled. The placeholder stays plain — it does not
- * advertise `/` — because the discovery affordance lives in the field itself now: start
- * typing a command and the inline ghost-text completion below answers it, which a static
- * hint in an empty field cannot.
+ * **A text field, a `+`, and a send button — still no mic.** This project does not ship
+ * affordances that do nothing, and there is nothing yet to dictate, so the mic slot stays
+ * absent rather than disabled, same as before. The `+` now does something — it opens the
+ * attach sheet — which is what earns it a place under that same rule; the design already hides
+ * Send when the draft is empty, so an empty input still has no trailing button. The placeholder
+ * stays plain — it does not advertise `/` — because the discovery affordance lives in the field
+ * itself now: start typing a command and the inline ghost-text completion below answers it,
+ * which a static hint in an empty field cannot.
+ *
+ * [attachSheetOpen] does not render anything here — the tray itself docks below this composer,
+ * one level up in `ChatScreen`'s own bottom `Column`. It reaches this composable for one
+ * reason: so [AttachButton] can show which state it's in. Opening the tray leaves the keyboard
+ * exactly as it is — up or down — since the field stays enabled and never grows a tap-catcher of
+ * its own; the tray and the keyboard may both be on screen at once, sharing the bottom between
+ * them. Typing, and opening `/`, work exactly the same whether the tray is open or not.
  *
  * The field carries `TextDirection.Content`, so the text *run* flows by its own script; the
  * box, caret and placeholder alignment stay LTR until the shared bidi renderer lands and
@@ -106,6 +115,8 @@ internal fun ChatInputBar(
     slashMenu: SlashMenu,
     onSlashCommandSelected: (CommandDto) -> Unit,
     onSlashMenuDismissed: () -> Unit,
+    onAddAttachmentsClick: () -> Unit,
+    attachSheetOpen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -121,9 +132,10 @@ internal fun ChatInputBar(
                 .clip(RoundedCornerShape(24.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
-                // Asymmetric on purpose: the send button brings its own optical margin on the
-                // right, but the text would otherwise start hard against the pill's left edge.
-                .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                // Symmetric now that both ends carry a control (`+` leading, send trailing) —
+                // each brings its own optical margin, so the pill no longer needs the text to
+                // start flush against its edge the way it did with only a trailing button.
+                .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                 // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
                 // always at least the send button's 48dp touch target. Otherwise a single line of text
                 // is shorter than the button, and the bar's height jumps the moment the button appears
@@ -135,6 +147,8 @@ internal fun ChatInputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
+
             // The field's own viewport height, captured so the scroll thumb can size itself against
             // the content it is scrolling.
             var viewportPx by remember { mutableStateOf(0) }
@@ -293,6 +307,36 @@ internal fun ChatInputBar(
                 onEntered = { hasEnteredOnce = true },
             )
         }
+    }
+}
+
+/**
+ * The `+` affordance: a borderless glyph in a 48dp touch target, no drawn ring or fill of its
+ * own even when idle. Idle, the glyph draws in a muted token; [active] (the sheet is open)
+ * takes the accent token and turns 45° into an "×", so the same control reads as "open" and
+ * "close" without needing a second glyph. A plain text glyph, not a Material icon: `Add`/
+ * `Close` are not among the handful this app already limits itself to from
+ * `material-icons-core` (see `SelectionBar.kt`'s own note on `Close`), and a hand-drawn "+" is
+ * one line, not a new dependency.
+ */
+@Composable
+private fun AttachButton(active: Boolean, onClick: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    val accent = MaterialTheme.colorScheme.primary
+    val rotation by animateFloatAsState(targetValue = if (active) 45f else 0f, label = "attachButtonRotation")
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "+",
+            fontSize = 24.sp,
+            color = if (active) accent else colors.textSecondary,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
     }
 }
 
