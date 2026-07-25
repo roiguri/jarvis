@@ -66,11 +66,11 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
       - [x] **M4.1c.3** Gallery paging — viewer swipes between a message's images (entered from the interim stack), counter + prev/next + follow-along thumbnail strip, tap-toggle overlay chrome, zoom resets on leave. Built before the grid; exposes the `(images, startIndex)` entry c.2 reuses
       - [x] **M4.1c.2** Multi-image grid — 2 side-by-side · 3 one-big-two-small · 4 as 2×2 · 5+ 2×2 with `+N` overflow; tiles open the c.3 pager at their own index. Replaces the interim stack
   - [ ] **M4.2** Inbound audio player — Media3, download-first, one-clip-at-a-time
-  - [ ] **M4.3** Sending — `+` sheet (Photo Picker / SAF / camera), thumbnail strip, upload→ids via outbox. Re-sliced in four after a one-slice attempt was reverted (`docs/plans/a3-m4.md` §M4.3); the cut is by risk area — drawer UI · pick/stage · send pipeline · sources
+  - [ ] **M4.3** Sending — `+` tray (Photos / Camera / Files) → **media: system picker → preview → send** · **documents: SAF → chips → composer** → upload→ids via outbox. Re-sliced in four after a one-slice attempt was reverted, then replanned to the `Jarvis Chat - Attachments` design (`docs/plans/a3-m4.md` §M4.3); the cut is by risk area — drawer UI · pick+preview · send pipeline · sources
     - [x] **M4.3a1** The `+` drawer — interaction shell only; tiles inert, no picking. A **non-modal** tray docked under the composer: container owns the insets, a plain `AnimatedVisibility` animates only the tray's content, and a constant-height strip carries the tray's colour under the nav bar. No scrim, no keyboard-retract, field stays typable, slash menu coexists — all consequences of the standard shape (`docs/plans/a3-m4.md`)
-    - [ ] **M4.3a2** Photo Picker + thumbnail strip + per-item remove + the 10-cap — picks stage only, no send yet
-    - [ ] **M4.3b** Upload → `attachment_ids` → send, images end-to-end — outbox rework + partial-upload resume + queued-bubble local render (reuses the stashed, review-passed data layer)
-    - [ ] **M4.3c** SAF file picker + camera capture (`CAMERA` + `FileProvider`, honest denied path) — thin reuse over the same strip + pipeline
+    - [ ] **M4.3a2** Photos → system Photo Picker → **preview screen** (carousel · caption · ✕-remove · count FAB) + the 10-cap — picks stage only, no send yet. Replanned to the `Jarvis Chat - Attachments` design: the thumbnail strip is dropped, the OS picker supplies the grid (no permission), the preview is ours
+    - [ ] **M4.3b** Upload → `attachment_ids` → send, images end-to-end — caption rides as the message's `text`; outbox rework + partial-upload resume + queued-bubble local render (reuses the stashed, review-passed data layer)
+    - [ ] **M4.3c** Files → SAF multi-select → the design's **document chip** above the composer, several scrolling in a row (sends with the composer's text) · Camera → capture → the a2 preview (`CAMERA` + `FileProvider`, honest denied path)
   - [ ] **M4.4** Voice notes — tap-to-record, 5-min cap, `duration_ms`
   - [ ] **M4.5** Save to device + kind-aware Copy/Share
   - **Device-found bugfixes** (surfaced on glass during M4; each its own small slice on this branch, must clear before the phase merges)
@@ -138,7 +138,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 12 — Video playback *(post-MVP)*
 
-- [ ] **M12** Inline video player + the attachment-cap story
+- [ ] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
 
 ## Stage 13 — Message provenance *(post-MVP)*
 
