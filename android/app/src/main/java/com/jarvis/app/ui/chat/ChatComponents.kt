@@ -302,6 +302,7 @@ fun MessageRow(
             imageLoader = imageLoader,
             fileDownloader = fileDownloader,
             modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
+            isOutbound = isUser,
             onImageTap = onImageTap,
         )
 

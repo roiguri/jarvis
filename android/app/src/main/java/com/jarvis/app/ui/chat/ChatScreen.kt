@@ -340,6 +340,50 @@ fun ChatScreen(
         }
     }
 
+    // The Files tile: SAF's own multi-select, arbitrary MIME — unlike the Photo Picker there is
+    // no `maxItems` this contract can enforce for us, so the per-message cap is entirely
+    // `addStagedDocuments`'s own job (`PickedFile.kt`), the same way `capPicks` is the one place
+    // a Photo Picker bundle can never exceed it either. Picks stage directly into the composer's
+    // own chip row rather than opening a preview — the document half of the design's two
+    // composition paths never shares the media path's staging surface.
+    val stagedDocuments by viewModel.stagedDocuments.collectAsState()
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        // `viewModel.viewModelScope`, not a composition-scoped scope — same reason the Photo
+        // Picker's own callback uses it: the picker can return moments before a rotation tears
+        // this composable down, and a picked file must still reach the chip row rather than
+        // vanishing with the coroutine that was decoding it.
+        viewModel.viewModelScope.launch {
+            val picks = uris.map { uri -> pendingAttachmentFactory.createDocument(uri) }
+            val (accepted, oversized) = picks.partition {
+                oversizedPick(listOf(it.attachment), ATTACHMENT_MAX_BYTES) == null
+            }
+            if (oversized.isNotEmpty()) {
+                // §7b: refused before it ever stages, named rather than silently dropped —
+                // spending minutes of uplink to earn a 4xx the size already predicted.
+                val first = oversized.first().attachment.displayName ?: "A file"
+                val extra = if (oversized.size > 1) " (+${oversized.size - 1} more)" else ""
+                val verb = if (oversized.size > 1) "are" else "is"
+                Toast.makeText(
+                    context,
+                    "$first$extra $verb over the ${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            val droppedByCap = viewModel.addStagedDocuments(accepted)
+            if (droppedByCap > 0) {
+                Toast.makeText(
+                    context,
+                    "Only up to $MAX_ATTACHMENTS_PER_MESSAGE files can be attached to one message",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+    val onPickFiles: () -> Unit = { documentPickerLauncher.launch(arrayOf("*/*")) }
+
     // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
     // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
     // rather than waiting for the next keystroke.
@@ -1169,6 +1213,8 @@ fun ChatScreen(
                     onSlashMenuDismissed = dismissSlashMenu,
                     onAddAttachmentsClick = onAddAttachmentsClick,
                     attachSheetOpen = attachSheetOpen,
+                    documents = stagedDocuments,
+                    onRemoveDocument = viewModel::removeStagedDocument,
                 )
 
                 AnimatedVisibility(
@@ -1186,10 +1232,7 @@ fun ChatScreen(
                         onDismissRequest = onDismissAttachSheet,
                         onPickPhotos = onPickPhotos,
                         onCapturePhoto = onCapturePhoto,
-                        // Files stays wired to nothing yet — the tile still dismisses the tray
-                        // before invoking its (no-op) callback, so tapping it closes the tray
-                        // rather than sitting there as a silent dead affordance.
-                        onPickFiles = {},
+                        onPickFiles = onPickFiles,
                     )
                 }
 

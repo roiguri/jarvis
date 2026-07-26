@@ -29,30 +29,37 @@ internal fun fileExtension(filename: String?): String? =
     filename?.substringAfterLast('.', missingDelimiterValue = "")?.takeIf { it.isNotBlank() }
 
 /**
- * Derives the chip's type label + tint from the wire `mime_type` and, when present, the real
- * `filename`'s extension. The extension wins when both are available — it is what the
- * filename itself already shows the user (a "Lease-2026.pdf" reads as a PDF regardless of
- * what the uploader declared as `mime_type`); a missing filename falls back to the mime
- * subtype (`application/zip` → "ZIP"), and a subtype that says nothing (`octet-stream`) falls
- * back once more, to the generic "FILE" — never a blank label. Capped to
- * [MAX_TYPE_LABEL_LENGTH]: the label only ever needs to render inside the icon square, not
- * survive whatever length an uploader's `mime_type` or `filename` happens to carry.
+ * Derives the chip's type label + tint from a `mime_type` and, when present, a real filename's
+ * extension. The extension wins when both are available — it is what the filename itself
+ * already shows the user (a "Lease-2026.pdf" reads as a PDF regardless of what the uploader
+ * declared as `mime_type`); a missing filename falls back to the mime subtype
+ * (`application/zip` → "ZIP"), and a subtype that says nothing (`octet-stream`) falls back once
+ * more, to the generic "FILE" — never a blank label. Capped to [MAX_TYPE_LABEL_LENGTH]: the
+ * label only ever needs to render inside the icon square, not survive whatever length a
+ * `mime_type` or `filename` happens to carry.
+ *
+ * Takes the two raw fields rather than an [Attachment] so a local pick — staged before it has
+ * one — reads off the same derivation as a hub-confirmed attachment (see the [Attachment]
+ * overload below); there is exactly one reading of "what type is this", not two that could drift.
  */
-internal fun fileTypeInfo(attachment: Attachment): FileTypeInfo {
-    val mimeType = attachment.mimeType.substringBefore(';').trim()
-    val extension = fileExtension(attachment.filename)
+internal fun fileTypeInfo(mimeType: String, filename: String?): FileTypeInfo {
+    val normalizedMimeType = mimeType.substringBefore(';').trim()
+    val extension = fileExtension(filename)
 
-    val label = (extension ?: mimeSubtypeLabel(mimeType)).uppercase().take(MAX_TYPE_LABEL_LENGTH)
+    val label = (extension ?: mimeSubtypeLabel(normalizedMimeType)).uppercase().take(MAX_TYPE_LABEL_LENGTH)
 
     val tint = when {
-        mimeType.equals("application/pdf", ignoreCase = true) || extension.equals("pdf", ignoreCase = true) ->
+        normalizedMimeType.equals("application/pdf", ignoreCase = true) || extension.equals("pdf", ignoreCase = true) ->
             FileTypeTint.PDF
-        mimeType.startsWith("video/", ignoreCase = true) ||
+        normalizedMimeType.startsWith("video/", ignoreCase = true) ||
             (extension != null && extension.lowercase() in VIDEO_EXTENSIONS) -> FileTypeTint.VIDEO
         else -> FileTypeTint.GENERIC
     }
     return FileTypeInfo(label, tint)
 }
+
+/** [fileTypeInfo] off a hub-confirmed [Attachment]'s own `mime_type`/`filename`. */
+internal fun fileTypeInfo(attachment: Attachment): FileTypeInfo = fileTypeInfo(attachment.mimeType, attachment.filename)
 
 private fun mimeSubtypeLabel(mimeType: String): String {
     val subtype = mimeType.substringAfter('/', missingDelimiterValue = mimeType).substringBefore('+')
@@ -60,9 +67,13 @@ private fun mimeSubtypeLabel(mimeType: String): String {
 }
 
 /**
- * The chip's filename line — the real [Attachment.filename] when the uploader sent one, or a
- * type-based fallback ("PDF file") when it did not (§7b honest UX: never blank, never a name
- * that was never given).
+ * The chip's filename line — the real filename when one is known, or a type-based fallback
+ * ("PDF file") when it is not (§7b honest UX: never blank, never a name that was never given).
+ * Takes the raw filename for the same reason [fileTypeInfo] does — a local pick reads off the
+ * same derivation a hub-confirmed [Attachment] gets (see the overload below).
  */
+internal fun displayFileName(filename: String?, typeLabel: String): String = filename ?: "$typeLabel file"
+
+/** [displayFileName] off a hub-confirmed [Attachment]'s own `filename`. */
 internal fun displayFileName(attachment: Attachment, typeLabel: String): String =
-    attachment.filename ?: "$typeLabel file"
+    displayFileName(attachment.filename, typeLabel)

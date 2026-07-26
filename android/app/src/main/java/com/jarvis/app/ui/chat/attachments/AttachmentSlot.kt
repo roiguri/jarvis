@@ -2,7 +2,6 @@ package com.jarvis.app.ui.chat.attachments
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -38,6 +37,12 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * cell/tile to share) and the tapped one's position among them, so the caller (`ChatScreen`) can
  * open the gallery pager at exactly that image without re-deriving either. Null is a valid,
  * working state (see [ImageAttachmentCell]'s own `onTap`): nothing here gets an open-tap affordance.
+ *
+ * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) only ever
+ * reaches [FileAttachmentCell] — a sent file chip has nothing to ask the user to "download": it
+ * is already theirs, so the chip fetches transparently and opens rather than offering the
+ * received chip's explicit download step (its own KDoc has the full reasoning). Every other cell
+ * here renders identically for either role.
  */
 @Composable
 fun AttachmentSlot(
@@ -46,6 +51,7 @@ fun AttachmentSlot(
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     modifier: Modifier = Modifier,
+    isOutbound: Boolean = false,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
     if (attachments.isEmpty()) return
@@ -100,20 +106,33 @@ fun AttachmentSlot(
                     )
                 }
                 url != null && cellKindFor(attachment) == AttachmentCellKind.FILE ->
-                    FileAttachmentCell(attachment = attachment, fileUrl = url, downloader = fileDownloader)
+                    FileAttachmentCell(
+                        attachment = attachment,
+                        fileUrl = url,
+                        downloader = fileDownloader,
+                        isOutbound = isOutbound,
+                    )
                 else -> UnsupportedAttachmentPlaceholder(attachment)
             }
         }
     }
 }
 
-/** `audio` and any unrecognised kind: names the attachment rather than rendering it. */
+/**
+ * `audio` and any unrecognised kind: names the attachment rather than rendering it.
+ *
+ * No `fillMaxWidth()` — same reasoning as this file's own [AttachmentSlot] Column above: a
+ * content-hugging Column lets the PARENT `MessageRow` Column's own `horizontalAlignment` place
+ * this placeholder at the same edge every other cell/chip sits at. Audio used to be inbound-only,
+ * which is what made a stray `fillMaxWidth()` here harmless — a picked file's own MIME type is
+ * arbitrary, so an outbound message can now carry a kind this slot has no cell for too, and
+ * `fillMaxWidth()` defaults its text to `Start` regardless of which side that outbound row sits on.
+ */
 @Composable
 private fun UnsupportedAttachmentPlaceholder(attachment: Attachment, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
     Column(
         modifier = modifier
-            .fillMaxWidth()
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp),
         verticalArrangement = Arrangement.Center,

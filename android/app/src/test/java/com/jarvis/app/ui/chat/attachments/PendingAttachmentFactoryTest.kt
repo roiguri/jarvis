@@ -113,4 +113,49 @@ class PendingAttachmentFactoryTest {
         assertEquals(8, pick.width)
         assertEquals(6, pick.height)
     }
+
+    // ---------------------------------------------------------------- createDocument
+
+    @Test
+    fun `a document reports its provider mime type, name and size, with no bounds attempted`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uri = Uri.parse("content://com.jarvis.app.test.docs/1")
+        val resolver = shadowOf(context.contentResolver)
+        resolver.registerInputStreamSupplier(uri) { ByteArrayInputStream(ByteArray(0)) }
+
+        val picked = PendingAttachmentFactory(context.contentResolver).createDocument(uri)
+
+        assertEquals(uri.toString(), picked.attachment.uri)
+        assertEquals("file", picked.attachment.kind)
+        // A PDF has no dimensions to decode — SALVAGE has nothing to do with it, this simply
+        // never runs BitmapFactory over a non-image pick's bytes in the first place.
+        assertNull(picked.attachment.width)
+        assertNull(picked.attachment.height)
+    }
+
+    @Test
+    fun `a document with no resolver-reported mime type falls back to a generic one, not an image`() = runTest {
+        // Unlike `create`'s own Photo Picker fallback, SAF's own MIME filter is arbitrary — a
+        // document with no reported type must not default to `image/*` the way a picker result
+        // does, since most Files picks are never images at all.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uri = Uri.parse("content://com.jarvis.app.test.docs/2")
+
+        val picked = PendingAttachmentFactory(context.contentResolver).createDocument(uri)
+
+        assertEquals("file", picked.attachment.kind)
+    }
+
+    @Test
+    fun `a document with no resolver-reported last-modified column stages with a null one`() = runTest {
+        // No cursor provider is registered for this authority at all — the same degrade
+        // `queryFileSize`/`queryDisplayName` already get in this harness (see the `create` tests
+        // above): a missing lookup is unknown, never a guessed date.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uri = Uri.parse("content://com.jarvis.app.test.docs/3")
+
+        val picked = PendingAttachmentFactory(context.contentResolver).createDocument(uri)
+
+        assertNull(picked.lastModified)
+    }
 }

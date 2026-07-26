@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.chat.attachments
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The file chip's byte→human-size formatter — no Android in sight, so a plain JVM test. */
@@ -25,5 +26,21 @@ class AttachmentSizeFormatTest {
         assertEquals("1.0 MB", formatAttachmentSize(1024 * 1024))
         // The design's own example: 1.2 MB.
         assertEquals("1.2 MB", formatAttachmentSize(1_258_291))
+    }
+
+    // ---------------------------------------------------------------- the nullable Long overload
+    //
+    // A local pick's own `sizeBytes` (a provider's `SIZE` column) is a `Long?`, unlike the wire
+    // `Attachment.size` this file's other tests format — never guessed at when the provider
+    // never reported one.
+
+    @Test
+    fun `a null byte count formats to null, never a guessed size`() {
+        assertNull(formatAttachmentSize(null))
+    }
+
+    @Test
+    fun `a known Long byte count formats the same as the Int overload`() {
+        assertEquals("1.2 MB", formatAttachmentSize(1_258_291L))
     }
 }

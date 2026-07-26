@@ -6,14 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,10 +65,11 @@ internal fun PendingAttachmentSlot(
             if (pending.kind == "image") {
                 PendingImageAttachmentCell(pending = pending, imageLoader = imageLoader, messageFailed = messageFailed)
             } else {
-                // No pick source currently stages anything but an image here, so this branch is
-                // presently unreachable — kept anyway so a non-image pick renders something
-                // honest the moment one exists, rather than silently vanishing.
-                UnsupportedPendingAttachmentPlaceholder(pending)
+                // A document staged through Files (or, since its own MIME filter is arbitrary,
+                // an audio file picked the same way) — anything a queued row's own upload cursor
+                // has not confirmed yet, and nothing here needs the open/download interaction a
+                // CONFIRMED file chip has: there is nothing to open until the send lands.
+                PendingFileAttachmentCell(pending = pending, messageFailed = messageFailed)
             }
         }
     }
@@ -150,19 +149,58 @@ private fun PendingImageAttachmentCell(
 internal fun shouldShowPendingUploadRing(uploadedId: String?, messageFailed: Boolean): Boolean =
     uploadedId == null && !messageFailed
 
-/** `file`/`audio`: named rather than rendered, mirroring [AttachmentSlot]'s own
- * `UnsupportedAttachmentPlaceholder` for a hub-confirmed attachment of a kind this slot has no
- * cell for. */
+/**
+ * A staged, not-yet-image pick — `file` (most Files picks) or `audio` (Files' own MIME filter is
+ * arbitrary, so a picked voice memo lands here too) — rendered as [FileChipCard], the same
+ * shared chrome [FileAttachmentCell] draws for a hub-confirmed one: this is what makes the
+ * bubble's footprint identical before and after the pending chip adopts into the confirmed one,
+ * rather than the two hand-copying the same layout into two places that can drift (which is
+ * exactly how they drifted to different widths before this card existed). What this cell owns on
+ * top of the shared card is the dim-while-uploading treatment and the upload ring —
+ * [PendingImageAttachmentCell]'s own outbound mirror — while [PendingAttachment.uploadedId] is
+ * null, the same honest "still in flight" signal either way; there is no download/open
+ * affordance to draw at all, since nothing here is open-able until the send lands.
+ */
 @Composable
-private fun UnsupportedPendingAttachmentPlaceholder(pending: PendingAttachment, modifier: Modifier = Modifier) {
+private fun PendingFileAttachmentCell(
+    pending: PendingAttachment,
+    messageFailed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(text = pending.displayName ?: pending.mimeType, fontSize = 13.sp, color = colors.textSecondary)
-    }
+    val typeInfo = remember(pending.mimeType, pending.displayName) { fileTypeInfo(pending.mimeType, pending.displayName) }
+    val displayName = remember(pending.displayName, typeInfo) { displayFileName(pending.displayName, typeInfo.label) }
+    val sizeLabel = remember(pending.sizeBytes) { formatAttachmentSize(pending.sizeBytes) }
+    val unconfirmed = pending.uploadedId == null
+    val showRing = shouldShowPendingUploadRing(pending.uploadedId, messageFailed)
+
+    FileChipCard(
+        typeLabel = typeInfo.label,
+        typeTint = typeInfo.tint,
+        displayName = displayName,
+        metaText = if (sizeLabel != null) "$sizeLabel · ${typeInfo.label}" else typeInfo.label,
+        modifier = modifier,
+        rowModifier = if (unconfirmed) Modifier.alpha(UPLOADING_DIM_ALPHA) else Modifier,
+        overlayContent = {
+            if (showRing) {
+                Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                    val fraction = pending.progress
+                    if (fraction != null) {
+                        CircularProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
+                            color = colors.imageViewerCloseStroke,
+                            strokeWidth = PENDING_RING_STROKE_WIDTH,
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
+                            color = colors.imageViewerCloseStroke,
+                            strokeWidth = PENDING_RING_STROKE_WIDTH,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }

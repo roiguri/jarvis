@@ -14,6 +14,12 @@ import java.util.UUID
  * for [attachmentKindForMime] rather than degrading to `file`. */
 private const val FALLBACK_IMAGE_MIME = "image/*"
 
+/** What a Files (SAF) pick is labelled when its provider cannot resolve a real mime type — the
+ * `OpenMultipleDocuments` contract allows arbitrary MIME, so unlike a Photo Picker result there is
+ * no single wildcard type this could fall back to; [attachmentKindForMime] reads this as `file`,
+ * the same kind an uploader-omitted mime type degrades to on the wire. */
+private const val FALLBACK_DOCUMENT_MIME = "application/octet-stream"
+
 /**
  * Builds a [PendingAttachment] from one Photo Picker result: persists the read grant
  * ([persistReadPermission] — the app may be relaunched by WorkManager long after the picking
@@ -61,6 +67,33 @@ class PendingAttachmentFactory(private val resolver: ContentResolver) {
             height = bounds?.second,
             sizeBytes = queryFileSize(resolver, uri),
         )
+    }
+
+    /**
+     * Builds a [PickedFile] from one Files (SAF `OpenMultipleDocuments`) result: persists the
+     * read grant the same way [create] does — a document chip waits in the composer for as long
+     * as the user keeps typing, and a queued send can still outlive that even longer, so the
+     * grant has to survive the picking activity's own task exactly as a Photo Picker result's
+     * does. Skips [decodeBounds] outright rather than calling it and discarding a null: SAF's own
+     * MIME filter is arbitrary, so most picks here are not images and have no bounds to decode in
+     * the first place — [width]/[height] simply stay null, the same "missing dimensions" degrade
+     * a wire image without them already gets, without spending a bitmap-decode attempt on a PDF.
+     * [queryLastModified] runs alongside the name/size lookups, off the same [Dispatchers.IO]
+     * dispatch — the chip's own `size · date` meta line reads it, and null (not every provider
+     * populates it) is what tells that chip to render without a date rather than inventing one.
+     */
+    internal suspend fun createDocument(uri: Uri): PickedFile = withContext(Dispatchers.IO) {
+        persistReadPermission(resolver, uri)
+        val mimeType = resolver.getType(uri) ?: FALLBACK_DOCUMENT_MIME
+        val attachment = PendingAttachment(
+            localId = UUID.randomUUID().toString(),
+            uri = uri.toString(),
+            mimeType = mimeType,
+            kind = attachmentKindForMime(mimeType),
+            displayName = queryDisplayName(resolver, uri),
+            sizeBytes = queryFileSize(resolver, uri),
+        )
+        PickedFile(attachment = attachment, lastModified = queryLastModified(resolver, uri))
     }
 
     /** Null on anything that fails to decode — a pick with unreadable bounds still stages, it

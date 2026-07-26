@@ -82,4 +82,22 @@ class AttachmentFileTypeTest {
         assertEquals(null, fileExtension("README"))
         assertEquals(null, fileExtension(null))
     }
+
+    // ---------------------------------------------------------------- the raw (mimeType, filename) overload
+    //
+    // A local pick (`PendingAttachment`) has no `Attachment` to read this off — its own mime type
+    // and filename go straight into the same derivation the [Attachment] overload above delegates
+    // to, so a document chip staged in the composer tints and labels itself exactly the way the
+    // same file would once it is a hub-confirmed attachment.
+
+    @Test
+    fun `the raw overload derives the same type info the Attachment overload does`() {
+        assertEquals(FileTypeInfo("PDF", FileTypeTint.PDF), fileTypeInfo("application/pdf", "Lease-2026.pdf"))
+    }
+
+    @Test
+    fun `the raw overload's filename fallback matches the Attachment overload's`() {
+        assertEquals("PDF file", displayFileName(filename = null, typeLabel = "PDF"))
+        assertEquals("Lease-2026.pdf", displayFileName(filename = "Lease-2026.pdf", typeLabel = "PDF"))
+    }
 }

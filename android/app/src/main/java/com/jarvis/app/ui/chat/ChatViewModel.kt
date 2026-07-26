@@ -20,9 +20,12 @@ import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.addPickedFiles
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
+import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import kotlinx.coroutines.Job
@@ -148,16 +151,59 @@ class ChatViewModel(
         streamJob = null
     }
 
-    /** Stage the message at the clock and hand it to the outbox. Blank drafts do nothing. */
-    fun send(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
+    /**
+     * The composer's own staged-document chip row (Files, not Photos/Camera — those stage in
+     * [mediaPreview] instead, the design's own split between the two composition paths). Held
+     * here for the same reason [mediaPreview] is: a rotation recreates `ChatScreen` from scratch,
+     * and only a ViewModel-owned list survives that to keep the chips typed-and-caption-pending
+     * documents were staged for rather than discarding them.
+     */
+    private val stagedDocumentsFlow = MutableStateFlow<List<PickedFile>>(emptyList())
+    internal val stagedDocuments: StateFlow<List<PickedFile>> = stagedDocumentsFlow.asStateFlow()
+
+    /**
+     * Appends freshly picked documents to the composer's chip row, capped at the per-message
+     * limit ([addPickedFiles]) — returns how many the cap left out, so the caller can say so out
+     * loud (§7b) rather than silently dropping the tail.
+     */
+    internal fun addStagedDocuments(picks: List<PickedFile>): Int {
+        val update = addPickedFiles(stagedDocumentsFlow.value, picks)
+        stagedDocumentsFlow.value = update.files
+        return update.droppedByCap
+    }
+
+    /** The chip's own ✕ — drops exactly the one document tapped, leaving the rest staged. */
+    fun removeStagedDocument(localId: String) {
+        stagedDocumentsFlow.update { removePickedFile(it, localId) }
+    }
+
+    /** Stage one outbound row and hand it to the outbox — the one path every send funnels
+     * through, whatever picked it: a bare text message, a media-preview bundle, or the
+     * composer's own staged documents ([send]). [MessageSender] only ever needs "one row,
+     * however many parts", never a kind-specific fork. */
+    private fun stageAndEnqueue(text: String, pendingAttachments: List<PendingAttachment> = emptyList()) {
         val clientMsgId = UUID.randomUUID().toString()
         viewModelScope.launch {
-            val row = cache.stageOutgoing(clientMsgId, trimmed)
+            val row = cache.stageOutgoing(clientMsgId, text, pendingAttachments)
             // The staged row's createdAt is the compose time — the client_ts sent to the hub.
-            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = trimmed)
+            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = text)
         }
+    }
+
+    /**
+     * The composer's own send button. A plain draft sends as before; a draft with documents
+     * staged in the chip row rides the same outbound row as its attachments, with the draft
+     * itself as the caption — blank allowed once a document is staged (a bare-attachment
+     * message is valid, architecture §5), the same rule [sendMediaPreview] already follows for a
+     * media bundle. A no-op only when there is neither text nor a staged document to send.
+     * Clears the staged chip row on send, mirroring [sendMediaPreview]'s own clear of the preview.
+     */
+    fun send(text: String) {
+        val trimmed = text.trim()
+        val documents = stagedDocumentsFlow.value
+        if (trimmed.isEmpty() && documents.isEmpty()) return
+        stageAndEnqueue(trimmed, documents.map { it.attachment })
+        if (documents.isNotEmpty()) stagedDocumentsFlow.value = emptyList()
     }
 
     /**
@@ -236,20 +282,14 @@ class ChatViewModel(
 
     /**
      * The send FAB, once `ChatScreen`'s own size pre-check (`oversizedPick`) has already let
-     * every pick through. Stages [state]'s picks as one outbound row — the same
-     * [cache.stageOutgoing]/[outbox.enqueue] pair [send] uses for plain text, except the caption
-     * skips [send]'s blank-draft guard: a bare-image message is valid (architecture §5), and
+     * every pick through. [stageAndEnqueue]s [state]'s picks as one outbound row, skipping
+     * [send]'s blank-text guard: a bare-image message is valid (architecture §5), and
      * [MediaPreviewState.picks] is never empty while the preview is open. Closes the preview
      * immediately — the point of tapping send is that the preview goes away, not that it waits
      * on the network first.
      */
     internal fun sendMediaPreview(state: MediaPreviewState) {
-        val caption = state.caption.trim()
-        val clientMsgId = UUID.randomUUID().toString()
-        viewModelScope.launch {
-            val row = cache.stageOutgoing(clientMsgId, caption, state.picks)
-            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = caption)
-        }
+        stageAndEnqueue(state.caption.trim(), state.picks)
         closeMediaPreview()
     }
 
