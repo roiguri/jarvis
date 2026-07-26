@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The one path the file chip's FileProvider ever exposes: its own download-to-cache
-     subdirectory (AttachmentFileCache.kt) — never the app's whole cache, and never a
-     public-storage path (a "view" is not a "save"). -->
+<!-- The two paths this FileProvider ever exposes — never the app's whole cache, and never a
+     public-storage path (a "view"/capture is not a "save"): `attachment_files` is a downloaded
+     attachment's bytes on their way OUT to a viewer (AttachmentFileCache.kt); `camera_captures`
+     is a photo on its way IN from the camera app (CameraCapture.kt). -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="attachment_files" path="attachment_files/" />
+    <cache-path name="camera_captures" path="camera_captures/" />
 </paths>

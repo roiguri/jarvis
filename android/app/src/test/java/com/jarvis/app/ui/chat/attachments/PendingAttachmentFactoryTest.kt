@@ -91,4 +91,26 @@ class PendingAttachmentFactoryTest {
         assertNull(pick.height)
         assertNotNull(pick.localId)
     }
+
+    // ---------------------------------------------------------------- createFromCapture
+
+    @Test
+    fun `a camera capture decodes its bounds and carries the fixed capture mime type`() = runTest {
+        // A fake authority + a shadowed input stream, same as every other case in this file —
+        // `cameraCaptureUri`'s own real-`FileProvider` URI-building is CameraCaptureTest's job;
+        // what this exercises is [PendingAttachmentFactory.createFromCapture]'s own contribution
+        // over [PendingAttachmentFactory.create]: a fixed mime type with no resolver-reported one
+        // to fall back on, and no [persistReadPermission] call for a URI this app already owns.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uri = Uri.parse("content://com.jarvis.app.test.camera/1")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(tinyPngBytes) }
+
+        val pick = PendingAttachmentFactory(context.contentResolver).createFromCapture(uri)
+
+        assertEquals(uri.toString(), pick.uri)
+        assertEquals(CAMERA_CAPTURE_MIME_TYPE, pick.mimeType)
+        assertEquals("image", pick.kind)
+        assertEquals(8, pick.width)
+        assertEquals(6, pick.height)
+    }
 }

@@ -40,6 +40,29 @@ class PendingAttachmentFactory(private val resolver: ContentResolver) {
         )
     }
 
+    /**
+     * Builds a [PendingAttachment] from a camera capture already sitting at [uri] — this app's
+     * own [androidx.core.content.FileProvider] URI (`CameraCapture.kt`), not a picker's. Skips
+     * [persistReadPermission]: that grant exists to keep a PICKED uri's read access alive past
+     * its picking activity's own task, which does not apply to a `content://` URI backed by a
+     * file this app already owns outright. Otherwise identical to [create] — the bounds decode
+     * and the display-name/size lookups all resolve against [uri] the same way, since
+     * [FileProvider] answers those same queries for a file it hands out.
+     */
+    suspend fun createFromCapture(uri: Uri): PendingAttachment = withContext(Dispatchers.IO) {
+        val bounds = decodeBounds(uri)
+        PendingAttachment(
+            localId = UUID.randomUUID().toString(),
+            uri = uri.toString(),
+            mimeType = CAMERA_CAPTURE_MIME_TYPE,
+            kind = attachmentKindForMime(CAMERA_CAPTURE_MIME_TYPE),
+            displayName = queryDisplayName(resolver, uri),
+            width = bounds?.first,
+            height = bounds?.second,
+            sizeBytes = queryFileSize(resolver, uri),
+        )
+    }
+
     /** Null on anything that fails to decode — a pick with unreadable bounds still stages, it
      * just degrades to a fixed-ratio slide like an inbound image missing its own dimensions. */
     private fun decodeBounds(uri: Uri): Pair<Int, Int>? = runCatching {

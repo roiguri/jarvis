@@ -1,10 +1,12 @@
 package com.jarvis.app.ui.chat.attachments
 
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.model.Attachment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +21,15 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AttachmentFileCacheTest {
+
+    /** See `CameraCaptureTest.resetFileProviderCache`'s own KDoc — this suite's real-`FileProvider`
+     * test shares that authority, so it needs the same reset for the same reason. */
+    @Before
+    fun resetFileProviderCache() {
+        val cacheField = FileProvider::class.java.getDeclaredField("sCache")
+        cacheField.isAccessible = true
+        (cacheField.get(null) as MutableMap<*, *>).clear()
+    }
 
     private fun attachment(filename: String? = null) =
         Attachment(id = "att_01HXYZ", kind = "file", mimeType = "application/pdf", size = 2048, filename = filename)

@@ -1,12 +1,16 @@
 package com.jarvis.app.ui.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -97,15 +101,20 @@ import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
+import com.jarvis.app.ui.chat.attachments.cameraCaptureUri
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
+import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
+import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
 import com.jarvis.app.ui.chat.attachments.oversizedPick
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -274,6 +283,61 @@ fun ChatScreen(
     }
     val onPickPhotos: () -> Unit = {
         photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    // The Camera tile: a capture is a pick like any other once it lands here — it rides the
+    // same `pendingAttachmentFactory` and the same preview `onPickPhotos` opens, just built from
+    // the tile's own permission + intent instead of a picker result.
+    //
+    // `TakePicture` writes the photo straight into the URI it is launched with, so there is no
+    // separate "read the result back" step the way a picker's return value needs — only whether
+    // the capture happened at all. The URI itself has to survive past the launch, since the
+    // camera app owns the screen (and may own the process) until this callback fires; saved
+    // rather than merely remembered for the same reason `galleryTarget` above is.
+    var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (captured && uri != null) {
+            viewModel.viewModelScope.launch {
+                viewModel.openMediaPreview(listOf(pendingAttachmentFactory.createFromCapture(uri)))
+            }
+        }
+        // `captured == false` is backing out of the camera app — a deliberate cancel, the same
+        // as the Photo Picker returning no picks, not a failure to signal.
+    }
+
+    // A fresh cache file + its `FileProvider` URI, per shot. Both `newCameraCaptureFile` (creates
+    // the cache subdirectory on first touch) and `cameraCaptureUri` (a `getCanonicalPath()` disk
+    // read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
+    // `launch`, which starts the camera activity, runs back on it.
+    val launchCameraCapture: () -> Unit = {
+        viewModel.viewModelScope.launch {
+            val uri = withContext(Dispatchers.IO) { cameraCaptureUri(context, newCameraCaptureFile(context.cacheDir)) }
+            pendingCameraUri = uri
+            cameraCaptureLauncher.launch(uri)
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onCameraPermissionResult(
+            granted = granted,
+            onGranted = launchCameraCapture,
+            onDenied = {
+                // A denial is a real dead end, not a deferred one — there is no retry affordance
+                // left on screen once the system dialog closes, so silence here would be exactly
+                // the "tap that appears to do nothing" §7b forbids.
+                Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    val onCapturePhoto: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
@@ -1121,10 +1185,10 @@ fun ChatScreen(
                     AttachSheet(
                         onDismissRequest = onDismissAttachSheet,
                         onPickPhotos = onPickPhotos,
-                        // Camera and Files stay wired to nothing yet — the tile still dismisses
-                        // the tray before invoking its (no-op) callback, so tapping either closes
-                        // the tray rather than sitting there as a silent dead affordance.
-                        onCapturePhoto = {},
+                        onCapturePhoto = onCapturePhoto,
+                        // Files stays wired to nothing yet — the tile still dismisses the tray
+                        // before invoking its (no-op) callback, so tapping it closes the tray
+                        // rather than sitting there as a silent dead affordance.
                         onPickFiles = {},
                     )
                 }
