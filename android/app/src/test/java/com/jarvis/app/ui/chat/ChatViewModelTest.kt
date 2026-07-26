@@ -104,7 +104,20 @@ class ChatViewModelTest {
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java).allowMainThreadQueries().build()
+        db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
+            .allowMainThreadQueries()
+            // Room's suspend DAO calls otherwise hop onto its own executor threads, invisible to
+            // `StandardTestDispatcher` — `advanceUntilIdle()` only drains what its own scheduler
+            // already knows about, so a `viewModelScope.launch` that fires a send and is never
+            // itself awaited can return to the assertion before the DB call actually lands
+            // (`ChatViewModelTest`'s own flaky "list is empty" failures). Running both executors
+            // synchronously on the calling thread — the same thing `allowMainThreadQueries()`
+            // already signals this test wants — folds every DB call into the coroutine
+            // `advanceUntilIdle()` is already driving, instead of a real background thread it
+            // cannot see.
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
         cache = RoomMessageCache(db)
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
