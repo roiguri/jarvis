@@ -12,8 +12,10 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
@@ -50,7 +52,9 @@ class SendWorkerTest {
             .allowMainThreadQueries().build()
         cache = RoomMessageCache(db)
         api = FakeApi()
-        factory = SendWorkerFactory(MessageSender(cache, api, session()))
+        val attachmentSource = AttachmentUploadSource { error("no pick in this file's fixtures") }
+        val blurEncoder = BlurPreviewEncoder { error("no image pick in this file's fixtures") }
+        factory = SendWorkerFactory(MessageSender(cache, api, session(), attachmentSource, blurEncoder))
     }
 
     @After
@@ -123,7 +127,21 @@ private class FakeApi : MessagesApi {
         clientMsgId: String,
         clientTs: String,
         text: String,
+        attachmentIds: List<String>,
     ): NetworkOutcome<Message> = next
+
+    override suspend fun uploadAttachment(
+        baseUrl: String,
+        token: String,
+        mimeType: String,
+        filename: String?,
+        sizeBytes: Long?,
+        width: Int?,
+        height: Int?,
+        blurPreview: String?,
+        openBytes: () -> java.io.InputStream,
+        onProgress: (Float) -> Unit,
+    ): NetworkOutcome<Attachment> = error("no attachment in this file's fixtures")
 }
 
 private fun session(): SessionRepository = object : SessionRepository {

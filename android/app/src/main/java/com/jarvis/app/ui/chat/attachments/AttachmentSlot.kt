@@ -63,7 +63,16 @@ fun AttachmentSlot(
     val useGrid = baseUrl != null && imageAttachments.size > 1
     val firstImageId = imageAttachments.firstOrNull()?.id
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // No `fillMaxWidth()` here — every cell/grid/chip this loop can render is already its own
+    // intrinsic width ([ImageAttachmentCell]'s 226dp, [ImageAttachmentGrid]'s 220dp,
+    // [FileAttachmentCell]'s `widthIn(max = 290dp)`, none of them relying on this Column being
+    // any particular size), so a Column that only wraps its content sizes to whichever of those
+    // is present and lets the PARENT `MessageRow` Column's own `horizontalAlignment` place the
+    // whole slot — the same edge the text bubble sits at, for either role. A full-width Column
+    // would default its children to `Alignment.Start` regardless of the parent, which was invisible
+    // for every attachment this app has ever rendered (all inbound, already left-aligned) until
+    // sending an image made a right-aligned instance of this slot exist for the first time.
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (attachment in attachments) {
             val url = baseUrl?.let { attachmentUrl(it, attachment.id) }
             when {

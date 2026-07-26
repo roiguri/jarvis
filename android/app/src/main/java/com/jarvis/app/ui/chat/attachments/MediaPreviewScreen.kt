@@ -127,8 +127,10 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  * [MediaPreviewState.picks] holds more than one pick — a single pick has nothing to page between,
  * so none of it would have anything to do (§7b).
  *
- * The send FAB does not upload or send anything yet — [onSend] only closes the preview; wiring it
- * to the outbox and the caption through to a real send is separate, later work.
+ * The send FAB is a plain hand-off to [onSend] — this screen does not know, or need to know,
+ * whether that callback stages the bundle for the outbox or instead refuses it (the caller's own
+ * size pre-check may keep the preview open with nothing sent). Either way this composable's own
+ * job ends at the tap.
  *
  * Leaving the screen (the top-bar arrow or system Back, wired to [onRequestDiscard]) never closes
  * it directly: every pick staged here is real work with nowhere else it survives, so both routes

@@ -17,10 +17,10 @@ private const val FALLBACK_IMAGE_MIME = "image/*"
 /**
  * Builds a [PendingAttachment] from one Photo Picker result: persists the read grant
  * ([persistReadPermission] — the app may be relaunched by WorkManager long after the picking
- * activity's own task has ended), reads the provider's own filename, and decodes the image's
- * bounds (`BitmapFactory.Options.inJustDecodeBounds` — header only, never the full bitmap) so the
- * preview can lay out its carousel slide without a full decode. Runs off the main thread: even a
- * header-only read still touches the picked URI's storage.
+ * activity's own task has ended), reads the provider's own filename and byte count, and decodes
+ * the image's bounds (`BitmapFactory.Options.inJustDecodeBounds` — header only, never the full
+ * bitmap) so the preview can lay out its carousel slide without a full decode. Runs off the main
+ * thread: even a header-only read still touches the picked URI's storage.
  */
 class PendingAttachmentFactory(private val resolver: ContentResolver) {
 
@@ -36,6 +36,7 @@ class PendingAttachmentFactory(private val resolver: ContentResolver) {
             displayName = queryDisplayName(resolver, uri),
             width = bounds?.first,
             height = bounds?.second,
+            sizeBytes = queryFileSize(resolver, uri),
         )
     }
 

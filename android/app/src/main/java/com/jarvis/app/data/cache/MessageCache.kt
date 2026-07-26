@@ -3,6 +3,7 @@ package com.jarvis.app.data.cache
 import androidx.paging.PagingSource
 import androidx.room.withTransaction
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -28,8 +29,36 @@ interface MessageCache {
     /** The `before_id=` cursor: the oldest message we hold that the hub knows about. */
     suspend fun backCursor(): Int?
 
-    suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage
+    suspend fun stageOutgoing(
+        clientMsgId: String,
+        text: String,
+        pendingAttachments: List<PendingAttachment> = emptyList(),
+    ): CachedMessage
     suspend fun markFailed(clientMsgId: String)
+
+    /**
+     * The row staged for [clientMsgId] — what the outbox reads to resume a send: its pending
+     * attachments, and which of them already carry a hub id. Null only if this id was never
+     * staged at all; once [adopt] has reconciled the row, [CachedMessage.pendingAttachments] on
+     * the row this still returns is already empty, so a caller finds nothing left to resume
+     * either way.
+     */
+    suspend fun outgoingRow(clientMsgId: String): CachedMessage?
+
+    /**
+     * Record that one pending attachment's upload finished — the resume point a retried send
+     * checks before re-uploading anything already on the hub. A no-op if the row or the named
+     * part is gone (the send already finished and reconciled the row out from under a
+     * straggling caller).
+     */
+    suspend fun recordAttachmentUploaded(clientMsgId: String, localId: String, uploadedId: String)
+
+    /**
+     * One part's live upload progress, for the queued bubble's ring. Same no-op guard as
+     * [recordAttachmentUploaded] — a straggling progress callback from an attempt the send has
+     * already moved past has nothing left to update.
+     */
+    suspend fun updateAttachmentProgress(clientMsgId: String, localId: String, progress: Float)
 
     /** A rejected send, put back in flight by a manual retry. FAILED → QUEUED. */
     suspend fun markQueued(clientMsgId: String)
@@ -115,7 +144,11 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
      * It has no [CachedMessage.serverId] yet, so the thread ordering keeps it at the
      * bottom; it adopts a canonical id the moment the hub echoes it back (see [adopt]).
      */
-    override suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage =
+    override suspend fun stageOutgoing(
+        clientMsgId: String,
+        text: String,
+        pendingAttachments: List<PendingAttachment>,
+    ): CachedMessage =
         writeLock.withLock {
             val row = CachedMessage(
                 serverId = null,
@@ -129,8 +162,31 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
                 // cannot be left blank.
                 createdAt = Instant.now().toString(),
                 sendState = SendState.QUEUED.name,
+                pendingAttachments = pendingAttachments,
             )
             row.copy(localId = dao.insert(row))
+        }
+
+    // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
+    // readers.
+    override suspend fun outgoingRow(clientMsgId: String): CachedMessage? = dao.findByClientMsgId(clientMsgId)
+
+    override suspend fun recordAttachmentUploaded(clientMsgId: String, localId: String, uploadedId: String) =
+        writeLock.withLock {
+            val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+            val updated = row.pendingAttachments.map {
+                if (it.localId == localId) it.copy(uploadedId = uploadedId, progress = null) else it
+            }
+            dao.update(row.copy(pendingAttachments = updated))
+        }
+
+    override suspend fun updateAttachmentProgress(clientMsgId: String, localId: String, progress: Float) =
+        writeLock.withLock {
+            val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+            val updated = row.pendingAttachments.map {
+                if (it.localId == localId) it.copy(progress = progress) else it
+            }
+            dao.update(row.copy(pendingAttachments = updated))
         }
 
     /**
@@ -259,6 +315,12 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
                     serverId = message.id,
                     createdAt = message.createdAt,
                     sendState = message.deliveredState(),
+                    // The hub's own attachments (real ids, in the order it linked them) replace
+                    // the local picks now that the send is confirmed — pendingAttachments has
+                    // done its one job (rendering the queued bubble, resuming an interrupted
+                    // upload) and a stale local URI must not outlive it.
+                    attachments = message.attachments,
+                    pendingAttachments = emptyList(),
                 ),
             )
             return

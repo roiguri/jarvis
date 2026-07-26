@@ -45,6 +45,32 @@ class ContentUriMetadataTest {
         assertNull(readDisplayName(cursor))
     }
 
+    // ---------------------------------------------------------------- readFileSize
+
+    @Test
+    fun `a cursor carrying a size returns it`() {
+        val cursor = MatrixCursor(arrayOf(OpenableColumns.SIZE))
+        cursor.addRow(arrayOf(2048L))
+
+        assertEquals(2048L, readFileSize(cursor))
+    }
+
+    @Test
+    fun `a cursor with no size column returns null, not a crash`() {
+        val cursor = MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME))
+        cursor.addRow(arrayOf("Vacation.jpg"))
+
+        assertNull(readFileSize(cursor))
+    }
+
+    @Test
+    fun `a null size value reads as unknown, never a guessed zero`() {
+        val cursor = MatrixCursor(arrayOf(OpenableColumns.SIZE))
+        cursor.addRow(arrayOf<Any?>(null))
+
+        assertNull(readFileSize(cursor))
+    }
+
     // ---------------------------------------------------------------- persistReadPermission
 
     @Test

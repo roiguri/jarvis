@@ -229,11 +229,28 @@ class ChatViewModel(
         mediaPreviewFlow.update { it?.let(::cancelDiscard) }
     }
 
-    /** The actual close — the confirm's own "Discard", or the send FAB (uploading is separate,
-     * later work — see `MediaPreviewScreen`'s own KDoc): both collapse to discarding whatever was
-     * staged. */
+    /** The confirm's own "Discard" — drops whatever was staged, with nothing sent. */
     fun closeMediaPreview() {
         mediaPreviewFlow.value = null
+    }
+
+    /**
+     * The send FAB, once `ChatScreen`'s own size pre-check (`oversizedPick`) has already let
+     * every pick through. Stages [state]'s picks as one outbound row — the same
+     * [cache.stageOutgoing]/[outbox.enqueue] pair [send] uses for plain text, except the caption
+     * skips [send]'s blank-draft guard: a bare-image message is valid (architecture §5), and
+     * [MediaPreviewState.picks] is never empty while the preview is open. Closes the preview
+     * immediately — the point of tapping send is that the preview goes away, not that it waits
+     * on the network first.
+     */
+    internal fun sendMediaPreview(state: MediaPreviewState) {
+        val caption = state.caption.trim()
+        val clientMsgId = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            val row = cache.stageOutgoing(clientMsgId, caption, state.picks)
+            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = caption)
+        }
+        closeMediaPreview()
     }
 
     companion object {

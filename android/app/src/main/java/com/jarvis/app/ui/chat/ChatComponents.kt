@@ -54,9 +54,11 @@ import coil3.ImageLoader
 import com.jarvis.app.R
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
+import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -183,14 +185,22 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * row without needing a second gesture path.
  *
  * [attachments] renders below the text, above where `blocks` will land (architecture §5) via
- * [AttachmentSlot], which owns the kind→cell mapping. Empty on every message today except an
- * inbound image; a blank [text] alongside a non-empty [attachments] renders no text pill at
- * all rather than an empty one — the one place this row treats `text` as possibly absent.
- * [baseUrl] and [imageLoader] are what an image cell needs to fetch its bytes: the URL is
- * built client-side (architecture §6) and the loader carries the auth interceptor. [onImageTap]
- * opens the fullscreen gallery pager for a tapped image cell, at that image's own position among
- * this message's other images — owned by `ChatScreen`, above this row, so every row's image
- * opens the same viewer instance rather than each owning one.
+ * [AttachmentSlot], which owns the kind→cell mapping. A blank [text] alongside a non-empty
+ * [attachments] renders no text pill at all rather than an empty one — the one place this row
+ * treats `text` as possibly absent. [baseUrl] and [imageLoader] are what an image cell needs
+ * to fetch its bytes: the URL is built client-side (architecture §6) and the loader carries
+ * the auth interceptor. [onImageTap] opens the fullscreen gallery pager for a tapped image
+ * cell, at that image's own position among this message's other images — owned by
+ * `ChatScreen`, above this row, so every row's image opens the same viewer instance rather
+ * than each owning one.
+ *
+ * [pendingAttachments] renders in [attachments]'s place whenever the hub has not (yet, or ever)
+ * minted real ids for a user message — QUEUED or FAILED alike — via [PendingAttachmentSlot],
+ * over the local `content://` URIs rather than an authed hub fetch, with a progress ring while
+ * each part uploads. The ring itself stops once [sendState] is FAILED (nothing left to show
+ * progress on), which is why [PendingAttachmentSlot] is told that state alongside the picks.
+ * Ignored once [attachments] is non-empty: the hub's own echo always wins, and by then
+ * `MessageCache.adopt` has already emptied [pendingAttachments] anyway.
  */
 @Composable
 fun MessageRow(
@@ -210,6 +220,7 @@ fun MessageRow(
     onLongPress: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
     attachments: List<Attachment> = emptyList(),
+    pendingAttachments: List<PendingAttachment> = emptyList(),
     baseUrl: String? = null,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
@@ -293,6 +304,19 @@ fun MessageRow(
             modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
             onImageTap = onImageTap,
         )
+
+        // The queued bubble's own picks — see this function's own KDoc for why this and
+        // AttachmentSlot above never both have something to draw.
+        if (attachments.isEmpty()) {
+            PendingAttachmentSlot(
+                pendingAttachments = pendingAttachments,
+                imageLoader = imageLoader,
+                // A hard-failed send has already stopped uploading — its ring must not go on
+                // claiming otherwise underneath the "Not delivered" footer below.
+                messageFailed = isUser && sendState == SendState.FAILED,
+                modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
+            )
+        }
 
         // A rejected send replaces the timestamp with the retry affordance — the state of
         // the row IS the failure, so there is nothing else to say about when it was sent.

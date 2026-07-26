@@ -34,8 +34,9 @@ data class Message(
     val deliveredAt: String? = null,
     /**
      * Rendered below [text], above `blocks` (architecture §5 — render order is layout, not
-     * contract). Empty on every message this app sends today; inbound-only until sending
-     * gains attachments of its own.
+     * contract). On an outbound message this is the hub's own echo — the real ids it minted
+     * for whatever this app uploaded ahead of the send — never the local picks queued before
+     * that; see `CachedMessage.pendingAttachments` for those.
      */
     val attachments: List<Attachment> = emptyList(),
 )

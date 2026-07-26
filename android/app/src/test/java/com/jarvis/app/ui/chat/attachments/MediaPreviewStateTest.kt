@@ -176,4 +176,35 @@ class MediaPreviewStateTest {
     fun `a missing filename falls back to a plain type label, never a blank name`() {
         assertEquals("Photo · photo", previewMetaLabel(null, currentIndex = 0, pickCount = 1))
     }
+
+    // ---------------------------------------------------------------- oversizedPick
+
+    @Test
+    fun `every pick fitting the cap returns null`() {
+        val picks = listOf(pick("1").copy(sizeBytes = 100), pick("2").copy(sizeBytes = 200))
+
+        assertNull(oversizedPick(picks, maxBytes = 500))
+    }
+
+    @Test
+    fun `the first pick over the cap is returned`() {
+        val small = pick("1").copy(sizeBytes = 100)
+        val big = pick("2").copy(sizeBytes = 600)
+
+        assertEquals(big, oversizedPick(listOf(small, big), maxBytes = 500))
+    }
+
+    @Test
+    fun `a pick exactly at the cap is not oversized`() {
+        val exact = pick("1").copy(sizeBytes = 500)
+
+        assertNull(oversizedPick(listOf(exact), maxBytes = 500))
+    }
+
+    @Test
+    fun `a pick with no known size is let through rather than guessed at`() {
+        val unknown = pick("1").copy(sizeBytes = null)
+
+        assertNull(oversizedPick(listOf(unknown), maxBytes = 500))
+    }
 }

@@ -7,9 +7,11 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.ApiError
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
@@ -46,7 +48,7 @@ class MessageSenderTest {
         ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db)
         api = FakeMessagesApi()
-        sender = MessageSender(cache, api, signedInSession())
+        sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder())
     }
 
     @After
@@ -120,7 +122,7 @@ class MessageSenderTest {
     @Test
     fun `no session fails the send rather than sending unauthenticated`() = runTest {
         cache.stageOutgoing("req-1", "hello")
-        sender = MessageSender(cache, api, signedOutSession())
+        sender = MessageSender(cache, api, signedOutSession(), unusedAttachmentSource(), unusedBlurEncoder())
 
         val outcome = sender.send("req-1", "2026-07-11T12:00:00Z", "hello")
 
@@ -142,11 +144,33 @@ private class FakeMessagesApi : MessagesApi {
         clientMsgId: String,
         clientTs: String,
         text: String,
+        attachmentIds: List<String>,
     ): NetworkOutcome<Message> {
         lastToken = token
         return next
     }
+
+    override suspend fun uploadAttachment(
+        baseUrl: String,
+        token: String,
+        mimeType: String,
+        filename: String?,
+        sizeBytes: Long?,
+        width: Int?,
+        height: Int?,
+        blurPreview: String?,
+        openBytes: () -> java.io.InputStream,
+        onProgress: (Float) -> Unit,
+    ): NetworkOutcome<Attachment> = error("no attachment in this file's fixtures")
 }
+
+// No pick in this file's fixtures ever reaches the attachment path — every fake here is a
+// text-only send — so both just refuse to be called rather than doing anything real.
+private fun unusedAttachmentSource(): AttachmentUploadSource =
+    AttachmentUploadSource { error("no pick in this file's fixtures") }
+
+private fun unusedBlurEncoder(): BlurPreviewEncoder =
+    BlurPreviewEncoder { error("no image pick in this file's fixtures") }
 
 private fun signedInSession(): SessionRepository = fakeSession(
     ActiveSession(

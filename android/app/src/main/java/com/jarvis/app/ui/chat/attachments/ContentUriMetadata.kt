@@ -24,6 +24,23 @@ internal fun readDisplayName(cursor: Cursor): String? {
 internal fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? =
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use(::readDisplayName)
 
+/** The column lookup [queryFileSize] runs, pulled out for the same [MatrixCursor][android.database.MatrixCursor]
+ * testability [readDisplayName] gets. A missing column or a null value both read as unknown,
+ * never a guessed size. */
+internal fun readFileSize(cursor: Cursor): Long? {
+    val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+    return if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
+}
+
+/**
+ * The picked attachment's byte count, when the provider behind [uri] reports one — not every
+ * provider populates `SIZE` any more reliably than `DISPLAY_NAME` does. Null degrades to
+ * skipping the send FAB's own size pre-check for that pick (`oversizedPick`); the hub's own
+ * cap still catches it.
+ */
+internal fun queryFileSize(resolver: ContentResolver, uri: Uri): Long? =
+    resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use(::readFileSize)
+
 /**
  * Keeps a picked URI's read grant alive past the picking activity's own task — the Photo Picker
  * otherwise only grants this app read access for as long as that task is alive, and a queued send

@@ -1,0 +1,168 @@
+package com.jarvis.app.ui.chat.attachments
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.theme.LocalJarvisColors
+
+/** How much a still-uploading pick's thumbnail dims under its progress ring — WhatsApp's own
+ * feel (*Decisions taken → Upload UX*), not a hand-picked design value. */
+private const val UPLOADING_DIM_ALPHA = 0.55f
+
+private val PENDING_RING_SIZE = 28.dp
+private val PENDING_RING_STROKE_WIDTH = 2.dp
+
+/**
+ * The queued bubble's own attachment slot — [AttachmentSlot]'s counterpart for a user message
+ * still QUEUED, rendering the local picks a send has not yet reconciled into hub [attachments]
+ * (`ChatComponents.MessageRow` only calls this while `attachments` is empty). Iterates every
+ * pending part rather than assuming one: the underlying data model carries a list because a
+ * send can hold several, so this draws whatever length that list actually is instead of only
+ * ever handling its first element.
+ *
+ * [messageFailed] is the message's own [com.jarvis.app.data.cache.SendState.FAILED] — passed
+ * down so a hard-failed part can stop claiming to still be in flight (see
+ * [shouldShowPendingUploadRing]) even though nothing here yet marks *which* part caused the
+ * failure; that per-part marker is later work.
+ */
+@Composable
+internal fun PendingAttachmentSlot(
+    pendingAttachments: List<PendingAttachment>,
+    imageLoader: ImageLoader,
+    messageFailed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (pendingAttachments.isEmpty()) return
+
+    // No `fillMaxWidth()` here, on purpose: each cell already has its own fixed width
+    // (`imageCellSize`), so a Column that only wraps its content sizes to that width and lets
+    // the PARENT `MessageRow` Column's own `horizontalAlignment` (End for a user message, Start
+    // otherwise) place the whole slot — the same edge the text bubble above it sits at. A
+    // full-width Column would default its own children to `Alignment.Start` regardless of the
+    // parent, which is what made a queued image hug the left edge until it adopted and swapped
+    // to a slot that never made that mistake.
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (pending in pendingAttachments) {
+            if (pending.kind == "image") {
+                PendingImageAttachmentCell(pending = pending, imageLoader = imageLoader, messageFailed = messageFailed)
+            } else {
+                // No pick source currently stages anything but an image here, so this branch is
+                // presently unreachable — kept anyway so a non-image pick renders something
+                // honest the moment one exists, rather than silently vanishing.
+                UnsupportedPendingAttachmentPlaceholder(pending)
+            }
+        }
+    }
+}
+
+/**
+ * One still-uploading (or already-uploaded-but-not-yet-adopted) image pick: the local
+ * `content://` bytes via Coil, dimmed while [PendingAttachment.uploadedId] is null, with a
+ * progress ring over it while [shouldShowPendingUploadRing] says the ring is still honest — the
+ * outbound mirror of [FileChipDownloadState.Downloading]'s own ring, determinate once
+ * [PendingAttachment.progress] reports a fraction and indeterminate before the first byte does
+ * (never a faked percentage, §7b). The dimming stays for the whole time this part carries no
+ * hub id (uploaded-but-unconfirmed reads the same as still-uploading); only the ring itself
+ * drops once [messageFailed] is true — a spinner over a message the footer already calls "Not
+ * delivered" would be a second, contradictory claim on screen. Both drop the instant
+ * [PendingAttachment.uploadedId] lands, since the part then has nothing left to show progress
+ * on — the hub's own [com.jarvis.app.data.model.Attachment] echo (not this cell) is what
+ * actually replaces it once the whole message adopts.
+ */
+@Composable
+private fun PendingImageAttachmentCell(
+    pending: PendingAttachment,
+    imageLoader: ImageLoader,
+    messageFailed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val size = imageCellSize(pending.width, pending.height, measuredAspectRatio = null)
+    val unconfirmed = pending.uploadedId == null
+    val showRing = shouldShowPendingUploadRing(pending.uploadedId, messageFailed)
+
+    Box(
+        modifier = modifier
+            .width(size.width)
+            .height(size.height)
+            .clip(IMAGE_CELL_SHAPE)
+            .background(colors.chipBackground)
+            .border(1.dp, colors.borderDivider, IMAGE_CELL_SHAPE),
+    ) {
+        AsyncImage(
+            model = pending.uri,
+            contentDescription = "Photo attachment",
+            imageLoader = imageLoader,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().then(if (unconfirmed) Modifier.alpha(UPLOADING_DIM_ALPHA) else Modifier),
+        )
+        if (showRing) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val fraction = pending.progress
+                if (fraction != null) {
+                    CircularProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
+                        color = colors.imageViewerCloseStroke,
+                        strokeWidth = PENDING_RING_STROKE_WIDTH,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
+                        color = colors.imageViewerCloseStroke,
+                        strokeWidth = PENDING_RING_STROKE_WIDTH,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Whether a pending image's progress ring may honestly draw. [uploadedId] null means the part
+ * has not been confirmed by the hub yet — ordinarily that alone means "still uploading, show
+ * the ring" — but once [messageFailed] is true the upload attempt has already stopped, and a
+ * spinner would claim work is in flight when it is not (§7b). The per-part marker that would
+ * let a *specific* failed slot show an error glyph instead is later work; this only ever turns
+ * the ring off, it does not yet say why.
+ */
+internal fun shouldShowPendingUploadRing(uploadedId: String?, messageFailed: Boolean): Boolean =
+    uploadedId == null && !messageFailed
+
+/** `file`/`audio`: named rather than rendered, mirroring [AttachmentSlot]'s own
+ * `UnsupportedAttachmentPlaceholder` for a hub-confirmed attachment of a kind this slot has no
+ * cell for. */
+@Composable
+private fun UnsupportedPendingAttachmentPlaceholder(pending: PendingAttachment, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(text = pending.displayName ?: pending.mimeType, fontSize = 13.sp, color = colors.textSecondary)
+    }
+}

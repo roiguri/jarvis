@@ -35,7 +35,7 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * flat text with no container (see `MessageRow`) — so this shape is the design's own for
  * media, not one borrowed from an existing bubble.
  */
-private val IMAGE_CELL_SHAPE = RoundedCornerShape(
+internal val IMAGE_CELL_SHAPE = RoundedCornerShape(
     topStart = 18.dp,
     topEnd = 18.dp,
     bottomEnd = 18.dp,

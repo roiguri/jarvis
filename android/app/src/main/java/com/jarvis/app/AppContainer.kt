@@ -17,6 +17,7 @@ import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
@@ -25,7 +26,9 @@ import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.data.network.AttachmentImageLoaderFactory
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.Connectivity
+import com.jarvis.app.data.network.ContentResolverAttachmentSource
 import com.jarvis.app.data.network.HttpClientFactory
 import com.jarvis.app.data.network.JsonHttp
 import com.jarvis.app.data.network.attachmentAuthedClient
@@ -35,6 +38,7 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
 
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
@@ -64,7 +68,14 @@ class AppContainer(context: Context) {
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
 
-    private val messageSender by lazy { MessageSender(messageCache, messagesApi, sessionRepository) }
+    /** Reads a picked attachment's bytes for the upload side of sending — shared with
+     * [blurPreviewEncoder], which reads through the same source rather than a second one. */
+    private val attachmentUploadSource: AttachmentUploadSource by lazy { ContentResolverAttachmentSource(appContext) }
+    private val blurPreviewEncoder: BlurPreviewEncoder by lazy { AttachmentBlurEncoder(attachmentUploadSource) }
+
+    private val messageSender by lazy {
+        MessageSender(messageCache, messagesApi, sessionRepository, attachmentUploadSource, blurPreviewEncoder)
+    }
 
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
     val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }

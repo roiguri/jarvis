@@ -86,6 +86,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -96,6 +97,8 @@ import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
+import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
+import com.jarvis.app.ui.chat.attachments.oversizedPick
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
@@ -887,6 +890,7 @@ fun ChatScreen(
                                     onLongPress = { enterSelection(row.message.localId) },
                                     onTap = { toggleSelection(row.message.localId) },
                                     attachments = row.message.attachments,
+                                    pendingAttachments = row.message.pendingAttachments,
                                     baseUrl = baseUrl,
                                     onImageTap = { images, startIndex ->
                                         galleryTarget = GalleryTarget(images, startIndex)
@@ -1171,9 +1175,22 @@ fun ChatScreen(
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
-            // The send FAB does not upload or send anything yet — closing the preview is its
-            // whole behaviour here; wiring it to the outbox is separate work.
-            onSend = viewModel::closeMediaPreview,
+            // The size pre-check runs here, before the preview closes or anything stages — a
+            // refusal leaves the preview open with every pick still in it, rather than closing
+            // on a send that was never going to reach the hub (§7b).
+            onSend = {
+                val oversized = oversizedPick(state.picks, ATTACHMENT_MAX_BYTES)
+                if (oversized != null) {
+                    Toast.makeText(
+                        context,
+                        "${oversized.displayName ?: "This photo"} is over the " +
+                            "${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    viewModel.sendMediaPreview(state)
+                }
+            },
         )
     }
 }

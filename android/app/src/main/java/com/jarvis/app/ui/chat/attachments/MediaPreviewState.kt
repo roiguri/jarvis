@@ -70,3 +70,13 @@ internal fun previewMetaLabel(displayName: String?, currentIndex: Int, pickCount
     val base = "${displayName ?: "Photo"} · photo"
     return if (pickCount > 1) "$base  ${currentIndex + 1}/$pickCount" else base
 }
+
+/**
+ * The send FAB's own pre-check: the first pick over [maxBytes], or null once every pick fits —
+ * refusing before any upload starts is the whole point (§7b: spending minutes of uplink to earn
+ * a 4xx the size already predicted). A pick with no known [PendingAttachment.sizeBytes] (a
+ * provider that never populated it) is let through rather than guessed at; the hub's own cap
+ * still catches it if the guess would have been wrong.
+ */
+internal fun oversizedPick(picks: List<PendingAttachment>, maxBytes: Long): PendingAttachment? =
+    picks.firstOrNull { it.sizeBytes != null && it.sizeBytes > maxBytes }

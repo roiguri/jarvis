@@ -74,4 +74,29 @@ class OutboxTest {
         assertEquals(1, replaced.size)
         assertNotEquals("REPLACE must supersede the previous attempt", firstId, replaced.single().id)
     }
+
+    /**
+     * Signal's own head-of-line-blocking bug (one stuck attachment upload held up every later
+     * message behind it) is exactly what unique-per-`client_msg_id` work is meant to avoid — a
+     * media send stalled on a slow upload must never gate a plain text send queued after it.
+     * WorkManager only ever serialises work sharing one unique name (that is what the
+     * KEEP/REPLACE tests above exercise); [Outbox.enqueue] never chains one `client_msg_id`'s
+     * work onto another's (no `beginWith`/`then`), so two different sends get two entirely
+     * independent unique-work chains — this pins that structural fact against a real
+     * WorkManager rather than trusting the shape of the code.
+     */
+    @Test
+    fun `two different sends get independent unique-work chains that a REPLACE on one never touches`() {
+        outbox.enqueue("req-media", "2026-07-11T12:00:00Z", "a photo, still uploading")
+        outbox.enqueue("req-text", "2026-07-11T12:00:01Z", "a plain message queued right after it")
+
+        assertEquals("the media send's own work is untouched by the text send existing", 1, liveWork("req-media").size)
+        assertEquals("the text send got its own independent work, not queued behind the media one", 1, liveWork("req-text").size)
+        assertNotEquals(Outbox.uniqueName("req-media"), Outbox.uniqueName("req-text"))
+
+        // Retrying (REPLACE) the stalled media send must not touch the unrelated text send's own
+        // work — proof the two chains are not secretly the same one under different unique names.
+        outbox.enqueue("req-media", "2026-07-11T12:00:00Z", "a photo, still uploading", replace = true)
+        assertEquals(1, liveWork("req-text").size)
+    }
 }

@@ -65,6 +65,19 @@ class PendingAttachmentFactoryTest {
     // `decodeBlurPreview`), so this path is real on-device but not provable in this harness.
 
     @Test
+    fun `a resolver with no registered size column reports it as unknown, not zero`() = runTest {
+        // No cursor provider is registered for this authority at all — the same degrade
+        // `queryDisplayName` already gets in this harness, never a guessed size.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uri = Uri.parse("content://com.jarvis.app.test.picker/4")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(tinyPngBytes) }
+
+        val pick = PendingAttachmentFactory(context.contentResolver).create(uri)
+
+        assertNull(pick.sizeBytes)
+    }
+
+    @Test
     fun `a resolver that fails to open the pick's stream still stages, with null bounds`() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val uri = Uri.parse("content://com.jarvis.app.test.picker/3")
