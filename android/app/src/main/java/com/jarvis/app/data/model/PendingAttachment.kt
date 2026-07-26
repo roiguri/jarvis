@@ -50,6 +50,26 @@ const val MAX_ATTACHMENTS_PER_MESSAGE = 10
  */
 const val ATTACHMENT_MAX_BYTES = 50L * 1024 * 1024
 
+/**
+ * The hub's own mime allowlist (`DEFAULT_ATTACHMENT_MIME_ALLOWLIST`, `config.py`) — mirrored here
+ * for the same reason [ATTACHMENT_MAX_BYTES] is: nothing on the wire exposes hub config for a
+ * client to read at runtime. **The hub is the one place this is actually enforced** — widening
+ * this set changes nothing there; it would only teach the client to stage a pick the hub still
+ * refuses. What this buys is [com.jarvis.app.ui.chat.attachments.unsupportedMimePick]'s pick-time
+ * refusal: naming an unsupported type before it spends an upload finding out the hard way, the
+ * same shape [ATTACHMENT_MAX_BYTES]'s own pre-check already takes with size.
+ */
+val ATTACHMENT_MIME_ALLOWLIST: Set<String> = setOf(
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "audio/ogg",
+    "video/mp4",
+    "video/webm",
+    "application/pdf",
+)
+
 /** The wire `kind` a mime type maps to — mirrors the hub's own mime→kind mapping, so a pick is
  * labelled the same way the hub would label it back once uploaded. */
 fun attachmentKindForMime(mimeType: String): String = when {

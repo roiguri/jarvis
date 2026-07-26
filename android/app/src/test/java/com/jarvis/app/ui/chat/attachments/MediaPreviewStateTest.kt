@@ -207,4 +207,57 @@ class MediaPreviewStateTest {
 
         assertNull(oversizedPick(listOf(unknown), maxBytes = 500))
     }
+
+    // ---------------------------------------------------------------- unsupportedMimePick
+
+    private val allowlist = setOf("image/jpeg", "application/pdf")
+
+    @Test
+    fun `every pick in the allowlist returns null`() {
+        val picks = listOf(pick("1").copy(mimeType = "image/jpeg"), pick("2").copy(mimeType = "application/pdf"))
+
+        assertNull(unsupportedMimePick(picks, allowlist))
+    }
+
+    @Test
+    fun `the first pick outside the allowlist is returned`() {
+        val ok = pick("1").copy(mimeType = "image/jpeg")
+        val disallowed = pick("2").copy(mimeType = "application/zip")
+
+        assertEquals(disallowed, unsupportedMimePick(listOf(ok, disallowed), allowlist))
+    }
+
+    @Test
+    fun `an empty allowlist rejects every pick`() {
+        val pick = pick("1").copy(mimeType = "image/jpeg")
+
+        assertEquals(pick, unsupportedMimePick(listOf(pick), allowlist = emptySet()))
+    }
+
+    // ---------------------------------------------------------------- unsupportedMimeMessage
+
+    @Test
+    fun `a single unsupported pick's message names the file and its type`() {
+        val disallowed = pick("1", displayName = "notes.zip").copy(mimeType = "application/zip")
+
+        assertEquals("notes.zip isn't a supported file type (ZIP)", unsupportedMimeMessage(listOf(disallowed)))
+    }
+
+    @Test
+    fun `several unsupported picks name the first and count the rest`() {
+        val first = pick("1", displayName = "notes.zip").copy(mimeType = "application/zip")
+        val second = pick("2", displayName = "app.apk").copy(mimeType = "application/vnd.android.package-archive")
+
+        assertEquals(
+            "notes.zip (+1 more) aren't a supported file type (ZIP)",
+            unsupportedMimeMessage(listOf(first, second)),
+        )
+    }
+
+    @Test
+    fun `a missing filename falls back to a plain name, never a blank one`() {
+        val disallowed = pick("1", displayName = null).copy(mimeType = "application/zip")
+
+        assertEquals("A file isn't a supported file type (ZIP)", unsupportedMimeMessage(listOf(disallowed)))
+    }
 }

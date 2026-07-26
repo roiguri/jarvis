@@ -80,3 +80,29 @@ internal fun previewMetaLabel(displayName: String?, currentIndex: Int, pickCount
  */
 internal fun oversizedPick(picks: List<PendingAttachment>, maxBytes: Long): PendingAttachment? =
     picks.firstOrNull { it.sizeBytes != null && it.sizeBytes > maxBytes }
+
+/**
+ * The first pick whose mime type [allowlist] would refuse, or null once every pick is accepted —
+ * the same "refuse before spending an upload proving what the hub would reject anyway" shape as
+ * [oversizedPick], checked against a mime allowlist instead of a byte cap. Only the Files (SAF)
+ * pick path has a use for this today: SAF opens with an arbitrary MIME filter, while the Photo
+ * Picker and the camera both only ever hand back a mime type the hub's own allowlist already
+ * accepts (see [com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST]).
+ */
+internal fun unsupportedMimePick(picks: List<PendingAttachment>, allowlist: Set<String>): PendingAttachment? =
+    picks.firstOrNull { it.mimeType !in allowlist }
+
+/**
+ * The toast text for a Files pick [unsupported] a mime check turned away — names both the file
+ * and, via [fileTypeInfo]'s own label, the type the hub's allowlist actually refused, rather than
+ * a bare "some files were rejected" (§7b). Never called with an empty list; the one caller only
+ * reaches for this once [unsupportedMimePick] has already found something in it.
+ */
+internal fun unsupportedMimeMessage(unsupported: List<PendingAttachment>): String {
+    val first = unsupported.first()
+    val firstLabel = fileTypeInfo(first.mimeType, first.displayName).label
+    val firstName = first.displayName ?: "A file"
+    val extra = if (unsupported.size > 1) " (+${unsupported.size - 1} more)" else ""
+    val verb = if (unsupported.size > 1) "aren't" else "isn't"
+    return "$firstName$extra $verb a supported file type ($firstLabel)"
+}

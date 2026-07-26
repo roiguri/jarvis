@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
+import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -106,6 +107,8 @@ import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
 import com.jarvis.app.ui.chat.attachments.oversizedPick
+import com.jarvis.app.ui.chat.attachments.unsupportedMimeMessage
+import com.jarvis.app.ui.chat.attachments.unsupportedMimePick
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
@@ -357,7 +360,16 @@ fun ChatScreen(
         // vanishing with the coroutine that was decoding it.
         viewModel.viewModelScope.launch {
             val picks = uris.map { uri -> pendingAttachmentFactory.createDocument(uri) }
-            val (accepted, oversized) = picks.partition {
+            // Refused before it ever stages, named rather than left to a silent-later upload
+            // failure (§7b): SAF's own MIME filter is arbitrary, so a pick here can be anything
+            // from a `.zip` to an `.apk` — types the hub's allowlist was never going to accept.
+            val (supported, unsupported) = picks.partition {
+                unsupportedMimePick(listOf(it.attachment), ATTACHMENT_MIME_ALLOWLIST) == null
+            }
+            if (unsupported.isNotEmpty()) {
+                Toast.makeText(context, unsupportedMimeMessage(unsupported.map { it.attachment }), Toast.LENGTH_SHORT).show()
+            }
+            val (accepted, oversized) = supported.partition {
                 oversizedPick(listOf(it.attachment), ATTACHMENT_MAX_BYTES) == null
             }
             if (oversized.isNotEmpty()) {
