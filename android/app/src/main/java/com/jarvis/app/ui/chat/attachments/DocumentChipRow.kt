@@ -1,7 +1,6 @@
 package com.jarvis.app.ui.chat.attachments
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,18 +36,29 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val DOCUMENT_CHIP_SHAPE = RoundedCornerShape(16.dp)
-private val DOCUMENT_CHIP_MAX_WIDTH = 250.dp
-private val DOCUMENT_ICON_SHAPE = RoundedCornerShape(10.dp)
-private val DOCUMENT_ICON_SIZE = 42.dp
-private val DOCUMENT_REMOVE_ICON_SIZE = 14.dp
+// Deliberately smaller than FILE_CHIP_* (FileChipCard.kt): staging is a transient "this will go
+// with your next message" state, never a message itself, and it must read that way even sitting
+// a few inches above a thread full of the real thing.
+private val DOCUMENT_CHIP_SHAPE = RoundedCornerShape(12.dp)
+private val DOCUMENT_CHIP_MAX_WIDTH = 210.dp
+private val DOCUMENT_CHIP_PADDING = 6.dp
+private val DOCUMENT_ICON_SHAPE = RoundedCornerShape(8.dp)
+private val DOCUMENT_ICON_SIZE = 30.dp
+private val DOCUMENT_ICON_LABEL_FONT_SIZE = 8.5.sp
+private val DOCUMENT_TEXT_START_PADDING = 8.dp
+private val DOCUMENT_NAME_FONT_SIZE = 12.5.sp
+private val DOCUMENT_META_FONT_SIZE = 10.sp
+private val DOCUMENT_REMOVE_ICON_SIZE = 12.dp
+private val DOCUMENT_REMOVE_START_PADDING = 2.dp
 
 /**
  * The composer's own staged-document row (design "Jarvis Chat - Attachments", the document
  * chip) — docked above [com.jarvis.app.ui.chat.ChatInputBar]'s pill, one [DocumentChip] per Files
- * pick. **The chip itself is mocked in full; only this row is new** — the design has no
- * multi-pick case, so several chips simply scroll horizontally rather than narrowing to fit: a
- * `LazyRow`, not a shrink, is what "do not restyle the chip to make several fit" means in code.
+ * pick. Sized down from the design mock: the mock drew it the same size as the in-thread file
+ * bubble, which on a real thread reads as an already-sent message rather than something still
+ * waiting to go out — see [DocumentChip]. The design has no multi-pick case either, so several
+ * chips simply scroll horizontally rather than narrowing to fit: a `LazyRow`, not a shrink, is
+ * what "do not restyle the chip to make several fit" means in code.
  */
 @Composable
 internal fun DocumentChipRow(
@@ -74,6 +84,12 @@ internal fun DocumentChipRow(
  * own thumbnail-strip remove badge already uses. The meta line is `size · date` only when the
  * provider actually reported a last-modified time; otherwise it drops the date rather than
  * showing something else in its place (see [PickedFile.lastModified]).
+ *
+ * Flat and borderless on purpose — [FileChipCard] draws a bordered card because it renders a
+ * message; this draws a tinted pill because it renders a state, the same distinction a "typing…"
+ * indicator draws against a real bubble. The GENERIC icon backdrop is the surface tone instead of
+ * the chip's own tint (unlike [FileChipCard]'s), because the two would otherwise sit at the exact
+ * same colour and the badge would vanish into the pill it is supposed to stand out from.
  */
 @Composable
 private fun DocumentChip(picked: PickedFile, onRemove: () -> Unit, modifier: Modifier = Modifier) {
@@ -101,16 +117,15 @@ private fun DocumentChip(picked: PickedFile, onRemove: () -> Unit, modifier: Mod
     val (iconSurface, iconOn) = when (typeInfo.tint) {
         FileTypeTint.PDF -> colors.fileTintPdfSurface to colors.fileTintPdfOn
         FileTypeTint.VIDEO -> colors.fileTintVideoSurface to colors.fileTintVideoOn
-        FileTypeTint.GENERIC -> colors.chipBackground to colors.textSecondary
+        FileTypeTint.GENERIC -> MaterialTheme.colorScheme.surface to colors.textSecondary
     }
 
     Row(
         modifier = modifier
             .widthIn(max = DOCUMENT_CHIP_MAX_WIDTH)
             .clip(DOCUMENT_CHIP_SHAPE)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, colors.borderCard, DOCUMENT_CHIP_SHAPE)
-            .padding(10.dp),
+            .background(colors.chipBackground)
+            .padding(DOCUMENT_CHIP_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -120,7 +135,7 @@ private fun DocumentChip(picked: PickedFile, onRemove: () -> Unit, modifier: Mod
             Text(
                 text = typeInfo.label,
                 color = iconOn,
-                fontSize = 10.sp,
+                fontSize = DOCUMENT_ICON_LABEL_FONT_SIZE,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -131,20 +146,26 @@ private fun DocumentChip(picked: PickedFile, onRemove: () -> Unit, modifier: Mod
         // regardless of filename length, the same reason FileAttachmentCell's own name/meta
         // column does — a stable box for the filename to ellipsize against, and a fixed trailing
         // edge for the ✕ rather than one that hugs a short name.
-        Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+        Column(modifier = Modifier.padding(start = DOCUMENT_TEXT_START_PADDING).weight(1f)) {
             Text(
                 text = displayName,
-                fontSize = 13.5.sp,
+                fontSize = DOCUMENT_NAME_FONT_SIZE,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(text = metaLabel, fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = metaLabel,
+                fontSize = DOCUMENT_META_FONT_SIZE,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         Box(
             modifier = Modifier
-                .padding(start = 6.dp)
+                .padding(start = DOCUMENT_REMOVE_START_PADDING)
                 .minimumInteractiveComponentSize()
                 .clickable(role = Role.Button, onClickLabel = "Remove $displayName", onClick = onRemove),
             contentAlignment = Alignment.Center,
