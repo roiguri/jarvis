@@ -310,53 +310,13 @@ internal fun ChatInputBar(
                     }
                 }
 
-                // Appears only once there is something to send — the design's own behaviour. The
-                // mic below is its mirror, so the two never show together and the slot is never
-                // empty.
-                AnimatedVisibility(
-                    visible = hasContent,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f),
-                ) {
-                    // A 48dp touch target around a 40dp visual — the tap area meets the quality bar
-                    // without inflating the button the design drew.
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onSend),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Send",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-
-                // One call site, outside the `recording` branch above, so the node holding a
-                // still-down pointer is never torn down mid-press.
-                AnimatedVisibility(
-                    visible = !hasContent,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f),
-                ) {
-                    MicButton(
-                        recording = recording,
-                        onPress = onRecordPress,
-                        onRelease = onRecordRelease,
-                    )
-                }
+                TrailingComposerControl(
+                    hasContent = hasContent,
+                    recording = recording,
+                    onSend = onSend,
+                    onRecordPress = onRecordPress,
+                    onRecordRelease = onRecordRelease,
+                )
             }
 
             // anchorWidthPx starts at 0 before the first layout pass; skipping the popover for that
@@ -381,6 +341,74 @@ internal fun ChatInputBar(
                     onEntered = { hasEnteredOnce = true },
                 )
             }
+        }
+    }
+}
+
+/**
+ * The composer's trailing control: Send when there is something to send, the mic when there is
+ * not.
+ *
+ * **They share one fixed-size slot, stacked, rather than sitting side by side in the pill's Row.**
+ * As Row siblings each holds its own width for the length of the swap, so the arriving button
+ * lands *beside* the leaving one and then slides across as the other collapses. Stacked in a Box
+ * sized to the target both already use, the crossfade happens in place and the row's width never
+ * changes.
+ *
+ * Lifted out of the pill's `Row` for a second reason the layout does not show: inside a `Box`
+ * nested in `RowScope`, `AnimatedVisibility` resolves to the `RowScope` overload and will not
+ * compile against the inner receiver. Its own composable has neither scope to trip over.
+ */
+@Composable
+private fun TrailingComposerControl(
+    hasContent: Boolean,
+    recording: Boolean,
+    onSend: () -> Unit,
+    onRecordPress: () -> Unit,
+    onRecordRelease: () -> Unit,
+) {
+    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        // Appears only once there is something to send — the design's own behaviour. The mic is
+        // its mirror, so the two never show together and the slot is never empty.
+        AnimatedVisibility(
+            visible = hasContent,
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+        ) {
+            // A 48dp touch target around a 40dp visual — the tap area meets the quality bar
+            // without inflating the button the design drew.
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSend),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Send",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        // One call site, never inside the composer's `recording` branch, so the node holding a
+        // still-down pointer is never torn down mid-press.
+        AnimatedVisibility(
+            visible = !hasContent,
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+        ) {
+            MicButton(recording = recording, onPress = onRecordPress, onRelease = onRecordRelease)
         }
     }
 }
