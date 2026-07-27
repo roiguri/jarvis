@@ -39,13 +39,13 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * open the gallery pager at exactly that image without re-deriving either. Null is a valid,
  * working state (see [ImageAttachmentCell]'s own `onTap`): nothing here gets an open-tap affordance.
  *
- * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) reaches two
- * cells, for two unrelated reasons. A sent file chip has nothing to ask the user to "download": it
- * is already theirs, so [FileAttachmentCell] fetches transparently and opens rather than offering
- * the received chip's explicit download step (its own KDoc has the full reasoning). A sent voice
- * note takes the user-bubble tint while a received one has no fill at all, since that tint is
- * otherwise this app's only signal that a bubble is the user's own ([AudioPlayerCell]'s own KDoc
- * has the full reasoning). Every other cell here renders identically for either role.
+ * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) reaches
+ * every cell here. Every image cell, the grid, the file chip, and the voice note all pick their
+ * fill through the shared [attachmentSurfaceFor] — white for received, beige for sent, the same
+ * role signal a sent text bubble already carries. The file chip carries one further,
+ * unrelated difference: a sent chip has nothing to ask the user to "download" — it is already
+ * theirs, so [FileAttachmentCell] fetches transparently and opens rather than offering the
+ * received chip's explicit download step (its own KDoc has the full reasoning).
  */
 @Composable
 fun AttachmentSlot(
@@ -92,6 +92,7 @@ fun AttachmentSlot(
                         imageAttachments = imageAttachments,
                         galleryImages = galleryImages,
                         imageLoader = imageLoader,
+                        isOutbound = isOutbound,
                         onImageTap = onImageTap,
                     )
                 url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE && useGrid ->
@@ -102,6 +103,7 @@ fun AttachmentSlot(
                         attachment = attachment,
                         imageUrl = url,
                         imageLoader = imageLoader,
+                        isOutbound = isOutbound,
                         onTap = onImageTap?.let { tap ->
                             {
                                 tap(galleryImages, clampGalleryStartIndex(indexInGallery, galleryImages.size))

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,7 +46,10 @@ internal val FILE_CHIP_TRAILING_SLOT_SIZE = 48.dp
  * regardless of filename length or which caller is drawing it.
  *
  * **Every visual value here is the shipped received chip's own** — that is the one call site
- * every other one has to match, never the other way round.
+ * every other one has to match, never the other way round. [isOutbound] is the one exception:
+ * it picks the fill ([attachmentSurfaceFor]), the same role signal every other attachment
+ * surface in the app now carries; everything else — shape, border, padding, icon badge, text
+ * styling — stays identical regardless of role.
  *
  * The differing part per caller is never a flag this card branches on:
  * - [rowModifier] is the caller's own tap/dim behaviour — a click chain, an alpha while
@@ -66,6 +68,7 @@ internal fun FileChipCard(
     displayName: String,
     metaText: String,
     modifier: Modifier = Modifier,
+    isOutbound: Boolean = false,
     rowModifier: Modifier = Modifier,
     trailingContent: @Composable () -> Unit = {},
     overlayContent: @Composable BoxScope.() -> Unit = {},
@@ -84,7 +87,7 @@ internal fun FileChipCard(
             modifier = Modifier
                 .widthIn(max = FILE_CHIP_MAX_WIDTH)
                 .clip(FILE_CHIP_SHAPE)
-                .background(MaterialTheme.colorScheme.surface)
+                .background(attachmentSurfaceFor(isOutbound))
                 .border(FILE_CHIP_BORDER_WIDTH, colors.borderCard, FILE_CHIP_SHAPE)
                 .then(rowModifier)
                 .padding(13.dp),

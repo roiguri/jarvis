@@ -69,6 +69,10 @@ internal fun imageCellTapAction(isError: Boolean): ImageCellTapAction =
  * over a load that hasn't succeeded. The multi-image grid is a separate, later layout; this
  * cell only ever renders as one bounded box regardless of what opens when it is tapped.
  *
+ * [isOutbound] picks the reserved-space fill ([attachmentSurfaceFor]) — the same white-vs-beige
+ * role signal every other attachment surface carries — shown while nothing has decoded yet and
+ * behind a transparent PNG once something has.
+ *
  * [Attachment.blurPreview], when present, decodes off the main thread ([decodeBlurPreview])
  * into a blurred placeholder Coil crossfades from while the bytes download; missing or
  * undecodable blur leaves the plain reserved-space placeholder, never a crash.
@@ -83,6 +87,7 @@ fun ImageAttachmentCell(
     imageUrl: String,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    isOutbound: Boolean = false,
     onTap: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
@@ -119,8 +124,8 @@ fun ImageAttachmentCell(
             .width(size.width)
             .height(size.height)
             .clip(IMAGE_CELL_SHAPE)
-            .background(colors.chipBackground)
-            .border(IMAGE_CELL_BORDER_WIDTH, colors.borderDivider, IMAGE_CELL_SHAPE)
+            .background(attachmentSurfaceFor(isOutbound))
+            .border(IMAGE_CELL_BORDER_WIDTH, colors.borderCard, IMAGE_CELL_SHAPE)
             .then(
                 if (canTap) {
                     Modifier.clickable(

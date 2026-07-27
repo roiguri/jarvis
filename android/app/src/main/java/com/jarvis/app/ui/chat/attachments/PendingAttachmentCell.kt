@@ -158,8 +158,9 @@ private fun PendingImageAttachmentCell(
             .width(size.width)
             .height(size.height)
             .clip(IMAGE_CELL_SHAPE)
-            .background(colors.chipBackground)
-            .border(1.dp, colors.borderDivider, IMAGE_CELL_SHAPE),
+            // Always outbound — a queued pick is always the user's own, never received.
+            .background(attachmentSurfaceFor(isOutbound = true))
+            .border(1.dp, colors.borderCard, IMAGE_CELL_SHAPE),
     ) {
         AsyncImage(
             model = pending.uri,
@@ -232,6 +233,8 @@ private fun PendingFileAttachmentCell(
         displayName = displayName,
         metaText = if (sizeLabel != null) "$sizeLabel · ${typeInfo.label}" else typeInfo.label,
         modifier = modifier,
+        // Always outbound — a queued pick is always the user's own, never received.
+        isOutbound = true,
         rowModifier = if (unconfirmed) Modifier.alpha(UPLOADING_DIM_ALPHA) else Modifier,
         overlayContent = {
             if (showRing) {

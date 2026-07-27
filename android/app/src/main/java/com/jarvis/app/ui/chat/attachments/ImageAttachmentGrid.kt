@@ -77,6 +77,9 @@ private val OVERFLOW_COUNT_FONT_SIZE = 22.sp
  * the other. [imageAttachments] supplies what a tile renders ([Attachment.blurPreview], the same
  * blur-up placeholder [ImageAttachmentCell] uses); [galleryImages] supplies what a tap reports
  * (the pager's own `(images, startIndex)` entry).
+ *
+ * [isOutbound] picks each tile's reserved-space fill ([attachmentSurfaceFor]) — the same
+ * white-vs-beige role signal [ImageAttachmentCell] carries for a lone image.
  */
 @Composable
 internal fun ImageAttachmentGrid(
@@ -84,6 +87,7 @@ internal fun ImageAttachmentGrid(
     galleryImages: List<GalleryImage>,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    isOutbound: Boolean = false,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
     val imageCount = imageAttachments.size
@@ -95,8 +99,8 @@ internal fun ImageAttachmentGrid(
     ) {
         when (gridArrangementFor(imageCount)) {
             GridArrangement.SIDE_BY_SIDE -> Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {
-                GridTile(0, DpSize(TWO_TILE_SIZE, TWO_TILE_SIZE), imageAttachments, galleryImages, imageLoader, onImageTap)
-                GridTile(1, DpSize(TWO_TILE_SIZE, TWO_TILE_SIZE), imageAttachments, galleryImages, imageLoader, onImageTap)
+                GridTile(0, DpSize(TWO_TILE_SIZE, TWO_TILE_SIZE), imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
+                GridTile(1, DpSize(TWO_TILE_SIZE, TWO_TILE_SIZE), imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
             }
             GridArrangement.BIG_LEFT_TWO_SMALL_RIGHT -> Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {
                 GridTile(
@@ -105,12 +109,13 @@ internal fun ImageAttachmentGrid(
                     imageAttachments,
                     galleryImages,
                     imageLoader,
+                    isOutbound,
                     onImageTap,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(GRID_GAP)) {
                     val smallSize = DpSize(THREE_SMALL_TILE_SIZE, THREE_SMALL_TILE_SIZE)
-                    GridTile(1, smallSize, imageAttachments, galleryImages, imageLoader, onImageTap)
-                    GridTile(2, smallSize, imageAttachments, galleryImages, imageLoader, onImageTap)
+                    GridTile(1, smallSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
+                    GridTile(2, smallSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
                 }
             }
             GridArrangement.GRID_2X2, GridArrangement.GRID_2X2_OVERFLOW -> Column(
@@ -118,12 +123,12 @@ internal fun ImageAttachmentGrid(
             ) {
                 val tileSize = DpSize(FOUR_TILE_SIZE, FOUR_TILE_SIZE)
                 Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {
-                    GridTile(0, tileSize, imageAttachments, galleryImages, imageLoader, onImageTap)
-                    GridTile(1, tileSize, imageAttachments, galleryImages, imageLoader, onImageTap)
+                    GridTile(0, tileSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
+                    GridTile(1, tileSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {
-                    GridTile(2, tileSize, imageAttachments, galleryImages, imageLoader, onImageTap)
-                    GridTile(3, tileSize, imageAttachments, galleryImages, imageLoader, onImageTap)
+                    GridTile(2, tileSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
+                    GridTile(3, tileSize, imageAttachments, galleryImages, imageLoader, isOutbound, onImageTap)
                 }
             }
         }
@@ -144,6 +149,7 @@ private fun GridTile(
     imageAttachments: List<Attachment>,
     galleryImages: List<GalleryImage>,
     imageLoader: ImageLoader,
+    isOutbound: Boolean,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)?,
 ) {
     val colors = LocalJarvisColors.current
@@ -160,7 +166,7 @@ private fun GridTile(
     Box(
         modifier = Modifier
             .size(size)
-            .background(colors.chipBackground)
+            .background(attachmentSurfaceFor(isOutbound))
             // No affordance where there is nothing to do (§7b) — mirrors `ImageAttachmentCell`'s
             // own `canTap` gate.
             .then(

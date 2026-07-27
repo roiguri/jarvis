@@ -219,6 +219,7 @@ fun FileAttachmentCell(
         displayName = displayName,
         metaText = "$sizeLabel · ${typeInfo.label}",
         modifier = modifier,
+        isOutbound = isOutbound,
         rowModifier = chipClickModifier,
         trailingContent = {
             // An outbound chip never shows the button — see this cell's own class doc — but
@@ -256,17 +257,14 @@ fun FileAttachmentCell(
  * accent is reserved for actions app-wide (`ui/theme/Color.kt`), and starting a download is
  * squarely one.
  *
- * [modifier] carries the ≥48dp touch target (the caller's [FILE_CHIP_TRAILING_SLOT_SIZE] box)
- * and is where `.clickable` lives — the drawn circle nested inside stays
- * [DOWNLOAD_AFFORDANCE_VISUAL_SIZE] regardless, so the visual matches the design without also
- * shrinking the tappable area to match it.
+ * [modifier] carries the ≥48dp touch target (the caller's [FILE_CHIP_TRAILING_SLOT_SIZE] box);
+ * [CircularAttachmentAffordance] is where `.clickable` and its clip live — the drawn circle
+ * nested inside stays [DOWNLOAD_AFFORDANCE_VISUAL_SIZE] regardless, so the visual matches the
+ * design without also shrinking the tappable area to match it.
  */
 @Composable
 private fun DownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.clickable(role = Role.Button, onClickLabel = "Download", onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    CircularAttachmentAffordance(onClick = onClick, onClickLabel = "Download", modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(DOWNLOAD_AFFORDANCE_VISUAL_SIZE)
@@ -285,17 +283,15 @@ private fun DownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * already ship with Material3, so there is no hand-rolled arc to draw or keep animating. The
  * stop square is drawn, not a second icon font glyph, matching [DownloadGlyph]'s own craft.
  *
- * [modifier] carries the ≥48dp touch target and is where `.clickable` (cancel) lives — same
- * reasoning as [DownloadButton]'s own doc: the drawn ring stays
- * [DOWNLOAD_AFFORDANCE_VISUAL_SIZE], the tappable area does not shrink to match it.
+ * [modifier] carries the ≥48dp touch target; [CircularAttachmentAffordance] is where
+ * `.clickable` (cancel) and its clip live — same reasoning as [DownloadButton]'s own doc: the
+ * drawn ring stays [DOWNLOAD_AFFORDANCE_VISUAL_SIZE], the tappable area does not shrink to
+ * match it.
  */
 @Composable
 private fun DownloadingRing(fraction: Float?, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
-    Box(
-        modifier = modifier.clickable(role = Role.Button, onClickLabel = "Cancel download", onClick = onCancel),
-        contentAlignment = Alignment.Center,
-    ) {
+    CircularAttachmentAffordance(onClick = onCancel, onClickLabel = "Cancel download", modifier = modifier) {
         if (fraction != null) {
             CircularProgressIndicator(
                 progress = { fraction },

@@ -60,18 +60,11 @@ private val AUDIO_BAR_GAP = 11.dp
  * A voice-note attachment (design "D · voice message") — a single row: a circular play/pause
  * button, a plain seekable [Slider] (no waveform — the amplitude field was deliberately never
  * added to the contract) taking the rest of the width, and one duration label at the trailing
- * edge. Role-aware in exactly one respect: [isOutbound] picks
- * the container's fill — the user-bubble tint [ChatComponents.MessageRow] gives a sent text
- * message when true, none at all when false, matching the same function's own received text,
- * which sits with no container either. A tint on a received note would read as something the
- * user sent, since that tint is otherwise this app's only signal that a bubble is theirs; a
- * merely-different fill (tried first, on glass) wasn't enough — the two tokens available land a
- * couple of percent of warmth apart, close enough that filled-either-way is what actually reads,
- * not which fill. Dropping it for a received note leaves its border (`colors.borderCard`, drawn
- * on either role) as the only thing distinguishing the pill from the bare background beneath —
- * filled versus outlined, unmistakable either way. Everything else — button, bar, duration
- * label, border, corner radius — is identical either way, so this is one property, not a second
- * look to keep in sync.
+ * edge. Role-aware in exactly one respect: [isOutbound] picks the container's fill
+ * ([attachmentSurfaceFor]) — the same white-vs-beige signal every other attachment surface in
+ * the app carries, and the same one [ChatComponents.MessageRow] already gives a sent text
+ * message. Everything else — button, bar, duration label, border, corner radius — is identical
+ * either way, so this is one property, not a second look to keep in sync.
  *
  * All playback state lives in [playback] ([AudioPlaybackController]), never here — this
  * composable only ever reads [AudioPlaybackController.stateFor] and calls
@@ -106,7 +99,7 @@ fun AudioPlayerCell(
     onTogglePlayback: () -> Unit = { playback.toggle(attachment, audioUrl) },
 ) {
     val colors = LocalJarvisColors.current
-    val containerColor = if (isOutbound) colors.userBubble else Color.Transparent
+    val containerColor = attachmentSurfaceFor(isOutbound)
     // `stateFor()` builds a fresh `combine(...)` Flow each call, and `collectAsState` keys its
     // collecting coroutine on the flow instance — without `remember` a new instance every
     // recomposition (the position ticker recomposes ~5x/sec while playing) tears down and
@@ -218,13 +211,11 @@ private const val GLYPH_CROSSFADE_MS = 120
  * [AudioPlayerState.Paused], [AudioPlayerState.Error]) shows the play triangle, since a tap from
  * any of them starts or resumes playback.
  *
- * The outer [Box] is both the 48dp touch target and the thing `clickable` is attached to, but it
- * is also clipped to [CircleShape] — clipping a layout node doesn't shrink Compose's hit-testing
- * (that stays the full square), it only bounds what gets drawn, so the tap area is unchanged
- * while the default ripple now paints inside a circle instead of over the whole square (same
- * split `JumpToNewestButton` uses). That box's size comes from [modifier] alone, never from its
- * content, so the ripple is concentric with the button from the very first press — nothing about
- * it depends on which glyph happens to be showing.
+ * [CircularAttachmentAffordance] supplies the 48dp touch target, clipped to a circle before
+ * `.clickable` attaches so the ripple paints inside the circle rather than over the whole square
+ * — [modifier]'s full square stays tappable regardless. That box's size comes from [modifier]
+ * alone, never from its content, so the ripple is concentric with the button from the very first
+ * press — nothing about it depends on which glyph happens to be showing.
  *
  * The glyph itself crossfades on [GlyphKind] change rather than swapping instantly, so play↔pause
  * and the entry/exit of the downloading spinner read as a transition instead of a flicker. The
@@ -254,12 +245,7 @@ private fun PlayPauseButton(state: AudioPlayerState, onClick: () -> Unit, modifi
         lastDownloadingFraction = state.fraction
         lastDownloadingWasDeterminate = state.fraction != null
     }
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    CircularAttachmentAffordance(onClick = onClick, onClickLabel = label, modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(AUDIO_BUTTON_VISUAL_SIZE)
