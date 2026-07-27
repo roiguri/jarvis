@@ -39,9 +39,7 @@ class AttachmentDtoTest {
     }
 
     @Test
-    fun `size decodes, and the still-unmodeled duration_ms is ignored, not a decode failure`() {
-        // duration_ms is the one field this client still doesn't model (CONTRACT.md carries
-        // it regardless) — ignoreUnknownKeys must drop it silently rather than throw.
+    fun `an audio attachment decodes duration_ms alongside size`() {
         val json = """
             {"id":44,"role":"assistant","text":null,"client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
@@ -54,6 +52,19 @@ class AttachmentDtoTest {
         assertEquals("att_01HZQK1234567890ABCDEFGJ", attachment.id)
         assertEquals("audio", attachment.kind)
         assertEquals(30000, attachment.size)
+        assertEquals(4200, attachment.durationMs)
+    }
+
+    @Test
+    fun `a missing duration_ms decodes to null, not a decode failure`() {
+        val json = """
+            {"id":47,"role":"assistant","text":null,"client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "attachments":[{"id":"att_01HZQK1234567890ABCDEFGM","kind":"audio",
+               "mime_type":"audio/mp4","size":30000}]}
+        """.trimIndent()
+
+        assertNull(decode(json).toMessage().attachments.single().durationMs)
     }
 
     @Test

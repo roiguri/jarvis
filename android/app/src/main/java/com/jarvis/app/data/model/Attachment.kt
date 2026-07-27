@@ -24,8 +24,10 @@ import kotlinx.serialization.Serializable
  * stream with none to give) — the file chip then falls back to a type-based name (§7b),
  * never a blank one.
  *
- * The wire also sends `duration_ms`; not modeled here because nothing reads it yet, and
- * `protocolJson`'s `ignoreUnknownKeys` drops it without error.
+ * [durationMs] is optional, uploader-computed passthrough for the audio kind, the same
+ * contract as [width]/[height] — it seeds the voice player's total-duration label before the
+ * clip is even downloaded, and the player falls back to the decoded duration `MediaPlayer`
+ * itself reports only when this is absent.
  */
 @Serializable
 data class Attachment(
@@ -37,4 +39,5 @@ data class Attachment(
     val height: Int? = null,
     @SerialName("blur_preview") val blurPreview: String? = null,
     val filename: String? = null,
+    @SerialName("duration_ms") val durationMs: Int? = null,
 )

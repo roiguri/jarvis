@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
+import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -19,8 +20,8 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * §5; there are no blocks yet, so this is the bottom of the row for now). Maps each
  * attachment's wire `kind` to its cell via [cellKindFor]: `image` gets the bounded inline
  * cell (a lone image) or the mosaic grid (2+ — see [ImageAttachmentGrid]), `file` gets the
- * named chip; `audio` — its player is a later, separate feature — falls through to a plain
- * placeholder, the same seam [AttachmentCellKind.FILE] just left behind.
+ * named chip, `audio` gets the inline player ([AudioPlayerCell]); any other kind falls
+ * through to a plain placeholder.
  *
  * Multiple images render as ONE [ImageAttachmentGrid], not one cell per image: it takes the
  * position of the FIRST image attachment in the message, and every other image is skipped in
@@ -38,11 +39,13 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * open the gallery pager at exactly that image without re-deriving either. Null is a valid,
  * working state (see [ImageAttachmentCell]'s own `onTap`): nothing here gets an open-tap affordance.
  *
- * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) only ever
- * reaches [FileAttachmentCell] — a sent file chip has nothing to ask the user to "download": it
- * is already theirs, so the chip fetches transparently and opens rather than offering the
- * received chip's explicit download step (its own KDoc has the full reasoning). Every other cell
- * here renders identically for either role.
+ * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) reaches two
+ * cells, for two unrelated reasons. A sent file chip has nothing to ask the user to "download": it
+ * is already theirs, so [FileAttachmentCell] fetches transparently and opens rather than offering
+ * the received chip's explicit download step (its own KDoc has the full reasoning). A sent voice
+ * note takes the user-bubble tint while a received one has no fill at all, since that tint is
+ * otherwise this app's only signal that a bubble is the user's own ([AudioPlayerCell]'s own KDoc
+ * has the full reasoning). Every other cell here renders identically for either role.
  */
 @Composable
 fun AttachmentSlot(
@@ -50,6 +53,7 @@ fun AttachmentSlot(
     baseUrl: String?,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
+    audioPlayback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     isOutbound: Boolean = false,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
@@ -112,6 +116,13 @@ fun AttachmentSlot(
                         downloader = fileDownloader,
                         isOutbound = isOutbound,
                     )
+                url != null && cellKindFor(attachment) == AttachmentCellKind.AUDIO ->
+                    AudioPlayerCell(
+                        attachment = attachment,
+                        audioUrl = url,
+                        playback = audioPlayback,
+                        isOutbound = isOutbound,
+                    )
                 else -> UnsupportedAttachmentPlaceholder(attachment)
             }
         }
@@ -119,14 +130,15 @@ fun AttachmentSlot(
 }
 
 /**
- * `audio` and any unrecognised kind: names the attachment rather than rendering it.
+ * Any kind this build has no cell for — a future hub sending something this APK predates — names
+ * the attachment rather than rendering it.
  *
  * No `fillMaxWidth()` — same reasoning as this file's own [AttachmentSlot] Column above: a
  * content-hugging Column lets the PARENT `MessageRow` Column's own `horizontalAlignment` place
- * this placeholder at the same edge every other cell/chip sits at. Audio used to be inbound-only,
- * which is what made a stray `fillMaxWidth()` here harmless — a picked file's own MIME type is
- * arbitrary, so an outbound message can now carry a kind this slot has no cell for too, and
- * `fillMaxWidth()` defaults its text to `Start` regardless of which side that outbound row sits on.
+ * this placeholder at the same edge every other cell/chip sits at. A picked file's own MIME type
+ * is arbitrary, so an outbound message can carry a kind this slot has no cell for too, and
+ * `fillMaxWidth()` would default its text to `Start` regardless of which side that outbound row
+ * sits on.
  */
 @Composable
 private fun UnsupportedAttachmentPlaceholder(attachment: Attachment, modifier: Modifier = Modifier) {

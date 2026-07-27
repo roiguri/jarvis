@@ -3,6 +3,7 @@ package com.jarvis.app
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
+import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
 import com.jarvis.app.data.cache.ChatDatabase
@@ -39,6 +40,9 @@ import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
@@ -98,4 +102,17 @@ class AppContainer(context: Context) {
     }
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
+
+    /** Outlives any one screen on purpose — a `ViewModel`'s own scope dies with it, and a voice
+     * note must keep playing (or fetching) across whatever composable started it leaving. Never
+     * cancelled: the process ending is this app's only "shut everything down." */
+    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    val audioPlaybackController by lazy {
+        AudioPlaybackController(
+            scope = appScope,
+            cacheDir = { appContext.cacheDir },
+            downloader = attachmentFileDownloader,
+        )
+    }
 }

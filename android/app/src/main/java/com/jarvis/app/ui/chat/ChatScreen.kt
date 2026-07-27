@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
@@ -176,7 +177,9 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * [imageLoader] is Coil's, wired once in `AppContainer` with the attachment auth interceptor
  * and disk cache — every image cell in the thread shares it rather than each building its own.
  * [fileDownloader] is the file chip's download-to-cache counterpart, sharing the same authed
- * client `AppContainer` builds [imageLoader] from.
+ * client `AppContainer` builds [imageLoader] from. [audioPlayback] is the voice-note player's
+ * own single-instance state, also `AppContainer`-owned — see [AudioPlaybackController]'s own
+ * doc for why it lives outside this screen rather than as one of its `remember`ed values.
  *
  * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
  * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
@@ -188,21 +191,26 @@ fun ChatScreen(
     onOpenMenu: () -> Unit,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
+    audioPlayback: AudioPlaybackController,
     onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
 
-    // The live SSE connection is foreground-only: open it while the chat is started, drop it
-    // when it stops or leaves composition. onStopOrDispose closing the connection is what
-    // makes it "foreground-only" rather than "forever". The refresh() is §6b ("the sync runs
-    // on every foreground"): it catches history up AND clears a stale "couldn't reach the hub"
-    // error, which a failed RemoteMediator refresh does not re-run on its own.
+    // The live SSE connection and a playing voice note are both foreground-only: the connection
+    // opens and the note plays while the chat is started, and onStopOrDispose drops both the
+    // moment it stops or leaves composition — the same "foreground-only, not forever" policy for
+    // both, since neither has anywhere else the user could reach it from. The refresh() is §6b
+    // ("the sync runs on every foreground"): it catches history up AND clears a stale "couldn't
+    // reach the hub" error, which a failed RemoteMediator refresh does not re-run on its own.
     LifecycleStartEffect(Unit) {
         viewModel.connect()
         lazyPagingItems.refresh()
-        onStopOrDispose { viewModel.disconnect() }
+        onStopOrDispose {
+            viewModel.disconnect()
+            audioPlayback.pauseForBackground()
+        }
     }
 
     // Report to the splash (MainActivity) when the thread's first page is ready, so the splash
@@ -1000,6 +1008,7 @@ fun ChatScreen(
                                     localId = row.message.localId,
                                     imageLoader = imageLoader,
                                     fileDownloader = fileDownloader,
+                                    audioPlayback = audioPlayback,
                                     time = formatMessageTime(row.message.createdAt, is24Hour),
                                     sendState = row.message.uiSendState(),
                                     onRetry = { viewModel.retry(row.message) },

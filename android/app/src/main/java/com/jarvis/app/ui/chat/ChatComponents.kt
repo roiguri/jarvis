@@ -52,6 +52,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.geometry.Size
 import coil3.ImageLoader
 import com.jarvis.app.R
+import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.PendingAttachment
@@ -189,7 +190,9 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * [attachments] renders no text pill at all rather than an empty one — the one place this row
  * treats `text` as possibly absent. [baseUrl] and [imageLoader] are what an image cell needs
  * to fetch its bytes: the URL is built client-side (architecture §6) and the loader carries
- * the auth interceptor. [onImageTap] opens the fullscreen gallery pager for a tapped image
+ * the auth interceptor. [audioPlayback] is threaded down to a voice-note cell the same way —
+ * see [AudioPlaybackController]'s own doc for why it lives above this row rather than in it.
+ * [onImageTap] opens the fullscreen gallery pager for a tapped image
  * cell, at that image's own position among this message's other images — owned by
  * `ChatScreen`, above this row, so every row's image opens the same viewer instance rather
  * than each owning one.
@@ -209,6 +212,7 @@ fun MessageRow(
     localId: Long,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
+    audioPlayback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     time: String? = null,
     sendState: SendState? = null,
@@ -301,6 +305,7 @@ fun MessageRow(
             baseUrl = baseUrl,
             imageLoader = imageLoader,
             fileDownloader = fileDownloader,
+            audioPlayback = audioPlayback,
             modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
             isOutbound = isUser,
             onImageTap = onImageTap,

@@ -21,8 +21,8 @@ class AttachmentCellKindTest {
     }
 
     @Test
-    fun `audio still falls through to the unsupported placeholder — its player is a later feature`() {
-        assertEquals(AttachmentCellKind.UNSUPPORTED, cellKindFor(attachment("audio")))
+    fun `audio kind maps to the audio player`() {
+        assertEquals(AttachmentCellKind.AUDIO, cellKindFor(attachment("audio")))
     }
 
     @Test

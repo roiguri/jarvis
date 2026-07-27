@@ -192,6 +192,7 @@ fun JarvisNavHost(
                 onOpenMenu = { navController.navigate(Menu) },
                 imageLoader = container.attachmentImageLoader,
                 fileDownloader = container.attachmentFileDownloader,
+                audioPlayback = container.audioPlaybackController,
                 onContentReady = onChatContentReady,
             )
         }
