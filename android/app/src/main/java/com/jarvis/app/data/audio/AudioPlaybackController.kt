@@ -302,7 +302,10 @@ class AudioPlaybackController(
         if (current !is AudioPlayerState.Playing) return
         tickerJob?.cancel()
         engine?.pause()
-        val positionMs = engine?.currentPositionMs() ?: current.positionMs
+        // Floored the same way the ticker floors its own poll below — the engine's position
+        // read here is just as liable to land on a blip as any tick would, and pausing on one
+        // must not show the user a position earlier than what was already on screen.
+        val positionMs = maxOf(engine?.currentPositionMs() ?: current.positionMs, current.positionMs)
         _state.value = AudioPlayerState.Paused(positionMs, current.durationMs)
     }
 
@@ -321,7 +324,14 @@ class AudioPlaybackController(
                 delay(POSITION_TICK_MS)
                 val current = _state.value
                 if (_activeAttachmentId.value != id || current !is AudioPlayerState.Playing) break
-                _state.value = AudioPlayerState.Playing(engine?.currentPositionMs() ?: current.positionMs, current.durationMs)
+                // MediaPlayer.getCurrentPosition() is not guaranteed monotonic between polls —
+                // never publish a position earlier than what is already on screen. [current] is
+                // read fresh from [_state] on every iteration, so the floor is always this run's
+                // own last-displayed position: it starts wherever beginPlayback/resumeActive put
+                // it and a deliberate seekTo re-establishes it by writing to [_state] directly,
+                // which this loop then reads back as [current] on its very next tick.
+                val polled = engine?.currentPositionMs() ?: current.positionMs
+                _state.value = AudioPlayerState.Playing(maxOf(polled, current.positionMs), current.durationMs)
             }
         }
     }

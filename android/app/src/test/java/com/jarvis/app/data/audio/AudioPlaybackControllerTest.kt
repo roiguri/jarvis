@@ -189,6 +189,68 @@ class AudioPlaybackControllerTest {
     }
 
     @Test
+    fun `a backward blip from the engine does not move the displayed position backward`() = testScope.runTest {
+        // Simulates MediaPlayer.getCurrentPosition() reporting a slightly earlier position on
+        // a later poll than an earlier one already did, with no seek involved at all.
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        controller.toggle(attachment("att_1"), "https://hub/att_1")
+        val engine = engines.single()
+
+        engine.position = 1_000
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(AudioPlayerState.Playing(1_000, 4_000), controller.state.value)
+
+        engine.position = 950 // the blip
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertEquals(
+            "a backward blip must not move the displayed position back",
+            AudioPlayerState.Playing(1_000, 4_000),
+            controller.state.value,
+        )
+    }
+
+    @Test
+    fun `forward progress still publishes once a blip has passed`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        controller.toggle(attachment("att_1"), "https://hub/att_1")
+        val engine = engines.single()
+
+        engine.position = 1_000
+        advanceTimeBy(200)
+        runCurrent()
+        engine.position = 950 // the blip
+        advanceTimeBy(200)
+        runCurrent()
+        engine.position = 1_400 // playback resumes past where it was before the blip
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertEquals(AudioPlayerState.Playing(1_400, 4_000), controller.state.value)
+    }
+
+    @Test
+    fun `pausing right on a backward blip does not show a position earlier than what was already displayed`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        val att = attachment("att_1")
+        controller.toggle(att, "https://hub/att_1")
+        val engine = engines.single()
+        engine.position = 1_000
+        advanceTimeBy(200)
+        runCurrent()
+
+        engine.position = 900 // as if polled by the pause tap right on a blip
+        controller.toggle(att, "https://hub/att_1") // -> paused
+
+        assertEquals(AudioPlayerState.Paused(1_000, 4_000), controller.state.value)
+    }
+
+    @Test
     fun `replaying a finished clip does not leave the old ticker still driving the replay's position`() = testScope.runTest {
         // The old and the replayed clip share the same attachment id, so the old ticker's own
         // "am I still the active attachment" check can't tell it apart from the replay — only
@@ -239,6 +301,32 @@ class AudioPlaybackControllerTest {
     }
 
     @Test
+    fun `an explicit backward seek is honoured even after the floor has risen`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        val att = attachment("att_1")
+        controller.toggle(att, "https://hub/att_1")
+        val engine = engines.single()
+        engine.position = 2_000
+        advanceTimeBy(200)
+        runCurrent() // the floor is now 2_000
+
+        controller.seekTo("att_1", 500) // drag backward, below the ticker's own floor
+
+        assertEquals(
+            "a deliberate backward seek must not be held at the ticker's prior floor",
+            AudioPlayerState.Playing(500, 4_000),
+            controller.state.value,
+        )
+
+        // the ticker's next poll must resume forward from the seeked position, not the old floor
+        engine.position = 600
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(AudioPlayerState.Playing(600, 4_000), controller.state.value)
+    }
+
+    @Test
     fun `seekTo on an attachment that is not the active one does nothing`() = testScope.runTest {
         val controller = controller()
         controller.toggle(attachment("att_1"), "https://hub/att_1")
@@ -262,6 +350,31 @@ class AudioPlaybackControllerTest {
         assertTrue("clip A's engine must be released once clip B takes over", engineA.released)
         assertEquals("att_b", controller.activeAttachmentId.value)
         assertEquals(AudioPlayerState.Playing(0, 4_000), controller.state.value)
+    }
+
+    @Test
+    fun `a new clip is not pinned by the previous clip's high-water mark`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        controller.toggle(attachment("att_a"), "https://hub/att_a")
+        val engineA = engines[0]
+        engineA.position = 3_500
+        advanceTimeBy(200)
+        runCurrent() // clip A's floor is now high
+
+        controller.toggle(attachment("att_b"), "https://hub/att_b")
+
+        assertEquals(
+            "clip B starts at 0, unaffected by clip A's floor",
+            AudioPlayerState.Playing(0, 4_000),
+            controller.state.value,
+        )
+
+        val engineB = engines[1]
+        engineB.position = 200
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(AudioPlayerState.Playing(200, 4_000), controller.state.value)
     }
 
     @Test
