@@ -450,6 +450,18 @@ fun ChatScreen(
             voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.stop() } }
         }
     }
+    val onRecordCancel: () -> Unit = {
+        // Guarded the same way `onRecordRelease` is, and that guard is what makes the release
+        // that follows a cancel a no-op: it always fires from `MicButton`'s own up event, but by
+        // then `voiceGestureActive` is already false.
+        if (voiceGestureActive) {
+            voiceGestureActive = false
+            voiceTakeJob?.cancel()
+            voiceTakeJob = null
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.cancel() } }
+        }
+    }
 
     // The Files tile: SAF's own multi-select, arbitrary MIME — unlike the Photo Picker there is
     // no `maxItems` this contract can enforce for us, so the per-message cap is entirely
@@ -1340,6 +1352,7 @@ fun ChatScreen(
                     recordingElapsedMs = voiceElapsedMs,
                     onRecordPress = onRecordPress,
                     onRecordRelease = onRecordRelease,
+                    onRecordCancel = onRecordCancel,
                 )
 
                 AnimatedVisibility(

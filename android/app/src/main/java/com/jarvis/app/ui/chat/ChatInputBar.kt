@@ -1,9 +1,11 @@
 package com.jarvis.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -48,10 +50,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -61,14 +65,17 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.chat.CommandDto
@@ -76,6 +83,8 @@ import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.formatAudioDuration
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * The composer pill's own horizontal inset. Shared with [SlashMenuPopover]'s side margin, so the
@@ -154,6 +163,7 @@ internal fun ChatInputBar(
     recordingElapsedMs: Long,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
+    onRecordCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -161,6 +171,31 @@ internal fun ChatInputBar(
     // bare-attachment message is valid) — the send button's own visibility answers "is there
     // anything to send", not "is there text".
     val hasContent = state.text.isNotBlank() || documents.isNotEmpty()
+    // How far the thumb has carried the mic from home, in px. Owned here rather than inside the
+    // mic because the recording bar's hint travels on the same drag, and two copies of a live
+    // gesture's position drift apart.
+    // An `Animatable` rather than an animated state, because the two directions want opposite
+    // treatment: outbound it must sit exactly under the thumb, so it snaps; homebound there is no
+    // finger to track and a spring reads as the take being tossed back into place. Driving both
+    // through one animation spec would either lag the drag or flatten the return.
+    val micDrag = remember { Animatable(0f) }
+    // Starts invisible: at first composition no take has run, and an alpha of 1 here would paint
+    // a puck sitting over an idle mic.
+    val micPuckAlpha = remember { Animatable(0f) }
+    val micDragScope = rememberCoroutineScope()
+    val micOffsetX = micDrag.value
+    LaunchedEffect(recording) {
+        if (recording) {
+            micDrag.snapTo(0f)
+            micPuckAlpha.snapTo(1f)
+        }
+    }
+    val cancelSlidePx = with(LocalDensity.current) { VOICE_NOTE_CANCEL_SLIDE.toPx() }
+    val cancelProgress = (-micOffsetX / cancelSlidePx).coerceIn(0f, 1f)
+    // The puck outlives `recording` by exactly the length of its journey home: a cancel ends the
+    // take on the frame it fires, and unmounting the puck there would mean the return animation
+    // never has anything to draw.
+    val puckVisible = micPuckAlpha.value > 0.01f
     val scrollState = rememberScrollState()
     var anchorWidthPx by remember { mutableStateOf(0) }
 
@@ -202,6 +237,8 @@ internal fun ChatInputBar(
                 if (recording) {
                     RecordingReadout(
                         elapsedMs = recordingElapsedMs,
+                        hintOffsetX = micOffsetX,
+                        cancelProgress = cancelProgress,
                         modifier = Modifier.weight(1f),
                     )
                 } else {
@@ -313,9 +350,20 @@ internal fun ChatInputBar(
                 TrailingComposerControl(
                     hasContent = hasContent,
                     recording = recording,
+                    micOffsetX = micOffsetX,
+                    cancelProgress = cancelProgress,
+                    puckVisible = puckVisible,
+                    puckAlpha = micPuckAlpha.value,
                     onSend = onSend,
                     onRecordPress = onRecordPress,
                     onRecordRelease = onRecordRelease,
+                    onRecordCancel = onRecordCancel,
+                    onMicDrag = { x -> micDragScope.launch { micDrag.snapTo(x) } },
+                    onMicDragSettle = {
+                        val homeward = tween<Float>(PUCK_RETURN_MS, easing = LinearOutSlowInEasing)
+                        micDragScope.launch { micDrag.animateTo(0f, homeward) }
+                        micDragScope.launch { micPuckAlpha.animateTo(0f, homeward) }
+                    },
                 )
             }
 
@@ -363,9 +411,16 @@ internal fun ChatInputBar(
 private fun TrailingComposerControl(
     hasContent: Boolean,
     recording: Boolean,
+    micOffsetX: Float,
+    cancelProgress: Float,
+    puckVisible: Boolean,
+    puckAlpha: Float,
     onSend: () -> Unit,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
+    onRecordCancel: () -> Unit,
+    onMicDrag: (Float) -> Unit,
+    onMicDragSettle: () -> Unit,
 ) {
     Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         // Appears only once there is something to send — the design's own behaviour. The mic is
@@ -408,7 +463,17 @@ private fun TrailingComposerControl(
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
         ) {
-            MicButton(recording = recording, onPress = onRecordPress, onRelease = onRecordRelease)
+            MicButton(
+                puckVisible = puckVisible,
+                puckAlpha = puckAlpha,
+                offsetX = micOffsetX,
+                cancelProgress = cancelProgress,
+                onPress = onRecordPress,
+                onRelease = onRecordRelease,
+                onCancel = onRecordCancel,
+                onDrag = onMicDrag,
+                onDragSettle = onMicDragSettle,
+            )
         }
     }
 }
@@ -417,19 +482,36 @@ private fun TrailingComposerControl(
 private val RECORDING_DOT_SIZE = 10.dp
 private val RECORDING_DOT_GAP = 10.dp
 
+/** The puck's journey home: it decelerates into place and stops exactly there. A spring was
+ * tried and overshot — for a control that has just thrown a recording away, settling past the
+ * mark and bouncing back reads as indecision. It fades out over the same span, so it is gone by
+ * the time it lands rather than blinking out on arrival. */
+private const val PUCK_RETURN_MS = 260
+
+/** How much of the thumb's travel the hint follows — attached to the gesture, not racing it. */
+private const val HINT_DRAG_FOLLOW_FRACTION = 0.4f
+
 /** One full dim-and-back cycle of the recording dot. */
 private const val RECORDING_PULSE_PERIOD_MS = 1_000
 
 /**
- * What the pill shows in place of the `+` and the field while a take is running: a pulsing dot
- * and the elapsed count, nothing else. The dot pulses rather than blinks — it never reaches zero
- * alpha, so "recording" is legible in a still screenshot as well as in motion.
+ * What the pill shows in place of the `+` and the field while a take is running: a pulsing dot,
+ * the elapsed count, and the cancel hint. The dot pulses rather than blinks — it never reaches
+ * zero alpha, so "recording" is legible in a still screenshot as well as in motion.
  *
  * `fontFeatureSettings = "tnum"` fixes every digit to the same width, so a ticking count does not
  * shuffle its own glyphs each second — the same treatment the audio cell's elapsed label gets.
+ *
+ * The hint carries only the clause this build actually does — release-to-send joins it once that
+ * gesture exists.
  */
 @Composable
-private fun RecordingReadout(elapsedMs: Long, modifier: Modifier = Modifier) {
+private fun RecordingReadout(
+    elapsedMs: Long,
+    hintOffsetX: Float,
+    cancelProgress: Float,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
     val pulse = rememberInfiniteTransition(label = "recordingDot")
     val dotAlpha by pulse.animateFloat(
@@ -459,8 +541,44 @@ private fun RecordingReadout(elapsedMs: Long, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onBackground,
             style = TextStyle(fontFeatureSettings = "tnum"),
         )
+        // Travels with the thumb at a fraction of its speed — enough to read as attached to the
+        // gesture without racing it off the bar — and fades as the cancel closes in, so the words
+        // are gone by the time they would be describing something already decided.
+        Text(
+            text = "‹ slide to cancel",
+            modifier = Modifier
+                .weight(1f)
+                .offset { IntOffset((hintOffsetX * HINT_DRAG_FOLLOW_FRACTION).roundToInt(), 0) }
+                .alpha(1f - cancelProgress),
+            textAlign = TextAlign.End,
+            fontSize = 13.sp,
+            color = colors.textTertiary,
+        )
     }
 }
+
+/** How far left a hold must slide before the take is thrown away. Deliberately a long reach:
+ * crossing it destroys the take outright, with no release to reconsider on. */
+private val VOICE_NOTE_CANCEL_SLIDE = 170.dp
+
+/**
+ * How far *up* a hold must rise to leave the region a cancel can fire in.
+ *
+ * Nothing happens above this line today — the hands-free gesture that will one day claim it is
+ * not built, and nothing on screen hints that it should be. It is read all the same, as a guard
+ * on cancel: a thumb that has risen this far is not cancelling, however far left it also went.
+ * That is what lets that gesture arrive later taking only territory cancel never had, instead of
+ * carving a behaviour out of one people have already learned.
+ */
+private val VOICE_NOTE_LOCK_RISE = 74.dp
+
+/** How far the puck may travel from home, so a long sweep never drags it off the input bar. */
+private val VOICE_NOTE_PUCK_MAX_TRAVEL_X = 200.dp
+
+
+/** The puck's own diameter, and the glyph inside it. */
+private val VOICE_NOTE_PUCK_SIZE = 44.dp
+private val VOICE_NOTE_PUCK_GLYPH_SIZE = 21.dp
 
 /**
  * The mic: a hand-drawn glyph in a 48dp touch target, borderless like [AttachButton] beside it.
@@ -472,19 +590,47 @@ private fun RecordingReadout(elapsedMs: Long, modifier: Modifier = Modifier) {
  * after the finger lands loses the first syllable. [onRelease] fires on the up *and* on a
  * cancellation, so a take can never be left running by a gesture the system took away.
  *
- * [recording] only tints the glyph — the control keeps its position and its gesture either way,
- * which is what lets the press survive the pill swapping its other half.
+ * **While [recording] the glyph becomes a filled puck that follows the thumb** — it is the thing
+ * being dragged, so it has to be visible under a finger, and its travel is clamped so a long
+ * sweep never carries it off the input bar. It reddens on the way out (see [cancelProgress]):
+ * crossing the line is irreversible, so the approach is the only warning there is. Letting go —
+ * or crossing — springs it home.
+ *
+ * **The same loop measures the drag on both axes**, clamped to the leftward/upward quadrant.
+ * [onCancel] fires **once, the instant the thumb crosses [VOICE_NOTE_CANCEL_SLIDE]** while still
+ * below [VOICE_NOTE_LOCK_RISE] — there is no waiting for the release, so nothing can be taken
+ * back and no preview of a pending decision is drawn. [onRelease] still fires on the eventual up;
+ * the caller is what makes that a no-op once a cancel has already gone through.
  */
 @Composable
-private fun MicButton(recording: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
+private fun MicButton(
+    puckVisible: Boolean,
+    puckAlpha: Float,
+    offsetX: Float,
+    cancelProgress: Float,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+    onCancel: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragSettle: () -> Unit,
+) {
     val colors = LocalJarvisColors.current
     val latestPress by rememberUpdatedState(onPress)
     val latestRelease by rememberUpdatedState(onRelease)
+    val latestCancel by rememberUpdatedState(onCancel)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestSettle by rememberUpdatedState(onDragSettle)
+
     Box(
+        // No `clip` here, deliberately: a circular clip the size of the touch target slices the
+        // puck off the moment it is dragged, which is the one thing this control has to be able
+        // to do. There is no ripple to contain either — the gesture is raw pointer work.
         modifier = Modifier
             .size(48.dp)
-            .clip(CircleShape)
             .pointerInput(Unit) {
+                val cancelSlide = VOICE_NOTE_CANCEL_SLIDE.toPx()
+                val lockRise = VOICE_NOTE_LOCK_RISE.toPx()
+                val maxTravelX = VOICE_NOTE_PUCK_MAX_TRAVEL_X.toPx()
                 awaitEachGesture {
                     // Unconsumed-or-not: this is a leaf with nothing above it competing for the
                     // down, so waiting for an unclaimed one would only ever drop a legitimate press.
@@ -499,20 +645,81 @@ private fun MicButton(recording: Boolean, onPress: () -> Unit, onRelease: () -> 
                     // system takes away entirely drops out of `changes` and ends the loop, so a
                     // real cancellation still releases rather than leaving a take running.
                     var pointer = down
+                    var cancelled = false
                     while (pointer.pressed) {
                         pointer = awaitPointerEvent().changes
                             .firstOrNull { it.id == down.id } ?: break
                         pointer.consume()
+                        if (cancelled) continue
+                        // Leftward travel is what the puck follows; the rise is measured but
+                        // never drawn (see the puck's own offset). Pulling right or down past the
+                        // start reads as coming back, not as going somewhere else.
+                        val dx = (pointer.position.x - down.position.x).coerceIn(-maxTravelX, 0f)
+                        val dy = (pointer.position.y - down.position.y).coerceAtMost(0f)
+                        latestDrag(dx)
+                        if (dx <= -cancelSlide && dy > -lockRise) {
+                            cancelled = true
+                            latestSettle()
+                            latestCancel()
+                        }
                     }
+                    // A cancel has already sent the puck home; only an uncancelled gesture still
+                    // owes it a return.
+                    if (!cancelled) latestSettle()
                     latestRelease()
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        MicGlyph(
-            tint = if (recording) MaterialTheme.colorScheme.error else colors.textSecondary,
-            modifier = Modifier.size(20.dp),
+        if (puckVisible) {
+            // Horizontal travel only. The pill clips its children to its own rounded shape and the
+            // puck has a few dp of headroom inside it, so a rise worth seeing would be sliced off
+            // at the bar's top edge — and nothing sits above the bar to move towards anyway. The
+            // vertical distance is still measured; it guards the cancel, it does not animate.
+            MicPuck(
+                cancelProgress = cancelProgress,
+                modifier = Modifier
+                    .offset { IntOffset(x = offsetX.roundToInt(), y = 0) }
+                    .alpha(puckAlpha),
+            )
+        } else {
+            MicGlyph(tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * The mic while a take is running: an accent disc under a soft ring of its own colour, carrying
+ * the same glyph in the surface tone. [cancelProgress] runs 0→1 across the cancel sweep and
+ * carries the fill from accent to the error token, so how close the thumb is to throwing the take
+ * away is legible without reading anything.
+ *
+ * The ring is drawn as a wider translucent circle behind the disc rather than a shadow or a
+ * border, so it can grow without moving the disc or changing what the row measures.
+ */
+@Composable
+private fun MicPuck(cancelProgress: Float, modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val fill = lerp(accent, MaterialTheme.colorScheme.error, cancelProgress)
+    Box(modifier = modifier.size(VOICE_NOTE_PUCK_SIZE), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .background(fill.copy(alpha = 0.18f)),
         )
+        Box(
+            modifier = Modifier
+                .size(VOICE_NOTE_PUCK_SIZE - 8.dp)
+                .clip(CircleShape)
+                .background(fill),
+            contentAlignment = Alignment.Center,
+        ) {
+            MicGlyph(
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(VOICE_NOTE_PUCK_GLYPH_SIZE),
+            )
+        }
     }
 }
 

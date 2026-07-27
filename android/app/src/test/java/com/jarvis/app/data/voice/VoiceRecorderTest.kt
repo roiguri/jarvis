@@ -193,6 +193,97 @@ class VoiceRecorderTest {
     }
 
     @Test
+    fun `cancel mid-recording stops the engine, deletes the file, and lands in Cancelled`() {
+        val fake = FakeVoiceRecorderEngine()
+        engine = fake
+        val recorder = recorder()
+
+        recorder.start()
+        clockMs = 2_000
+        val result = recorder.cancel()
+
+        assertEquals(VoiceRecorderState.Cancelled, result)
+        assertEquals(result, recorder.current)
+        assertFalse(fake.lastFile!!.exists())
+        assertTrue(fake.released)
+    }
+
+    @Test
+    fun `cancel after the cap deletes the already-stopped file`() {
+        // The cap's own stop() has already released the engine and moved to Stopped by the time
+        // a cancel can arrive: the gesture outlived the cap.
+        val recorder = recorder()
+        recorder.start()
+        clockMs = VOICE_NOTE_MAX_DURATION_MS
+        val capped = recorder.stop()
+        val cappedFile = (capped as VoiceRecorderState.Stopped).file
+
+        val result = recorder.cancel()
+
+        assertEquals(VoiceRecorderState.Cancelled, result)
+        assertFalse(cappedFile.exists())
+    }
+
+    @Test
+    fun `Cancelled is terminal, a later stop cannot revive it`() {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_000
+        recorder.cancel()
+
+        val result = recorder.stop()
+
+        assertEquals(VoiceRecorderState.Cancelled, result)
+    }
+
+    @Test
+    fun `cancel on Idle is a safe no-op`() {
+        val recorder = recorder()
+
+        val result = recorder.cancel()
+
+        assertEquals(VoiceRecorderState.Idle, result)
+    }
+
+    @Test
+    fun `cancel is idempotent once already Cancelled`() {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_000
+        val first = recorder.cancel()
+
+        val second = recorder.cancel()
+
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `starting again after Cancelled begins a fresh take`() {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_000
+        recorder.cancel()
+
+        recorder.start()
+
+        assertEquals(VoiceRecorderState.Recording, recorder.current)
+    }
+
+    @Test
+    fun `a hard failure stopping the engine on cancel still deletes the file`() {
+        val fake = FakeVoiceRecorderEngine(failOnStop = true)
+        engine = fake
+        val recorder = recorder()
+
+        recorder.start()
+        clockMs = 2_000
+        val result = recorder.cancel()
+
+        assertEquals(VoiceRecorderState.Cancelled, result)
+        assertFalse(fake.lastFile!!.exists())
+    }
+
+    @Test
     fun `permission denied signals, never silently doing nothing`() {
         var grantedCalled = false
         var deniedCalled = false

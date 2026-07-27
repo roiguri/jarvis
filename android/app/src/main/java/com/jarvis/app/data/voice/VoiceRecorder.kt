@@ -92,6 +92,11 @@ internal sealed interface VoiceRecorderState {
     /** Capture ended and the clip stayed on disk. [durationMs] is measured against the injected
      * clock, not read back from the file, so it is available the instant capture stops. */
     data class Stopped(val file: File, val durationMs: Long) : VoiceRecorderState
+
+    /** The take was thrown away — a slide-to-cancel latched. Terminal: nothing after this state
+     * ever reads the file again, and [VoiceRecorder.start] treats it like any other non-Recording
+     * state, so the next hold simply begins a fresh take. */
+    data object Cancelled : VoiceRecorderState
 }
 
 /**
@@ -115,6 +120,17 @@ internal class VoiceRecorder(
     private var engine: VoiceRecorderEngine? = null
     private var file: File? = null
     private var startedAtMs: Long = 0L
+
+    /** Releases [activeEngine] and deletes [activeFile] — the terminal cleanup a discarded
+     * sub-second take, a hard failure, and a mid-take cancel all end with, so the three paths
+     * that end without a usable file don't each restate it. Callers are responsible for stopping
+     * the engine first where that is still meaningful; this only ever tears down. */
+    private fun releaseAndDelete(activeFile: File, activeEngine: VoiceRecorderEngine?) {
+        activeEngine?.release()
+        activeFile.delete()
+        engine = null
+        file = null
+    }
 
     /**
      * Begins a fresh take. A no-op while already [VoiceRecorderState.Recording] — every other
@@ -167,10 +183,7 @@ internal class VoiceRecorder(
 
         if (durationMs < VOICE_NOTE_MIN_KEEP_MS) {
             runCatching { activeEngine?.stop() }
-            activeEngine?.release()
-            activeFile.delete()
-            engine = null
-            file = null
+            releaseAndDelete(activeFile, activeEngine)
             current = VoiceRecorderState.Idle
             return current
         }
@@ -178,10 +191,7 @@ internal class VoiceRecorder(
         try {
             activeEngine?.stop()
         } catch (e: RuntimeException) {
-            activeEngine?.release()
-            activeFile.delete()
-            engine = null
-            file = null
+            releaseAndDelete(activeFile, activeEngine)
             current = VoiceRecorderState.Idle
             return current
         }
@@ -189,6 +199,32 @@ internal class VoiceRecorder(
         engine = null
         file = null
         current = VoiceRecorderState.Stopped(activeFile, durationMs)
+        return current
+    }
+
+    /**
+     * Throws away the current take — called once a slide-to-cancel latches. Handles both states
+     * the gesture can still be alive in: [VoiceRecorderState.Recording] (cancelled before the
+     * cap), where it stops the engine first, and [VoiceRecorderState.Stopped] (the cap already
+     * stopped capture but left the gesture live — see [stop]'s own note — and the cancel arrived
+     * after it), where there is nothing left to stop, only the file to delete. Either way lands
+     * in [VoiceRecorderState.Cancelled].
+     *
+     * A no-op from [VoiceRecorderState.Idle] or an already-[VoiceRecorderState.Cancelled] state —
+     * there is nothing to throw away.
+     */
+    fun cancel(): VoiceRecorderState {
+        when (val state = current) {
+            is VoiceRecorderState.Recording -> {
+                val activeFile = file ?: return current
+                val activeEngine = engine
+                runCatching { activeEngine?.stop() }
+                releaseAndDelete(activeFile, activeEngine)
+            }
+            is VoiceRecorderState.Stopped -> state.file.delete()
+            else -> return current
+        }
+        current = VoiceRecorderState.Cancelled
         return current
     }
 }
