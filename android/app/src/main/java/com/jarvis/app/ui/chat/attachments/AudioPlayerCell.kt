@@ -1,11 +1,14 @@
 package com.jarvis.app.ui.chat.attachments
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -196,6 +199,17 @@ fun AudioPlayerCell(
     }
 }
 
+/** Which glyph [PlayPauseButton] is showing — coarser than [AudioPlayerState] on purpose: a
+ * [AudioPlayerState.Downloading] fraction ticks every frame, and keying the crossfade below on
+ * this instead of on the state itself means those ticks redraw the progress ring in place
+ * instead of re-running the fade on every update. */
+private enum class GlyphKind { Play, Pause, Downloading }
+
+/** How long the glyph crossfade runs — brief because this button gets tapped repeatedly and a
+ * slower fade would read as lag, but long enough that play↔pause is a visible change rather
+ * than the instant cut a raw `when` swap produces. */
+private const val GLYPH_CROSSFADE_MS = 120
+
 /**
  * The accent-filled circular button (design: 34dp visual) — [modifier] carries the ≥48dp touch
  * target, same split as [FileAttachmentCell]'s own `DownloadButton`. [AudioPlayerState.Downloading]
@@ -203,6 +217,22 @@ fun AudioPlayerCell(
  * never a faked percentage); every other non-playing state ([AudioPlayerState.Idle],
  * [AudioPlayerState.Paused], [AudioPlayerState.Error]) shows the play triangle, since a tap from
  * any of them starts or resumes playback.
+ *
+ * The outer [Box] is both the 48dp touch target and the thing `clickable` is attached to, but it
+ * is also clipped to [CircleShape] — clipping a layout node doesn't shrink Compose's hit-testing
+ * (that stays the full square), it only bounds what gets drawn, so the tap area is unchanged
+ * while the default ripple now paints inside a circle instead of over the whole square (same
+ * split `JumpToNewestButton` uses). That box's size comes from [modifier] alone, never from its
+ * content, so the ripple is concentric with the button from the very first press — nothing about
+ * it depends on which glyph happens to be showing.
+ *
+ * The glyph itself crossfades on [GlyphKind] change rather than swapping instantly, so play↔pause
+ * and the entry/exit of the downloading spinner read as a transition instead of a flicker. The
+ * three glyphs are different sizes (play triangle, pause bars, 20dp progress ring), and
+ * `Crossfade` sizes its own box to whichever child is currently animating and places it top-start
+ * — left alone, that reads as the glyph jumping on the first swap to a different size. Filling the
+ * (already fixed-size) parent and centring each glyph inside that fixed footprint keeps the glyph
+ * still no matter which pair is cross-fading.
  */
 @Composable
 private fun PlayPauseButton(state: AudioPlayerState, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -211,8 +241,23 @@ private fun PlayPauseButton(state: AudioPlayerState, onClick: () -> Unit, modifi
         is AudioPlayerState.Downloading -> "Downloading"
         else -> "Play"
     }
+    val glyphKind = when (state) {
+        is AudioPlayerState.Playing -> GlyphKind.Pause
+        is AudioPlayerState.Downloading -> GlyphKind.Downloading
+        else -> GlyphKind.Play
+    }
+    // Held so the downloading glyph's exit fade keeps showing the last real fraction instead of
+    // dropping to indeterminate for the brief moment it's fading out after playback starts.
+    var lastDownloadingFraction by remember { mutableStateOf<Float?>(null) }
+    var lastDownloadingWasDeterminate by remember { mutableStateOf(false) }
+    if (state is AudioPlayerState.Downloading) {
+        lastDownloadingFraction = state.fraction
+        lastDownloadingWasDeterminate = state.fraction != null
+    }
     Box(
-        modifier = modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -222,24 +267,37 @@ private fun PlayPauseButton(state: AudioPlayerState, onClick: () -> Unit, modifi
                 .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
-            when (state) {
-                is AudioPlayerState.Downloading ->
-                    if (state.fraction != null) {
-                        CircularProgressIndicator(
-                            progress = { state.fraction },
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
+            Crossfade(
+                targetState = glyphKind,
+                modifier = Modifier.fillMaxSize(),
+                animationSpec = tween(GLYPH_CROSSFADE_MS),
+                label = "playPauseGlyph",
+            ) { kind ->
+                // `Crossfade` places this content top-start inside its own box; re-centring here,
+                // inside a box that fills that (already fixed-size) slot, is what keeps a glyph
+                // still across a swap instead of snapping to a new position the first time the
+                // incoming and outgoing glyphs differ in size.
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    when (kind) {
+                        GlyphKind.Downloading ->
+                            if (lastDownloadingWasDeterminate) {
+                                CircularProgressIndicator(
+                                    progress = { lastDownloadingFraction ?: 0f },
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        GlyphKind.Pause -> PauseGlyph(tint = MaterialTheme.colorScheme.onPrimary)
+                        GlyphKind.Play -> PlayGlyph(tint = MaterialTheme.colorScheme.onPrimary)
                     }
-                is AudioPlayerState.Playing -> PauseGlyph(tint = MaterialTheme.colorScheme.onPrimary)
-                else -> PlayGlyph(tint = MaterialTheme.colorScheme.onPrimary)
+                }
             }
         }
     }
