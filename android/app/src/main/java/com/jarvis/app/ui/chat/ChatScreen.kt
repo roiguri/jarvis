@@ -74,13 +74,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -380,10 +380,6 @@ fun ChatScreen(
     var voiceTakeJob by remember { mutableStateOf<Job?>(null) }
 
     val startVoiceTake: () -> Unit = {
-        // The tick lands with the bar, not with the down event: it fires only once the permission
-        // check has passed and a take is genuinely beginning, so it never promises a recording
-        // that the next frame refuses.
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         voiceGestureActive = true
         voiceElapsedMs = 0L
         voiceTakeJob?.cancel()
@@ -397,6 +393,10 @@ fun ChatScreen(
                 voiceGestureActive = false
                 return@launch
             }
+            // Only here, past the encoder's own verdict — a tick on the press would promise a
+            // recording that a busy mic or dead hardware is about to refuse, and the refusal
+            // itself is silent.
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             val startedAt = SystemClock.elapsedRealtime()
             while (true) {
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
