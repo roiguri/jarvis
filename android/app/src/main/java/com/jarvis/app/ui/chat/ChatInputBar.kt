@@ -1,15 +1,23 @@
 package com.jarvis.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,14 +53,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.formatAudioDuration
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -72,14 +87,19 @@ internal val COMPOSER_HORIZONTAL_INSET = 12.dp
 /**
  * The composer.
  *
- * **A text field, a `+`, and a send button — still no mic.** This project does not ship
- * affordances that do nothing, and there is nothing yet to dictate, so the mic slot stays
- * absent rather than disabled, same as before. The `+` now does something — it opens the
- * attach sheet — which is what earns it a place under that same rule; the design already hides
- * Send when the draft is empty, so an empty input still has no trailing button. The placeholder
- * stays plain — it does not advertise `/` — because the discovery affordance lives in the field
- * itself now: start typing a command and the inline ghost-text completion below answers it,
- * which a static hint in an empty field cannot.
+ * **A text field, a `+`, and one trailing control that is either Send or the mic.** The two are
+ * mirror-image [AnimatedVisibility] slots keyed off [hasContent]: type or stage a document and
+ * Send appears, empty the field and the mic takes its place, so the trailing position is never
+ * empty and never carries both. The `+` opens the attach sheet. The placeholder stays plain — it
+ * does not advertise `/` — because the discovery affordance lives in the field itself: start
+ * typing a command and the inline ghost-text completion below answers it, which a static hint in
+ * an empty field cannot.
+ *
+ * **While [recording], the leading half of the pill is replaced** by a pulsing dot and the
+ * elapsed count, and the trailing mic **stays mounted** — not for looks, but because it owns the
+ * press-and-hold gesture: unmounting the node holding a still-down pointer makes Compose cancel
+ * that gesture, which would end the take on the frame it began. Anything that reworks this row
+ * must keep the mic composed for the whole press.
  *
  * [attachSheetOpen] does not render anything here — the tray itself docks below this composer,
  * one level up in `ChatScreen`'s own bottom `Column`. It reaches this composable for one
@@ -130,6 +150,10 @@ internal fun ChatInputBar(
     attachSheetOpen: Boolean,
     documents: List<PickedFile>,
     onRemoveDocument: (localId: String) -> Unit,
+    recording: Boolean,
+    recordingElapsedMs: Long,
+    onRecordPress: () -> Unit,
+    onRecordRelease: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -171,112 +195,124 @@ internal fun ChatInputBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
-
-                // The field's own viewport height, captured so the scroll thumb can size itself against
-                // the content it is scrolling.
-                var viewportPx by remember { mutableStateOf(0) }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp)
-                        .padding(vertical = 8.dp),
-                ) {
-                    if (state.text.isEmpty()) {
-                        Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
-                    }
-
-                    // Shared with the real field below, so the invisible copy's glyphs measure at the
-                    // same width as what the field actually draws.
-                    val fieldTextStyle = LocalTextStyle.current.merge(
-                        TextStyle(
-                            fontSize = 16.sp,
-                            // Resolve the paragraph direction from the text itself, so the caret
-                            // sits on the correct edge rather than at the left of a Hebrew line.
-                            textDirection = TextDirection.Content,
-                        ),
+                // The recording bar replaces the leading half of the pill: the `+` and the
+                // field have nothing to offer mid-capture, and the design draws the elapsed
+                // count in their place. The trailing slot below is deliberately OUTSIDE this
+                // branch — see this composable's own KDoc on why the mic must stay composed.
+                if (recording) {
+                    RecordingReadout(
+                        elapsedMs = recordingElapsedMs,
+                        modifier = Modifier.weight(1f),
                     )
+                } else {
+                    AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
 
-                    // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
-                    // undefined, so anything else shows nothing here.
-                    val draftText = state.text.toString()
-                    val ghost = ghostSuffix(slashMenu, draftText)
+                    // The field's own viewport height, captured so the scroll thumb can size itself against
+                    // the content it is scrolling.
+                    var viewportPx by remember { mutableStateOf(0) }
 
-                    if (ghost != null) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            // Invisible: its only job is to occupy exactly the width the real text
-                            // does, so the visible suffix after it lands right after the caret.
-                            Text(
-                                text = draftText,
-                                style = fieldTextStyle.copy(color = Color.Transparent),
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
-                            )
-                            Text(
-                                text = ghost,
-                                style = fieldTextStyle.copy(color = colors.textTertiary),
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        if (state.text.isEmpty()) {
+                            Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
+                        }
+
+                        // Shared with the real field below, so the invisible copy's glyphs measure at the
+                        // same width as what the field actually draws.
+                        val fieldTextStyle = LocalTextStyle.current.merge(
+                            TextStyle(
+                                fontSize = 16.sp,
+                                // Resolve the paragraph direction from the text itself, so the caret
+                                // sits on the correct edge rather than at the left of a Hebrew line.
+                                textDirection = TextDirection.Content,
+                            ),
+                        )
+
+                        // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
+                        // undefined, so anything else shows nothing here.
+                        val draftText = state.text.toString()
+                        val ghost = ghostSuffix(slashMenu, draftText)
+
+                        if (ghost != null) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                // Invisible: its only job is to occupy exactly the width the real text
+                                // does, so the visible suffix after it lands right after the caret.
+                                Text(
+                                    text = draftText,
+                                    style = fieldTextStyle.copy(color = Color.Transparent),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                )
+                                Text(
+                                    text = ghost,
+                                    style = fieldTextStyle.copy(color = colors.textTertiary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                )
+                            }
+                        }
+
+                        BasicTextField(
+                            state = state,
+                            textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                            // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                            // long paste would swallow the whole screen.
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                            scrollState = scrollState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { viewportPx = it.height },
+                        )
+
+                        HiddenContentIndicator(
+                            scrollState = scrollState,
+                            viewportPx = viewportPx,
+                            thumbColor = colors.textTertiary,
+                        )
+
+                        // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
+                        // every ordinary keystroke, tap and long-press: there is nothing here to
+                        // arbitrate against when there is no ghost to accept.
+                        //
+                        // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
+                        // drag's orientation against touch slop before ever firing, so a tap (no
+                        // movement) or a long-press (held, no movement) never crosses that threshold and
+                        // this detector never consumes anything for either — the field's own
+                        // tap-to-place-caret and long-press-to-select see those events exactly as if this
+                        // modifier were absent. Only a drag that reads as dominantly horizontal past slop
+                        // fires `onDragStart`, and only from that point does it consume, so a vertical or
+                        // diagonal drag (e.g. one meant to scroll something else) is left alone too.
+                        // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
+                        // read the CURRENT match on whichever frame the drag actually resolves, rather
+                        // than whatever match was live when this box first entered composition.
+                        if (ghost != null) {
+                            val latestSlashMenu by rememberUpdatedState(slashMenu)
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .pointerInput(Unit) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { _ ->
+                                                latestSlashMenu.matches.singleOrNull()
+                                                    ?.let(onSlashCommandSelected)
+                                            },
+                                            onHorizontalDrag = { change, _ -> change.consume() },
+                                        )
+                                    },
                             )
                         }
                     }
-
-                    BasicTextField(
-                        state = state,
-                        textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        // Grow with the text up to five lines, then scroll inside — the relayout is instant,
-                        // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
-                        // long paste would swallow the whole screen.
-                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-                        scrollState = scrollState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSizeChanged { viewportPx = it.height },
-                    )
-
-                    HiddenContentIndicator(
-                        scrollState = scrollState,
-                        viewportPx = viewportPx,
-                        thumbColor = colors.textTertiary,
-                    )
-
-                    // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
-                    // every ordinary keystroke, tap and long-press: there is nothing here to
-                    // arbitrate against when there is no ghost to accept.
-                    //
-                    // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
-                    // drag's orientation against touch slop before ever firing, so a tap (no
-                    // movement) or a long-press (held, no movement) never crosses that threshold and
-                    // this detector never consumes anything for either — the field's own
-                    // tap-to-place-caret and long-press-to-select see those events exactly as if this
-                    // modifier were absent. Only a drag that reads as dominantly horizontal past slop
-                    // fires `onDragStart`, and only from that point does it consume, so a vertical or
-                    // diagonal drag (e.g. one meant to scroll something else) is left alone too.
-                    // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
-                    // read the CURRENT match on whichever frame the drag actually resolves, rather
-                    // than whatever match was live when this box first entered composition.
-                    if (ghost != null) {
-                        val latestSlashMenu by rememberUpdatedState(slashMenu)
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { _ ->
-                                            latestSlashMenu.matches.singleOrNull()
-                                                ?.let(onSlashCommandSelected)
-                                        },
-                                        onHorizontalDrag = { change, _ -> change.consume() },
-                                    )
-                                },
-                        )
-                    }
                 }
 
-                // Appears only once there is something to send — the design's own behaviour, and
-                // why the missing mic leaves no hole.
+                // Appears only once there is something to send — the design's own behaviour. The
+                // mic below is its mirror, so the two never show together and the slot is never
+                // empty.
                 AnimatedVisibility(
                     visible = hasContent,
                     enter = fadeIn() + scaleIn(initialScale = 0.8f),
@@ -307,6 +343,20 @@ internal fun ChatInputBar(
                         }
                     }
                 }
+
+                // One call site, outside the `recording` branch above, so the node holding a
+                // still-down pointer is never torn down mid-press.
+                AnimatedVisibility(
+                    visible = !hasContent,
+                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.8f),
+                ) {
+                    MicButton(
+                        recording = recording,
+                        onPress = onRecordPress,
+                        onRelease = onRecordRelease,
+                    )
+                }
             }
 
             // anchorWidthPx starts at 0 before the first layout pass; skipping the popover for that
@@ -332,6 +382,143 @@ internal fun ChatInputBar(
                 )
             }
         }
+    }
+}
+
+/** The recording dot's diameter, and the gap between it and the elapsed count. */
+private val RECORDING_DOT_SIZE = 10.dp
+private val RECORDING_DOT_GAP = 10.dp
+
+/** One full dim-and-back cycle of the recording dot. */
+private const val RECORDING_PULSE_PERIOD_MS = 1_000
+
+/**
+ * What the pill shows in place of the `+` and the field while a take is running: a pulsing dot
+ * and the elapsed count, nothing else. The dot pulses rather than blinks — it never reaches zero
+ * alpha, so "recording" is legible in a still screenshot as well as in motion.
+ *
+ * `fontFeatureSettings = "tnum"` fixes every digit to the same width, so a ticking count does not
+ * shuffle its own glyphs each second — the same treatment the audio cell's elapsed label gets.
+ */
+@Composable
+private fun RecordingReadout(elapsedMs: Long, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    val pulse = rememberInfiniteTransition(label = "recordingDot")
+    val dotAlpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = RECORDING_PULSE_PERIOD_MS / 2),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "recordingDotAlpha",
+    )
+    Row(
+        modifier = modifier.padding(start = 14.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RECORDING_DOT_GAP),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(RECORDING_DOT_SIZE)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
+        )
+        Text(
+            text = formatAudioDuration(elapsedMs.toInt()),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+    }
+}
+
+/**
+ * The mic: a hand-drawn glyph in a 48dp touch target, borderless like [AttachButton] beside it.
+ * Drawn rather than imported — `Mic` is not among the icons `material-icons-core` ships, and the
+ * alternative is a whole extended-icon artifact for one glyph.
+ *
+ * **Press-and-hold, resolved from the raw pointer stream.** `awaitFirstDown` fires [onPress] on
+ * the down itself: no touch slop and no long-press delay, because a recorder that starts a beat
+ * after the finger lands loses the first syllable. [onRelease] fires on the up *and* on a
+ * cancellation, so a take can never be left running by a gesture the system took away.
+ *
+ * [recording] only tints the glyph — the control keeps its position and its gesture either way,
+ * which is what lets the press survive the pill swapping its other half.
+ */
+@Composable
+private fun MicButton(recording: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    val latestPress by rememberUpdatedState(onPress)
+    val latestRelease by rememberUpdatedState(onRelease)
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    // Unconsumed-or-not: this is a leaf with nothing above it competing for the
+                    // down, so waiting for an unclaimed one would only ever drop a legitimate press.
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    latestPress()
+                    // Follow THIS pointer to its up, wherever on the screen it travels.
+                    // `waitForUpOrCancellation` cannot be used here: it reports a cancellation the
+                    // moment the finger leaves this node's bounds, which would end a take as soon
+                    // as the thumb slid off the glyph — and a thumb that leaves the mic while still
+                    // pressed is a normal part of holding, not an abandoned gesture. A pointer the
+                    // system takes away entirely drops out of `changes` and ends the loop, so a
+                    // real cancellation still releases rather than leaving a take running.
+                    var pointer = down
+                    while (pointer.pressed) {
+                        pointer = awaitPointerEvent().changes
+                            .firstOrNull { it.id == down.id } ?: break
+                        pointer.consume()
+                    }
+                    latestRelease()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        MicGlyph(
+            tint = if (recording) MaterialTheme.colorScheme.error else colors.textSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** A capsule, a stem and a base — the mic the design draws, at whatever size [modifier] gives it. */
+@Composable
+private fun MicGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.1f, cap = StrokeCap.Round)
+        // The capsule the voice goes into: centred, half the glyph's width, rounded to its own ends.
+        val capsuleWidth = w * 0.34f
+        val capsuleHeight = h * 0.5f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(x = (w - capsuleWidth) / 2f, y = h * 0.08f),
+            size = Size(capsuleWidth, capsuleHeight),
+            cornerRadius = CornerRadius(capsuleWidth / 2f),
+        )
+        // The stem down to the base line.
+        drawLine(
+            color = tint,
+            start = Offset(w / 2f, h * 0.7f),
+            end = Offset(w / 2f, h * 0.9f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.28f, h * 0.9f),
+            end = Offset(w * 0.72f, h * 0.9f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
     }
 }
 

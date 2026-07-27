@@ -1,0 +1,202 @@
+package com.jarvis.app.data.voice
+
+import android.media.MediaRecorder
+import java.io.File
+import java.util.UUID
+
+/** Where a voice note's raw take lands before anything reads it — its own app-internal cache
+ * subdirectory, the same "fresh file per attempt" shape `CameraCapture.kt`'s
+ * `CAMERA_CAPTURE_CACHE_DIR` already uses for a photo on its way in. */
+private const val VOICE_NOTE_CACHE_DIR = "voice_notes"
+
+/** A release before this many ms in discards the take rather than keeping it. Deliberately
+ * silent: the recording bar appearing and vanishing is the only feedback an accidental brush of
+ * the mic leaves, and no other gesture on this control can be mistaken for it. */
+internal const val VOICE_NOTE_MIN_KEEP_MS = 1_000L
+
+/** Capture stops on its own at this mark; the gesture holding it may still be live past it —
+ * see [VoiceRecorder.stop]'s own note. */
+internal const val VOICE_NOTE_MAX_DURATION_MS = 5 * 60 * 1_000L
+
+/** How often the elapsed count is recomputed while a take runs. Well under a second, so the
+ * displayed second turns over close to when it actually does rather than up to a second late. */
+internal const val VOICE_NOTE_TICK_MS = 200L
+
+/**
+ * A fresh destination for one take — a new, randomly-named file every time, so a re-record
+ * (this take discarded, or simply a second hold) never collides with the file before it.
+ *
+ * **Never call on the main thread:** `mkdirs()` creates the cache subdirectory on first touch,
+ * a disk write StrictMode flags on Main — same caveat as `CameraCapture.kt`'s own
+ * `newCameraCaptureFile`.
+ */
+internal fun newVoiceNoteFile(cacheDir: File): File =
+    File(cacheDir, "$VOICE_NOTE_CACHE_DIR/${UUID.randomUUID()}.ogg").also { it.parentFile?.mkdirs() }
+
+/**
+ * The one Android object [VoiceRecorder] touches — a thin seam over [android.media.MediaRecorder]
+ * so the state machine above it is testable without a real encoder, the same reasoning
+ * `AudioEngine` gives `AudioPlaybackController`.
+ */
+internal interface VoiceRecorderEngine {
+    /** Begins writing to [file]. Throws on a hard failure (e.g. the mic is unavailable). */
+    fun start(file: File)
+
+    /** Throws if the underlying encoder rejects the stop — notably, on some devices, a take too
+     * short to have produced a valid frame. [VoiceRecorder.stop] is what decides whether that is
+     * actually a problem, since a take this short is discarded either way. */
+    fun stop()
+    fun release()
+}
+
+/** [VoiceRecorderEngine] backed by a real [MediaRecorder] — never unit-tested directly (there is
+ * no JVM encoder to run it against); [VoiceRecorder]'s own tests inject a fake instead.
+ *
+ * **`OutputFormat.OGG` + `AudioEncoder.OPUS` need API 29**, and this app's `minSdk` lands exactly
+ * on that floor — confirmed against `app/build.gradle.kts` rather than assumed, so there is no
+ * pre-29 fallback to design around.
+ */
+internal class AndroidVoiceRecorderEngine : VoiceRecorderEngine {
+    private var recorder: MediaRecorder? = null
+
+    @Suppress("DEPRECATION") // The Context-taking constructor needs API 31; this one has covered minSdk 29 since MediaRecorder existed.
+    override fun start(file: File) {
+        val newRecorder = MediaRecorder()
+        recorder = newRecorder
+        newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+        newRecorder.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+        newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+        newRecorder.setOutputFile(file.absolutePath)
+        newRecorder.prepare()
+        newRecorder.start()
+    }
+
+    override fun stop() {
+        recorder?.stop()
+    }
+
+    override fun release() {
+        recorder?.release()
+        recorder = null
+    }
+}
+
+/** Where one take currently stands. */
+internal sealed interface VoiceRecorderState {
+    /** Nothing captured, nothing held on disk. */
+    data object Idle : VoiceRecorderState
+
+    /** A `MediaRecorder` is live, writing to a temp file. */
+    data object Recording : VoiceRecorderState
+
+    /** Capture ended and the clip stayed on disk. [durationMs] is measured against the injected
+     * clock, not read back from the file, so it is available the instant capture stops. */
+    data class Stopped(val file: File, val durationMs: Long) : VoiceRecorderState
+}
+
+/**
+ * One take's own state machine — plain and Compose-free, the same shape `FileChipDownload`
+ * gives the file chip's download (`FileChipDownloadState.kt`): easy to test directly, with a
+ * `current` snapshot the caller copies out by hand on every transition.
+ *
+ * [cacheDir] and [engineFactory] are suppliers, not resolved values, so a disk touch
+ * ([newVoiceNoteFile]'s `mkdirs()`) or an encoder spin-up never happens before [start] is
+ * actually called — the caller decides what thread that runs on. [elapsedRealtimeMs] is a clock
+ * reading, injected so a test can drive duration without a real wall clock.
+ */
+internal class VoiceRecorder(
+    private val cacheDir: () -> File,
+    private val engineFactory: () -> VoiceRecorderEngine,
+    private val elapsedRealtimeMs: () -> Long,
+) {
+    var current: VoiceRecorderState = VoiceRecorderState.Idle
+        private set
+
+    private var engine: VoiceRecorderEngine? = null
+    private var file: File? = null
+    private var startedAtMs: Long = 0L
+
+    /**
+     * Begins a fresh take. A no-op while already [VoiceRecorderState.Recording] — every other
+     * state (including [VoiceRecorderState.Stopped]) starts a new one, the same "new file per
+     * attempt" posture [newVoiceNoteFile] already takes: a take nobody has claimed yet is simply
+     * abandoned on disk, harmless the same way an orphaned cache file from app death is (see this
+     * class's own callers).
+     *
+     * A hard failure — the encoder throws on `start` — deletes whatever the failed attempt wrote
+     * and leaves [current] at [VoiceRecorderState.Idle], never a stale [VoiceRecorderState.Recording].
+     */
+    fun start() {
+        if (current is VoiceRecorderState.Recording) return
+        val target = newVoiceNoteFile(cacheDir())
+        val newEngine = engineFactory()
+        try {
+            newEngine.start(target)
+        } catch (e: RuntimeException) {
+            newEngine.release()
+            target.delete()
+            current = VoiceRecorderState.Idle
+            return
+        }
+        engine = newEngine
+        file = target
+        startedAtMs = elapsedRealtimeMs()
+        current = VoiceRecorderState.Recording
+    }
+
+    /**
+     * Stops capture — called by both a release and the 5-minute cap, never a second path. The
+     * cap's own coroutine calls this and nothing else: it does not touch whatever is tracking the
+     * still-live gesture, which is what lets the gesture outlive the cap.
+     *
+     * Idempotent: once [current] has already left [VoiceRecorderState.Recording] — a release
+     * finding the cap got here first — a second call is a safe no-op that returns the state
+     * already reached, so neither caller has to check who got there first.
+     *
+     * A take under [VOICE_NOTE_MIN_KEEP_MS] is discarded regardless of whether the engine's own
+     * `stop()` succeeds or throws — a take this short can make some encoders throw on stop, and
+     * the outcome (the file goes away) is identical either way. At or past that floor, an
+     * engine failure is treated as a hard failure: the temp file goes with it, same as a failed
+     * `start`, rather than settling into a [VoiceRecorderState.Stopped] pointing at a broken file.
+     */
+    fun stop(): VoiceRecorderState {
+        if (current !is VoiceRecorderState.Recording) return current
+        val activeFile = file ?: return current
+        val activeEngine = engine
+        val durationMs = elapsedRealtimeMs() - startedAtMs
+
+        if (durationMs < VOICE_NOTE_MIN_KEEP_MS) {
+            runCatching { activeEngine?.stop() }
+            activeEngine?.release()
+            activeFile.delete()
+            engine = null
+            file = null
+            current = VoiceRecorderState.Idle
+            return current
+        }
+
+        try {
+            activeEngine?.stop()
+        } catch (e: RuntimeException) {
+            activeEngine?.release()
+            activeFile.delete()
+            engine = null
+            file = null
+            current = VoiceRecorderState.Idle
+            return current
+        }
+        activeEngine?.release()
+        engine = null
+        file = null
+        current = VoiceRecorderState.Stopped(activeFile, durationMs)
+        return current
+    }
+}
+
+/** What the mic does with a `RECORD_AUDIO` runtime permission result — pulled out of
+ * `ChatScreen`'s launcher callback so the denied branch (a plain signal, never a silent no-op —
+ * §7b) is one function a test can call directly, mirroring `CameraCapture.kt`'s own
+ * `onCameraPermissionResult`. */
+internal fun onRecordAudioPermissionResult(granted: Boolean, onGranted: () -> Unit, onDenied: () -> Unit) {
+    if (granted) onGranted() else onDenied()
+}

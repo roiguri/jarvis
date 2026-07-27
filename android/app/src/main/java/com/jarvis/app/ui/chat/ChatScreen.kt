@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.SystemClock
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -57,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -75,6 +77,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -115,7 +119,14 @@ import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
+import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
+import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
+import com.jarvis.app.data.voice.VoiceRecorder
+import com.jarvis.app.data.voice.VoiceRecorderState
+import com.jarvis.app.data.voice.onRecordAudioPermissionResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -348,6 +359,95 @@ fun ChatScreen(
             launchCameraCapture()
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // The mic. Two pieces of state, deliberately not one: `voiceGestureActive` tracks the FINGER
+    // (it is what draws the recording bar) while `voiceElapsedMs` tracks CAPTURE. They come apart
+    // at the five-minute cap, which stops the encoder while the finger is still down — the count
+    // freezes, the bar stays, and the press keeps its meaning until it is released.
+    val haptics = LocalHapticFeedback.current
+    val voiceScope = rememberCoroutineScope()
+    val voiceRecorder = remember {
+        VoiceRecorder(
+            cacheDir = { context.cacheDir },
+            engineFactory = { AndroidVoiceRecorderEngine() },
+            elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
+        )
+    }
+    var voiceGestureActive by remember { mutableStateOf(false) }
+    var voiceElapsedMs by remember { mutableLongStateOf(0L) }
+    var voiceTakeJob by remember { mutableStateOf<Job?>(null) }
+
+    val startVoiceTake: () -> Unit = {
+        // The tick lands with the bar, not with the down event: it fires only once the permission
+        // check has passed and a take is genuinely beginning, so it never promises a recording
+        // that the next frame refuses.
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        voiceGestureActive = true
+        voiceElapsedMs = 0L
+        voiceTakeJob?.cancel()
+        voiceTakeJob = voiceScope.launch {
+            // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
+            // neither may run on Main (StrictMode) — only the state the bar reads comes back here.
+            withContext(Dispatchers.IO) { voiceRecorder.start() }
+            if (voiceRecorder.current !is VoiceRecorderState.Recording) {
+                // The encoder refused (mic held by another app, hardware failure). The recorder has
+                // already cleaned up after itself; all that is left is to stop pretending.
+                voiceGestureActive = false
+                return@launch
+            }
+            val startedAt = SystemClock.elapsedRealtime()
+            while (true) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (elapsed >= VOICE_NOTE_MAX_DURATION_MS) {
+                    voiceElapsedMs = VOICE_NOTE_MAX_DURATION_MS
+                    // The cap is otherwise invisible: the count simply stops climbing, and a
+                    // thumb still held down has no way to tell that capture ended. The tick is
+                    // what makes that moment noticeable without a message on screen.
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    // The cap calls the same stop() a release does — never a second path — and
+                    // then this loop ends without touching `voiceGestureActive`, which is what
+                    // leaves the still-down press live.
+                    withContext(Dispatchers.IO) { voiceRecorder.stop() }
+                    return@launch
+                }
+                voiceElapsedMs = elapsed
+                delay(VOICE_NOTE_TICK_MS)
+            }
+        }
+    }
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onRecordAudioPermissionResult(
+            granted = granted,
+            // Nothing starts here. A take only ever begins from a finger held on the mic, and by
+            // the time the system dialog closes that finger is long gone — starting one now would
+            // record with nothing on screen holding it. Granting arms the mic; the next hold uses it.
+            onGranted = {},
+            onDenied = {
+                // The same dead end the camera denial is: the dialog is gone and nothing on screen
+                // explains the silence, which is exactly the tap-that-does-nothing §7b forbids.
+                Toast.makeText(context, "Microphone permission is needed to record a voice message", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    val onRecordPress: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceTake()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    val onRecordRelease: () -> Unit = {
+        if (voiceGestureActive) {
+            voiceGestureActive = false
+            voiceTakeJob?.cancel()
+            voiceTakeJob = null
+            // Idempotent by design: the cap may already have stopped the encoder, in which case
+            // this returns the state it reached rather than doing anything twice.
+            voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.stop() } }
         }
     }
 
@@ -1236,6 +1336,10 @@ fun ChatScreen(
                     attachSheetOpen = attachSheetOpen,
                     documents = stagedDocuments,
                     onRemoveDocument = viewModel::removeStagedDocument,
+                    recording = voiceGestureActive,
+                    recordingElapsedMs = voiceElapsedMs,
+                    onRecordPress = onRecordPress,
+                    onRecordRelease = onRecordRelease,
                 )
 
                 AnimatedVisibility(
