@@ -185,6 +185,48 @@ async def test_the_attach_keyword_sends_the_demo_attachment_bundle(agent_client,
     assert file_["mime_type"] == "application/pdf"
 
 
+def _gallery_reply(items):
+    return next(
+        (m for m in items if m["role"] == "assistant" and m["text"].startswith("A gallery of")),
+        None,
+    )
+
+
+async def test_the_gallery_keyword_sends_that_many_images(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery 3"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    attachments = reply["attachments"]
+    assert len(attachments) == 3
+    assert {a["kind"] for a in attachments} == {"image"}
+    assert len({a["id"] for a in attachments}) == 3  # each upload is its own attachment
+
+
+async def test_a_bare_gallery_uses_the_arrangement_boundary_default(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    assert len(reply["attachments"]) == fake_agent.GALLERY_DEFAULT
+
+
+async def test_gallery_clamps_to_a_ceiling(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery 99"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    assert len(reply["attachments"]) == fake_agent.GALLERY_MAX
+
+
+async def test_gallery_only_triggers_as_a_command_not_mid_sentence(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages", json={**USER_MSG, "text": "gallery of great paintings"}
+        )
+        # Getting the ordinary echo at all proves it was not treated as the command —
+        # the gallery path returns before the echo is ever sent.
+        reply = await _wait_for(device_client, _assistant)
+    assert reply["text"] == "You said: gallery of great paintings"
+
+
 async def test_a_transient_poll_error_does_not_kill_the_fetch_loop(
     agent_client, device_client, monkeypatch
 ):

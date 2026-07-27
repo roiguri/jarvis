@@ -58,6 +58,18 @@ POLL_ERROR_BACKOFF_S = 1.0
 SEED_DEFAULT = 120
 SEED_MAX = 500
 
+# `gallery N` posts a single message carrying N images, so ImageAttachmentGrid's
+# received-side arrangement can be seen for any count. A bare `gallery` uses
+# GALLERY_DEFAULT — the exact count where the grid's own arrangement switches
+# (4 images render a plain 2x2; 5 add the "+N" overflow tile), the boundary
+# most likely to be wrong. GALLERY_MIN/MAX bound an explicit count to the
+# range that reaches this grid at all (below 2 a single image takes the
+# existing one-image cell instead) without letting a fat-fingered number flood
+# the hub with uploads.
+GALLERY_DEFAULT = 5
+GALLERY_MIN = 2
+GALLERY_MAX = 8
+
 # Declared once at startup so the client's slash menu (GET /v1/commands) has
 # something real to show. The names line up with the keywords the turn reacts
 # to, so a tapped command actually does the thing it advertises.
@@ -67,6 +79,7 @@ COMMANDS = [
     {"name": "markdown", "description": "Render the markdown torture test"},
     {"name": "depth", "description": "Render a list nested past the parser's depth guard"},
     {"name": "attach", "description": "Send a demo attachment bundle (image, voice, file)"},
+    {"name": "gallery", "description": "Send a demo multi-image gallery (received)"},
 ]
 
 CARD_BLOCK = {
@@ -556,6 +569,30 @@ async def _send_attachment_bundle(client: httpx.AsyncClient) -> None:
     )
 
 
+async def _send_gallery_bundle(client: httpx.AsyncClient, count: int) -> None:
+    """One message carrying `count` images, so `ImageAttachmentGrid` (the 2 /
+    3 / 4 / 5+ received-side mosaic, with its `+N` overflow tile) has an
+    inbound fixture to render at all. Reuses `DEMO_IMAGE_JPEG` — the same
+    literal `_send_attachment_bundle` sends, for the same reason — uploaded
+    `count` separate times so each image gets its own attachment id, the way
+    a real multi-photo send would."""
+    attachment_ids = []
+    for i in range(count):
+        image = await _upload_attachment(
+            client,
+            filename=f"demo-photo-{i + 1}.jpg",
+            content=DEMO_IMAGE_JPEG,
+            content_type="image/jpeg",
+            width=DEMO_IMAGE_WIDTH,
+            height=DEMO_IMAGE_HEIGHT,
+            blur_preview=DEMO_IMAGE_BLUR_PREVIEW,
+        )
+        attachment_ids.append(image["id"])
+    await _bot_send(
+        client, {"text": f"A gallery of {count} photos.", "attachment_ids": attachment_ids}
+    )
+
+
 async def _emit_chip(client: httpx.AsyncClient, chip_type: str, data: dict) -> None:
     r = await client.post("/bot/v1/events", json={"type": chip_type, "data": data})
     r.raise_for_status()
@@ -586,6 +623,26 @@ def _seed_count(text: str) -> int | None:
     return max(1, min(n, SEED_MAX))
 
 
+def _gallery_count(text: str) -> int | None:
+    """If `text` is the `gallery [N]` command, the number of images to send; else None.
+
+    Mirrors `_seed_count` above: `gallery` counts only as the leading word, and a
+    non-numeric argument falls through to the ordinary echo rather than a default
+    gallery. A bare `gallery` uses [GALLERY_DEFAULT]; an explicit count is clamped
+    to `[GALLERY_MIN, GALLERY_MAX]`.
+    """
+    parts = text.split()
+    if not parts or parts[0].lower() != "gallery":
+        return None
+    if len(parts) == 1:
+        return GALLERY_DEFAULT
+    try:
+        n = int(parts[1])
+    except ValueError:
+        return None
+    return max(GALLERY_MIN, min(n, GALLERY_MAX))
+
+
 async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
@@ -599,6 +656,13 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
             await asyncio.sleep(think_delay)
         for i in range(1, seed_n + 1):
             await _bot_send(client, {"text": f"Seeded message {i} of {seed_n}"})
+        return
+
+    gallery_n = _gallery_count(text)
+    if gallery_n is not None:
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _send_gallery_bundle(client, gallery_n)
         return
 
     if "attach" in lowered:
