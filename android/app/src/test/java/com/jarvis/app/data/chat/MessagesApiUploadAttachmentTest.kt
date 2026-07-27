@@ -96,6 +96,7 @@ class MessagesApiUploadAttachmentTest {
             width = 100,
             height = 200,
             blurPreview = "dGlueQ==",
+            durationMs = null,
             openBytes = { ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
         )
 
@@ -104,6 +105,27 @@ class MessagesApiUploadAttachmentTest {
         assertEquals("200", formFieldValue(captured!!, "height"))
         assertEquals("dGlueQ==", formFieldValue(captured!!, "blur_preview"))
         assertEquals("photo.jpg", filePartFilename(captured!!))
+    }
+
+    @Test
+    fun `duration_ms rides as a form field for a voice note`() = runTest {
+        var captured: Request? = null
+        val api = MessagesApiImpl(JsonHttp(clientCapturing({ captured = it }, attachmentJson), Connectivity { true }))
+
+        api.uploadAttachment(
+            baseUrl = "https://hub.example",
+            token = "tok",
+            mimeType = "audio/ogg",
+            filename = null,
+            sizeBytes = 3L,
+            width = null,
+            height = null,
+            blurPreview = null,
+            durationMs = 12_345,
+            openBytes = { ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
+        )
+
+        assertEquals("12345", formFieldValue(captured!!, "duration_ms"))
     }
 
     @Test
@@ -120,6 +142,7 @@ class MessagesApiUploadAttachmentTest {
             width = null,
             height = null,
             blurPreview = null,
+            durationMs = null,
             openBytes = { ByteArrayInputStream(byteArrayOf(1)) },
         )
 
@@ -142,6 +165,7 @@ class MessagesApiUploadAttachmentTest {
             width = null,
             height = null,
             blurPreview = null,
+            durationMs = null,
             openBytes = { ByteArrayInputStream(byteArrayOf()) },
         )
 
@@ -164,6 +188,7 @@ class MessagesApiUploadAttachmentTest {
             width = null,
             height = null,
             blurPreview = null,
+            durationMs = null,
             openBytes = { ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)) },
             onProgress = { reported += it },
         )
@@ -192,6 +217,7 @@ class MessagesApiUploadAttachmentTest {
             width = null,
             height = null,
             blurPreview = null,
+            durationMs = null,
             openBytes = { ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)) },
             onProgress = { calls++ },
         )

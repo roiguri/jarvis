@@ -172,16 +172,30 @@ class AudioPlaybackController(
      * - [AudioPlayerState.Paused] — resumes from the same position.
      * - [AudioPlayerState.Downloading] — a no-op; the fetch is already running and there is
      *   nothing else this tap could start.
+     *
+     * [dispatchTap] is the one-tap-one-mapping logic itself, shared with [playLocal] — the two
+     * differ only in how "start fresh" fetches its bytes.
      */
-    fun toggle(attachment: Attachment, url: String) {
-        if (_activeAttachmentId.value != attachment.id) {
-            startFresh(attachment, url)
+    fun toggle(attachment: Attachment, url: String) = dispatchTap(attachment.id) { startFresh(attachment, url) }
+
+    /**
+     * The queued bubble's own entry point — [file] is already sitting on disk, so there is no
+     * fetch step at all. Keyed on [localId] (a [com.jarvis.app.data.model.PendingAttachment.localId],
+     * since a note this fresh has no hub id to key on yet) rather than an [Attachment]'s own id,
+     * but otherwise indistinguishable from [toggle] once that id is the active one: pause, resume
+     * and the downloading no-op all fall out of the same [dispatchTap].
+     */
+    fun playLocal(localId: String, file: File) = dispatchTap(localId) { startFreshLocal(localId, file) }
+
+    private fun dispatchTap(id: String, startFresh: () -> Unit) {
+        if (_activeAttachmentId.value != id) {
+            startFresh()
             return
         }
         when (_state.value) {
             is AudioPlayerState.Playing -> pauseActive()
             is AudioPlayerState.Paused -> resumeActive()
-            AudioPlayerState.Idle, AudioPlayerState.Error -> startFresh(attachment, url)
+            AudioPlayerState.Idle, AudioPlayerState.Error -> startFresh()
             is AudioPlayerState.Downloading -> Unit
         }
     }
@@ -240,6 +254,16 @@ class AudioPlaybackController(
             }
             beginPlayback(id, destination, attachment.durationMs)
         }
+    }
+
+    /** [playLocal]'s own "start fresh" — no destination to resolve and nothing to fetch, since
+     * [file] is the queued note's own temp recording. [beginPlayback] falls back to the decoded
+     * duration (there is no wire echo yet to prefer over it). */
+    private fun startFreshLocal(localId: String, file: File) {
+        releaseActive()
+        _activeAttachmentId.value = localId
+        _state.value = AudioPlayerState.Downloading(fraction = null)
+        job = scope.launch { beginPlayback(localId, file, wireDurationMs = null) }
     }
 
     private suspend fun beginPlayback(id: String, file: File, wireDurationMs: Int?) {

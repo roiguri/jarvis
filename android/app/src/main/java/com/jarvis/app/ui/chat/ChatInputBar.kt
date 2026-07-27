@@ -502,8 +502,6 @@ private const val RECORDING_PULSE_PERIOD_MS = 1_000
  * `fontFeatureSettings = "tnum"` fixes every digit to the same width, so a ticking count does not
  * shuffle its own glyphs each second — the same treatment the audio cell's elapsed label gets.
  *
- * The hint carries only the clause this build actually does — release-to-send joins it once that
- * gesture exists.
  */
 @Composable
 private fun RecordingReadout(
@@ -545,7 +543,7 @@ private fun RecordingReadout(
         // gesture without racing it off the bar — and fades as the cancel closes in, so the words
         // are gone by the time they would be describing something already decided.
         Text(
-            text = "‹ slide to cancel",
+            text = "‹ slide to cancel · release to send",
             modifier = Modifier
                 .weight(1f)
                 .offset { IntOffset((hintOffsetX * HINT_DRAG_FOLLOW_FRACTION).roundToInt(), 0) }

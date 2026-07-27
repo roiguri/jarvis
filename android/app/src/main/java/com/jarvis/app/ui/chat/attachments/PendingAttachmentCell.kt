@@ -21,8 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import java.io.File
 
 /** How much a still-uploading pick's thumbnail dims under its progress ring — WhatsApp's own
  * feel (*Decisions taken → Upload UX*), not a hand-picked design value. */
@@ -48,6 +51,7 @@ private val PENDING_RING_STROKE_WIDTH = 2.dp
 internal fun PendingAttachmentSlot(
     pendingAttachments: List<PendingAttachment>,
     imageLoader: ImageLoader,
+    audioPlayback: AudioPlaybackController,
     messageFailed: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -62,17 +66,65 @@ internal fun PendingAttachmentSlot(
     // to a slot that never made that mistake.
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (pending in pendingAttachments) {
-            if (pending.kind == "image") {
-                PendingImageAttachmentCell(pending = pending, imageLoader = imageLoader, messageFailed = messageFailed)
-            } else {
-                // A document staged through Files (or, since its own MIME filter is arbitrary,
-                // an audio file picked the same way) — anything a queued row's own upload cursor
-                // has not confirmed yet, and nothing here needs the open/download interaction a
-                // CONFIRMED file chip has: there is nothing to open until the send lands.
-                PendingFileAttachmentCell(pending = pending, messageFailed = messageFailed)
+            when {
+                pending.kind == "image" ->
+                    PendingImageAttachmentCell(pending = pending, imageLoader = imageLoader, messageFailed = messageFailed)
+                // A recording this app made itself, told apart from an audio file picked through
+                // Files (which lands in the chip below like any other document — its provider
+                // never hands this app a plain local path to play from) by durationMs: only the
+                // recorder ever measures and sets it.
+                pending.kind == "audio" && pending.durationMs != null ->
+                    PendingAudioAttachmentCell(pending = pending, audioPlayback = audioPlayback)
+                else ->
+                    // A document staged through Files (or, since its own MIME filter is
+                    // arbitrary, an audio file picked the same way) — anything a queued row's own
+                    // upload cursor has not confirmed yet, and nothing here needs the
+                    // open/download interaction a CONFIRMED file chip has: there is nothing to
+                    // open until the send lands.
+                    PendingFileAttachmentCell(pending = pending, messageFailed = messageFailed)
             }
         }
     }
+}
+
+/**
+ * A voice note staged for send — [AudioPlayerCell] with `isOutbound = true`, playing from its
+ * own temp file rather than a hub id it does not have yet ([AudioPlaybackController.playLocal]),
+ * plus the same dim-while-uploading + ring [PendingImageAttachmentCell] already draws. The
+ * [Attachment] built here exists only to satisfy [AudioPlayerCell]'s signature — its `audioUrl`
+ * is never fetched, since the overridden tap never takes the wire path.
+ */
+@Composable
+private fun PendingAudioAttachmentCell(
+    pending: PendingAttachment,
+    audioPlayback: AudioPlaybackController,
+    modifier: Modifier = Modifier,
+) {
+    val syntheticAttachment = remember(pending.localId, pending.mimeType, pending.sizeBytes, pending.durationMs) {
+        Attachment(
+            id = pending.localId,
+            kind = "audio",
+            mimeType = pending.mimeType,
+            size = (pending.sizeBytes ?: 0L).toInt(),
+            durationMs = pending.durationMs,
+        )
+    }
+    val file = remember(pending.uri) { File(pending.uri.removePrefix("file://")) }
+
+    // No dim and no progress ring, unlike the image and file cells beside it — and the difference
+    // is not cosmetic. Those two have nothing to show until their bytes arrive, so the upload IS
+    // the wait. A voice note is the one attachment whose bytes were never remote: it plays from
+    // the phone's own recording the moment it exists, so dimming it or covering it with a ring
+    // would draw a wait that is not happening. Whether it has reached the hub is what the
+    // message's own send status says, and saying it twice is what made this look busy.
+    AudioPlayerCell(
+        attachment = syntheticAttachment,
+        audioUrl = "",
+        playback = audioPlayback,
+        isOutbound = true,
+        onTogglePlayback = { audioPlayback.playLocal(pending.localId, file) },
+        modifier = modifier,
+    )
 }
 
 /**

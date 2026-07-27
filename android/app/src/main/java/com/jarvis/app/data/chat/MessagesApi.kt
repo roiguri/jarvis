@@ -55,7 +55,7 @@ interface MessagesApi {
      * a retried upload calls it again rather than replaying a stream a failed attempt already
      * consumed.
      *
-     * [width]/[height]/[blurPreview] ride as multipart form fields, uploader-computed
+     * [width]/[height]/[blurPreview]/[durationMs] ride as multipart form fields, uploader-computed
      * passthrough the hub only stores (architecture §4) — the same fields an inbound
      * attachment carries, computed here instead of by the agent. `filename` is not a separate
      * field: it rides as the multipart part's own filename, which is where the hub reads it
@@ -72,6 +72,7 @@ interface MessagesApi {
         width: Int?,
         height: Int?,
         blurPreview: String?,
+        durationMs: Int?,
         openBytes: () -> InputStream,
         onProgress: (Float) -> Unit = {},
     ): NetworkOutcome<Attachment>
@@ -116,6 +117,7 @@ class MessagesApiImpl(private val http: JsonHttp) : MessagesApi {
         width: Int?,
         height: Int?,
         blurPreview: String?,
+        durationMs: Int?,
         openBytes: () -> InputStream,
         onProgress: (Float) -> Unit,
     ): NetworkOutcome<Attachment> {
@@ -137,6 +139,7 @@ class MessagesApiImpl(private val http: JsonHttp) : MessagesApi {
                 width?.let { addFormDataPart("width", it.toString()) }
                 height?.let { addFormDataPart("height", it.toString()) }
                 blurPreview?.let { addFormDataPart("blur_preview", it) }
+                durationMs?.let { addFormDataPart("duration_ms", it.toString()) }
             }
             .build()
         val request = Request.Builder()

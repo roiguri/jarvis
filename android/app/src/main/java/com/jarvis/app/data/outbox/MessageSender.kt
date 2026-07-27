@@ -1,7 +1,9 @@
 package com.jarvis.app.data.outbox
 
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
@@ -47,6 +49,14 @@ enum class SendOutcome {
  * loses nothing: the next attempt (a fresh worker, possibly after the app restarted) reads the
  * row again and skips straight past what already finished. Only once every part carries an id
  * does the send itself go out, in the row's own pick order.
+ *
+ * ## A voice note's own bytes never make the round trip back
+ *
+ * The instant an `audio` part's upload lands, [recordedAudioCache] moves its temp file straight
+ * into the same cache a download would have written to — so the confirmed cell finds its bytes
+ * already sitting there and never re-fetches the note the phone just recorded. The move is
+ * best-effort by construction ([RecordedAudioCache.promote] never throws): the hub already has
+ * the bytes, so a failed move costs nothing but that one shortcut.
  */
 class MessageSender(
     private val cache: MessageCache,
@@ -54,6 +64,7 @@ class MessageSender(
     private val session: SessionRepository,
     private val attachmentSource: AttachmentUploadSource,
     private val blurEncoder: BlurPreviewEncoder,
+    private val recordedAudioCache: RecordedAudioCache,
 ) {
     suspend fun send(clientMsgId: String, clientTs: String, text: String): SendOutcome {
         val active = session.currentSession() ?: run {
@@ -66,8 +77,9 @@ class MessageSender(
         for (part in pending) {
             val id = part.uploadedId ?: when (val outcome = uploadPart(clientMsgId, active, part)) {
                 is UploadStepOutcome.Ready -> {
-                    cache.recordAttachmentUploaded(clientMsgId, part.localId, outcome.id)
-                    outcome.id
+                    cache.recordAttachmentUploaded(clientMsgId, part.localId, outcome.attachment.id)
+                    if (part.kind == "audio") recordedAudioCache.promote(part.uri, outcome.attachment)
+                    outcome.attachment.id
                 }
                 UploadStepOutcome.Rejected -> {
                     cache.markFailed(clientMsgId)
@@ -97,9 +109,8 @@ class MessageSender(
         }
     }
 
-    /** One part's upload. [blurEncoder] only ever runs for an image pick — a file or (later) a
-     * voice note has nothing for it to decode, and calling it anyway would just decode garbage
-     * into null. */
+    /** One part's upload. [blurEncoder] only ever runs for an image pick — a file or a voice note
+     * has nothing for it to decode, and calling it anyway would just decode garbage into null. */
     private suspend fun uploadPart(
         clientMsgId: String,
         active: ActiveSession,
@@ -116,6 +127,7 @@ class MessageSender(
                 width = part.width,
                 height = part.height,
                 blurPreview = blurPreview,
+                durationMs = part.durationMs,
                 openBytes = { attachmentSource.open(part.uri) },
                 onProgress = { fraction ->
                     // Bridges OkHttp's synchronous write callback — it fires from inside the
@@ -126,7 +138,7 @@ class MessageSender(
                 },
             )
         ) {
-            is NetworkOutcome.Success -> UploadStepOutcome.Ready(outcome.body.id)
+            is NetworkOutcome.Success -> UploadStepOutcome.Ready(outcome.body)
             is NetworkOutcome.HttpFailure ->
                 if (outcome.status in 500..599) UploadStepOutcome.Deferred else UploadStepOutcome.Rejected
             else -> UploadStepOutcome.Deferred
@@ -134,7 +146,11 @@ class MessageSender(
     }
 
     private sealed interface UploadStepOutcome {
-        data class Ready(val id: String) : UploadStepOutcome
+        /** Carries the whole [Attachment], not just its id — [send]'s own loop needs the rest
+         * (the filename, for [com.jarvis.app.ui.chat.attachments.attachmentCacheFile]'s own
+         * extension) to promote an audio part's temp file into the cache the moment its id is
+         * known. */
+        data class Ready(val attachment: Attachment) : UploadStepOutcome
         data object Rejected : UploadStepOutcome
         data object Deferred : UploadStepOutcome
     }

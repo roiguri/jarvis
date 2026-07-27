@@ -83,8 +83,15 @@ private val AUDIO_BAR_GAP = 11.dp
  * doc for the wire-vs-decoded precedence behind the numbers themselves).
  *
  * A failed or offline fetch ([AudioPlayerState.Error]) raises the same [AttachmentRetryOverlay]
- * the file chip uses — retrying is just calling [AudioPlaybackController.toggle] again, since the
- * controller's own state is still whatever a fresh attempt starts from.
+ * the file chip uses — retrying is just calling [onTogglePlayback] again, since the controller's
+ * own state is still whatever a fresh attempt starts from.
+ *
+ * [onTogglePlayback] is the play/pause button's (and the retry overlay's) own action — defaults
+ * to [AudioPlaybackController.toggle] against [attachment]/[audioUrl], the ordinary download-first
+ * path every confirmed or received cell uses. The one override is a queued note with no hub id
+ * yet: it has nothing to toggle against and plays its own temp file instead
+ * ([AudioPlaybackController.playLocal]) — everything else about this composable, [attachment]
+ * included, stays exactly as it is for that cell too.
  */
 @Composable
 fun AudioPlayerCell(
@@ -93,6 +100,7 @@ fun AudioPlayerCell(
     playback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     isOutbound: Boolean = false,
+    onTogglePlayback: () -> Unit = { playback.toggle(attachment, audioUrl) },
 ) {
     val colors = LocalJarvisColors.current
     val containerColor = if (isOutbound) colors.userBubble else Color.Transparent
@@ -134,7 +142,7 @@ fun AudioPlayerCell(
         ) {
             PlayPauseButton(
                 state = state,
-                onClick = { playback.toggle(attachment, audioUrl) },
+                onClick = onTogglePlayback,
                 modifier = Modifier.size(AUDIO_BUTTON_TOUCH_SIZE),
             )
 
@@ -181,7 +189,7 @@ fun AudioPlayerCell(
                     .clickable(
                         role = Role.Button,
                         onClickLabel = "Retry",
-                        onClick = { playback.toggle(attachment, audioUrl) },
+                        onClick = onTogglePlayback,
                     ),
             )
         }

@@ -207,6 +207,16 @@ class ChatViewModel(
     }
 
     /**
+     * The mic's own send path — a release hands the finished take straight here
+     * (`ChatScreen`'s own `onRecordRelease`), with no intermediate staging state to hold or
+     * clear: the mic only ever shows on an empty composer, so a voice note never carries typed
+     * text (architecture §5 permits a bare-attachment message).
+     */
+    fun sendVoiceNote(pending: PendingAttachment) {
+        stageAndEnqueue(text = "", pendingAttachments = listOf(pending))
+    }
+
+    /**
      * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
      * in the cache, so a smaller id — a scroll back up — never rewinds read state.
      *

@@ -23,6 +23,10 @@ import kotlinx.serialization.Serializable
  * the field a retried send checks before re-uploading anything already on the hub. [progress] is
  * the upload's own live fraction, for the queued bubble's ring; it has nothing to resume and is
  * never read once [uploadedId] is set.
+ *
+ * [durationMs] is a voice note's own elapsed recording time — uploader-computed passthrough like
+ * [width]/[height], measured at the moment capture stopped rather than decoded, so it costs
+ * nothing to have on hand before any upload begins. Null for every other kind.
  */
 @Serializable
 data class PendingAttachment(
@@ -36,6 +40,7 @@ data class PendingAttachment(
     val sizeBytes: Long? = null,
     val uploadedId: String? = null,
     val progress: Float? = null,
+    val durationMs: Int? = null,
 )
 
 /** How many attachments one outbound message may carry — mirrors the hub's own per-message cap. */

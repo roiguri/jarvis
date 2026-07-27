@@ -7,6 +7,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
@@ -54,7 +55,8 @@ class SendWorkerTest {
         api = FakeApi()
         val attachmentSource = AttachmentUploadSource { error("no pick in this file's fixtures") }
         val blurEncoder = BlurPreviewEncoder { error("no image pick in this file's fixtures") }
-        factory = SendWorkerFactory(MessageSender(cache, api, session(), attachmentSource, blurEncoder))
+        val recordedAudioCache = RecordedAudioCache(cacheDir = { error("no audio pick in this file's fixtures") })
+        factory = SendWorkerFactory(MessageSender(cache, api, session(), attachmentSource, blurEncoder, recordedAudioCache))
     }
 
     @After
@@ -139,6 +141,7 @@ private class FakeApi : MessagesApi {
         width: Int?,
         height: Int?,
         blurPreview: String?,
+        durationMs: Int?,
         openBytes: () -> java.io.InputStream,
         onProgress: (Float) -> Unit,
     ): NetworkOutcome<Attachment> = error("no attachment in this file's fixtures")

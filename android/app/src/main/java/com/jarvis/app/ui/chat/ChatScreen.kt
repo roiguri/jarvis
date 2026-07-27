@@ -98,6 +98,8 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -120,20 +122,24 @@ import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
+import com.jarvis.app.data.voice.MediaMetadataDurationProbe
 import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
 import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
 import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.onRecordAudioPermissionResult
+import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.UUID
 
 /**
  * How long a message takes to fade in, and to dissolve away. Symmetric on purpose: arriving
@@ -375,6 +381,7 @@ fun ChatScreen(
             elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
         )
     }
+    val voiceDurationProbe = remember { MediaMetadataDurationProbe() }
     var voiceGestureActive by remember { mutableStateOf(false) }
     var voiceElapsedMs by remember { mutableLongStateOf(0L) }
     var voiceTakeJob by remember { mutableStateOf<Job?>(null) }
@@ -446,8 +453,21 @@ fun ChatScreen(
             voiceTakeJob?.cancel()
             voiceTakeJob = null
             // Idempotent by design: the cap may already have stopped the encoder, in which case
-            // this returns the state it reached rather than doing anything twice.
-            voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.stop() } }
+            // this returns the state it reached rather than doing anything twice. A take
+            // discarded under the minimum-keep floor (or a hard failure) lands back at Idle —
+            // there is nothing to send. Building the PendingAttachment on IO too: `file.length()`
+            // and the duration probe both touch disk, the same reason `voiceRecorder.stop()` runs
+            // there.
+            voiceScope.launch {
+                val stopped = withContext(Dispatchers.IO) { voiceRecorder.stop() }
+                if (stopped is VoiceRecorderState.Stopped) {
+                    val pending = withContext(Dispatchers.IO) {
+                        val durationMs = resolveVoiceNoteDurationMs(voiceDurationProbe, stopped.file, stopped.durationMs)
+                        voiceNotePendingAttachment(stopped.file, durationMs)
+                    }
+                    viewModel.sendVoiceNote(pending)
+                }
+            }
         }
     }
     val onRecordCancel: () -> Unit = {
@@ -1485,3 +1505,23 @@ private fun JumpToNewestOverlay(
 /** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
 private fun CachedMessage.uiSendState(): SendState? =
     if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null
+
+/**
+ * The bare-attachment [PendingAttachment] a release hands to [ChatViewModel.sendVoiceNote] —
+ * [file] straight from [VoiceRecorderState.Stopped], [durationMs] already resolved by
+ * [resolveVoiceNoteDurationMs]. A `file://` URI, not a picker's `content://` one:
+ * [com.jarvis.app.data.audio.RecordedAudioCache] reads that scheme back to tell a recorded take
+ * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
+ * off Main.
+ */
+private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
+    val mimeType = "audio/ogg"
+    return PendingAttachment(
+        localId = UUID.randomUUID().toString(),
+        uri = "file://${file.absolutePath}",
+        mimeType = mimeType,
+        kind = attachmentKindForMime(mimeType),
+        sizeBytes = file.length(),
+        durationMs = durationMs,
+    )
+}

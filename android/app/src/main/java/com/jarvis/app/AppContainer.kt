@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
 import com.jarvis.app.data.cache.ChatDatabase
@@ -77,8 +78,12 @@ class AppContainer(context: Context) {
     private val attachmentUploadSource: AttachmentUploadSource by lazy { ContentResolverAttachmentSource(appContext) }
     private val blurPreviewEncoder: BlurPreviewEncoder by lazy { AttachmentBlurEncoder(attachmentUploadSource) }
 
+    /** Where a sent voice note's temp recording lands once its upload confirms — see
+     * [MessageSender]'s own KDoc for why that has to happen at all. */
+    private val recordedAudioCache by lazy { RecordedAudioCache(cacheDir = { appContext.cacheDir }) }
+
     private val messageSender by lazy {
-        MessageSender(messageCache, messagesApi, sessionRepository, attachmentUploadSource, blurPreviewEncoder)
+        MessageSender(messageCache, messagesApi, sessionRepository, attachmentUploadSource, blurPreviewEncoder, recordedAudioCache)
     }
 
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */

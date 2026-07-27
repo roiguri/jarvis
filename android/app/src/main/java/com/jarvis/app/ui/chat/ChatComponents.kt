@@ -317,6 +317,7 @@ fun MessageRow(
             PendingAttachmentSlot(
                 pendingAttachments = pendingAttachments,
                 imageLoader = imageLoader,
+                audioPlayback = audioPlayback,
                 // A hard-failed send has already stopped uploading — its ring must not go on
                 // claiming otherwise underneath the "Not delivered" footer below.
                 messageFailed = isUser && sendState == SendState.FAILED,

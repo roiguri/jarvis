@@ -402,6 +402,49 @@ class AudioPlaybackControllerTest {
 
         assertEquals(7_777, (controller.state.value as AudioPlayerState.Playing).durationMs)
     }
+
+    // ---------------------------------------------------------------- playLocal: the queued note's own entry point
+
+    @Test
+    fun `playLocal plays straight from the file, with the download callback never invoked`() = testScope.runTest {
+        var downloadCalled = false
+        val controller = controller(download = { _, _, _ -> downloadCalled = true; true })
+        val file = File(cacheRoot, "voice_notes/take.ogg").apply { parentFile?.mkdirs(); writeBytes(ByteArray(1)) }
+
+        controller.playLocal("local_1", file)
+
+        assertFalse("a queued note has nothing to fetch — it must never reach the download step", downloadCalled)
+        assertEquals("local_1", controller.activeAttachmentId.value)
+        assertEquals(AudioPlayerState.Playing(0, 4_000), controller.state.value)
+    }
+
+    @Test
+    fun `playLocal on the already-active local id pauses, same as toggle`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        val file = File(cacheRoot, "voice_notes/take.ogg").apply { parentFile?.mkdirs(); writeBytes(ByteArray(1)) }
+        controller.playLocal("local_1", file)
+        engines.single().position = 1_200
+
+        controller.playLocal("local_1", file)
+
+        assertEquals(AudioPlayerState.Paused(1_200, 4_000), controller.state.value)
+        assertTrue(engines.single().paused)
+    }
+
+    @Test
+    fun `starting a wire attachment while a local note is playing releases the local one`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        val controller = controller(engines = engines)
+        val file = File(cacheRoot, "voice_notes/take.ogg").apply { parentFile?.mkdirs(); writeBytes(ByteArray(1)) }
+        controller.playLocal("local_1", file)
+        val localEngine = engines.single()
+
+        controller.toggle(attachment("att_1"), "https://hub/att_1")
+
+        assertTrue("the local clip's engine must be released once the wire clip takes over", localEngine.released)
+        assertEquals("att_1", controller.activeAttachmentId.value)
+    }
 }
 
 /** A controllable [AudioEngine] — no real decoder, no real clock. [prepareGate], when given,
@@ -434,8 +477,8 @@ private class FakeAudioEngine(
     }
 
     override fun seekTo(positionMs: Int) {
-        position = positionMs
         seekPositions.add(positionMs)
+        position = positionMs
     }
 
     override fun currentPositionMs(): Int {
@@ -447,9 +490,13 @@ private class FakeAudioEngine(
         this.onCompletion = onCompletion
     }
 
+
     override fun release() {
         released = true
     }
 
     fun complete() = onCompletion?.invoke()
+
+    /** Lands the pending [seekTo] at its target and fires the completion callback — the fake's
+     * stand-in for the real engine's seek finally catching up. */
 }

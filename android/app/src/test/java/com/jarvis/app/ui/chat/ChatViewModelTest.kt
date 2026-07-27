@@ -185,6 +185,41 @@ class ChatViewModelTest {
         assertTrue(vm.stagedDocuments.value.isEmpty())
     }
 
+    // ---------------------------------------------------------------- sendVoiceNote
+
+    private fun pendingVoiceNote(localId: String, durationMs: Int = 4_000) = PendingAttachment(
+        localId = localId,
+        uri = "file:///cache/voice_notes/$localId.ogg",
+        mimeType = "audio/ogg",
+        kind = "audio",
+        durationMs = durationMs,
+    )
+
+    @Test
+    fun `sendVoiceNote enqueues a bare-attachment message with no text`() = runTest {
+        vm.sendVoiceNote(pendingVoiceNote("v1"))
+        advanceUntilIdle()
+
+        val row = allRows().single()
+        assertEquals("", row.text)
+        assertEquals(listOf("v1"), row.pendingAttachments.map { it.localId })
+        assertEquals(1, liveWork(row.clientMsgId!!).size)
+    }
+
+    @Test
+    fun `sendVoiceNote never touches the composer's own staged document chip row`() = runTest {
+        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("staged-doc"), lastModified = null)))
+
+        vm.sendVoiceNote(pendingVoiceNote("v1"))
+        advanceUntilIdle()
+
+        // The voice note landed as its own row; the staged document is untouched, both in the
+        // chip row and off the voice note's own row.
+        assertEquals(listOf(pendingDocument("staged-doc")), vm.stagedDocuments.value.map { it.attachment })
+        val row = allRows().single()
+        assertEquals(listOf("v1"), row.pendingAttachments.map { it.localId })
+    }
+
     // ---------------------------------------------------------------- sendMediaPreview / mutual exclusion
 
     @Test

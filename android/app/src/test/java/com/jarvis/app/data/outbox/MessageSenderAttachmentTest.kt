@@ -2,6 +2,7 @@ package com.jarvis.app.data.outbox
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
@@ -17,9 +18,11 @@ import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFile
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -28,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
 
 /**
@@ -47,6 +51,7 @@ class MessageSenderAttachmentTest {
     private lateinit var api: FakeAttachmentUploadApi
     private lateinit var blurEncoder: FakeBlurPreviewEncoder
     private lateinit var sender: MessageSender
+    private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "message-sender-test-${System.nanoTime()}")
 
     @Before
     fun setUp() {
@@ -57,11 +62,32 @@ class MessageSenderAttachmentTest {
         cache = RoomMessageCache(db)
         api = FakeAttachmentUploadApi()
         blurEncoder = FakeBlurPreviewEncoder()
-        sender = MessageSender(cache, api, attachmentTestSession(), fakeAttachmentSource(), blurEncoder)
+        sender = MessageSender(cache, api, attachmentTestSession(), fakeAttachmentSource(), blurEncoder, RecordedAudioCache(cacheDir = { cacheRoot }))
     }
 
     @After
-    fun tearDown() = db.close()
+    fun tearDown() {
+        db.close()
+        cacheRoot.deleteRecursively()
+    }
+
+    /** A recorded take's own temp file, sitting on disk exactly where [voiceNoteFile] says it
+     * does — [RecordedAudioCache.promote] moves real bytes, so a fixture with nothing at [uri]
+     * would fail its own move regardless of what this test is actually checking. */
+    private fun voiceNoteFile(localId: String): File =
+        File(cacheRoot, "voice_notes/$localId.ogg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+
+    private fun voicePick(localId: String, file: File, durationMs: Int? = 4_000) = PendingAttachment(
+        localId = localId,
+        uri = "file://${file.absolutePath}",
+        mimeType = "audio/ogg",
+        kind = "audio",
+        sizeBytes = file.length(),
+        durationMs = durationMs,
+    )
 
     private fun imagePick(localId: String, uploadedId: String? = null, sizeBytes: Long? = 12_345L) =
         PendingAttachment(
@@ -246,6 +272,72 @@ class MessageSenderAttachmentTest {
         // intermediate value FakeAttachmentUploadApi recorded before completing the part.
         assertEquals(1f, api.lastReportedProgress["a"])
     }
+
+    // ---------------------------------------------------------------- voice notes
+
+    @Test
+    fun `a voice note's durationMs rides the upload untouched`() = runTest {
+        val file = voiceNoteFile("v")
+        cache.stageOutgoing("req-1", "", listOf(voicePick("v", file, durationMs = 12_345)))
+        api.uploadResults = mutableListOf(
+            NetworkOutcome.Success(Attachment(id = "att_v", kind = "audio", mimeType = "audio/ogg", size = 3)),
+        )
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertEquals(12_345, api.uploadCalls.single().durationMs)
+    }
+
+    @Test
+    fun `a confirmed voice note's temp file is moved into the attachment cache, not left behind`() = runTest {
+        val file = voiceNoteFile("v")
+        cache.stageOutgoing("req-1", "", listOf(voicePick("v", file)))
+        val uploaded = Attachment(id = "att_v", kind = "audio", mimeType = "audio/ogg", size = 3)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertFalse("the temp file must not be left behind once it's moved", file.exists())
+        val cached = attachmentCacheFile(cacheRoot, uploaded)
+        assertTrue("the confirmed cell's own cache path must hold the moved bytes", cached.exists())
+        assertEquals(byteArrayOf(1, 2, 3).toList(), cached.readBytes().toList())
+    }
+
+    @Test
+    fun `an image pick's own temp file is never promoted — only audio is`() = runTest {
+        cache.stageOutgoing("req-1", "", listOf(imagePick("a")))
+        val uploaded = Attachment(id = "att_a", kind = "image", mimeType = "image/jpeg", size = 10)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertFalse(
+            "nothing promotes an image pick's bytes — only kind == \"audio\" does",
+            attachmentCacheFile(cacheRoot, uploaded).exists(),
+        )
+    }
+
+    @Test
+    fun `a promotion failure never fails the send — it falls back to the ordinary fetch path`() = runTest {
+        // No file sits at this uri, so RecordedAudioCache's own rename has nothing to move —
+        // exactly the shape a disk-full or cross-volume failure leaves behind.
+        val missing = File(cacheRoot, "voice_notes/gone.ogg")
+        cache.stageOutgoing("req-1", "", listOf(voicePick("v", missing)))
+        val uploaded = Attachment(id = "att_v", kind = "audio", mimeType = "audio/ogg", size = 3)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+
+        val outcome = sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertEquals("the send itself must succeed regardless", SendOutcome.Sent, outcome)
+        assertFalse(
+            "no bytes ever moved, so the confirmed cell falls back to fetching them",
+            attachmentCacheFile(cacheRoot, uploaded).exists(),
+        )
+    }
 }
 
 // -------------------------------------------------------------------------- fakes
@@ -257,6 +349,7 @@ private data class UploadCall(
     val width: Int?,
     val height: Int?,
     val blurPreview: String?,
+    val durationMs: Int?,
 )
 
 private class FakeAttachmentUploadApi : MessagesApi {
@@ -290,10 +383,11 @@ private class FakeAttachmentUploadApi : MessagesApi {
         width: Int?,
         height: Int?,
         blurPreview: String?,
+        durationMs: Int?,
         openBytes: () -> InputStream,
         onProgress: (Float) -> Unit,
     ): NetworkOutcome<Attachment> {
-        uploadCalls += UploadCall(mimeType, filename, sizeBytes, width, height, blurPreview)
+        uploadCalls += UploadCall(mimeType, filename, sizeBytes, width, height, blurPreview, durationMs)
         // The localId isn't visible here — reported against a synthetic key so the one test that
         // cares can still see the callback fired with the final value.
         progressToReport.forEach { fraction ->

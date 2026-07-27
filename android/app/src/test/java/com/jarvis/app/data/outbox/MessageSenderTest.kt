@@ -2,6 +2,7 @@ package com.jarvis.app.data.outbox
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
@@ -48,7 +49,7 @@ class MessageSenderTest {
         ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db)
         api = FakeMessagesApi()
-        sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder())
+        sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache())
     }
 
     @After
@@ -122,7 +123,7 @@ class MessageSenderTest {
     @Test
     fun `no session fails the send rather than sending unauthenticated`() = runTest {
         cache.stageOutgoing("req-1", "hello")
-        sender = MessageSender(cache, api, signedOutSession(), unusedAttachmentSource(), unusedBlurEncoder())
+        sender = MessageSender(cache, api, signedOutSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache())
 
         val outcome = sender.send("req-1", "2026-07-11T12:00:00Z", "hello")
 
@@ -159,18 +160,22 @@ private class FakeMessagesApi : MessagesApi {
         width: Int?,
         height: Int?,
         blurPreview: String?,
+        durationMs: Int?,
         openBytes: () -> java.io.InputStream,
         onProgress: (Float) -> Unit,
     ): NetworkOutcome<Attachment> = error("no attachment in this file's fixtures")
 }
 
 // No pick in this file's fixtures ever reaches the attachment path — every fake here is a
-// text-only send — so both just refuse to be called rather than doing anything real.
+// text-only send — so all three just refuse to be called rather than doing anything real.
 private fun unusedAttachmentSource(): AttachmentUploadSource =
     AttachmentUploadSource { error("no pick in this file's fixtures") }
 
 private fun unusedBlurEncoder(): BlurPreviewEncoder =
     BlurPreviewEncoder { error("no image pick in this file's fixtures") }
+
+private fun unusedRecordedAudioCache(): RecordedAudioCache =
+    RecordedAudioCache(cacheDir = { error("no audio pick in this file's fixtures") })
 
 private fun signedInSession(): SessionRepository = fakeSession(
     ActiveSession(
