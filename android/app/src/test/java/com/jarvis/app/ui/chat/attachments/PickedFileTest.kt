@@ -3,17 +3,15 @@ package com.jarvis.app.ui.chat.attachments
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
 
 /** The composer's own staged-document list: appending a fresh Files pick (capped at the
  * per-message limit, with the drop reported so the caller can say so out loud) and removing one
  * chip by its own id. */
 class PickedFileTest {
 
-    private fun pickedFile(localId: String, lastModified: Instant? = null) = PickedFile(
+    private fun pickedFile(localId: String) = PickedFile(
         attachment = PendingAttachment(
             localId = localId,
             uri = "content://docs/$localId",
@@ -21,7 +19,6 @@ class PickedFileTest {
             kind = "file",
             displayName = "doc_$localId.pdf",
         ),
-        lastModified = lastModified,
     )
 
     // ---------------------------------------------------------------- addPickedFiles
@@ -62,22 +59,6 @@ class PickedFileTest {
 
         assertEquals(current, update.files)
         assertEquals(1, update.droppedByCap)
-    }
-
-    @Test
-    fun `a provider's own last-modified time rides along unchanged`() {
-        val modified = Instant.parse("2025-11-03T10:15:00Z")
-
-        val update = addPickedFiles(emptyList(), listOf(pickedFile("1", lastModified = modified)))
-
-        assertEquals(modified, update.files.single().lastModified)
-    }
-
-    @Test
-    fun `a pick with no reported last-modified time stages with a null one, never a guess`() {
-        val update = addPickedFiles(emptyList(), listOf(pickedFile("1", lastModified = null)))
-
-        assertNull(update.files.single().lastModified)
     }
 
     // ---------------------------------------------------------------- removePickedFile

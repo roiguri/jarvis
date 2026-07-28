@@ -2,19 +2,14 @@ package com.jarvis.app.ui.chat.attachments
 
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
-import java.time.Instant
 
 /**
  * One document staged in the composer's own chip row, above the input field — the *document*
- * half of *the two composition paths* (media stages in a fullscreen preview instead). Wraps a
- * [PendingAttachment] with [lastModified], the one thing the shared model does not carry:
- * [PendingAttachmentFactory.createDocument]'s own `DocumentsContract.Document.COLUMN_LAST_MODIFIED`
- * query, when the picked document's provider reports one. Null when it does not — the chip then
- * renders `size · TYPE` with no date at all, never the moment it happened to be picked instead:
- * that is a different fact from the file's own history, and showing it as if it were the same
- * one would put a false "this is from today" on a document that is a year old.
+ * half of *the two composition paths* (media stages in a fullscreen preview instead). A thin
+ * wrapper over [PendingAttachment] rather than a type alias for it, so a caller can tell "this is
+ * specifically a staged document" from the type alone.
  */
-internal data class PickedFile(val attachment: PendingAttachment, val lastModified: Instant?)
+internal data class PickedFile(val attachment: PendingAttachment)
 
 /**
  * The result of staging a fresh batch of document picks: the new staged list, and how many of

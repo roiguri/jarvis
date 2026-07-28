@@ -9,10 +9,12 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -82,6 +84,7 @@ import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.formatAudioDuration
+import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -92,6 +95,11 @@ import kotlin.math.roundToInt
  * drifting apart.
  */
 internal val COMPOSER_HORIZONTAL_INSET = 12.dp
+
+/** The staged-document line's own appear/collapse — its own duration, but the same
+ * `AnimatedVisibility` + `expandVertically`/`shrinkVertically` + fade shape the attach tray
+ * already uses, reduced motion included. */
+private const val DOCUMENT_CHIP_ROW_ANIMATION_MILLIS = 200
 
 /**
  * The composer.
@@ -200,9 +208,28 @@ internal fun ChatInputBar(
     var anchorWidthPx by remember { mutableStateOf(0) }
 
     Column(modifier = modifier) {
-        if (documents.isNotEmpty()) {
+        // `send()` clears `documents` synchronously, before the shrink below even starts — held
+        // here so the exit animation still has the chips it is collapsing, rather than an
+        // already-empty row.
+        var heldDocuments by remember { mutableStateOf(documents) }
+        LaunchedEffect(documents) {
+            if (documents.isNotEmpty()) heldDocuments = documents
+        }
+        val reducedMotion = rememberReducedMotion()
+        val chipRowAnimationMillis = if (reducedMotion) 0 else DOCUMENT_CHIP_ROW_ANIMATION_MILLIS
+        AnimatedVisibility(
+            visible = documents.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = tween(chipRowAnimationMillis, easing = LinearOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(chipRowAnimationMillis, easing = LinearOutSlowInEasing)),
+            exit = shrinkVertically(
+                animationSpec = tween(chipRowAnimationMillis, easing = LinearOutSlowInEasing),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(chipRowAnimationMillis, easing = LinearOutSlowInEasing)),
+        ) {
             DocumentChipRow(
-                documents = documents,
+                documents = heldDocuments,
                 onRemove = onRemoveDocument,
                 modifier = Modifier.padding(bottom = 6.dp),
             )

@@ -146,16 +146,4 @@ class PendingAttachmentFactoryTest {
         assertEquals("file", picked.attachment.kind)
     }
 
-    @Test
-    fun `a document with no resolver-reported last-modified column stages with a null one`() = runTest {
-        // No cursor provider is registered for this authority at all — the same degrade
-        // `queryFileSize`/`queryDisplayName` already get in this harness (see the `create` tests
-        // above): a missing lookup is unknown, never a guessed date.
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val uri = Uri.parse("content://com.jarvis.app.test.docs/3")
-
-        val picked = PendingAttachmentFactory(context.contentResolver).createDocument(uri)
-
-        assertNull(picked.lastModified)
-    }
 }

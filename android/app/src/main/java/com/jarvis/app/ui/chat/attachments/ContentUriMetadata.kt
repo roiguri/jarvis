@@ -4,9 +4,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import java.time.Instant
 
 /**
  * The column lookup [queryDisplayName] runs, pulled out on its own so it is testable against a
@@ -42,29 +40,6 @@ internal fun readFileSize(cursor: Cursor): Long? {
  */
 internal fun queryFileSize(resolver: ContentResolver, uri: Uri): Long? =
     resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use(::readFileSize)
-
-/**
- * The column lookup [queryLastModified] runs, pulled out for the same testability [readFileSize]
- * gets. A missing column reads as unknown, and so does a reported `0` — `DocumentsContract`
- * defines that value as "unknown" for this column, not the epoch, so treating it as a real
- * timestamp would render every such document as decades old.
- */
-internal fun readLastModified(cursor: Cursor): Instant? {
-    val index = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-    if (index < 0 || !cursor.moveToFirst() || cursor.isNull(index)) return null
-    return cursor.getLong(index).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
-}
-
-/**
- * A picked document's own last-modified time, when its provider reports one via
- * `DocumentsContract.Document.COLUMN_LAST_MODIFIED` — not every SAF provider populates it any
- * more reliably than `DISPLAY_NAME`/`SIZE` do. Null degrades to the document chip omitting its
- * date rather than guessing at one: the moment a file was picked is never the same fact as the
- * moment it was last modified, so there is no honest substitute to fall back to here.
- */
-internal fun queryLastModified(resolver: ContentResolver, uri: Uri): Instant? =
-    resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)
-        ?.use(::readLastModified)
 
 /**
  * Keeps a picked URI's read grant alive past the picking activity's own task — the Photo Picker

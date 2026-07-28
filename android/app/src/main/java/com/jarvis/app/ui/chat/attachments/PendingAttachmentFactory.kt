@@ -78,9 +78,6 @@ class PendingAttachmentFactory(private val resolver: ContentResolver) {
      * MIME filter is arbitrary, so most picks here are not images and have no bounds to decode in
      * the first place — [width]/[height] simply stay null, the same "missing dimensions" degrade
      * a wire image without them already gets, without spending a bitmap-decode attempt on a PDF.
-     * [queryLastModified] runs alongside the name/size lookups, off the same [Dispatchers.IO]
-     * dispatch — the chip's own `size · date` meta line reads it, and null (not every provider
-     * populates it) is what tells that chip to render without a date rather than inventing one.
      */
     internal suspend fun createDocument(uri: Uri): PickedFile = withContext(Dispatchers.IO) {
         persistReadPermission(resolver, uri)
@@ -93,7 +90,7 @@ class PendingAttachmentFactory(private val resolver: ContentResolver) {
             displayName = queryDisplayName(resolver, uri),
             sizeBytes = queryFileSize(resolver, uri),
         )
-        PickedFile(attachment = attachment, lastModified = queryLastModified(resolver, uri))
+        PickedFile(attachment = attachment)
     }
 
     /** Null on anything that fails to decode — a pick with unreadable bounds still stages, it

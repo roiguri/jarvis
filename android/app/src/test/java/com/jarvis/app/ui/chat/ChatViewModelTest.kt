@@ -164,7 +164,7 @@ class ChatViewModelTest {
 
     @Test
     fun `a documents-only send with blank text still enqueues — a bare-attachment message is valid`() = runTest {
-        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"), lastModified = null)))
+        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"))))
 
         vm.send("")
         advanceUntilIdle()
@@ -177,7 +177,7 @@ class ChatViewModelTest {
 
     @Test
     fun `sending clears the composer's own staged document chip row`() = runTest {
-        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"), lastModified = null)))
+        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"))))
 
         vm.send("")
         advanceUntilIdle()
@@ -208,7 +208,7 @@ class ChatViewModelTest {
 
     @Test
     fun `sendVoiceNote never touches the composer's own staged document chip row`() = runTest {
-        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("staged-doc"), lastModified = null)))
+        vm.addStagedDocuments(listOf(PickedFile(pendingDocument("staged-doc"))))
 
         vm.sendVoiceNote(pendingVoiceNote("v1"))
         advanceUntilIdle()
@@ -224,7 +224,7 @@ class ChatViewModelTest {
 
     @Test
     fun `sendMediaPreview never touches documents staged in the composer's own chip row`() = runTest {
-        val stagedDoc = PickedFile(pendingDocument("staged-doc"), lastModified = null)
+        val stagedDoc = PickedFile(pendingDocument("staged-doc"))
         vm.addStagedDocuments(listOf(stagedDoc))
 
         val mediaPick = PendingAttachment(
