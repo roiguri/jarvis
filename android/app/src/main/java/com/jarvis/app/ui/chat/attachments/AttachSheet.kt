@@ -27,10 +27,13 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
  * The `+` sheet's tray (design "Add sheet"). `ChatScreen` hosts this as a plain sibling BELOW
- * `ChatInputBar`, in the same bottom `Column` — the one that owns `imePadding()` +
- * `navigationBarsPadding()` for both children — wrapped in an `AnimatedVisibility` that grows it
- * up from zero height, so this composable owns no entrance animation and no inset of its own; the
- * composer above it is pushed up (not covered) the instant the tray enters composition.
+ * `ChatInputBar`, in the same bottom `Column` — the one that owns `imePadding()` for both
+ * children. The nav bar's own footprint is never a padding call: a strip below both children is
+ * painted rather than padded, sized off `navigationBars.getBottom() - ime.getBottom()`, which is
+ * what lets the tray's own surface reach the physical bottom edge instead of stopping above it.
+ * Wrapped in an `AnimatedVisibility` that grows it up from zero height, so this composable owns
+ * no entrance animation and no inset of its own; the composer above it is pushed up (not covered)
+ * the instant the tray enters composition.
  *
  * Non-modal: no scrim, nothing dims. The composer stays interactive with the tray open — tapping
  * the field, typing, even opening the slash menu with `/`, all behave exactly as if the tray

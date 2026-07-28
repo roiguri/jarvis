@@ -583,7 +583,11 @@ private fun RecordingReadout(
 }
 
 /** How far left a hold must slide before the take is thrown away. Deliberately a long reach:
- * crossing it destroys the take outright, with no release to reconsider on. */
+ * crossing it destroys the take outright, with no release to reconsider on. The design mock's
+ * own figure is a much shorter -92dp; tried on glass, a reach that short fired off an ordinary
+ * recording gesture, not just a deliberate cancel. A shorter intermediate value was tried next
+ * and still triggered too easily. 170dp is where a real hold stopped crossing it by accident —
+ * a deliberate departure from the mock, not a number to reconcile back to it. */
 private val VOICE_NOTE_CANCEL_SLIDE = 170.dp
 
 /**
