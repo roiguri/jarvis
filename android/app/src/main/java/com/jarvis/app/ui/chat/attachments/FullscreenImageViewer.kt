@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -315,7 +316,7 @@ internal fun FullscreenImageViewer(
                 contentAlignment = Alignment.Center,
             ) {
                 AsyncImage(
-                    model = image.imageUrl,
+                    model = attachmentImageRequest(LocalPlatformContext.current, image.imageUrl),
                     contentDescription = "Image attachment",
                     imageLoader = imageLoader,
                     contentScale = ContentScale.Fit,
@@ -523,7 +524,7 @@ private fun GalleryThumbnailStrip(
                     ),
             ) {
                 AsyncImage(
-                    model = image.imageUrl,
+                    model = attachmentImageRequest(LocalPlatformContext.current, image.imageUrl),
                     contentDescription = null,
                     imageLoader = imageLoader,
                     contentScale = ContentScale.Crop,

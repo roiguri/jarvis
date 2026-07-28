@@ -110,6 +110,7 @@ import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.cameraCaptureUri
+import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
@@ -669,11 +670,30 @@ fun ChatScreen(
     // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
     // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
     // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
-    // Share over `Intent.ACTION_SEND`. Neither needs its own join logic; both read
-    // `joinForExport`, already thread-ordered.
+    // Share over `Intent.ACTION_SEND`(`_MULTIPLE`), handing over only bytes already on the
+    // device — `attachmentCacheFile`, or Coil's own disk cache copied into it — and never
+    // fetching over the network. Neither needs its own join logic;
+    // both read `joinForExport`, already thread-ordered.
     val clipboard = LocalClipboard.current
     val copyAction = remember(clipboard) { CopyAction(clipboard) }
-    val shareAction = remember(context) { ShareAction(context) }
+    // The same [imageLoader] every inline image surface already renders through — reading its
+    // disk cache (never fetching from it) is what lets Share resolve a photo that was only ever
+    // rendered, never explicitly downloaded.
+    val coilCache = remember(imageLoader) { coilCacheReader(imageLoader.diskCache) }
+    val shareAction = remember(context, coilCache) {
+        ShareAction(
+            context = context,
+            cacheDir = { context.cacheDir },
+            // Read fresh on every share, not the composition-scoped `baseUrl` snapshot above —
+            // this lambda is captured once by `remember` and must not go stale across a session
+            // reconnect.
+            baseUrl = { viewModel.baseUrl.value },
+            coilCache = coilCache,
+            onUnavailable = {
+                Toast.makeText(context, "Couldn't share — one of the selected items isn't downloaded", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
     val actionScope = rememberCoroutineScope()
     val onCopySelection: () -> Unit = {
         val selected = messages.filter { it.localId in selectedIds }
@@ -682,6 +702,24 @@ fun ChatScreen(
     val onShareSelection: () -> Unit = {
         val selected = messages.filter { it.localId in selectedIds }
         actionScope.launch { shareAction.perform(selected) }
+    }
+    // Copy's own enablement — see `SelectionBar`'s own doc: false exactly when nothing selected
+    // has text a clipboard could receive.
+    val copyEnabled = remember(messages, selectedIds) {
+        selectionCarriesText(messages.filter { it.localId in selectedIds })
+    }
+    // Share's own enablement — the sibling check `SelectionBar`'s own doc describes. Unlike
+    // `copyEnabled` this needs a disk read, so it can't be a plain `remember` block; starts
+    // `false` (never a stale "enabled" hanging over from the previous selection) and settles once
+    // the check resolves, the same "starts conservative, promotes once confirmed" shape
+    // `FileAttachmentCell`'s own cache check already follows. `selectionIsShareCoherent` is
+    // checked first and short-circuits the disk read on a mixed text/media selection — no
+    // resolvability check is worth running for a selection Share is going to refuse either way.
+    var shareEnabled by remember { mutableStateOf(false) }
+    LaunchedEffect(messages, selectedIds) {
+        val selected = messages.filter { it.localId in selectedIds }
+        shareEnabled = selectionIsShareCoherent(selected) &&
+            selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
     }
 
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -1018,6 +1056,8 @@ fun ChatScreen(
                         onExit = exitSelection,
                         onCopy = onCopySelection,
                         onShare = onShareSelection,
+                        copyEnabled = copyEnabled,
+                        shareEnabled = shareEnabled,
                     )
                 } else {
                     ChatTopBar(onOpenMenu = onOpenMenu)

@@ -26,9 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** The dimmed alpha a disabled selection-bar icon draws at —
+ * [com.jarvis.app.ui.chat.attachments.MediaPreviewScreen]'s own inactive chrome uses the same
+ * value, so "off" reads the same way across the attachment surfaces. */
+private const val DISABLED_ICON_ALPHA = 0.38f
+
 /**
- * The chat top bar's stand-in while a message selection is active: ✕ · count · Copy, on a solid
- * accent field. [ChatScreen] swaps this in for [ChatTopBar] exactly while
+ * The chat top bar's stand-in while a message selection is active: ✕ · count · Copy · Share, on
+ * a solid accent field. [ChatScreen] swaps this in for [ChatTopBar] exactly while
  * [MessageSelection.isActive] holds, and dispatches [onExit] from both the ✕ here and the system
  * back gesture — the two collapse to the same `clear()`.
  *
@@ -41,6 +46,14 @@ import androidx.compose.ui.unit.sp
  * extra spacer needed; Copy and Share sit together inside their own group so `SpaceBetween`
  * cannot drift one of them into the middle of the bar.
  *
+ * [copyEnabled] and [shareEnabled] are siblings, the same shape for the same reason: each is
+ * false exactly when its action has nothing real to act on — Copy when the selection has no text
+ * a clipboard could receive, Share when it contains any attachment not yet on this device (Share
+ * never fetches, decided with the user — "I shouldn't be able to share what I didn't download").
+ * Either button stays visible but dims to [DISABLED_ICON_ALPHA] and its tap does nothing, rather
+ * than the tap silently putting an empty clipboard entry down or sharing fewer streams than were
+ * selected.
+ *
  * Colour is [MaterialTheme.colorScheme.primary]/`onPrimary` — the same accent/near-white pair
  * already named for actions elsewhere in the theme — never a literal hex here.
  */
@@ -51,6 +64,8 @@ fun SelectionBar(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
+    copyEnabled: Boolean = true,
+    shareEnabled: Boolean = true,
 ) {
     ChatBar(
         backgroundColor = MaterialTheme.colorScheme.primary,
@@ -81,14 +96,20 @@ fun SelectionBar(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            IconButton(onClick = onCopy, modifier = Modifier.minimumInteractiveComponentSize()) {
-                SelectionCopyGlyph(tint = MaterialTheme.colorScheme.onPrimary)
+            IconButton(onClick = onCopy, enabled = copyEnabled, modifier = Modifier.minimumInteractiveComponentSize()) {
+                SelectionCopyGlyph(
+                    tint = MaterialTheme.colorScheme.onPrimary.copy(
+                        alpha = if (copyEnabled) 1f else DISABLED_ICON_ALPHA,
+                    ),
+                )
             }
-            IconButton(onClick = onShare, modifier = Modifier.minimumInteractiveComponentSize()) {
+            IconButton(onClick = onShare, enabled = shareEnabled, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(
                     imageVector = Icons.Filled.Share,
                     contentDescription = "Share selection",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimary.copy(
+                        alpha = if (shareEnabled) 1f else DISABLED_ICON_ALPHA,
+                    ),
                 )
             }
         }

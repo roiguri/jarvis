@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -182,7 +183,7 @@ private fun GridTile(
             ),
     ) {
         AsyncImage(
-            model = imageUrl,
+            model = attachmentImageRequest(LocalPlatformContext.current, imageUrl),
             contentDescription = "Image attachment",
             imageLoader = imageLoader,
             placeholder = placeholder,
