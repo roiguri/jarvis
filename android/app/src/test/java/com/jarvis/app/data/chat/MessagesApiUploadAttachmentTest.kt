@@ -1,8 +1,10 @@
 package com.jarvis.app.data.chat
 
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.network.Connectivity
 import com.jarvis.app.data.network.JsonHttp
 import com.jarvis.app.data.network.NetworkOutcome
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFile
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -17,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
 
 /**
  * `POST /v1/attachments`'s multipart body: the file part's own filename carries the uploader's
@@ -126,6 +129,45 @@ class MessagesApiUploadAttachmentTest {
         )
 
         assertEquals("12345", formFieldValue(captured!!, "duration_ms"))
+    }
+
+    /** Mirrors `ChatScreen.voiceNotePendingAttachment`'s own naming — a recorded take, unlike
+     * every other pick, has no provider-supplied filename to draw one from, so it must arrive
+     * here with a real one already attached rather than falling back to the bare "attachment"
+     * `uploadAttachment` uses when [filename] is null. */
+    @Test
+    fun `a recorded voice note's filename carries its own extension all the way to the cache file`() = runTest {
+        var captured: Request? = null
+        val api = MessagesApiImpl(JsonHttp(clientCapturing({ captured = it }, attachmentJson), Connectivity { true }))
+        val voiceNoteFilename = "Voice message 2026-07-28 14-30-05.ogg"
+
+        api.uploadAttachment(
+            baseUrl = "https://hub.example",
+            token = "tok",
+            mimeType = "audio/ogg",
+            filename = voiceNoteFilename,
+            sizeBytes = 3L,
+            width = null,
+            height = null,
+            blurPreview = null,
+            durationMs = 12_345,
+            openBytes = { ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
+        )
+
+        assertEquals(voiceNoteFilename, filePartFilename(captured!!))
+
+        val cacheDir = File("/tmp/cache")
+        val attachment = Attachment(
+            id = "att_01HVOICE0000000000000000",
+            kind = "audio",
+            mimeType = "audio/ogg",
+            size = 3,
+            filename = voiceNoteFilename,
+        )
+        assertEquals(
+            File(cacheDir, "attachment_files/att_01HVOICE0000000000000000.ogg"),
+            attachmentCacheFile(cacheDir, attachment),
+        )
     }
 
     @Test

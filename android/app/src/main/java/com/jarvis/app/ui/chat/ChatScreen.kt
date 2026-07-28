@@ -140,6 +140,8 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -1553,6 +1555,10 @@ private fun CachedMessage.uiSendState(): SendState? =
  * [com.jarvis.app.data.audio.RecordedAudioCache] reads that scheme back to tell a recorded take
  * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
  * off Main.
+ *
+ * [displayName] is what actually reaches the hub as this part's filename (unlike [file]'s own
+ * on-disk name, a bare uuid) — a receiving app's own Share/Save has nothing but this and the
+ * `.ogg` extension to tell it what it opened.
  */
 private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
     val mimeType = "audio/ogg"
@@ -1561,7 +1567,13 @@ private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAtta
         uri = "file://${file.absolutePath}",
         mimeType = mimeType,
         kind = attachmentKindForMime(mimeType),
+        displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",
         sizeBytes = file.length(),
         durationMs = durationMs,
     )
 }
+
+/** [voiceNotePendingAttachment]'s own display-name clock — `HH-mm-ss` rather than `HH:mm:ss`
+ * since `:` is not a safe filename character on every receiving app's storage. */
+private val VOICE_NOTE_NAME_TIME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.US)
