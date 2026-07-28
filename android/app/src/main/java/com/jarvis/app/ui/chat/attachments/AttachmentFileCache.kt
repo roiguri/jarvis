@@ -153,7 +153,7 @@ internal fun attachmentDiskCacheKey(imageUrl: String): String = imageUrl
  * the same reasoning `AudioEngine` (`data/audio/AudioPlaybackController.kt`) gives for
  * [android.media.MediaPlayer].
  *
- * Public, not `internal`: `AttachmentSaver.saveImage` (`data/attachments/AttachmentSaver.kt`)
+ * Public, not `internal`: `AttachmentSaver.saveAttachment` (`data/attachments/AttachmentSaver.kt`)
  * takes one as a parameter and is itself called from `ChatScreen`, which Kotlin's own visibility
  * rules require to be at least as visible as every type in its public signatures.
  */

@@ -92,8 +92,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import com.jarvis.app.data.attachments.AttachmentSaveOutcome
 import com.jarvis.app.data.attachments.AttachmentSaver
-import com.jarvis.app.data.attachments.ImageSaveOutcome
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
@@ -203,8 +203,9 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * client `AppContainer` builds [imageLoader] from. [audioPlayback] is the voice-note player's
  * own single-instance state, also `AppContainer`-owned — see [AudioPlaybackController]'s own
  * doc for why it lives outside this screen rather than as one of its `remember`ed values.
- * [attachmentSaver] is the fullscreen viewer's own Save button's machinery, `AppContainer`-owned
- * for the same reason as the other two.
+ * [attachmentSaver] is the save-to-device machinery both the fullscreen viewer's own Save button
+ * and the selection bar's bulk Save share, `AppContainer`-owned for the same reason as the other
+ * two.
  *
  * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
  * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
@@ -716,18 +717,71 @@ fun ChatScreen(
     val copyEnabled = remember(messages, selectedIds) {
         selectionCarriesText(messages.filter { it.localId in selectedIds })
     }
-    // Share's own enablement — the sibling check `SelectionBar`'s own doc describes. Unlike
-    // `copyEnabled` this needs a disk read, so it can't be a plain `remember` block; starts
+    // Whether every attachment in the selection is already on the device — the ONE disk-read
+    // Share and Save both gate on (`selectionAttachmentsPresent`), computed exactly once here
+    // rather than once per action: a second `LaunchedEffect` running the identical check would be
+    // a second thing to go stale, in the same change that exists partly to avoid that. Starts
     // `false` (never a stale "enabled" hanging over from the previous selection) and settles once
     // the check resolves, the same "starts conservative, promotes once confirmed" shape
-    // `FileAttachmentCell`'s own cache check already follows. `selectionIsShareCoherent` is
-    // checked first and short-circuits the disk read on a mixed text/media selection — no
-    // resolvability check is worth running for a selection Share is going to refuse either way.
-    var shareEnabled by remember { mutableStateOf(false) }
+    // `FileAttachmentCell`'s own cache check already follows.
+    var selectionAttachmentsLocal by remember { mutableStateOf(false) }
     LaunchedEffect(messages, selectedIds) {
         val selected = messages.filter { it.localId in selectedIds }
-        shareEnabled = selectionIsShareCoherent(selected) &&
-            selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
+        selectionAttachmentsLocal = selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
+    }
+    // Share's own enablement — `selectionIsShareCoherent` is checked first and short-circuits on
+    // a mixed text/media selection; no presence check is worth reading twice for a selection
+    // Share is going to refuse either way.
+    val shareEnabled = remember(messages, selectedIds, selectionAttachmentsLocal) {
+        selectionIsShareCoherent(messages.filter { it.localId in selectedIds }) && selectionAttachmentsLocal
+    }
+
+    // The selection bar's own bulk Save — every attachment in the selection, kind-routed by
+    // `AttachmentSaver.saveAttachment` itself (image/video/everything-else), reported as one
+    // honest summary rather than a flat success (§7b). No progress is surfaced while a batch
+    // runs — see `SaveAction`'s own doc for why that was tried and reversed — so `savingSelection`
+    // is a plain flag, never a count: it only dims the button for the span of the call and blocks
+    // a second tap on the same selection mid-batch.
+    var savingSelection by remember { mutableStateOf(false) }
+    // "You just saved THIS selection" — held only for as long as `selectedIds` itself doesn't
+    // change, never re-derived by comparing against what was saved: the `LaunchedEffect` below
+    // resets this the instant `selectedIds` changes to ANY new value, including one that later
+    // happens to match an earlier selection again, so the claim is never re-checked, only ever
+    // discarded — the same reason `FullscreenImageViewer`'s own per-image memory resets on
+    // teardown rather than by comparing a reopened target against the one before it (a `Set`
+    // rebuilt to the same content would otherwise read as "unchanged" under equality, which is
+    // exactly the trap that memory avoids). Only a FULLY successful batch sets it
+    // ([allAttachmentsSaved]) — a partial failure must leave Save live, or the failures it left
+    // behind have no way back in (§7b).
+    var justFullySavedThisSelection by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIds) { justFullySavedThisSelection = false }
+    val saveAction = remember(coilCache) {
+        SaveAction(
+            attachmentSaver = attachmentSaver,
+            // Read fresh on every attachment, not the composition-scoped `baseUrl` snapshot above
+            // — the same reasoning `shareAction`'s own `baseUrl` lambda already gives.
+            baseUrl = { viewModel.baseUrl.value },
+            coilCache = coilCache,
+            onResult = { outcomes ->
+                savingSelection = false
+                if (allAttachmentsSaved(outcomes)) justFullySavedThisSelection = true
+                Toast.makeText(context, saveSummaryMessage(outcomes), Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+    val onSaveSelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        savingSelection = true
+        actionScope.launch { saveAction.perform(selected) }
+    }
+    // Save's own enablement: every selected message carries an attachment (the true mirror of
+    // `copyEnabled` — see `selectionHasAttachments`'s own doc), every one of them already on the
+    // device (Save never fetches, the same rule Share applies and the same disk read as
+    // `shareEnabled` above), and this exact selection was not just fully saved.
+    val saveEnabled = remember(messages, selectedIds, selectionAttachmentsLocal, justFullySavedThisSelection) {
+        selectionHasAttachments(messages.filter { it.localId in selectedIds }) &&
+            selectionAttachmentsLocal &&
+            !justFullySavedThisSelection
     }
 
     // The fullscreen viewer's own Save button. The viewer owns the button's own state (which page
@@ -738,17 +792,16 @@ fun ChatScreen(
     // snapshot at the moment of the tap, rather than carry a copy forward" approach
     // `onCopySelection`/`onShareSelection`/`shareEnabled` above already take for a selection.
     //
-    // Returns `null`, never a widened `ImageSaveOutcome`, when the attachment itself never
-    // resolved: `ImageSaveOutcome` is `attachmentSaver.saveImage`'s own three-way result, and
-    // "never got as far as attempting a save" is not a fourth way that call can end — it is a
-    // condition of THIS lookup, resolved before `attachmentSaver.saveImage` — the one suspend
-    // call in this whole function — is ever reached. Keeping it out of `ImageSaveOutcome`
-    // entirely matters beyond this slice: it is the exact type a bulk selection save will reuse
-    // to report which of several attachments failed and why, and a selection's own attachments
-    // come straight off `CachedMessage.attachments` with no equivalent "might not resolve" step,
-    // so a case that only this lookup can produce has no business on a type meant to describe
-    // what `saveImage` itself decided.
-    val onSaveImage: suspend (GalleryImage, (Float?) -> Unit) -> ImageSaveOutcome? = { image, onProgress ->
+    // Returns `null`, never a widened `AttachmentSaveOutcome`, when the attachment itself never
+    // resolved: `AttachmentSaveOutcome` is `attachmentSaver.saveAttachment`'s own three-way
+    // result, and "never got as far as attempting a save" is not a fourth way that call can end —
+    // it is a condition of THIS lookup, resolved before `attachmentSaver.saveAttachment` — the one
+    // suspend call in this whole function — is ever reached. `AttachmentSaveOutcome` stays exactly
+    // three cases for this reason: a selection's own attachments (`SaveAction`, `MessageAction.kt`)
+    // come straight off `CachedMessage.attachments`, with no equivalent "might not resolve" step,
+    // so a case only this lookup can produce has no business on a type meant to describe what
+    // `saveAttachment` itself decided.
+    val onSaveImage: suspend (GalleryImage, (Float?) -> Unit) -> AttachmentSaveOutcome? = { image, onProgress ->
         val attachment = messages.firstNotNullOfOrNull { message ->
             message.attachments.firstOrNull { it.id == image.attachmentId }
         }
@@ -759,17 +812,17 @@ fun ChatScreen(
             Toast.makeText(context, "Couldn't save — the image is no longer available", Toast.LENGTH_SHORT).show()
             null
         } else {
-            val outcome = attachmentSaver.saveImage(
+            val outcome = attachmentSaver.saveAttachment(
                 attachment = attachment,
-                imageUrl = image.imageUrl,
+                url = image.imageUrl,
                 coilCache = coilCache,
                 download = fileDownloader::download,
                 onProgress = onProgress,
             )
             val message = when (outcome) {
-                ImageSaveOutcome.Saved -> "Saved to Pictures/Jarvis"
-                ImageSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the image"
-                ImageSaveOutcome.WriteFailed -> "Couldn't save — couldn't write to the gallery"
+                AttachmentSaveOutcome.Saved -> "Saved to Pictures/Jarvis"
+                AttachmentSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the image"
+                AttachmentSaveOutcome.WriteFailed -> "Couldn't save — couldn't write to the gallery"
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             outcome
@@ -1110,8 +1163,11 @@ fun ChatScreen(
                         onExit = exitSelection,
                         onCopy = onCopySelection,
                         onShare = onShareSelection,
+                        onSave = onSaveSelection,
                         copyEnabled = copyEnabled,
                         shareEnabled = shareEnabled,
+                        saveEnabled = saveEnabled,
+                        saving = savingSelection,
                     )
                 } else {
                     ChatTopBar(onOpenMenu = onOpenMenu)

@@ -74,7 +74,7 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
-import com.jarvis.app.data.attachments.ImageSaveOutcome
+import com.jarvis.app.data.attachments.AttachmentSaveOutcome
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -240,7 +240,7 @@ private suspend fun PointerInputScope.detectZoomAndConditionalPan(
  * whether it actually landed; this composable never inspects bytes, only the outcome, which is
  * what decides whether that page's button freezes on "done" rather than going back to idle. `null`
  * is a real, distinct return — the caller never even reached the point of attempting a save (its
- * own attachment lookup came back empty) — and reads exactly like any non-[ImageSaveOutcome.Saved]
+ * own attachment lookup came back empty) — and reads exactly like any non-[AttachmentSaveOutcome.Saved]
  * outcome here: nothing about the button's state changes, so a tap that found nothing to save is
  * as fully retryable as a tap that tried and failed. That "done" memory is exactly as long-lived
  * as this composable's own state elsewhere (`pageTransforms`, `overlayVisible`): dismissing the
@@ -252,7 +252,7 @@ internal fun FullscreenImageViewer(
     target: GalleryTarget,
     imageLoader: ImageLoader,
     onDismiss: () -> Unit,
-    onSave: suspend (image: GalleryImage, onProgress: (Float?) -> Unit) -> ImageSaveOutcome?,
+    onSave: suspend (image: GalleryImage, onProgress: (Float?) -> Unit) -> AttachmentSaveOutcome?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -421,7 +421,7 @@ internal fun FullscreenImageViewer(
                             // or `null` (nothing was even found to save), must leave Save exactly
                             // as tappable as before it ran, or a retry would have no way back in
                             // (§7b).
-                            if (outcome == ImageSaveOutcome.Saved) {
+                            if (outcome == AttachmentSaveOutcome.Saved) {
                                 savedAttachmentIds = savedAttachmentIds + attachmentId
                             }
                         }

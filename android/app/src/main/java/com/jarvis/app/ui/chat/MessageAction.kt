@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import com.jarvis.app.data.attachments.AttachmentSaveOutcome
+import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.ui.chat.attachments.AttachmentCellKind
@@ -96,6 +98,31 @@ internal fun selectionAttachments(messages: List<CachedMessage>): List<Attachmen
  */
 internal fun selectionCarriesText(messages: List<CachedMessage>): Boolean =
     messages.isNotEmpty() && messages.all { sanitizedText(it).isNotBlank() }
+
+/**
+ * Whether the selection has anything [SaveAction] could write — decided with the user as the TRUE
+ * mirror of [selectionCarriesText]: both are an ALL, not an ANY. Copy's join needs EVERY message to
+ * contribute text, or the one that doesn't is silently dropped from the export; Save needs EVERY
+ * message to contribute an attachment, or that message is silently dropped instead, since Save has
+ * nowhere to put a message's text. An ANY ("something in the selection is savable") reads like the
+ * same rule but is weaker: it would let a text-only message ride along in the selection and vanish
+ * from what actually lands on disk, without a trace — the same silent loss removed from Copy,
+ * reappearing on Save's own axis.
+ *
+ * A captioned photo still counts as savable, and its caption is still dropped: the question this
+ * asks is whether the MESSAGE is represented in what lands on disk, and a captioned photo arrives
+ * as the photo, where a text-only message would be wholly absent. A mixed selection (any text-only
+ * message riding alongside an attachment one) is disabled for Save — Copy takes the text, Save
+ * takes the attachments, and Share is the one action left that carries both.
+ *
+ * [messages] must be non-empty, the same reasoning [selectionCarriesText] gives — an empty
+ * selection has nothing to contribute either way. Every message's own contribution reads through
+ * [CachedMessage.attachments] directly, never [selectionAttachments]: that flatten answers "what
+ * gets saved", a different question from "is every message represented", and collapsing the two
+ * would lose exactly the message-by-message check this rule needs.
+ */
+internal fun selectionHasAttachments(messages: List<CachedMessage>): Boolean =
+    messages.isNotEmpty() && messages.all { it.attachments.isNotEmpty() }
 
 /**
  * Whether the selection's mix of media and text-only messages is coherent enough for Share to
@@ -355,3 +382,109 @@ internal class ShareAction(
         context.startActivity(Intent.createChooser(intent, null))
     }
 }
+
+/**
+ * Writes every attachment in the selection to the device — the bulk gesture, matching what Copy
+ * and Share already do with a selection, and the ONLY route to save a voice note or a file, neither
+ * of which has a viewer to open. Attachments save one at a time, in [selectionAttachments]'s own
+ * thread order, never in parallel: each write already runs off the main thread inside
+ * [AttachmentSaver.saveAttachment], and running several at once would mean several MediaStore
+ * inserts contending for the same disk for no benefit a user could see.
+ *
+ * **Never fetches — the same rule Share applies, reversed from an earlier cut that let it.**
+ * Filling the attachment cache from the network is the download affordance's job alone; Save and
+ * Share both only ever READ it. [download] is hardcoded to a stand-in that always reports failure
+ * rather than accepted as a constructor parameter — there is no real fetcher to inject, because
+ * this class is never meant to reach one: the caller's own enablement (`ChatScreen.kt`) already
+ * requires every attachment to be present before Save can be tapped at all, the identical check
+ * Share's own enablement already makes. That stand-in still matters, though — it is not dead
+ * code: an IMAGE attachment can be "present" via Coil's own cache alone (never yet copied into
+ * the attachment cache), and Coil's cache, unlike the attachment cache, DOES evict. If that entry
+ * is gone by the time this actually runs, [AttachmentSaver.saveAttachment]'s own Coil-materialize
+ * step (same-device, no network — not the fetch this class refuses) fails too, and the stand-in
+ * is what turns that into an honest [AttachmentSaveOutcome.FetchFailed] rather than a call this
+ * class was never supposed to make.
+ *
+ * **No progress is reported while a batch runs — reversed on glass, after shipping one.** A count
+ * of how many had finished was built into the selection bar's own numeric slot; a save of cached
+ * bytes finishes faster than the count can be read, so it flickered, and it displaced the
+ * selection size that slot exists to show. What the caller still needs to answer the tap: the Save
+ * button dims for the span of [perform] (a plain "is one running" flag the caller owns around this
+ * call, not anything reported from inside it), and [onResult] fires once, honestly, when the whole
+ * batch settles.
+ *
+ * Every attachment resolves to its own [AttachmentSaveOutcome] — never a flat success — and
+ * [onResult] is handed the whole list once the last one settles, so the caller can report a
+ * partial failure honestly (three saved, two refused) rather than one indeterminate "done".
+ * [baseUrl] is read fresh for every attachment rather than once for the whole batch — the same
+ * reasoning [ShareAction] gives for reading it fresh rather than off a composition-scoped snapshot,
+ * so a session dropping partway through a long save cannot hand a stale URL to the Coil-materialize
+ * step above.
+ *
+ * Cancellation is never this class's own concern: [perform] is a plain suspend function, so leaving
+ * the screen (or any other cancellation of the coroutine that launched it) cancels whichever
+ * attachment is mid-copy or mid-insert through ordinary structured concurrency, the same guarantee
+ * a single cancelled operation already gives elsewhere in this app.
+ */
+internal class SaveAction(
+    private val attachmentSaver: AttachmentSaver,
+    private val baseUrl: () -> String?,
+    private val coilCache: CoilCacheReader,
+    private val onResult: (List<AttachmentSaveOutcome>) -> Unit,
+) : MessageAction {
+    override suspend fun perform(messages: List<CachedMessage>) {
+        val outcomes = selectionAttachments(messages).map { attachment ->
+            val url = baseUrl()?.let { attachmentUrl(it, attachment.id) }
+            attachmentSaver.saveAttachment(
+                attachment = attachment,
+                url = url,
+                coilCache = coilCache,
+                // Save never fetches — see this class's own doc for why this always-false
+                // stand-in is the correct behaviour here, not a placeholder for a real one.
+                download = { _, _, _ -> false },
+                onProgress = {},
+            )
+        }
+        onResult(outcomes)
+    }
+}
+
+/**
+ * Whether a completed batch was a FULL success — the one thing `ChatScreen`'s own post-save
+ * disable gates on: only a fully successful batch may disable Save again, because a partial
+ * failure with no way back in is exactly the dead-affordance trap §7b exists to close, the same
+ * rule the viewer's own per-image "just saved" memory already applies at its own scale. Empty
+ * [outcomes] (nothing was actually attempted) is never a success — `List.all` is vacuously `true`
+ * over nothing, which would otherwise read "saved" over a batch that never ran at all.
+ */
+internal fun allAttachmentsSaved(outcomes: List<AttachmentSaveOutcome>): Boolean =
+    outcomes.isNotEmpty() && outcomes.all { it == AttachmentSaveOutcome.Saved }
+
+/**
+ * The one line [SaveAction]'s own result becomes on screen — the honest reduction §7b demands: a
+ * flat "Saved" would hide that two of five never landed, and a flat "Couldn't save" would hide that
+ * three of them did. [outcomes] is read only for counts, never for WHICH attachment failed — this
+ * app's only surface for a bulk result is a single Toast line, and naming several attachments
+ * individually there would neither fit nor be more actionable than the count already is. The one
+ * distinction worth drawing is whether every failure is a fetch problem or includes a write
+ * failure too (nothing a retry alone explains) — "couldn't be saved" is exactly as far as this
+ * reduction goes for the latter. "Fetch problem" is narrow for this action specifically ([SaveAction]
+ * never reaches the network itself — see its own doc): it means an image that was present only in
+ * Coil's own cache when Save was tapped, whose entry Coil evicted before the copy could run —
+ * offline is not a live cause here the way it still is for the viewer's own single-image save.
+ */
+internal fun saveSummaryMessage(outcomes: List<AttachmentSaveOutcome>): String {
+    val total = outcomes.size
+    val saved = outcomes.count { it == AttachmentSaveOutcome.Saved }
+    if (saved == total) return "Saved ${itemCountLabel(total)}"
+    val failed = total - saved
+    val onlyFetchFailures = outcomes.all { it == AttachmentSaveOutcome.Saved || it == AttachmentSaveOutcome.FetchFailed }
+    val reason = if (onlyFetchFailures) "couldn't download" else "couldn't be saved"
+    return if (saved == 0) {
+        "Couldn't save ${itemCountLabel(total)} — $reason"
+    } else {
+        "Saved $saved of $total — ${itemCountLabel(failed)} $reason"
+    }
+}
+
+private fun itemCountLabel(count: Int): String = if (count == 1) "1 item" else "$count items"
