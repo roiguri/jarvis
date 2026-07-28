@@ -128,6 +128,24 @@ class ShareActionTest {
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
+    /**
+     * Device-found: `FLAG_GRANT_READ_URI_PERMISSION` grants against the intent's `data`/
+     * `ClipData`, never against its extras — a stream sitting only in `EXTRA_STREAM` reaches the
+     * receiver with no permission to open it. The single-attachment branch happened to survive
+     * without this (the framework migrates a lone `EXTRA_STREAM` into `ClipData` on its own), but
+     * it is pinned explicitly here too rather than left to that migration.
+     */
+    @Test
+    fun `the single-attachment intent carries its own ClipData too, not just EXTRA_STREAM`() {
+        val photo = shareable("att_1", "image/png")
+
+        val intent = shareIntent(listOf(photo), text = "")
+
+        val clipData = intent.clipData
+        assertEquals("must carry exactly one ClipData item, matching the one stream", 1, clipData?.itemCount)
+        assertEquals(photo.uri, clipData?.getItemAt(0)?.uri)
+    }
+
     @Test
     fun `one attachment WITH text uses the _MULTIPLE form, not plain SEND`() {
         val photo = shareable("att_1")
@@ -149,6 +167,34 @@ class ShareActionTest {
         assertEquals(Intent.ACTION_SEND_MULTIPLE, intent.action)
         assertEquals(listOf(a.uri, b.uri), intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java))
         assertNull(intent.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    /**
+     * The bug itself, reproduced at the `shareIntent` level: a 3-attachment `/attach` bundle
+     * (image + voice note + PDF, the real device case) whose URIs sat only in `EXTRA_STREAM`
+     * arrived at the receiver ungrantable, which read as "only the text came through" even
+     * though the chooser correctly listed all three. Every attachment must land as its own
+     * [android.content.ClipData.Item], in the same order `EXTRA_STREAM` carries them, alongside
+     * the grant flag — `ClipData` is what the flag actually grants against.
+     */
+    @Test
+    fun `a multi-attachment intent carries ClipData with one item per attachment and the grant flag`() {
+        val image = shareable("att_image", "image/jpeg")
+        val voiceNote = shareable("att_voice", "audio/ogg")
+        val pdf = shareable("att_pdf", "application/pdf")
+
+        val intent = shareIntent(listOf(image, voiceNote, pdf), text = "")
+
+        val clipData = intent.clipData
+        assertEquals(3, clipData?.itemCount)
+        assertEquals(
+            listOf(image.uri, voiceNote.uri, pdf.uri),
+            (0 until (clipData?.itemCount ?: 0)).map { clipData?.getItemAt(it)?.uri },
+        )
+        assertTrue(
+            "ClipData without the grant flag still leaves the receiver unable to open the URIs",
+            intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
+        )
     }
 
     @Test

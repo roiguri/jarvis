@@ -232,6 +232,10 @@ internal fun resolveLocalAttachment(context: Context, destination: File, attachm
     return ShareableAttachment(uri = attachmentFileProviderUri(context, destination), mimeType = attachment.mimeType)
 }
 
+/** The [ClipData] label Share's own clip carries — cosmetic (a share target may briefly show
+ * it), never read by this app; [MESSAGE_CLIP_LABEL] is Copy's own, unrelated one. */
+private const val SHARE_CLIP_LABEL = "shared attachment"
+
 /**
  * The intent [ShareAction] hands the system chooser, built from what a selection actually
  * resolved to — no [Context] involved, so this is the piece of Share's kind-awareness a plain
@@ -245,6 +249,18 @@ internal fun resolveLocalAttachment(context: Context, destination: File, attachm
  * - **Everything else with at least one attachment** (several attachments, or one attachment
  *   riding a caption, or a mixed text+photo selection) — `ACTION_SEND_MULTIPLE` carrying every
  *   stream plus [text] as `EXTRA_TEXT` when it isn't blank.
+ *
+ * **Every branch that carries a stream also sets [Intent.setClipData]**, one [ClipData.Item] per
+ * attachment — device-found: [Intent.FLAG_GRANT_READ_URI_PERMISSION] grants read access against
+ * the intent's `data`/`ClipData`, never against its extras, so a `content://` URI sitting only in
+ * `EXTRA_STREAM` (which is exactly what this used to do) reaches the receiver with no permission
+ * to open it — the receiver then falls back to whatever it CAN read (`EXTRA_TEXT`, or nothing),
+ * which is why a 3-attachment share used to silently deliver text only. `EXTRA_STREAM` is kept
+ * alongside ClipData regardless — receivers read the extra; ClipData is what carries the grant.
+ * The single-attachment branch never relied on this bug (the framework can migrate a lone
+ * `EXTRA_STREAM` into `ClipData` on its own), but sets it explicitly too rather than leaning on
+ * that migration — one rule for every branch that carries a stream is easier to keep true than
+ * one branch that happens to work by a framework behaviour this code does not control.
  */
 internal fun shareIntent(attachments: List<ShareableAttachment>, text: String): Intent {
     if (attachments.isEmpty()) {
@@ -254,15 +270,21 @@ internal fun shareIntent(attachments: List<ShareableAttachment>, text: String): 
         }
     }
     if (attachments.size == 1 && text.isBlank()) {
+        val attachment = attachments.single()
         return Intent(Intent.ACTION_SEND).apply {
-            type = attachments.single().mimeType
-            putExtra(Intent.EXTRA_STREAM, attachments.single().uri)
+            type = attachment.mimeType
+            putExtra(Intent.EXTRA_STREAM, attachment.uri)
+            clipData = ClipData(SHARE_CLIP_LABEL, arrayOf(attachment.mimeType), ClipData.Item(attachment.uri))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
+    val mimeType = commonMimeType(attachments.map { it.mimeType })
     return Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-        type = commonMimeType(attachments.map { it.mimeType })
+        type = mimeType
         putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(attachments.map { it.uri }))
+        clipData = ClipData(SHARE_CLIP_LABEL, arrayOf(mimeType), ClipData.Item(attachments.first().uri)).apply {
+            attachments.drop(1).forEach { addItem(ClipData.Item(it.uri)) }
+        }
         if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
