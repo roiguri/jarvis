@@ -209,10 +209,14 @@ internal fun shouldShowPendingUploadRing(uploadedId: String?, messageFailed: Boo
  * bubble's footprint identical before and after the pending chip adopts into the confirmed one,
  * rather than the two hand-copying the same layout into two places that can drift (which is
  * exactly how they drifted to different widths before this card existed). What this cell owns on
- * top of the shared card is the dim-while-uploading treatment and the upload ring —
- * [PendingImageAttachmentCell]'s own outbound mirror — while [PendingAttachment.uploadedId] is
- * null, the same honest "still in flight" signal either way; there is no download/open
- * affordance to draw at all, since nothing here is open-able until the send lands.
+ * top of the shared card is the trailing-slot upload indicator — [UploadingRing], the same
+ * visual [FileAttachmentCell]'s own [DownloadingRing] draws for an inbound fetch, in the one slot
+ * every file chip already reserves for it — while [PendingAttachment.uploadedId] is null; there is
+ * no download/open affordance to draw at all, since nothing here is open-able until the send
+ * lands. No whole-chip dim and no overlay, unlike [PendingImageAttachmentCell]: that cell's ring
+ * sits over the photo it is a progress report on, but a file chip's trailing slot already exists
+ * for exactly this kind of affordance, so covering the whole chip on top of it would be a second,
+ * redundant way of saying the same thing.
  */
 @Composable
 private fun PendingFileAttachmentCell(
@@ -220,11 +224,9 @@ private fun PendingFileAttachmentCell(
     messageFailed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalJarvisColors.current
     val typeInfo = remember(pending.mimeType, pending.displayName) { fileTypeInfo(pending.mimeType, pending.displayName) }
     val displayName = remember(pending.displayName, typeInfo) { displayFileName(pending.displayName, typeInfo.label) }
     val sizeLabel = remember(pending.sizeBytes) { formatAttachmentSize(pending.sizeBytes) }
-    val unconfirmed = pending.uploadedId == null
     val showRing = shouldShowPendingUploadRing(pending.uploadedId, messageFailed)
 
     FileChipCard(
@@ -235,27 +237,8 @@ private fun PendingFileAttachmentCell(
         modifier = modifier,
         // Always outbound — a queued pick is always the user's own, never received.
         isOutbound = true,
-        rowModifier = if (unconfirmed) Modifier.alpha(UPLOADING_DIM_ALPHA) else Modifier,
-        overlayContent = {
-            if (showRing) {
-                Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                    val fraction = pending.progress
-                    if (fraction != null) {
-                        CircularProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
-                            color = colors.imageViewerCloseStroke,
-                            strokeWidth = PENDING_RING_STROKE_WIDTH,
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.width(PENDING_RING_SIZE).height(PENDING_RING_SIZE),
-                            color = colors.imageViewerCloseStroke,
-                            strokeWidth = PENDING_RING_STROKE_WIDTH,
-                        )
-                    }
-                }
-            }
+        trailingContent = {
+            if (showRing) UploadingRing(fraction = pending.progress, modifier = Modifier.fillMaxSize())
         },
     )
 }

@@ -287,10 +287,38 @@ internal fun DownloadButton(
 }
 
 /**
- * The downloading state's ring: [CircularProgressIndicator]'s determinate overload when
- * [fraction] is known, its indeterminate one otherwise (never a faked percentage, §7b) — both
- * already ship with Material3, so there is no hand-rolled arc to draw or keep animating. The
- * stop square is drawn, not a second icon font glyph, matching [DownloadGlyph]'s own craft.
+ * The ring [DownloadingRing] draws inside its cancellable affordance, factored out so
+ * [UploadingRing] — which has no cancel to offer, since a queued send cannot be cancelled here —
+ * can draw the identical visual without also inheriting [CircularAttachmentAffordance]'s
+ * `.clickable` or [DownloadingRing]'s own stop square. [CircularProgressIndicator]'s determinate
+ * overload when [fraction] is known, its indeterminate one otherwise (never a faked percentage,
+ * §7b) — both already ship with Material3, so there is no hand-rolled arc to draw or keep
+ * animating.
+ */
+@Composable
+private fun ProgressRingVisual(fraction: Float?, visualSize: Dp) {
+    val colors = LocalJarvisColors.current
+    if (fraction != null) {
+        CircularProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.size(visualSize),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = colors.borderCard,
+            strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,
+        )
+    } else {
+        CircularProgressIndicator(
+            modifier = Modifier.size(visualSize),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = colors.borderCard,
+            strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,
+        )
+    }
+}
+
+/**
+ * The downloading state's ring — [ProgressRingVisual] plus a stop square, drawn rather than a
+ * second icon font glyph, matching [DownloadGlyph]'s own craft.
  *
  * [modifier] carries the ≥48dp touch target; [CircularAttachmentAffordance] is where
  * `.clickable` (cancel) and its clip live, so the tappable area does not shrink to match the
@@ -305,30 +333,32 @@ internal fun DownloadingRing(
     modifier: Modifier = Modifier,
     visualSize: Dp = DOWNLOAD_AFFORDANCE_VISUAL_SIZE,
 ) {
-    val colors = LocalJarvisColors.current
     CircularAttachmentAffordance(onClick = onCancel, onClickLabel = "Cancel download", modifier = modifier) {
-        if (fraction != null) {
-            CircularProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.size(visualSize),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = colors.borderCard,
-                strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,
-            )
-        } else {
-            CircularProgressIndicator(
-                modifier = Modifier.size(visualSize),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = colors.borderCard,
-                strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,
-            )
-        }
+        ProgressRingVisual(fraction, visualSize)
         Box(
             modifier = Modifier
                 .size(DOWNLOAD_STOP_SQUARE_SIZE)
                 .clip(RoundedCornerShape(1.dp))
                 .background(MaterialTheme.colorScheme.primary),
         )
+    }
+}
+
+/**
+ * A staged file's trailing-slot indicator, for the interval its own bytes are in flight to the
+ * hub — [ProgressRingVisual]'s bare ring, uncancellable and undecorated: the same visual
+ * [DownloadingRing] draws, minus the stop square that reads as "tap to cancel" and the
+ * `.clickable` underneath it. Not wrapped in [CircularAttachmentAffordance] on purpose — nothing
+ * here is tappable, so there is no touch target to reserve beyond [modifier]'s own.
+ */
+@Composable
+internal fun UploadingRing(
+    fraction: Float?,
+    modifier: Modifier = Modifier,
+    visualSize: Dp = DOWNLOAD_AFFORDANCE_VISUAL_SIZE,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        ProgressRingVisual(fraction, visualSize)
     }
 }
 
