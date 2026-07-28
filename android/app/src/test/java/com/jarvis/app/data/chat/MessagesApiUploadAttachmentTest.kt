@@ -165,7 +165,7 @@ class MessagesApiUploadAttachmentTest {
             filename = voiceNoteFilename,
         )
         assertEquals(
-            File(cacheDir, "attachment_files/att_01HVOICE0000000000000000.ogg"),
+            File(cacheDir, "attachment_files/att_01HVOICE0000000000000000/$voiceNoteFilename"),
             attachmentCacheFile(cacheDir, attachment),
         )
     }

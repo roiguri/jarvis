@@ -13,37 +13,89 @@ import java.io.File
 /** Where the file chip's downloaded bytes live — app-internal cache, never public Downloads. */
 private const val ATTACHMENT_FILE_CACHE_DIR = "attachment_files"
 
-/** How long a sanitized extension may run — a real one ("jpeg", "pptx") fits easily. */
-private const val MAX_SAFE_EXTENSION_LENGTH = 8
+/** Most Android filesystems cap a single filename at this many BYTES, not characters — a
+ * multi-byte character (Hebrew, an emoji) costs several of them. */
+private const val MAX_CACHE_FILENAME_BYTES = 255
 
 /**
- * The cache path one attachment's downloaded bytes land at — keyed on [Attachment.id] (stable,
- * filesystem-safe — architecture's own id pattern), with a sanitized extension appended when
- * [Attachment.filename] carries one, so a viewer that guesses a file's kind from its name
- * (rather than trusting the `content://` URI's declared MIME) still has something to go on.
+ * The cache path one attachment's downloaded bytes land at: its own folder, keyed on
+ * [Attachment.id] (stable, filesystem-safe — architecture's own id pattern), holding one file
+ * named after [Attachment.filename] itself. The id supplies the uniqueness a bare filename
+ * can't provide on its own, which is what lets the file keep its real name instead of being
+ * renamed to the id the way a single flat cache would force — `FileProvider` then reports that
+ * real name, extension and all, to whatever opens or shares it.
  * Pure and Context-cheap: [cacheDir] is the one Android touchpoint, passed in rather than
  * resolved here, so this is callable from a plain JVM test.
  */
 internal fun attachmentCacheFile(cacheDir: File, attachment: Attachment): File {
-    val extension = safeCacheExtension(attachment.filename)
-    val name = if (extension != null) "${attachment.id}.$extension" else attachment.id
-    return File(cacheDir, "$ATTACHMENT_FILE_CACHE_DIR/$name")
+    val folder = File(cacheDir, "$ATTACHMENT_FILE_CACHE_DIR/${attachment.id}")
+    val file = File(folder, safeCacheFilename(attachment.filename, attachment.id))
+    // The sanitizer below already refuses every character or segment that could nest or
+    // escape; this proves it actually did rather than trusting it blindly — a name that slips
+    // through surfaces here as a crash, never a silent escape out of [folder].
+    check(file.parentFile == folder) { "sanitized attachment filename escaped its own folder" }
+    return file
 }
 
 /**
- * [fileExtension] read off the raw, uploader-supplied `filename` — reduced to a safe token
- * before it ever reaches the filesystem: only the leading run of ASCII letters/digits survives
- * (capped at [MAX_SAFE_EXTENSION_LENGTH]), so a crafted extension carrying a path separator or
- * a `..` segment (`"evil.txt/../../etc/passwd"` → raw extension `"/etc/passwd"`) degrades to no
- * extension at all rather than reaching [attachmentCacheFile]'s `File(...)` call. The real
- * extension isn't load-bearing for opening the file — `ACTION_VIEW` resolves the viewer off
- * the declared MIME type, never the on-disk name — so losing it here costs nothing real.
+ * [rawFilename] — the hub's own metadata, wholly untrusted — reduced to a name safe to place on
+ * disk. A path separator, forward or back, and whatever precedes the last one it carries is
+ * dropped: a cached file is one path segment, never a nested one. ASCII/Unicode control
+ * characters (an embedded NUL chief among them — some filesystem calls truncate a path at one)
+ * are stripped outright. What's left, if it is empty or nothing but `.` or `..`, falls back to
+ * [fallbackId] — those two names carry OS meaning ("this folder", "its parent") that no amount
+ * of sanitizing neutralizes except refusing them outright. Everything else survives untouched,
+ * non-ASCII included — a Hebrew filename arriving intact is the entire point of giving each
+ * attachment its own folder. [truncateToCacheLimit] is the only thing still allowed to shorten
+ * what's left.
  */
-private fun safeCacheExtension(filename: String?): String? {
-    val raw = fileExtension(filename) ?: return null
-    val safe = raw.takeWhile { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
-        .take(MAX_SAFE_EXTENSION_LENGTH)
-    return safe.ifBlank { null }
+private fun safeCacheFilename(rawFilename: String?, fallbackId: String): String {
+    val singleSegment = rawFilename?.replace('\\', '/')?.substringAfterLast('/') ?: ""
+    val withoutControlChars = singleSegment.filterNot { it.isISOControl() }
+    val safe = when (withoutControlChars) {
+        "", ".", ".." -> fallbackId
+        else -> withoutControlChars
+    }
+    return truncateToCacheLimit(safe)
+}
+
+/**
+ * Shortens [name] to fit [MAX_CACHE_FILENAME_BYTES] measured in UTF-8 bytes — the filesystem's
+ * own unit, not [String.length]'s UTF-16 code units — while keeping the extension (everything
+ * from the last `.`, when that `.` is neither the first character nor the last) whole: a shared
+ * voice note or PDF is type-sniffed off its name on the receiving end, so a truncated basename
+ * still reads as the same kind of file where a truncated extension would not. The cut point on
+ * the basename always lands on a whole code point, never partway through the several bytes one
+ * UTF-8 character can take, so truncation can never produce a byte sequence a decoder would
+ * reject.
+ */
+private fun truncateToCacheLimit(name: String): String {
+    if (name.toByteArray(Charsets.UTF_8).size <= MAX_CACHE_FILENAME_BYTES) return name
+    val dot = name.lastIndexOf('.')
+    val hasExtension = dot in 1 until name.length - 1
+    val extension = if (hasExtension) name.substring(dot) else ""
+    val base = if (hasExtension) name.substring(0, dot) else name
+    val baseBudget = (MAX_CACHE_FILENAME_BYTES - extension.toByteArray(Charsets.UTF_8).size).coerceAtLeast(0)
+    return truncateUtf8ToBytes(base, baseBudget) + extension
+}
+
+/** [text], cut to at most [maxBytes] UTF-8 bytes — always at a whole code point boundary, so a
+ * surrogate pair (an emoji, chief among them) is never split into a dangling half. */
+private fun truncateUtf8ToBytes(text: String, maxBytes: Int): String {
+    val builder = StringBuilder()
+    var bytesUsed = 0
+    var index = 0
+    while (index < text.length) {
+        val codePoint = text.codePointAt(index)
+        val charCount = Character.charCount(codePoint)
+        val chunk = text.substring(index, index + charCount)
+        val chunkBytes = chunk.toByteArray(Charsets.UTF_8).size
+        if (bytesUsed + chunkBytes > maxBytes) break
+        builder.append(chunk)
+        bytesUsed += chunkBytes
+        index += charCount
+    }
+    return builder.toString()
 }
 
 /**
