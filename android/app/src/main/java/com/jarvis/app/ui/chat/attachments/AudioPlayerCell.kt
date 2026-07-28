@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.AudioPlayerState
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.ui.chat.messageBubbleShape
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,7 +52,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val AUDIO_CELL_SHAPE = RoundedCornerShape(18.dp)
 // A fixed cap, not a fraction of the row: unlike a text bubble, this Row is never told to
 // `fillMaxWidth()` by its parent (see AttachmentSlot's own Column) — a proportional width here
 // would resolve against the *screen*, not against a bubble, ballooning on tablets and in
@@ -68,11 +67,12 @@ private val AUDIO_BAR_GAP = 11.dp
  * A voice-note attachment (design "D · voice message") — a single row: a circular play/pause
  * button, a plain seekable [Slider] (no waveform — the amplitude field was deliberately never
  * added to the contract) taking the rest of the width, and one duration label at the trailing
- * edge. Role-aware in exactly one respect: [isOutbound] picks the container's fill
+ * edge. Role-aware in two respects: [isOutbound] picks the container's fill
  * ([attachmentSurfaceFor]) — the same white-vs-beige signal every other attachment surface in
  * the app carries, and the same one [ChatComponents.MessageRow] already gives a sent text
- * message. Everything else — button, bar, duration label, border, corner radius — is identical
- * either way, so this is one property, not a second look to keep in sync.
+ * message — and, via [messageBubbleShape], which corner carries the bubble's tail. Everything
+ * else — button, bar, duration label, border — is identical either way, so this is two
+ * properties, not a second look to keep in sync.
  *
  * All playback state lives in [playback] ([AudioPlaybackController]), never here — this
  * composable only ever reads [AudioPlaybackController.stateFor] and calls
@@ -121,6 +121,7 @@ fun AudioPlayerCell(
 ) {
     val colors = LocalJarvisColors.current
     val containerColor = attachmentSurfaceFor(isOutbound)
+    val shape = messageBubbleShape(isOutbound)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -205,9 +206,9 @@ fun AudioPlayerCell(
     Box(modifier = modifier.widthIn(max = AUDIO_CELL_MAX_WIDTH)) {
         Row(
             modifier = Modifier
-                .clip(AUDIO_CELL_SHAPE)
+                .clip(shape)
                 .background(containerColor)
-                .border(AUDIO_BUTTON_BORDER_WIDTH, colors.borderCard, AUDIO_CELL_SHAPE)
+                .border(AUDIO_BUTTON_BORDER_WIDTH, colors.borderCard, shape)
                 .padding(start = 11.dp, top = 10.dp, end = 14.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -272,7 +273,7 @@ fun AudioPlayerCell(
                 spinning = false,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(AUDIO_CELL_SHAPE)
+                    .clip(shape)
                     .clickable(
                         role = Role.Button,
                         onClickLabel = "Retry",

@@ -24,11 +24,12 @@ import coil3.compose.AsyncImage
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.chat.messageBubbleShape
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import java.io.File
 
-/** How much a still-uploading pick's thumbnail dims under its progress ring — WhatsApp's own
- * feel (*Decisions taken → Upload UX*), not a hand-picked design value. */
+/** How much a still-uploading pick's thumbnail dims under its progress ring — matched to an
+ * established messaging app's own feel, not a value to nudge freehand. */
 private const val UPLOADING_DIM_ALPHA = 0.55f
 
 private val PENDING_RING_SIZE = 28.dp
@@ -152,15 +153,16 @@ private fun PendingImageAttachmentCell(
     val size = imageCellSize(pending.width, pending.height, measuredAspectRatio = null)
     val unconfirmed = pending.uploadedId == null
     val showRing = shouldShowPendingUploadRing(pending.uploadedId, messageFailed)
+    // Always outbound — a queued pick is always the user's own, never received.
+    val shape = messageBubbleShape(isOutbound = true)
 
     Box(
         modifier = modifier
             .width(size.width)
             .height(size.height)
-            .clip(IMAGE_CELL_SHAPE)
-            // Always outbound — a queued pick is always the user's own, never received.
+            .clip(shape)
             .background(attachmentSurfaceFor(isOutbound = true))
-            .border(1.dp, colors.borderCard, IMAGE_CELL_SHAPE),
+            .border(1.dp, colors.borderCard, shape),
     ) {
         AsyncImage(
             model = pending.uri,

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,20 +28,11 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.ui.chat.messageBubbleShape
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val GRID_CONTAINER_WIDTH = 220.dp
 private val GRID_GAP = 4.dp
-
-/**
- * The bubble corners live ONLY here — tiles are square-cornered and clipped to this shape, never
- * rounded on their own (design: "overflow:hidden"). Same shape as [ImageAttachmentCell]'s own
- * `IMAGE_CELL_SHAPE` — the small "tail" corner on bottom-start, matching it rather than the
- * design's outbound (right-aligned) grid mock, which puts it on bottom-end: these images are
- * always inbound (left-aligned), and a message's images must read the same shape regardless of
- * whether they land as one cell or this grid.
- */
-private val GRID_OUTER_SHAPE = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp)
 
 /** The 2×2 / overflow tile size — the one arrangement the design actually mocks. Every other
  * arrangement below derives its own tile sizes from [GRID_CONTAINER_WIDTH] rather than each
@@ -80,7 +70,11 @@ private val OVERFLOW_COUNT_FONT_SIZE = 22.sp
  * (the pager's own `(images, startIndex)` entry).
  *
  * [isOutbound] picks each tile's reserved-space fill ([attachmentSurfaceFor]) — the same
- * white-vs-beige role signal [ImageAttachmentCell] carries for a lone image.
+ * white-vs-beige role signal [ImageAttachmentCell] carries for a lone image — and, via
+ * [messageBubbleShape], which of this outer Box's corners carries the bubble's tail. The
+ * bubble corners live ONLY on this outer Box: tiles themselves are square-cornered and clipped
+ * to it, never rounded on their own (design: "overflow:hidden") — a message's images must read
+ * the same shape whether they land as one cell or this grid.
  */
 @Composable
 internal fun ImageAttachmentGrid(
@@ -96,7 +90,7 @@ internal fun ImageAttachmentGrid(
     Box(
         modifier = modifier
             .width(GRID_CONTAINER_WIDTH)
-            .clip(GRID_OUTER_SHAPE),
+            .clip(messageBubbleShape(isOutbound)),
     ) {
         when (gridArrangementFor(imageCount)) {
             GridArrangement.SIDE_BY_SIDE -> Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {

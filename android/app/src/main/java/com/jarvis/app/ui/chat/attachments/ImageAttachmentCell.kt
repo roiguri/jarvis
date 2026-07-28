@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,21 +26,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.ui.chat.messageBubbleShape
 import com.jarvis.app.ui.theme.LocalJarvisColors
-
-/**
- * The cell's corners (design: "B · media — single") — the message-bubble treatment: 18dp
- * everywhere except a smaller ~6dp "tail" corner nearest the sender, bottom-start for an
- * inbound (left-aligned) image. Jarvis's own prose has no bubble to match — it renders as
- * flat text with no container (see `MessageRow`) — so this shape is the design's own for
- * media, not one borrowed from an existing bubble.
- */
-internal val IMAGE_CELL_SHAPE = RoundedCornerShape(
-    topStart = 18.dp,
-    topEnd = 18.dp,
-    bottomEnd = 18.dp,
-    bottomStart = 6.dp,
-)
 
 private val IMAGE_CELL_BORDER_WIDTH = 1.dp
 
@@ -72,7 +58,8 @@ internal fun imageCellTapAction(isError: Boolean): ImageCellTapAction =
  *
  * [isOutbound] picks the reserved-space fill ([attachmentSurfaceFor]) — the same white-vs-beige
  * role signal every other attachment surface carries — shown while nothing has decoded yet and
- * behind a transparent PNG once something has.
+ * behind a transparent PNG once something has — and, via [messageBubbleShape], which corner
+ * carries the bubble's tail.
  *
  * [Attachment.blurPreview], when present, decodes off the main thread ([decodeBlurPreview])
  * into a blurred placeholder Coil crossfades from while the bytes download; missing or
@@ -119,14 +106,15 @@ fun ImageAttachmentCell(
     // No affordance where there is nothing to do (§7b): with no `onTap` wired and the load not
     // in error, there is no click modifier at all, same as before this cell could open anything.
     val canTap = isError || onTap != null
+    val shape = messageBubbleShape(isOutbound)
 
     Box(
         modifier = modifier
             .width(size.width)
             .height(size.height)
-            .clip(IMAGE_CELL_SHAPE)
+            .clip(shape)
             .background(attachmentSurfaceFor(isOutbound))
-            .border(IMAGE_CELL_BORDER_WIDTH, colors.borderCard, IMAGE_CELL_SHAPE)
+            .border(IMAGE_CELL_BORDER_WIDTH, colors.borderCard, shape)
             .then(
                 if (canTap) {
                     Modifier.clickable(

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
@@ -276,7 +275,8 @@ fun MessageRow(
             if (isUser) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        // A sent bubble only — always outbound, so the tail always lands bottom-end.
+                        .clip(messageBubbleShape(isOutbound = true))
                         .background(colors.userBubble)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
