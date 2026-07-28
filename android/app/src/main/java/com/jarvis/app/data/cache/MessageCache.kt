@@ -5,9 +5,14 @@ import androidx.room.withTransaction
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 
 /**
@@ -62,6 +67,28 @@ interface MessageCache {
 
     /** A rejected send, put back in flight by a manual retry. FAILED → QUEUED. */
     suspend fun markQueued(clientMsgId: String)
+
+    /**
+     * Removes a rejected send outright — the only [SendState] this may act on. A FAILED row is
+     * the one thing this cache holds that the hub does not (see [SendState.FAILED]), so deleting
+     * it locally is the whole story: there is no server copy for a sync to bring back. Anything
+     * else — QUEUED (still in flight; a WorkManager job still owns it) or a row that has since
+     * adopted a server id — is left untouched, which is why the guard lives in the DAO query
+     * itself rather than a check made here and then trusted.
+     *
+     * **Two different kinds of local file, two different answers.** A [CachedMessage.pendingAttachments]
+     * entry's own picked-file URI (a staged document, a recorded voice note not yet uploaded) is
+     * left exactly where it lies: a *successful* send never deletes that source either, so doing
+     * it only on discard would make discard the one path that behaves differently for a condition
+     * this app already tolerates uniformly. But a part whose upload already **succeeded** before
+     * the send itself was refused is a different case: its bytes have already been moved or copied
+     * into the same cache a downloaded attachment's bytes live in
+     * (`RecordedAudioCache.promote`/`SentFileCache.copy`), and this row's own
+     * [CachedMessage.pendingAttachments] is the only remaining pointer to that attachment id —
+     * once the row is gone, nothing in the app can ever name it again. Those files ARE released
+     * here, before the row itself is deleted, because this is the last moment that is possible.
+     */
+    suspend fun discard(localId: Long)
 
     /** Take one live message from the hub: adopt it into a row we already have, or insert it. */
     suspend fun adopt(message: Message)
@@ -121,7 +148,24 @@ interface MessageCache {
  * The unique indices on both columns are the backstop: if a code path ever slips past
  * this class, the insert fails loudly instead of silently doubling a message.
  */
-class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
+class RoomMessageCache(
+    private val db: ChatDatabase,
+    /**
+     * Where an already-uploaded attachment's cached bytes live, for [discard] to release —
+     * a supplier, not a resolved [File], the same deferral every other attachment-cache class
+     * in this app takes: resolving it can touch disk on first use, and a caller decides what
+     * thread that runs on ([discard] is the one method here that does).
+     */
+    private val cacheDir: () -> File,
+    /**
+     * Where [discard] runs the file release — [Dispatchers.IO] in production, the one default
+     * every other disk-touching call in this app already takes. Overridable only so a test can
+     * collapse it onto the calling coroutine: a real dispatcher hop inside a fire-and-forget
+     * `viewModelScope.launch` is invisible to `advanceUntilIdle()`, the same class of problem
+     * `ChatViewModelTest` already worked around for Room's own executors.
+     */
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : MessageCache {
 
     private val dao = db.messages()
     private val writeLock = Mutex()
@@ -208,6 +252,18 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         // Nothing to re-queue once the hub has it — a retry raced the send that got through.
         if (row.serverId != null) return@withLock
         dao.update(row.copy(sendState = SendState.QUEUED.name))
+    }
+
+    override suspend fun discard(localId: Long) = writeLock.withLock {
+        // Read first: the row's own pendingAttachments name what an already-uploaded part still
+        // owns, and that has to be known before the row naming it is gone. Checked against
+        // FAILED here too, ahead of the file release below — [MessageDao.deleteFailed]'s own SQL
+        // guard protects the ROW from ever being deleted at the wrong state, but only this check
+        // stops a QUEUED row's still-in-flight upload from having its bytes released early.
+        val row = dao.findByLocalId(localId) ?: return@withLock
+        if (row.sendState != SendState.FAILED.name) return@withLock
+        withContext(ioDispatcher) { releaseUploadedAttachmentFiles(cacheDir(), row.pendingAttachments) }
+        dao.deleteFailed(localId)
     }
 
     // ------------------------------------------------------------------ receiving
@@ -343,4 +399,28 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
     // event and for history fetched after the fact.
     private fun Message.deliveredState() =
         if (deliveredAt != null) SendState.DELIVERED.name else SendState.SENT.name
+}
+
+/**
+ * Deletes the attachment-cache folder an already-uploaded `audio`/`file` part owns — the same
+ * folder `RecordedAudioCache.promote`/`SentFileCache.copy` wrote it into the moment its own
+ * upload succeeded. [discard]'s own doc has the full reasoning for why this runs at all; here,
+ * only the "which parts, which folder" question.
+ *
+ * A part with no [PendingAttachment.uploadedId] never finished uploading — nothing was moved or
+ * copied anywhere yet, so there is no folder to release. `image` parts are skipped even when
+ * uploaded: `MessageSender`'s own doc is explicit that an image needs no promotion (Coil already
+ * cached it off the picker's own local URI), so there is no attachment-keyed folder here for one
+ * to own.
+ *
+ * Best-effort, like the two callers whose work this undoes: nothing downstream depends on this
+ * succeeding, a missing folder is simply skipped, and a failed delete only leaves the same kind
+ * of orphan an interrupted promote/copy could already leave.
+ */
+private fun releaseUploadedAttachmentFiles(cacheDir: File, pendingAttachments: List<PendingAttachment>) {
+    for (part in pendingAttachments) {
+        val uploadedId = part.uploadedId ?: continue
+        if (part.kind != "audio" && part.kind != "file") continue
+        runCatching { attachmentCacheFolder(cacheDir, uploadedId).deleteRecursively() }
+    }
 }

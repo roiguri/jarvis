@@ -26,6 +26,7 @@ import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
 import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,12 +37,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * The composer's own send button, against a real cache and a real WorkManager (the same
@@ -61,6 +64,7 @@ class ChatViewModelTest {
     private lateinit var cache: MessageCache
     private lateinit var workManager: WorkManager
     private lateinit var vm: ChatViewModel
+    private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "chat-view-model-test-${System.nanoTime()}")
 
     private class FakeSessionRepository : SessionRepository {
         override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
@@ -118,7 +122,16 @@ class ChatViewModelTest {
             .setQueryExecutor { it.run() }
             .setTransactionExecutor { it.run() }
             .build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(
+            db,
+            cacheDir = { cacheRoot },
+            // Unconfined, not the real Dispatchers.IO default: `confirmMessageDiscard` fires its
+            // discard from a fire-and-forget `viewModelScope.launch`, never itself awaited here —
+            // a real dispatcher hop inside it is invisible to `advanceUntilIdle()` below, the
+            // exact class of problem the query/transaction executors above are already forced
+            // synchronous to avoid.
+            ioDispatcher = Dispatchers.Unconfined,
+        )
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
@@ -135,6 +148,7 @@ class ChatViewModelTest {
     fun tearDown() {
         db.close()
         Dispatchers.resetMain()
+        cacheRoot.deleteRecursively()
     }
 
     private suspend fun allRows() = db.messages().all()
@@ -245,5 +259,93 @@ class ChatViewModelTest {
 
         // And the document is still exactly where it was staged, untouched by the media send.
         assertEquals(listOf(stagedDoc), vm.stagedDocuments.value)
+    }
+
+    // ---------------------------------------------------------------- discard
+
+    private suspend fun stageFailedRow(clientMsgId: String, text: String): Long {
+        val row = cache.stageOutgoing(clientMsgId, text)
+        cache.markFailed(clientMsgId)
+        return row.localId
+    }
+
+    @Test
+    fun `requesting a discard raises the confirm target, nothing deleted yet`() = runTest {
+        val localId = stageFailedRow("req-1", "never made it")
+
+        vm.requestMessageDiscard(localId)
+
+        assertEquals(localId, vm.discardTarget.value)
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `cancelling a discard drops the confirm and deletes nothing`() = runTest {
+        val localId = stageFailedRow("req-1", "never made it")
+        vm.requestMessageDiscard(localId)
+
+        vm.cancelMessageDiscard()
+
+        assertEquals(null, vm.discardTarget.value)
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `confirming a discard removes the row and clears the confirm target`() = runTest {
+        val localId = stageFailedRow("req-1", "never made it")
+        vm.requestMessageDiscard(localId)
+
+        vm.confirmMessageDiscard()
+        advanceUntilIdle()
+
+        assertEquals(null, vm.discardTarget.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `confirming with no pending target is a no-op`() = runTest {
+        stageFailedRow("req-1", "never made it")
+
+        vm.confirmMessageDiscard()
+        advanceUntilIdle()
+
+        // Nothing was ever requested, so nothing is removed.
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `discard never reaches a message that is still queued`() = runTest {
+        val row = cache.stageOutgoing("req-1", "still trying")
+
+        // The row is QUEUED, not FAILED — requesting/confirming a discard against it must not
+        // delete it, mirroring the guard MessageCache.discard itself enforces.
+        vm.requestMessageDiscard(row.localId)
+        vm.confirmMessageDiscard()
+        advanceUntilIdle()
+
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `confirming a discard releases an already-uploaded attachment's cached bytes`() = runTest {
+        // The row-level guard is MessageCacheTest's job in detail; this is the one place that
+        // proves the ViewModel's own confirm path actually reaches it, not just the row delete.
+        val part = PendingAttachment(
+            localId = "p1",
+            uri = "content://docs/1",
+            mimeType = "application/pdf",
+            kind = "file",
+            uploadedId = "att_1",
+        )
+        val row = cache.stageOutgoing("req-1", "", listOf(part))
+        cache.markFailed("req-1")
+        val folder = attachmentCacheFolder(cacheRoot, "att_1").apply { mkdirs() }
+        File(folder, "invoice.pdf").writeText("bytes")
+
+        vm.requestMessageDiscard(row.localId)
+        vm.confirmMessageDiscard()
+        advanceUntilIdle()
+
+        assertFalse(folder.exists())
     }
 }

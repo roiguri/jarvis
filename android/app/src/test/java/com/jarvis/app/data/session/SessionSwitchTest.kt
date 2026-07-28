@@ -50,7 +50,7 @@ class SessionSwitchTest {
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
     }
 
     @After

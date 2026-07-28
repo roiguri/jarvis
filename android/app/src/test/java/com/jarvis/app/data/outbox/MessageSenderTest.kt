@@ -47,7 +47,7 @@ class MessageSenderTest {
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         api = FakeMessagesApi()
         sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache(), unusedSentFileCache())
     }

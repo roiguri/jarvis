@@ -69,7 +69,7 @@ class VoiceNoteRoundTripTest {
             .setQueryExecutor { it.run() }
             .setTransactionExecutor { it.run() }
             .build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
     }
 
     @After

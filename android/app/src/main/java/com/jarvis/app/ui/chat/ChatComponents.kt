@@ -60,6 +60,7 @@ import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.components.MARK_CANVAS
+import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.richtext.RichText
@@ -164,9 +165,9 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * cache key.
  *
  * [sendState] drives the delivery mark under a **user** message: a clock while it is
- * QUEUED on the device, a ✓ once the hub has it (SENT), and a "Not delivered · Tap to
- * retry" footer if the hub rejected it (FAILED). Null on Jarvis's messages — they carry no
- * such mark.
+ * QUEUED on the device, a ✓ once the hub has it (SENT), and a retry badge beside the bubble
+ * plus a "Not delivered · Discard" footer if the hub rejected it (FAILED). Null on Jarvis's
+ * messages — they carry no such mark.
  *
  * [isSelected] draws the selection band behind this row's content — see [selectedTint], attached
  * to this same [Column]'s own modifier chain so it cannot disturb the alignment [isUser] already
@@ -216,6 +217,7 @@ fun MessageRow(
     time: String? = null,
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
+    onDiscardRequest: (() -> Unit)? = null,
     isSelected: Boolean = false,
     selectionActive: Boolean = false,
     mergeAbove: Boolean = false,
@@ -268,67 +270,89 @@ fun MessageRow(
             },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        // A message can be all attachment and no words (architecture §5) — an empty text
-        // pill would be a blank bubble with nothing in it, so this is the one place `text`
-        // is treated as possibly absent rather than always rendered.
-        if (text.isNotBlank()) {
-            if (isUser) {
-                Box(
-                    modifier = Modifier
-                        // A sent bubble only — always outbound, so the tail always lands bottom-end.
-                        .clip(messageBubbleShape(isOutbound = true))
-                        .background(colors.userBubble)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    // No fillMaxWidth here or on RichText itself — the pill hugs its content.
-                    RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+        // Only a user's own rejected send ever gets a badge or a discard — see this
+        // function's own KDoc and [SendFailedFooter]'s.
+        val failed = isUser && sendState == SendState.FAILED
+
+        // The bubble/attachment content itself, pulled into a value rather than inlined twice:
+        // a FAILED row wraps this in the retry badge's Row below; every other row renders it
+        // directly, with no badge to make room for.
+        val content: @Composable () -> Unit = {
+            // A message can be all attachment and no words (architecture §5) — an empty text
+            // pill would be a blank bubble with nothing in it, so this is the one place `text`
+            // is treated as possibly absent rather than always rendered.
+            if (text.isNotBlank()) {
+                if (isUser) {
+                    Box(
+                        modifier = Modifier
+                            // A sent bubble only — always outbound, so the tail always lands bottom-end.
+                            .clip(messageBubbleShape(isOutbound = true))
+                            .background(colors.userBubble)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        // No fillMaxWidth here or on RichText itself — the pill hugs its content.
+                        RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                    }
+                } else {
+                    RichText(
+                        text = text,
+                        localId = localId,
+                        fontSize = 16.sp,
+                        lineHeight = 25.sp,
+                        modifier = Modifier
+                            .fillMaxWidth(0.92f)
+                            // A little air. Jarvis's words have no pill to inset them, so they sat
+                            // closer to the screen edge than the user's do — the pill's own 16dp of
+                            // padding had quietly been doing this job on the other side.
+                            .padding(horizontal = 4.dp),
+                    )
                 }
-            } else {
-                RichText(
-                    text = text,
-                    localId = localId,
-                    fontSize = 16.sp,
-                    lineHeight = 25.sp,
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        // A little air. Jarvis's words have no pill to inset them, so they sat
-                        // closer to the screen edge than the user's do — the pill's own 16dp of
-                        // padding had quietly been doing this job on the other side.
-                        .padding(horizontal = 4.dp),
+            }
+
+            // A no-op when `attachments` is empty — every existing text-only message.
+            AttachmentSlot(
+                attachments = attachments,
+                baseUrl = baseUrl,
+                imageLoader = imageLoader,
+                fileDownloader = fileDownloader,
+                audioPlayback = audioPlayback,
+                modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
+                isOutbound = isUser,
+                onImageTap = onImageTap,
+            )
+
+            // The queued bubble's own picks — see this function's own KDoc for why this and
+            // AttachmentSlot above never both have something to draw.
+            if (attachments.isEmpty()) {
+                PendingAttachmentSlot(
+                    pendingAttachments = pendingAttachments,
+                    imageLoader = imageLoader,
+                    audioPlayback = audioPlayback,
+                    // A hard-failed send has already stopped uploading — its ring must not go on
+                    // claiming otherwise underneath the "Not delivered" footer below.
+                    messageFailed = failed,
+                    modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
                 )
             }
         }
 
-        // A no-op when `attachments` is empty — every existing text-only message.
-        AttachmentSlot(
-            attachments = attachments,
-            baseUrl = baseUrl,
-            imageLoader = imageLoader,
-            fileDownloader = fileDownloader,
-            audioPlayback = audioPlayback,
-            modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
-            isOutbound = isUser,
-            onImageTap = onImageTap,
-        )
-
-        // The queued bubble's own picks — see this function's own KDoc for why this and
-        // AttachmentSlot above never both have something to draw.
-        if (attachments.isEmpty()) {
-            PendingAttachmentSlot(
-                pendingAttachments = pendingAttachments,
-                imageLoader = imageLoader,
-                audioPlayback = audioPlayback,
-                // A hard-failed send has already stopped uploading — its ring must not go on
-                // claiming otherwise underneath the "Not delivered" footer below.
-                messageFailed = isUser && sendState == SendState.FAILED,
-                modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
-            )
+        if (failed) {
+            // The retry affordance sits on the bubble itself, not the footer below — see
+            // [FailedRetryBadge]'s own KDoc for why it is a badge beside the content rather
+            // than an overlay on top of it.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FailedRetryBadge(onRetry = onRetry)
+                Column { content() }
+            }
+        } else {
+            content()
         }
 
-        // A rejected send replaces the timestamp with the retry affordance — the state of
-        // the row IS the failure, so there is nothing else to say about when it was sent.
-        if (isUser && sendState == SendState.FAILED) {
-            SendFailedFooter(onRetry = onRetry)
+        // A rejected send replaces the timestamp with the discard affordance — the state of
+        // the row IS the failure, so there is nothing else to say about when it was sent, and
+        // retrying it is the badge's job, not this footer's.
+        if (failed) {
+            SendFailedFooter(onDiscardRequest = onDiscardRequest)
         } else if (time != null) {
             // Under every message, both roles, no role label — the shape says who spoke.
             // For a user message the delivery mark sits beside the time; Jarvis's has none.
@@ -444,24 +468,26 @@ private fun DeliveryTick(state: SendState, tint: Color, modifier: Modifier = Mod
 }
 
 /**
- * "Not delivered · Tap to retry", under a message the hub rejected.
+ * "Not delivered · Discard", under a message the hub rejected.
  *
  * **Only a hub rejection lands here.** Offline does not fail — the outbox holds a queued
  * send until there is a connection (architecture §4), so "not delivered" means the hub
- * answered and refused, not that the phone is offline. There is no automatic retry: a
- * message is a *command*, and one that fires by itself on reconnect acts at a moment nobody
- * chose. So it waits for a tap — and the tap reuses the original `client_msg_id`, which is
- * what makes it another attempt at the first message rather than a second one.
+ * answered and refused, not that the phone is offline.
+ *
+ * **This strip is where a retry-tap habit lands** — retrying itself is [FailedRetryBadge]'s job,
+ * beside the bubble, not here. So a tap here raises a confirm rather than deleting outright:
+ * whoever reaches for this exact spot on reflex must land on a question, not on an irreversible
+ * action taken at the same spot with the same gesture.
  */
 @Composable
-private fun SendFailedFooter(onRetry: (() -> Unit)?) {
+private fun SendFailedFooter(onDiscardRequest: (() -> Unit)?) {
     val colors = LocalJarvisColors.current
     Row(
         modifier = Modifier
             .padding(top = 6.dp, end = 4.dp)
-            // The whole strip is the retry target, so it must clear 48dp even though the
+            // The whole strip is the discard target, so it must clear 48dp even though the
             // text is 12.5sp — a tap area the finger can actually find (quality bar).
-            .then(if (onRetry != null) Modifier.clickable(onClick = onRetry) else Modifier)
+            .then(if (onDiscardRequest != null) Modifier.clickable(onClick = onDiscardRequest) else Modifier)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -472,11 +498,53 @@ private fun SendFailedFooter(onRetry: (() -> Unit)?) {
             color = MaterialTheme.colorScheme.error,
         )
         Text(
-            text = " · Tap to retry",
+            text = " · Discard",
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
         )
+    }
+}
+
+/**
+ * The retry affordance for a rejected send — a badge beside the bubble/attachment content, not
+ * a footer strip. Retrying costs nothing to get wrong (it re-sends the same request, see
+ * [ChatViewModel.retry]'s own doc), unlike the discard below, so it stays a plain tap with no
+ * confirm of its own.
+ *
+ * Docked to the SIDE of the content rather than overlaid on one of its corners: this row's
+ * content can be a text pill, an attachment cell, an image grid, or a caption paired with
+ * either — shapes with no corner in common — while a badge beside all of them reads the same
+ * regardless of which one is rendered.
+ *
+ * Sized at the app's own 48dp touch floor even though the visible mark is much smaller
+ * (quality bar) — the same oversized-touch-around-a-small-glyph shape `DocumentChipRow`'s own
+ * remove ✕ already uses.
+ */
+@Composable
+private fun FailedRetryBadge(onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .then(
+                if (onRetry != null) {
+                    Modifier.clickable(onClick = onRetry, role = Role.Button, onClickLabel = "Retry")
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(colors.onDestructiveSurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            RetryGlyph(tint = colors.destructiveSurface)
+        }
     }
 }
 

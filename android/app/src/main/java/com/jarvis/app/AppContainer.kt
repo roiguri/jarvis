@@ -70,7 +70,7 @@ class AppContainer(context: Context) {
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
-    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase) }
+    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase, cacheDir = { appContext.cacheDir }) }
     val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }

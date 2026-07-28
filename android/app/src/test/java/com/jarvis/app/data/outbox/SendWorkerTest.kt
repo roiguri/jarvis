@@ -51,7 +51,7 @@ class SendWorkerTest {
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
             .allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         api = FakeApi()
         val attachmentSource = AttachmentUploadSource { error("no pick in this file's fixtures") }
         val blurEncoder = BlurPreviewEncoder { error("no image pick in this file's fixtures") }

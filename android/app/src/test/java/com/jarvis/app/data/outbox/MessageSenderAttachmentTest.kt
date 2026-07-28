@@ -60,7 +60,7 @@ class MessageSenderAttachmentTest {
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         api = FakeAttachmentUploadApi()
         blurEncoder = FakeBlurPreviewEncoder()
         attachmentSource = fakeAttachmentSource()

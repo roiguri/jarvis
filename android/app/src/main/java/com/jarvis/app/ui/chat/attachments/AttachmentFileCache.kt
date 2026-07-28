@@ -25,9 +25,18 @@ private const val MAX_CACHE_FILENAME_BYTES = 255
 private const val MAX_EXTENSION_BUDGET_BYTES = MAX_CACHE_FILENAME_BYTES / 2
 
 /**
- * The cache path one attachment's downloaded bytes land at: its own folder, keyed on
- * [Attachment.id] (stable, filesystem-safe — architecture's own id pattern), holding one file
- * named after [Attachment.filename] itself. The id supplies the uniqueness a bare filename
+ * The folder one attachment's cached bytes live under, keyed on [attachmentId] (stable,
+ * filesystem-safe — architecture's own id pattern) — [attachmentCacheFile] is the one file
+ * inside it. Split out on its own because a caller that only ever needs to let go of an
+ * attachment's cached bytes (not open them) has no filename to reconstruct that path with —
+ * [MessageCache.discard]'s own doc has the full reasoning.
+ */
+internal fun attachmentCacheFolder(cacheDir: File, attachmentId: String): File =
+    File(cacheDir, "$ATTACHMENT_FILE_CACHE_DIR/$attachmentId")
+
+/**
+ * The cache path one attachment's downloaded bytes land at: [attachmentCacheFolder], holding one
+ * file named after [Attachment.filename] itself. The id supplies the uniqueness a bare filename
  * can't provide on its own, which is what lets the file keep its real name instead of being
  * renamed to the id the way a single flat cache would force — `FileProvider` then reports that
  * real name, extension and all, to whatever opens or shares it.
@@ -35,7 +44,7 @@ private const val MAX_EXTENSION_BUDGET_BYTES = MAX_CACHE_FILENAME_BYTES / 2
  * resolved here, so this is callable from a plain JVM test.
  */
 internal fun attachmentCacheFile(cacheDir: File, attachment: Attachment): File {
-    val folder = File(cacheDir, "$ATTACHMENT_FILE_CACHE_DIR/${attachment.id}")
+    val folder = attachmentCacheFolder(cacheDir, attachment.id)
     val file = File(folder, safeCacheFilename(attachment.filename, attachment.id))
     // The sanitizer below already refuses every character or segment that could nest or
     // escape; this proves it actually did rather than trusting it blindly — a name that slips

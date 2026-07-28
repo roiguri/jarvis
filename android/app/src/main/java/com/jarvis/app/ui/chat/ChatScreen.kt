@@ -121,6 +121,7 @@ import com.jarvis.app.ui.chat.attachments.oversizedPick
 import com.jarvis.app.ui.chat.attachments.unsupportedMimeMessage
 import com.jarvis.app.ui.chat.attachments.unsupportedMimePick
 import com.jarvis.app.ui.components.BannerTone
+import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
@@ -1296,6 +1297,7 @@ fun ChatScreen(
                                     time = formatMessageTime(row.message.createdAt, is24Hour),
                                     sendState = row.message.uiSendState(),
                                     onRetry = { viewModel.retry(row.message) },
+                                    onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
                                     isSelected = row.message.localId in selectedIds,
                                     selectionActive = selectedIds.isNotEmpty(),
                                     mergeAbove = runEdges?.mergeAbove ?: false,
@@ -1609,6 +1611,24 @@ fun ChatScreen(
                     viewModel.sendMediaPreview(state)
                 }
             },
+        )
+    }
+
+    // The failed-bubble footer's own "Discard" — held in the ViewModel (see its own KDoc) rather
+    // than remembered here, for the same rotation-survives-the-confirm reason `mediaPreview`'s own
+    // discard is. Reuses the app's one confirm dialog rather than new chrome: its onDismiss (a tap
+    // outside, system Back) already routes to "keep", never to the delete, so no stray dismissal
+    // can be read as confirming — only the explicit "Discard" button does.
+    val discardTarget by viewModel.discardTarget.collectAsState()
+    if (discardTarget != null) {
+        ConfirmDialog(
+            title = "Discard message?",
+            body = "This message was never sent, and discarding it can't be recovered.",
+            confirmLabel = "Discard",
+            dismissLabel = "Keep",
+            onConfirm = viewModel::confirmMessageDiscard,
+            onDismiss = viewModel::cancelMessageDiscard,
+            destructive = true,
         )
     }
 }

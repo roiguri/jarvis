@@ -242,6 +242,39 @@ class ChatViewModel(
     }
 
     /**
+     * The failed-message footer's own confirm — which [CachedMessage.localId] it is raised for,
+     * or null while nothing is pending. Held here rather than remembered in `ChatScreen` for the
+     * same reason [mediaPreview]'s own confirm is: a rotation must reopen on the dialog still up,
+     * not silently drop it and let the tap that raised it be forgotten.
+     *
+     * The confirm itself is load-bearing, not decoration: the failed-message footer is exactly
+     * where a retry-tap habit lands, so a tap there must land on a question rather than on the
+     * delete directly — see [MessageCache.discard]'s own doc for why nothing recovers a row once
+     * this confirms.
+     */
+    private val discardTargetFlow = MutableStateFlow<Long?>(null)
+    val discardTarget: StateFlow<Long?> = discardTargetFlow.asStateFlow()
+
+    /** The footer's "Discard" tap — raises the confirm rather than deleting outright. Only ever
+     * called for a FAILED row; [MessageCache.discard]'s own guard is what makes that true
+     * regardless of what this call site assumes. */
+    fun requestMessageDiscard(localId: Long) {
+        discardTargetFlow.value = localId
+    }
+
+    /** Keep the message — drops the pending confirm, nothing deleted. */
+    fun cancelMessageDiscard() {
+        discardTargetFlow.value = null
+    }
+
+    /** The confirm's own "Discard" — removes the row and closes the confirm. */
+    fun confirmMessageDiscard() {
+        val target = discardTargetFlow.value ?: return
+        discardTargetFlow.value = null
+        viewModelScope.launch { cache.discard(target) }
+    }
+
+    /**
      * The fullscreen media preview a Photo Picker bundle opens into — `null` when closed. Held
      * here, not `remember`ed in the composable, so a rotation (which recreates the whole screen)
      * reopens on the exact same picks, page and caption rather than discarding them. Every
