@@ -5,6 +5,7 @@ import com.jarvis.app.ui.chat.attachments.attachmentCacheFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -557,6 +558,121 @@ class AudioPlaybackControllerTest {
 
         assertTrue("the local clip's engine must be released once the wire clip takes over", localEngine.released)
         assertEquals("att_1", controller.activeAttachmentId.value)
+    }
+
+    // ---------------------------------------------------------------- downloadOnly: the audio cell's own download gate
+
+    @Test
+    fun `downloadOnly fetches the attachment without ever starting playback`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        var downloadCalled = false
+        val controller = controller(download = { _, destination, _ -> downloadCalled = true; destination.parentFile?.mkdirs(); destination.writeBytes(ByteArray(1)); true }, engines = engines)
+        val att = attachment("att_1")
+
+        val ok = controller.downloadOnly(att, "https://hub/att_1")
+
+        assertTrue("a successful fetch must report success", ok)
+        assertTrue(downloadCalled)
+        assertEquals("downloading must never claim the active slot", AudioPlayerState.Idle, controller.state.value)
+        assertNull("downloading must never claim the active slot", controller.activeAttachmentId.value)
+        assertTrue("nothing must have started an engine", engines.isEmpty())
+    }
+
+    @Test
+    fun `downloadOnly on an already-cached attachment skips the fetch entirely`() = testScope.runTest {
+        val att = attachment("att_cached")
+        val destination = attachmentCacheFile(cacheRoot, att)
+        destination.parentFile?.mkdirs()
+        destination.writeBytes(ByteArray(1))
+        var downloadCalled = false
+        val controller = controller(download = { _, _, _ -> downloadCalled = true; true })
+
+        val ok = controller.downloadOnly(att, "https://hub/att_cached")
+
+        assertTrue(ok)
+        assertFalse("an already-cached attachment must not re-fetch", downloadCalled)
+    }
+
+    @Test
+    fun `a subsequent toggle after downloadOnly plays without re-fetching`() = testScope.runTest {
+        var downloadCalls = 0
+        val controller = controller(
+            download = { _, destination, _ ->
+                downloadCalls++
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(ByteArray(1))
+                true
+            },
+        )
+        val att = attachment("att_1")
+
+        controller.downloadOnly(att, "https://hub/att_1")
+        controller.toggle(att, "https://hub/att_1")
+
+        assertEquals("the play tap must find the bytes already there, not fetch a second time", 1, downloadCalls)
+        assertEquals(AudioPlayerState.Playing(0, 4_000), controller.state.value)
+    }
+
+    @Test
+    fun `a failed downloadOnly reports failure without touching playback state`() = testScope.runTest {
+        val controller = controller(download = { _, _, _ -> false })
+
+        val ok = controller.downloadOnly(attachment("att_1"), "https://hub/att_1")
+
+        assertFalse(ok)
+        assertEquals(AudioPlayerState.Idle, controller.state.value)
+        assertNull(controller.activeAttachmentId.value)
+    }
+
+    @Test
+    fun `downloadOnly for one attachment does not disturb a different clip already playing`() = testScope.runTest {
+        val engines = mutableListOf<FakeAudioEngine>()
+        var downloadCallsForB = 0
+        val controller = controller(
+            download = { url, destination, _ ->
+                if (url.contains("att_b")) downloadCallsForB++
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(ByteArray(1))
+                true
+            },
+            engines = engines,
+        )
+        controller.toggle(attachment("att_a"), "https://hub/att_a")
+        val engineA = engines.single()
+
+        controller.downloadOnly(attachment("att_b"), "https://hub/att_b")
+
+        assertEquals(1, downloadCallsForB)
+        assertFalse("clip A's engine must not be released by an unrelated download", engineA.released)
+        assertEquals("clip A must still be the active, playing attachment", "att_a", controller.activeAttachmentId.value)
+        assertEquals(AudioPlayerState.Playing(0, 4_000), controller.state.value)
+    }
+
+    @Test
+    fun `cancelling downloadOnly is the caller's own job, not the controller's`() = testScope.runTest {
+        // `downloadOnly` has no job of its own to cancel — it runs entirely inside whatever
+        // coroutine the caller launched it from, so cancelling THAT is what has to stop it.
+        // `reachedAfterAwait` is the actual pin: completing the gate after cancelling would flip
+        // it to true if cancellation had failed to interrupt the suspended fetch.
+        val downloadGate = CompletableDeferred<Boolean>()
+        var reachedAfterAwait = false
+        val controller = controller(
+            download = { _, _, _ ->
+                val result = downloadGate.await()
+                reachedAfterAwait = true
+                result
+            },
+        )
+        val att = attachment("att_1")
+
+        val job = backgroundScope.launch { controller.downloadOnly(att, "https://hub/att_1") }
+        runCurrent()
+        job.cancel()
+        downloadGate.complete(true)
+        runCurrent()
+
+        assertTrue("the caller's own job must actually be what stops the fetch", job.isCancelled)
+        assertFalse("a cancelled download must not run to completion", reachedAfterAwait)
     }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -257,17 +258,25 @@ fun FileAttachmentCell(
  * accent is reserved for actions app-wide (`ui/theme/Color.kt`), and starting a download is
  * squarely one.
  *
- * [modifier] carries the ≥48dp touch target (the caller's [FILE_CHIP_TRAILING_SLOT_SIZE] box);
- * [CircularAttachmentAffordance] is where `.clickable` and its clip live — the drawn circle
- * nested inside stays [DOWNLOAD_AFFORDANCE_VISUAL_SIZE] regardless, so the visual matches the
- * design without also shrinking the tappable area to match it.
+ * [modifier] carries the ≥48dp touch target — [FileAttachmentCell]'s own
+ * [FILE_CHIP_TRAILING_SLOT_SIZE] box, or [com.jarvis.app.ui.chat.attachments.AudioPlayerCell]'s
+ * own touch-sized box when this same state is reused there for a not-yet-downloaded voice note;
+ * [CircularAttachmentAffordance] is where `.clickable` and its clip live, so the tappable area
+ * never shrinks to match the drawn circle. [visualSize] defaults to this chip's own
+ * [DOWNLOAD_AFFORDANCE_VISUAL_SIZE] — [AudioPlayerCell] passes its own play button's disc size
+ * instead, so the button does not visibly change size the moment a download finishes and this
+ * same slot swaps to `PlayPauseButton`.
  */
 @Composable
-private fun DownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DownloadButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    visualSize: Dp = DOWNLOAD_AFFORDANCE_VISUAL_SIZE,
+) {
     CircularAttachmentAffordance(onClick = onClick, onClickLabel = "Download", modifier = modifier) {
         Box(
             modifier = Modifier
-                .size(DOWNLOAD_AFFORDANCE_VISUAL_SIZE)
+                .size(visualSize)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
@@ -284,25 +293,31 @@ private fun DownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * stop square is drawn, not a second icon font glyph, matching [DownloadGlyph]'s own craft.
  *
  * [modifier] carries the ≥48dp touch target; [CircularAttachmentAffordance] is where
- * `.clickable` (cancel) and its clip live — same reasoning as [DownloadButton]'s own doc: the
- * drawn ring stays [DOWNLOAD_AFFORDANCE_VISUAL_SIZE], the tappable area does not shrink to
- * match it.
+ * `.clickable` (cancel) and its clip live, so the tappable area does not shrink to match the
+ * drawn ring. [visualSize] is [DownloadButton]'s own parameter, same default and same reason:
+ * shared with [com.jarvis.app.ui.chat.attachments.AudioPlayerCell]'s own download gate, sized to
+ * match whatever button this ring is standing in for there.
  */
 @Composable
-private fun DownloadingRing(fraction: Float?, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DownloadingRing(
+    fraction: Float?,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    visualSize: Dp = DOWNLOAD_AFFORDANCE_VISUAL_SIZE,
+) {
     val colors = LocalJarvisColors.current
     CircularAttachmentAffordance(onClick = onCancel, onClickLabel = "Cancel download", modifier = modifier) {
         if (fraction != null) {
             CircularProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.size(DOWNLOAD_AFFORDANCE_VISUAL_SIZE),
+                modifier = Modifier.size(visualSize),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = colors.borderCard,
                 strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,
             )
         } else {
             CircularProgressIndicator(
-                modifier = Modifier.size(DOWNLOAD_AFFORDANCE_VISUAL_SIZE),
+                modifier = Modifier.size(visualSize),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = colors.borderCard,
                 strokeWidth = DOWNLOAD_RING_STROKE_WIDTH,

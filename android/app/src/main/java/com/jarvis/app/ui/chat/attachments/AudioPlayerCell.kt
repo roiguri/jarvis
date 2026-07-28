@@ -21,10 +21,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +46,11 @@ import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.AudioPlayerState
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private val AUDIO_CELL_SHAPE = RoundedCornerShape(18.dp)
 // A fixed cap, not a fraction of the row: unlike a text bubble, this Row is never told to
@@ -82,6 +90,19 @@ private val AUDIO_BAR_GAP = 11.dp
  * the file chip uses — retrying is just calling [onTogglePlayback] again, since the controller's
  * own state is still whatever a fresh attempt starts from.
  *
+ * A received note whose bytes were never local gets a fourth thing to show before any of the
+ * above ever applies: [FileAttachmentCell]'s own [FileChipDownload] state machine — download
+ * glyph → progress ring → nothing (the button then falls through to [PlayPauseButton] as normal).
+ * Reused directly, not reinvented, down to the [DownloadButton]/[DownloadingRing] composables
+ * themselves — only their drawn disc is resized to [AUDIO_BUTTON_VISUAL_SIZE], matching
+ * [PlayPauseButton]'s own, so the button does not visibly change size the moment a download
+ * finishes and this slot swaps over to it. The fetch behind it is
+ * [AudioPlaybackController.downloadOnly], which — unlike [onTogglePlayback]'s default — never
+ * starts playback once the bytes land, so a first listen costs a deliberate second tap rather
+ * than an implicit autoplay. Only ever applies when [isOutbound] is false: a sent note is
+ * promoted into the cache at upload time and a queued one plays from its own temp file, so both
+ * are local from the moment this composable ever sees them and never show this gate at all.
+ *
  * [onTogglePlayback] is the play/pause button's (and the retry overlay's) own action — defaults
  * to [AudioPlaybackController.toggle] against [attachment]/[audioUrl], the ordinary download-first
  * path every confirmed or received cell uses. The one override is a queued note with no hub id
@@ -100,6 +121,60 @@ fun AudioPlayerCell(
 ) {
     val colors = LocalJarvisColors.current
     val containerColor = attachmentSurfaceFor(isOutbound)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Only a received note can have bytes that were never local (see this composable's own doc)
+    // — `downloadGate` stays null for a sent or queued cell, and the button below then always
+    // falls through to the ordinary Play/Pause/Error mapping, unchanged from before this gate
+    // existed. The gate itself is `FileAttachmentCell`'s own state machine, not a second one.
+    val downloadGate = if (isOutbound) null else remember(attachment.id) { FileChipDownload(cachedAtStart = false) }
+    var downloadUiState by remember(attachment.id) { mutableStateOf(downloadGate?.current) }
+    fun syncDownloadGate() {
+        downloadUiState = downloadGate?.current
+    }
+    var downloadJob by remember(attachment.id) { mutableStateOf<Job?>(null) }
+
+    // The cache path and whether it already exists — same shape as `FileAttachmentCell`'s own
+    // `resolveDestination`, reused below by both the first-composition check and `startDownload`
+    // rather than resolved twice.
+    suspend fun resolveDestination(): Pair<File, Boolean> = withContext(Dispatchers.IO) {
+        val file = attachmentCacheFile(context.cacheDir, attachment)
+        file to file.exists()
+    }
+
+    if (downloadGate != null) {
+        // First composition must reflect real cache state — the same reasoning
+        // `FileAttachmentCell`'s own first-composition check follows: never assume Undownloaded
+        // when an earlier session already left the bytes on disk.
+        LaunchedEffect(attachment.id) {
+            val (_, cached) = resolveDestination()
+            if (cached) {
+                downloadGate.markCached()
+                syncDownloadGate()
+            }
+        }
+    }
+
+    fun startDownload() {
+        val gate = downloadGate ?: return
+        if (gate.current != FileDownloadState.Undownloaded) return
+        gate.start()
+        syncDownloadGate()
+        downloadJob = scope.launch {
+            runFileDownload(
+                fileState = gate,
+                resolveDestination = ::resolveDestination,
+                download = { _, onProgress -> playback.downloadOnly(attachment, audioUrl, onProgress) },
+                onStateChanged = ::syncDownloadGate,
+            )
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+    }
+
     // `stateFor()` builds a fresh `combine(...)` Flow each call, and `collectAsState` keys its
     // collecting coroutine on the flow instance — without `remember` a new instance every
     // recomposition (the position ticker recomposes ~5x/sec while playing) tears down and
@@ -136,11 +211,27 @@ fun AudioPlayerCell(
                 .padding(start = 11.dp, top = 10.dp, end = 14.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayPauseButton(
-                state = state,
-                onClick = onTogglePlayback,
-                modifier = Modifier.size(AUDIO_BUTTON_TOUCH_SIZE),
-            )
+            when (downloadUiState) {
+                FileDownloadState.Undownloaded ->
+                    DownloadButton(
+                        onClick = ::startDownload,
+                        modifier = Modifier.size(AUDIO_BUTTON_TOUCH_SIZE),
+                        visualSize = AUDIO_BUTTON_VISUAL_SIZE,
+                    )
+                is FileDownloadState.Downloading ->
+                    DownloadingRing(
+                        fraction = (downloadUiState as FileDownloadState.Downloading).fraction,
+                        onCancel = ::cancelDownload,
+                        modifier = Modifier.size(AUDIO_BUTTON_TOUCH_SIZE),
+                        visualSize = AUDIO_BUTTON_VISUAL_SIZE,
+                    )
+                FileDownloadState.Downloaded, null ->
+                    PlayPauseButton(
+                        state = state,
+                        onClick = onTogglePlayback,
+                        modifier = Modifier.size(AUDIO_BUTTON_TOUCH_SIZE),
+                    )
+            }
 
             Slider(
                 value = sliderValue,

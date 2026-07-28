@@ -187,6 +187,29 @@ class AudioPlaybackController(
      */
     fun playLocal(localId: String, file: File) = dispatchTap(localId) { startFreshLocal(localId, file) }
 
+    /**
+     * Fetch-only entry point for [com.jarvis.app.ui.chat.attachments.AudioPlayerCell]'s own
+     * file-chip-style download affordance: an inbound note whose bytes are not local yet shows
+     * a download glyph rather than the play button, and that tap must be able to finish without
+     * also starting playback — unlike [toggle], whose [startFresh] always plays once the bytes
+     * are ready. Deliberately never touches [_activeAttachmentId] or [engine]: a download must
+     * not evict whatever [toggle] already has [AudioPlayerState.Playing] elsewhere, the one-clip
+     * rule being about playback, not fetching, so several of these can run alongside each other
+     * and alongside a clip that is actually playing.
+     *
+     * Reuses [cacheDir]/[download] verbatim, so the destination and the fetch stay the one
+     * mechanism [startFresh] already resolves against — a play tap that follows finds the bytes
+     * already there and skips straight to [beginPlayback]. The caller owns the coroutine this
+     * runs in (mirroring how [com.jarvis.app.ui.chat.attachments.FileAttachmentCell] owns its
+     * own download job), so cancelling it is the caller's to do, not this controller's.
+     */
+    suspend fun downloadOnly(attachment: Attachment, url: String, onProgress: (Float) -> Unit = {}): Boolean {
+        val destination = withContext(ioDispatcher) { attachmentCacheFile(cacheDir(), attachment) }
+        val cached = withContext(ioDispatcher) { destination.exists() }
+        if (cached) return true
+        return download(url, destination, onProgress)
+    }
+
     private fun dispatchTap(id: String, startFresh: () -> Unit) {
         if (_activeAttachmentId.value != id) {
             startFresh()
