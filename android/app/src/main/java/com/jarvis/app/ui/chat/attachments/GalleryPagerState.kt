@@ -91,3 +91,35 @@ internal fun toggleOverlayVisible(current: Boolean): Boolean = !current
  */
 internal fun centeredThumbnailScrollOffset(viewportWidthPx: Int, itemWidthPx: Int): Int =
     -(viewportWidthPx / 2 - itemWidthPx / 2)
+
+/** What the Save button currently shows — one save at a time across the whole viewer, never one
+ * per page: [DISABLED] on every page but the one actually in flight is what keeps a second fetch
+ * from ever starting alongside the first, without needing a save-state entry per image the way
+ * [ImageZoomTransform] needs one per page's own zoom. [SAVED] is a separate meaning from
+ * [DISABLED] on purpose — one reads as "this already finished", the other as "something else is
+ * running" — because the save name is derived from the attachment itself, so a second tap on an
+ * unchanged-looking button after a real success writes a genuine second file rather than doing
+ * nothing. */
+internal enum class ImageSaveAffordance { IDLE, SAVING, DISABLED, SAVED }
+
+/**
+ * [currentAttachmentId] (the page actually on screen) against [savingAttachmentId] (`null` when
+ * nothing is in flight) and [savedAttachmentIds] (every id a save has actually finished for, this
+ * viewer instance only): [ImageSaveAffordance.SAVING] for the page whose OWN save is running,
+ * checked first so a page can never read as both running and already done at once;
+ * [ImageSaveAffordance.SAVED] for a page whose OWN save already finished, regardless of what else
+ * may be running elsewhere — once a page is done, another page's in-flight save changes nothing
+ * about it; [ImageSaveAffordance.DISABLED] for every OTHER page while any save runs at all — a
+ * swipe away from a save in progress must not read as "free to start a second one"; and
+ * [ImageSaveAffordance.IDLE] once nothing is running and this page has never finished one.
+ */
+internal fun imageSaveAffordance(
+    currentAttachmentId: String,
+    savingAttachmentId: String?,
+    savedAttachmentIds: Set<String>,
+): ImageSaveAffordance = when {
+    savingAttachmentId == currentAttachmentId -> ImageSaveAffordance.SAVING
+    currentAttachmentId in savedAttachmentIds -> ImageSaveAffordance.SAVED
+    savingAttachmentId != null -> ImageSaveAffordance.DISABLED
+    else -> ImageSaveAffordance.IDLE
+}

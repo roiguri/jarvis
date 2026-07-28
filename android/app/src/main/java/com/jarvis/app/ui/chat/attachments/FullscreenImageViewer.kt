@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -53,6 +55,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,11 +68,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import com.jarvis.app.data.attachments.ImageSaveOutcome
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -83,6 +89,9 @@ private val VIEWER_IMAGE_CORNER = 12.dp
 private val VIEWER_IMAGE_EDGE_INSET = 2.dp
 private val ARROW_BUTTON_VISUAL_SIZE = 38.dp
 private val ARROW_ICON_SIZE = 20.dp
+private val SAVE_BUTTON_VISUAL_SIZE = 38.dp
+private val SAVE_ICON_SIZE = 18.dp
+private val SAVE_RING_STROKE_WIDTH = 2.dp
 private val THUMBNAIL_SIZE = 44.dp
 private val THUMBNAIL_CORNER = 8.dp
 private val THUMBNAIL_BORDER_WIDTH = 2.dp
@@ -110,6 +119,16 @@ internal val PageZoomMapSaver: Saver<Map<String, ImageZoomTransform>, Any> = lis
             (id as String) to ImageZoomTransform(scale as Float, Offset(x as Float, y as Float))
         }
     },
+)
+
+/** Every attachment id this viewer instance has actually finished saving — the save button's own
+ * memory of "you just did this", never anything a later session or a fresh open of the same
+ * gallery inherits (a fresh [FullscreenImageViewer] composition starts this empty again, the same
+ * way it starts [pageTransforms] empty). Internal, not private, so its round trip is
+ * unit-testable directly, the same way [PageZoomMapSaver] is. */
+internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
+    save = { it.toList() },
+    restore = { saved -> saved.toSet() },
 )
 
 /**
@@ -209,12 +228,31 @@ private suspend fun PointerInputScope.detectZoomAndConditionalPan(
  * [BackHandler] — no swipe-down. Zoom itself — fit↔[VIEWER_DOUBLE_TAP_SCALE] double-tap, pinch to
  * [VIEWER_MAX_SCALE], pan bounds — is unchanged from the single-image case; see [applyPinch] and
  * [toggleDoubleTapZoom].
+ *
+ * The save button joins the same [overlayVisible] fade as the close-X rather than inventing a
+ * second piece of chrome, and shows regardless of [target.images]' size — unlike the gallery-only
+ * chrome above, a lone image is exactly the case this button exists for. It always has something
+ * to do (§7b), so it is never hidden the way an arrow at the end of the gallery is.
+ *
+ * This composable owns the button's own state entirely — which page's save is in flight, its
+ * progress, and which pages have already finished ([imageSaveAffordance] is the pure read of all
+ * three). [onSave] does the actual work (fetch-or-cache, then the MediaStore write) and hands back
+ * whether it actually landed; this composable never inspects bytes, only the outcome, which is
+ * what decides whether that page's button freezes on "done" rather than going back to idle. `null`
+ * is a real, distinct return — the caller never even reached the point of attempting a save (its
+ * own attachment lookup came back empty) — and reads exactly like any non-[ImageSaveOutcome.Saved]
+ * outcome here: nothing about the button's state changes, so a tap that found nothing to save is
+ * as fully retryable as a tap that tried and failed. That "done" memory is exactly as long-lived
+ * as this composable's own state elsewhere (`pageTransforms`, `overlayVisible`): dismissing the
+ * viewer tears down the whole composition, so reopening it — even on the very same message's
+ * images — starts every page's own memory of "already saved" over from nothing.
  */
 @Composable
 internal fun FullscreenImageViewer(
     target: GalleryTarget,
     imageLoader: ImageLoader,
     onDismiss: () -> Unit,
+    onSave: suspend (image: GalleryImage, onProgress: (Float?) -> Unit) -> ImageSaveOutcome?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -254,6 +292,19 @@ internal fun FullscreenImageViewer(
     // Whether the close-X / counter / arrows / thumbnails are shown — one flag for all of them
     // (see the class KDoc); starts shown, a tap on the image flips it.
     var overlayVisible by rememberSaveable { mutableStateOf(true) }
+
+    // The save button's own state (class KDoc): which attachment (if any) has a save running,
+    // its progress, and which attachments have already finished one. `savingAttachmentId`/
+    // `saveProgress` are not `rememberSaveable` — a save in flight across a rotation is an
+    // accepted gap the same size as every other in-flight coroutine this screen doesn't resume
+    // (`shareEnabled`'s own disk read, for one). `savedAttachmentIds` IS `rememberSaveable`: a
+    // real success must survive a rotation, or the button would silently forget it and allow the
+    // exact duplicate-file tap this state exists to prevent.
+    var savingAttachmentId by remember { mutableStateOf<String?>(null) }
+    var saveProgress by remember { mutableStateOf<Float?>(null) }
+    var savedAttachmentIds by rememberSaveable(stateSaver = SavedAttachmentIdsSaver) {
+        mutableStateOf(emptySet<String>())
+    }
 
     // The thumbnail strip's own scroll position, driven to follow the open page below — not
     // saved: a rotation reopens on the same page, and the effect re-centers on it from scratch.
@@ -350,6 +401,37 @@ internal fun FullscreenImageViewer(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 )
 
+                // Present regardless of gallery size (class KDoc) — always keyed on the CURRENT,
+                // live page, never `settledPage`: unlike the pager's own drag-vs-zoom gating, there
+                // is no in-flight ambiguity here to protect against, and the button should track a
+                // swipe as it happens the same way the thumbnail strip already does.
+                val currentImage = target.images[pagerState.currentPage]
+                ViewerSaveButton(
+                    affordance = imageSaveAffordance(currentImage.attachmentId, savingAttachmentId, savedAttachmentIds),
+                    progress = saveProgress,
+                    onClick = {
+                        val attachmentId = currentImage.attachmentId
+                        savingAttachmentId = attachmentId
+                        saveProgress = null
+                        scope.launch {
+                            val outcome = onSave(currentImage) { fraction -> saveProgress = fraction }
+                            savingAttachmentId = null
+                            saveProgress = null
+                            // Only a genuine success freezes the button on "done" — a failure,
+                            // or `null` (nothing was even found to save), must leave Save exactly
+                            // as tappable as before it ran, or a retry would have no way back in
+                            // (§7b).
+                            if (outcome == ImageSaveOutcome.Saved) {
+                                savedAttachmentIds = savedAttachmentIds + attachmentId
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .safeDrawingPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+
                 // Gallery-only chrome — a single-image target renders none of it (class KDoc).
                 if (target.images.size > 1) {
                     Text(
@@ -438,6 +520,102 @@ private fun ViewerCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier
             contentDescription = null,
             tint = colors.imageViewerCloseStroke,
             modifier = Modifier.size(CLOSE_ICON_SIZE),
+        )
+    }
+}
+
+/**
+ * The save affordance — same round translucent chrome as [ViewerCloseButton], mirrored to the
+ * opposite top corner: [ImageSaveAffordance.IDLE] draws [DownloadGlyph] (the exact glyph
+ * `FileAttachmentCell`'s own download button draws, reused rather than a second hand-drawn arrow);
+ * [ImageSaveAffordance.SAVING] swaps it for a [CircularProgressIndicator] — determinate once
+ * [progress] is known, indeterminate while it is `null` (a fetch whose length isn't known yet,
+ * same reasoning [FileAttachmentCell]'s own downloading ring gives — never a faked percentage,
+ * §7b).
+ *
+ * [ImageSaveAffordance.DISABLED] and [ImageSaveAffordance.SAVED] both drop the `.clickable` but
+ * must not look alike — they answer different questions. DISABLED (dimmed, idle glyph) says
+ * "not right now, something else is running"; SAVED (full opacity, [SavedGlyph]) says "already
+ * done" — a dimmed control reads as broken or busy, and a completed save is neither. Neither state
+ * hides the button outright: unlike an arrow at the end of the gallery, this button always has
+ * something true to show on its OWN page, whether that is "tap to save", "saving", "already
+ * saved", or "wait your turn".
+ */
+@Composable
+private fun ViewerSaveButton(
+    affordance: ImageSaveAffordance,
+    progress: Float?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(SAVE_BUTTON_VISUAL_SIZE)
+            .alpha(if (affordance == ImageSaveAffordance.DISABLED) THUMBNAIL_DIMMED_ALPHA else 1f)
+            .clip(CircleShape)
+            .background(colors.imageViewerCloseFill)
+            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
+            .then(
+                if (affordance == ImageSaveAffordance.IDLE) {
+                    Modifier.clickable(role = Role.Button, onClickLabel = "Save image", onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (affordance) {
+            ImageSaveAffordance.SAVING -> if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(SAVE_ICON_SIZE),
+                    color = colors.imageViewerCloseStroke,
+                    strokeWidth = SAVE_RING_STROKE_WIDTH,
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(SAVE_ICON_SIZE),
+                    color = colors.imageViewerCloseStroke,
+                    strokeWidth = SAVE_RING_STROKE_WIDTH,
+                )
+            }
+            ImageSaveAffordance.SAVED -> SavedGlyph(tint = colors.imageViewerCloseStroke, visualSize = SAVE_ICON_SIZE)
+            ImageSaveAffordance.IDLE, ImageSaveAffordance.DISABLED -> DownloadGlyph(
+                tint = colors.imageViewerCloseStroke,
+                visualSize = SAVE_ICON_SIZE,
+            )
+        }
+    }
+}
+
+/**
+ * A checkmark, drawn rather than an icon-font glyph — the craft [DownloadGlyph] and
+ * `RetryGlyph` (`ui/components/InlineBanner.kt`) already use, for the same reason: it sits dead
+ * centre in its circle regardless of what fonts are installed. Reads as "finished", never as
+ * "disabled" — [ViewerSaveButton] is what keeps this from ever being dimmed the way the idle
+ * glyph is under [ImageSaveAffordance.DISABLED].
+ */
+@Composable
+private fun SavedGlyph(tint: Color, modifier: Modifier = Modifier, visualSize: Dp = 13.dp) {
+    Canvas(modifier = modifier.size(visualSize)) {
+        val stroke = 1.6.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.18f, h * 0.55f),
+            end = Offset(w * 0.42f, h * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.42f, h * 0.78f),
+            end = Offset(w * 0.84f, h * 0.28f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
         )
     }
 }

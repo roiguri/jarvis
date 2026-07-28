@@ -152,8 +152,12 @@ internal fun attachmentDiskCacheKey(imageUrl: String): String = imageUrl
  * and the presence check are testable without a real Coil-managed disk directory behind them,
  * the same reasoning `AudioEngine` (`data/audio/AudioPlaybackController.kt`) gives for
  * [android.media.MediaPlayer].
+ *
+ * Public, not `internal`: `AttachmentSaver.saveImage` (`data/attachments/AttachmentSaver.kt`)
+ * takes one as a parameter and is itself called from `ChatScreen`, which Kotlin's own visibility
+ * rules require to be at least as visible as every type in its public signatures.
  */
-internal interface CoilCacheReader {
+interface CoilCacheReader {
     /** Whether [key] currently has a cached entry — a lookup, never a copy: what an enablement
      * check reads so that deciding "could this be shared" never itself writes anything. */
     fun contains(key: String): Boolean

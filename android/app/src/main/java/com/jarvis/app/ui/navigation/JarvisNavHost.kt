@@ -193,6 +193,7 @@ fun JarvisNavHost(
                 imageLoader = container.attachmentImageLoader,
                 fileDownloader = container.attachmentFileDownloader,
                 audioPlayback = container.audioPlaybackController,
+                attachmentSaver = container.attachmentSaver,
                 onContentReady = onChatContentReady,
             )
         }

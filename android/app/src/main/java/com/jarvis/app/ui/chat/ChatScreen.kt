@@ -92,6 +92,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import com.jarvis.app.data.attachments.AttachmentSaver
+import com.jarvis.app.data.attachments.ImageSaveOutcome
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
@@ -105,6 +107,7 @@ import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.AttachSheetState
 import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
+import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
@@ -200,6 +203,8 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * client `AppContainer` builds [imageLoader] from. [audioPlayback] is the voice-note player's
  * own single-instance state, also `AppContainer`-owned — see [AudioPlaybackController]'s own
  * doc for why it lives outside this screen rather than as one of its `remember`ed values.
+ * [attachmentSaver] is the fullscreen viewer's own Save button's machinery, `AppContainer`-owned
+ * for the same reason as the other two.
  *
  * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
  * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
@@ -212,6 +217,7 @@ fun ChatScreen(
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
+    attachmentSaver: AttachmentSaver,
     onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
@@ -722,6 +728,52 @@ fun ChatScreen(
         val selected = messages.filter { it.localId in selectedIds }
         shareEnabled = selectionIsShareCoherent(selected) &&
             selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
+    }
+
+    // The fullscreen viewer's own Save button. The viewer owns the button's own state (which page
+    // is running, its progress, which pages already finished) — this is only the byte-moving step
+    // it calls to do that, plus telling the user what happened. The `Attachment` itself is looked
+    // up fresh from the current paged snapshot rather than carried on `GalleryImage` (which
+    // deliberately holds only an id and a URL — see its own KDoc), the same "read the live
+    // snapshot at the moment of the tap, rather than carry a copy forward" approach
+    // `onCopySelection`/`onShareSelection`/`shareEnabled` above already take for a selection.
+    //
+    // Returns `null`, never a widened `ImageSaveOutcome`, when the attachment itself never
+    // resolved: `ImageSaveOutcome` is `attachmentSaver.saveImage`'s own three-way result, and
+    // "never got as far as attempting a save" is not a fourth way that call can end — it is a
+    // condition of THIS lookup, resolved before `attachmentSaver.saveImage` — the one suspend
+    // call in this whole function — is ever reached. Keeping it out of `ImageSaveOutcome`
+    // entirely matters beyond this slice: it is the exact type a bulk selection save will reuse
+    // to report which of several attachments failed and why, and a selection's own attachments
+    // come straight off `CachedMessage.attachments` with no equivalent "might not resolve" step,
+    // so a case that only this lookup can produce has no business on a type meant to describe
+    // what `saveImage` itself decided.
+    val onSaveImage: suspend (GalleryImage, (Float?) -> Unit) -> ImageSaveOutcome? = { image, onProgress ->
+        val attachment = messages.firstNotNullOfOrNull { message ->
+            message.attachments.firstOrNull { it.id == image.attachmentId }
+        }
+        if (attachment == null) {
+            // The message this image belonged to fell out of the loaded page window between the
+            // tap and this lookup — the same edge Share already accepts for a stale selection,
+            // never a crash, just nothing to save (§7b: said plainly, not swallowed).
+            Toast.makeText(context, "Couldn't save — the image is no longer available", Toast.LENGTH_SHORT).show()
+            null
+        } else {
+            val outcome = attachmentSaver.saveImage(
+                attachment = attachment,
+                imageUrl = image.imageUrl,
+                coilCache = coilCache,
+                download = fileDownloader::download,
+                onProgress = onProgress,
+            )
+            val message = when (outcome) {
+                ImageSaveOutcome.Saved -> "Saved to Pictures/Jarvis"
+                ImageSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the image"
+                ImageSaveOutcome.WriteFailed -> "Couldn't save — couldn't write to the gallery"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            outcome
+        }
     }
 
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -1465,6 +1517,7 @@ fun ChatScreen(
             target = target,
             imageLoader = imageLoader,
             onDismiss = { galleryTarget = null },
+            onSave = onSaveImage,
         )
     }
 

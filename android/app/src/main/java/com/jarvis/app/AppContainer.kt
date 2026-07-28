@@ -3,6 +3,8 @@ package com.jarvis.app
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
+import com.jarvis.app.data.attachments.AttachmentSaver
+import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
@@ -120,6 +122,15 @@ class AppContainer(context: Context) {
     }
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
+
+    /** The fullscreen viewer's own Save button — writes an image attachment into the device's
+     * gallery. [appContext.cacheDir] is the same root every other attachment cache (the file
+     * chip, a promoted voice note, Share) already reads and writes through
+     * `attachmentCacheFile` — never a second cache directory that could disagree with theirs
+     * about where one attachment's bytes already are. */
+    val attachmentSaver by lazy {
+        AttachmentSaver(cacheDir = { appContext.cacheDir }, mediaStoreWriter = mediaStoreWriter(appContext))
+    }
 
     /** Outlives any one screen on purpose — a `ViewModel`'s own scope dies with it, and a voice
      * note must keep playing (or fetching) across whatever composable started it leaving. Never

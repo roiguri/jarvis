@@ -409,4 +409,77 @@ class FullscreenImageViewerTest {
     fun `a viewport no wider than the item itself asks for no negative offset`() {
         assertEquals(0, centeredThumbnailScrollOffset(viewportWidthPx = 40, itemWidthPx = 40))
     }
+
+    // ------------------------------------------------------------------ imageSaveAffordance
+
+    @Test
+    fun `nothing saving or saved anywhere reads as idle`() {
+        assertEquals(
+            ImageSaveAffordance.IDLE,
+            imageSaveAffordance("att-1", savingAttachmentId = null, savedAttachmentIds = emptySet()),
+        )
+    }
+
+    @Test
+    fun `the page whose own save is running reads as saving`() {
+        assertEquals(
+            ImageSaveAffordance.SAVING,
+            imageSaveAffordance("att-1", savingAttachmentId = "att-1", savedAttachmentIds = emptySet()),
+        )
+    }
+
+    @Test
+    fun `a different page reads as disabled while another page's save is running`() {
+        assertEquals(
+            ImageSaveAffordance.DISABLED,
+            imageSaveAffordance("att-2", savingAttachmentId = "att-1", savedAttachmentIds = emptySet()),
+        )
+    }
+
+    @Test
+    fun `a page that already finished its own save reads as saved, nothing else running`() {
+        assertEquals(
+            ImageSaveAffordance.SAVED,
+            imageSaveAffordance("att-1", savingAttachmentId = null, savedAttachmentIds = setOf("att-1")),
+        )
+    }
+
+    @Test
+    fun `a page that already finished reads as saved even while ANOTHER page's save is running`() {
+        // A different page's in-flight save must not un-do what THIS page already knows about
+        // itself — saved is a stronger, more specific truth than "something else is busy".
+        assertEquals(
+            ImageSaveAffordance.SAVED,
+            imageSaveAffordance("att-1", savingAttachmentId = "att-2", savedAttachmentIds = setOf("att-1")),
+        )
+    }
+
+    @Test
+    fun `a page cannot read as both saving and saved at once — saving wins for its own page`() {
+        // Only reachable if a caller re-triggers a save on a page already marked saved; the
+        // in-flight truth for THIS exact page must win over the stale "saved" entry.
+        assertEquals(
+            ImageSaveAffordance.SAVING,
+            imageSaveAffordance("att-1", savingAttachmentId = "att-1", savedAttachmentIds = setOf("att-1")),
+        )
+    }
+
+    // ------------------------------------------------------------------ SavedAttachmentIdsSaver
+
+    @Test
+    fun `SavedAttachmentIdsSaver saves nothing for an empty set`() {
+        // Mirrors GalleryTargetSaver's own "empty saves as null" behaviour (its own KDoc) —
+        // listSaver returns null for an empty list rather than persisting one.
+        val saved = with(SavedAttachmentIdsSaver) { saverScope.save(emptySet()) }
+        assertNull(saved)
+    }
+
+    @Test
+    fun `SavedAttachmentIdsSaver round-trips a set of finished saves`() {
+        val ids = setOf("att-1", "att-3")
+
+        val saved = with(SavedAttachmentIdsSaver) { saverScope.save(ids) }
+
+        assertEquals(ids, SavedAttachmentIdsSaver.restore(saved!!))
+    }
 }
