@@ -1,9 +1,15 @@
 package com.jarvis.app.data.outbox
 
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
+import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.SessionRepository
+import kotlinx.coroutines.runBlocking
 
 /** The result of one send attempt, in the outbox's terms. */
 enum class SendOutcome {
@@ -31,19 +37,68 @@ enum class SendOutcome {
  * - **a 5xx, or no clean answer** (timeout, unreachable, unparseable body) → deferred; the
  *   hub broke or never answered, so the row stays QUEUED and WorkManager retries. A replay
  *   is safe — the send is idempotent on the id.
+ *
+ * ## Attachments upload before the send does, and a retry never repeats a finished part
+ *
+ * [clientMsgId]'s staged row (read fresh from [cache], never carried in through [SendWorker]'s
+ * own input data) holds the pending picks in send order, however many there are — nothing here
+ * assumes the list is any particular length. Each one either already carries the hub id an earlier
+ * attempt won it ([PendingAttachment.uploadedId]) or does not; only the ones that don't are
+ * uploaded here. [MessageCache.recordAttachmentUploaded] persists a part's id the moment it
+ * lands — before the next part's upload even starts — so a process death between two attachments
+ * loses nothing: the next attempt (a fresh worker, possibly after the app restarted) reads the
+ * row again and skips straight past what already finished. Only once every part carries an id
+ * does the send itself go out, in the row's own pick order.
+ *
+ * ## A sent attachment's own bytes never make the round trip back
+ *
+ * The instant an `audio` or `file` part's upload lands, [recordedAudioCache] or [sentFileCache]
+ * gets its bytes straight into the same cache a download would have written to — so the
+ * confirmed cell finds them already sitting there and never re-fetches what the phone just sent.
+ * An `audio` part moves its own temp file ([RecordedAudioCache.promote]); a `file` part's bytes
+ * live behind a SAF grant the app does not own, so [sentFileCache] reads them again and copies
+ * them instead ([SentFileCache.copy]). An `image` part needs neither: Coil already cached it to
+ * render the bubble. Both are best-effort by construction (neither ever throws): the hub already
+ * has the bytes, so a failure costs nothing but that one shortcut.
  */
 class MessageSender(
     private val cache: MessageCache,
     private val api: MessagesApi,
     private val session: SessionRepository,
+    private val attachmentSource: AttachmentUploadSource,
+    private val blurEncoder: BlurPreviewEncoder,
+    private val recordedAudioCache: RecordedAudioCache,
+    private val sentFileCache: SentFileCache,
 ) {
     suspend fun send(clientMsgId: String, clientTs: String, text: String): SendOutcome {
         val active = session.currentSession() ?: run {
             cache.markFailed(clientMsgId)
             return SendOutcome.Rejected
         }
+
+        val pending = cache.outgoingRow(clientMsgId)?.pendingAttachments.orEmpty()
+        val attachmentIds = mutableListOf<String>()
+        for (part in pending) {
+            val id = part.uploadedId ?: when (val outcome = uploadPart(clientMsgId, active, part)) {
+                is UploadStepOutcome.Ready -> {
+                    cache.recordAttachmentUploaded(clientMsgId, part.localId, outcome.attachment.id)
+                    when (part.kind) {
+                        "audio" -> recordedAudioCache.promote(part.uri, outcome.attachment)
+                        "file" -> sentFileCache.copy(part.uri, outcome.attachment)
+                    }
+                    outcome.attachment.id
+                }
+                UploadStepOutcome.Rejected -> {
+                    cache.markFailed(clientMsgId)
+                    return SendOutcome.Rejected
+                }
+                UploadStepOutcome.Deferred -> return SendOutcome.Deferred
+            }
+            attachmentIds += id
+        }
+
         return when (
-            val outcome = api.send(active.connection.baseUrl, active.token, clientMsgId, clientTs, text)
+            val outcome = api.send(active.connection.baseUrl, active.token, clientMsgId, clientTs, text, attachmentIds)
         ) {
             is NetworkOutcome.Success -> {
                 cache.adopt(outcome.body)
@@ -59,5 +114,51 @@ class MessageSender(
                 }
             else -> SendOutcome.Deferred
         }
+    }
+
+    /** One part's upload. [blurEncoder] only ever runs for an image pick — a file or a voice note
+     * has nothing for it to decode, and calling it anyway would just decode garbage into null. */
+    private suspend fun uploadPart(
+        clientMsgId: String,
+        active: ActiveSession,
+        part: PendingAttachment,
+    ): UploadStepOutcome {
+        val blurPreview = if (part.kind == "image") blurEncoder.encode(part.uri) else null
+        return when (
+            val outcome = api.uploadAttachment(
+                baseUrl = active.connection.baseUrl,
+                token = active.token,
+                mimeType = part.mimeType,
+                filename = part.displayName,
+                sizeBytes = part.sizeBytes,
+                width = part.width,
+                height = part.height,
+                blurPreview = blurPreview,
+                durationMs = part.durationMs,
+                openBytes = { attachmentSource.open(part.uri) },
+                onProgress = { fraction ->
+                    // Bridges OkHttp's synchronous write callback — it fires from inside the
+                    // blocking upload call this coroutine is already suspended on, never on
+                    // Main — into the cache's suspend write. Blocking this thread for one small
+                    // Room write costs nothing next to the network write it is reporting on.
+                    runBlocking { cache.updateAttachmentProgress(clientMsgId, part.localId, fraction) }
+                },
+            )
+        ) {
+            is NetworkOutcome.Success -> UploadStepOutcome.Ready(outcome.body)
+            is NetworkOutcome.HttpFailure ->
+                if (outcome.status in 500..599) UploadStepOutcome.Deferred else UploadStepOutcome.Rejected
+            else -> UploadStepOutcome.Deferred
+        }
+    }
+
+    private sealed interface UploadStepOutcome {
+        /** Carries the whole [Attachment], not just its id — [send]'s own loop needs the rest
+         * (the filename, for [com.jarvis.app.ui.chat.attachments.attachmentCacheFile]'s own
+         * extension) to promote an audio part's temp file, or copy a file part's picked bytes,
+         * into the cache the moment its id is known. */
+        data class Ready(val attachment: Attachment) : UploadStepOutcome
+        data object Rejected : UploadStepOutcome
+        data object Deferred : UploadStepOutcome
     }
 }

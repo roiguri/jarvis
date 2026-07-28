@@ -3,12 +3,16 @@ package com.jarvis.app.data.cache
 import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,6 +21,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
 
 /**
  * The cache's invariants, exercised against a real SQLite database.
@@ -39,6 +45,7 @@ class MessageCacheTest {
 
     private lateinit var db: ChatDatabase
     private lateinit var cache: MessageCache
+    private lateinit var cacheDir: File
 
     @Before
     fun setUp() {
@@ -46,11 +53,15 @@ class MessageCacheTest {
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cacheDir = Files.createTempDirectory("message-cache-test").toFile()
+        cache = RoomMessageCache(db, cacheDir = { cacheDir })
     }
 
     @After
-    fun tearDown() = db.close()
+    fun tearDown() {
+        db.close()
+        cacheDir.deleteRecursively()
+    }
 
     // ------------------------------------------------------------------ helpers
 
@@ -286,6 +297,148 @@ class MessageCacheTest {
     }
 
     @Test
+    fun `discard removes a failed row outright`() = runTest {
+        val staged = cache.stageOutgoing("req-1", "never made it")
+        cache.markFailed("req-1")
+
+        cache.discard(staged.localId)
+
+        assertTrue(db.messages().all().isEmpty())
+    }
+
+    @Test
+    fun `discard leaves a still-queued row untouched`() = runTest {
+        // A send in flight is not a rejected one — there is a WorkManager job that still owns
+        // it, and this guard is what stops a stray discard call from sweeping it up anyway.
+        val staged = cache.stageOutgoing("req-1", "still trying")
+
+        cache.discard(staged.localId)
+
+        assertEquals(SendState.QUEUED.name, db.messages().all().single().sendState)
+    }
+
+    @Test
+    fun `discard leaves an already-adopted row untouched`() = runTest {
+        // The hub took the message between the tap and the confirm landing — this row is no
+        // longer the one thing the cache holds that the hub does not, so it must survive.
+        val staged = cache.stageOutgoing("req-1", "hello")
+        cache.adopt(serverMessage("hello", Role.USER, clientMsgId = "req-1"))
+
+        cache.discard(staged.localId)
+
+        assertEquals(1, db.messages().count())
+    }
+
+    @Test
+    fun `discard on an unknown id is a no-op`() = runTest {
+        cache.stageOutgoing("req-1", "hello")
+        cache.markFailed("req-1")
+
+        cache.discard(999L)
+
+        assertEquals(1, db.messages().count())
+    }
+
+    // ------------------------------------------------------------------ discard: attachment-cache release
+
+    private fun uploadedPart(kind: String, uploadedId: String?) = PendingAttachment(
+        localId = "p1",
+        uri = "content://picked/1",
+        mimeType = "application/octet-stream",
+        kind = kind,
+        uploadedId = uploadedId,
+    )
+
+    @Test
+    fun `discard releases an already-uploaded audio part's cached bytes`() = runTest {
+        val part = uploadedPart(kind = "audio", uploadedId = "att_audio")
+        val staged = cache.stageOutgoing("req-1", "", listOf(part))
+        cache.markFailed("req-1")
+        val folder = attachmentCacheFolder(cacheDir, "att_audio").apply { mkdirs() }
+        File(folder, "note.ogg").writeText("bytes")
+
+        cache.discard(staged.localId)
+
+        assertFalse("the folder RecordedAudioCache.promote wrote into must be gone", folder.exists())
+    }
+
+    @Test
+    fun `discard releases an already-uploaded file part's cached bytes`() = runTest {
+        val part = uploadedPart(kind = "file", uploadedId = "att_file")
+        val staged = cache.stageOutgoing("req-1", "", listOf(part))
+        cache.markFailed("req-1")
+        val folder = attachmentCacheFolder(cacheDir, "att_file").apply { mkdirs() }
+        File(folder, "invoice.pdf").writeText("bytes")
+
+        cache.discard(staged.localId)
+
+        assertFalse("the folder SentFileCache.copy wrote into must be gone", folder.exists())
+    }
+
+    @Test
+    fun `discard leaves an uploaded image part's cache alone — an image is never promoted there`() = runTest {
+        // MessageSender never moves or copies an image's bytes into this cache (Coil already
+        // cached it off the picker's own URI) — so there is nothing here for discard to release.
+        // A decoy is pre-created at this id anyway (the same shape the still-queued test above
+        // uses): asserting a folder that was never created stays missing proves nothing — it
+        // would pass identically whether the kind check was even there. Asserting a folder that
+        // WAS there survives is what actually distinguishes "correctly skipped" from "nothing to
+        // skip".
+        val part = uploadedPart(kind = "image", uploadedId = "att_image")
+        val staged = cache.stageOutgoing("req-1", "", listOf(part))
+        cache.markFailed("req-1")
+        val folder = attachmentCacheFolder(cacheDir, "att_image").apply { mkdirs() }
+        File(folder, "photo.jpg").writeText("bytes")
+
+        cache.discard(staged.localId)
+
+        assertTrue(folder.exists())
+    }
+
+    @Test
+    fun `discard is a no-op on a part that never finished uploading`() = runTest {
+        // No uploadedId — nothing was ever moved or copied anywhere, so there is no folder to
+        // key on. Must not throw for lack of one.
+        val part = uploadedPart(kind = "file", uploadedId = null)
+        val staged = cache.stageOutgoing("req-1", "", listOf(part))
+        cache.markFailed("req-1")
+
+        cache.discard(staged.localId)
+
+        assertTrue(db.messages().all().isEmpty())
+    }
+
+    @Test
+    fun `discard leaves a still-queued row's already-uploaded parts alone too`() = runTest {
+        // The row itself survives (see the QUEUED guard above) — its already-uploaded parts'
+        // bytes must survive with it, since a resumed send still needs them.
+        val part = uploadedPart(kind = "audio", uploadedId = "att_live")
+        val staged = cache.stageOutgoing("req-1", "", listOf(part)) // QUEUED, never marked FAILED
+        val folder = attachmentCacheFolder(cacheDir, "att_live").apply { mkdirs() }
+        File(folder, "note.ogg").writeText("bytes")
+
+        cache.discard(staged.localId)
+
+        assertTrue(folder.exists())
+    }
+
+    /**
+     * [MessageCache.discard] already checks a row's state itself before ever reaching
+     * [MessageDao.deleteFailed], so calling through the cache can never exercise
+     * `deleteFailed`'s OWN guard on its own — this calls the DAO directly, the only way to prove
+     * the query's `sendState = 'FAILED'` is load-bearing and not merely redundant with the
+     * caller's check.
+     */
+    @Test
+    fun `deleteFailed's own guard refuses a row that is not FAILED`() = runTest {
+        val staged = cache.stageOutgoing("req-1", "still trying") // QUEUED
+
+        db.messages().deleteFailed(staged.localId)
+
+        assertEquals(1, db.messages().count())
+    }
+
+    @Test
     fun `a message already delivered arrives at the double tick, not the single`() = runTest {
         // History fetched after the fact carries delivered_at, so it must render ✓✓ directly.
         cache.merge(listOf(serverMessage("water the plants", Role.USER, deliveredAt = "2026-07-11T12:00:01Z")))
@@ -442,5 +595,23 @@ class MessageCacheTest {
         // Sign-out: a different user reads everything unread.
         cache.clear()
         assertEquals(0, cache.lastReadId())
+    }
+
+    @Test
+    fun `an inbound image's attachment fields survive a Room round-trip`() = runTest {
+        val attachment = Attachment(
+            id = "att_1",
+            kind = "image",
+            mimeType = "image/jpeg",
+            size = 48_000,
+            width = 240,
+            height = 160,
+            blurPreview = "UklGRlYAAABXRUJQVlA4",
+        )
+        cache.merge(listOf(serverMessage("a photo", id = 1).copy(attachments = listOf(attachment))))
+
+        val row = db.messages().findByServerId(1)
+
+        assertEquals(listOf(attachment), row?.attachments)
     }
 }

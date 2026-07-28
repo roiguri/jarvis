@@ -12,8 +12,10 @@ data class Message(
     val role: Role,
     val createdAt: String, // ISO-8601 UTC; parsed at the UI edge
     // The contract allows text to be absent — a message may be only attachments or blocks.
-    // This app carries neither yet, so every message it holds has text; the type widens to
-    // nullable when the first of them arrives.
+    // This coalesces a wire `null` to "" instead: `MessageRow` skips rendering a blank text
+    // slot, so an empty string, skipped, already gives a bare-attachment message nowhere to
+    // put words it doesn't have — the same outcome a nullable `text` would, with no second
+    // null to check at every call site.
     val text: String,
     /**
      * The id this app minted for the send this message came from, echoed back by the
@@ -30,6 +32,13 @@ data class Message(
      * assistant message (nobody delivers Jarvis's words to Jarvis).
      */
     val deliveredAt: String? = null,
+    /**
+     * Rendered below [text], above `blocks` (architecture §5 — render order is layout, not
+     * contract). On an outbound message this is the hub's own echo — the real ids it minted
+     * for whatever this app uploaded ahead of the send — never the local picks queued before
+     * that; see `CachedMessage.pendingAttachments` for those.
+     */
+    val attachments: List<Attachment> = emptyList(),
 )
 
 enum class Role { USER, ASSISTANT }

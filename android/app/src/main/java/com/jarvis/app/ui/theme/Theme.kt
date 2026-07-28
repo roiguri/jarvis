@@ -43,6 +43,15 @@ data class JarvisColors(
     val menuFooter: Color,
     val emptyStateSurface: Color,
     val selectionTint: Color,
+    val fileTintPdfSurface: Color,
+    val fileTintPdfOn: Color,
+    val fileTintVideoSurface: Color,
+    val fileTintVideoOn: Color,
+    val imageViewerScrim: Color,
+    val imageViewerCloseFill: Color,
+    val imageViewerCloseStroke: Color,
+    val imageViewerArrowBackground: Color,
+    val imageGridOverflowScrim: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -71,6 +80,15 @@ private val warmColors = JarvisColors(
     menuFooter = MenuFooter,
     emptyStateSurface = EmptyStateSurface,
     selectionTint = SelectionTint,
+    fileTintPdfSurface = FileTintPdfSurface,
+    fileTintPdfOn = FileTintPdfOn,
+    fileTintVideoSurface = FileTintVideoSurface,
+    fileTintVideoOn = FileTintVideoOn,
+    imageViewerScrim = ImageViewerScrim,
+    imageViewerCloseFill = ImageViewerCloseFill,
+    imageViewerCloseStroke = ImageViewerCloseStroke,
+    imageViewerArrowBackground = ImageViewerArrowBackground,
+    imageGridOverflowScrim = ImageGridOverflowScrim,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }

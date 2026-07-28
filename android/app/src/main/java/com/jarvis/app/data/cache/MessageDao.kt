@@ -75,6 +75,11 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE clientMsgId = :clientMsgId LIMIT 1")
     suspend fun findByClientMsgId(clientMsgId: String): CachedMessage?
 
+    /** [MessageCache.discard]'s own read: it needs the row's [CachedMessage.pendingAttachments]
+     * before deleting it, to release whatever an already-uploaded part still owns. */
+    @Query("SELECT * FROM messages WHERE localId = :localId LIMIT 1")
+    suspend fun findByLocalId(localId: Long): CachedMessage?
+
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
 
@@ -103,6 +108,16 @@ interface MessageDao {
     /** Everything. Used on sign-out, where "the user's own words" belong to nobody here any more. */
     @Query("DELETE FROM messages")
     suspend fun deleteAll()
+
+    /**
+     * Removes exactly one row, but only if it is still FAILED — `'FAILED'` is written into the
+     * query itself rather than taken as a parameter, so the guarantee is structural: no future
+     * caller can reuse a method named `deleteFailed` against a different state by passing one
+     * in, the way a parameter would silently allow. A [localId] that has since adopted a server
+     * id, is still QUEUED, or was never FAILED at all, deletes nothing.
+     */
+    @Query("DELETE FROM messages WHERE localId = :localId AND sendState = 'FAILED'")
+    suspend fun deleteFailed(localId: Long)
 
     // ------------------------------------------------------------------ read cursor
     //

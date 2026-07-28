@@ -61,6 +61,41 @@ val EmptyStateSurface = Color(0xFFFBF8F1)
 val BorderHairline = Color(0x0D1C1815)
 
 /**
+ * The file chip's type-tinted icon square (design "G · document") — a closed, per-category
+ * set, not a per-mime-type palette: PDF gets the design's own rust tint, video gets a blue,
+ * and every other file kind reuses [ChipBackground]/[TextSecondary] (already the app's
+ * neutral pairing) rather than a third bespoke tone.
+ */
+val FileTintPdfSurface = Color(0xFFF1E7E2)
+val FileTintPdfOn = Color(0xFFB0563F)
+val FileTintVideoSurface = Color(0xFFE3EAEF)
+val FileTintVideoOn = Color(0xFF5B7893)
+
+/**
+ * The fullscreen image viewer's scrim (design: lightbox `bOpen`/`closeLB`, `#141210`) — near-
+ * black, full-bleed behind the photo. Its own colour, not [Ink]: nothing else in the system
+ * goes this dark, and deriving it from a lighter neutral would drift the moment that neutral
+ * changed for an unrelated reason.
+ */
+val ImageViewerScrim = Color(0xFF141210)
+
+/** The viewer's close-X button fill — translucent white over the scrim (design: `rgba(255,255,255,.12)`). */
+val ImageViewerCloseFill = Color(0x1FFFFFFF)
+
+/** The viewer's close-X stroke and glyph — the same warm cream as [Background], legible on the scrim. */
+val ImageViewerCloseStroke = Color(0xFFF8F4ED)
+
+/** The gallery pager's prev/next arrow buttons — dark translucent (design: `rgba(0,0,0,.5)`),
+ * distinct from [ImageViewerCloseFill]'s lighter tint because an arrow can sit over any part of
+ * the photo, light or dark, and needs to read clearly either way. */
+val ImageViewerArrowBackground = Color(0x80000000)
+
+/** The multi-image grid's `+N` overflow tile scrim (design: `rgba(28,24,21,.5)`) — that RGB is
+ * [Ink] itself, so this is [Ink] at 50% rather than a fresh hex, the same reasoning [SelectionTint]
+ * above already follows for a derived tint. */
+val ImageGridOverflowScrim = Ink.copy(alpha = 0.5f)
+
+/**
  * The date divider's pill: the screen's own background, very slightly translucent.
  *
  * **The design says 82% + a 6px backdrop blur. We have the translucency and not the blur**,

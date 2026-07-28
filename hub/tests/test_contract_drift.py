@@ -20,6 +20,29 @@ def test_contract_md_is_current():
     assert CONTRACT_PATH.read_text() == render_contract()
 
 
+def test_render_refuses_to_produce_a_zero_endpoint_stub(monkeypatch):
+    """The failure this pins: a broken interpreter (e.g. one missing a
+    dependency `jarvis_app_backend.app` needs) makes `_discover_endpoints`
+    catch `ModuleNotFoundError` and return `[]`, indistinguishable from an
+    honestly-empty app. Rendering that must raise, not silently write the
+    `_No endpoints are mounted yet._` stub over a real, populated
+    `CONTRACT.md` — which a stale `--check` would then rubber-stamp as
+    current."""
+    import jarvis_app_backend.contract as contract_module
+
+    monkeypatch.setattr(contract_module, "_discover_endpoints", lambda: [])
+    with pytest.raises(RuntimeError, match="zero mounted endpoints"):
+        render_contract()
+
+
+def test_render_refuses_to_produce_a_zero_model_stub(monkeypatch):
+    import jarvis_app_backend.contract as contract_module
+
+    monkeypatch.setattr(contract_module, "_MODELS", {})
+    with pytest.raises(RuntimeError, match="zero contract models"):
+        render_contract()
+
+
 def test_discover_endpoints_finds_the_real_apps_routes():
     """Pins the discovery mechanism itself, not just its rendered output —
     this is what a fresh install with a newer FastAPI silently lost: the app

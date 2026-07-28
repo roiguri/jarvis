@@ -11,6 +11,11 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 
+from ..attachments.db import (
+    attachment_from_row,
+    get_attachments_for_message,
+    get_attachments_for_messages,
+)
 from .models import Message
 
 # GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
@@ -189,24 +194,44 @@ def get_page(
     return rows, has_more
 
 
-def message_from_row(row: sqlite3.Row) -> Message:
-    """A stored row as the wire envelope. Blocks decode against the strict
-    `Block` union: every row this function is handed today was itself
-    validated on the way in, by the same strict path (`SendMessageRequest`),
-    so there is nothing here yet for the lenient reader to catch. That reader
+def _build_message(row: sqlite3.Row, attachment_rows: list[sqlite3.Row]) -> Message:
+    """Assemble the wire envelope from a message row and its (already
+    fetched) attachment rows. Blocks decode against the strict `Block` union:
+    every row this function is handed today was itself validated on the way
+    in, by the same strict path (`SendMessageRequest`), so there is nothing
+    here yet for the lenient reader to catch. That reader
     (`LenientBlockAdapter`) exists for the read paths still to come — a
     history fetch or a bot-authored message — where a row may hold a `kind`
-    newer than this hub's models.
-    """
+    newer than this hub's models."""
     return Message(
         id=row["id"],
         client_msg_id=row["client_msg_id"],
         role=row["role"],
         text=row["text"],
         blocks=json.loads(row["blocks"]) if row["blocks"] is not None else None,
+        attachments=[attachment_from_row(a) for a in attachment_rows],
         meta=json.loads(row["meta"]),
         client_ts=row["client_ts"],
         delivered_at=row["delivered_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+
+def message_from_row(conn: sqlite3.Connection, row: sqlite3.Row) -> Message:
+    """A single stored row as the wire envelope. Attachments live in their
+    own table, so building this envelope is itself a database read — every
+    caller must reach it off the event loop (architecture §4), the same
+    discipline as the row fetch that feeds it. For many rows at once (a
+    history page), use `messages_from_rows` instead — this one query-per-call
+    shape is right for a single message, not for a page of them.
+    """
+    return _build_message(row, get_attachments_for_message(conn, row["id"]))
+
+
+def messages_from_rows(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[Message]:
+    """Many stored rows as wire envelopes, with one attachments query for the
+    whole batch rather than one per row — what a history page needs instead
+    of calling `message_from_row` in a loop."""
+    by_message_id = get_attachments_for_messages(conn, [row["id"] for row in rows])
+    return [_build_message(row, by_message_id.get(row["id"], [])) for row in rows]

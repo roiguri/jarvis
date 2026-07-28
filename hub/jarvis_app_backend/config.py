@@ -13,6 +13,33 @@ DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 # The SQLite file and the attachment blobs live here. Gitignored.
 DEFAULT_STORAGE_DIR = Path(__file__).resolve().parents[1] / "storage"
 
+# A product decision (what the one user on his own hardware may send), not a
+# safety limit — distinct from `middleware.MAX_REQUEST_BYTES`, which is the
+# safety valve sized just above it. Configurable so raising it is a line in
+# `config.yaml`, not a code change.
+DEFAULT_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
+
+# The mime allowlist family locked in architecture §4 (images, OGG/Opus
+# audio, video, PDF) — audio narrows to OGG/Opus because that is the only
+# audio this app ever produces (a recorded voice note), not the wider set a
+# generic media library would accept.
+DEFAULT_ATTACHMENT_MIME_ALLOWLIST = (
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "audio/ogg",
+    "video/mp4",
+    "video/webm",
+    "application/pdf",
+)
+
+# A per-message limit, not a per-upload one — enforced where a message and its
+# id list actually exist (send), not at upload, when no message exists yet to
+# count against. Corroborated independently by the composer's own "up to 10"
+# design rather than copied from either.
+DEFAULT_ATTACHMENT_COUNT_CAP = 10
+
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -34,6 +61,13 @@ class Config(BaseModel):
     # contract model.
     agent_token: str | None = None
 
+    # Attachments (architecture §4's contract-hygiene defaults): the hub
+    # enforces its own size cap and mime allowlist rather than trusting
+    # whatever the client claims.
+    attachment_max_bytes: int = DEFAULT_ATTACHMENT_MAX_BYTES
+    attachment_mime_allowlist: tuple[str, ...] = DEFAULT_ATTACHMENT_MIME_ALLOWLIST
+    attachment_count_cap: int = DEFAULT_ATTACHMENT_COUNT_CAP
+
     @field_validator("public_base_url")
     @classmethod
     def _strip_public_slash(cls, v: str | None) -> str | None:
@@ -42,6 +76,10 @@ class Config(BaseModel):
     @property
     def db_path(self) -> Path:
         return self.storage_dir / "jarvis.sqlite"
+
+    @property
+    def attachments_dir(self) -> Path:
+        return self.storage_dir / "attachments"
 
 
 def load_config(path: str | Path | None = None) -> Config:

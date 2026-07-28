@@ -1,12 +1,19 @@
 package com.jarvis.app.ui.chat
 
 import com.jarvis.app.data.cache.CachedMessage
+import com.jarvis.app.data.model.Attachment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * [joinForExport]'s two jobs: sanitizing each message's markdown to plain text, and ordering the
- * thread's own way — never selection order.
+ * thread's own way — never selection order — plus dropping a message that sanitizes to nothing
+ * from the join entirely, rather than joining it in as a blank entry. Also [selectionAttachments],
+ * [selectionCarriesText], and [selectionIsShareCoherent] — the reductions Copy's enablement and
+ * Share's kind-aware branching and enablement are built on — [ShareActionTest] covers the
+ * intent-building and fetch-then-share machinery those feed.
  */
 class MessageActionTest {
 
@@ -15,6 +22,7 @@ class MessageActionTest {
         createdAt: String = "2026-01-01T00:00:00Z",
         localId: Long = 1,
         serverId: Int? = null,
+        attachments: List<Attachment> = emptyList(),
     ) = CachedMessage(
         localId = localId,
         serverId = serverId,
@@ -23,7 +31,11 @@ class MessageActionTest {
         text = text,
         createdAt = createdAt,
         sendState = "SENT",
+        attachments = attachments,
     )
+
+    private fun attachment(id: String, kind: String = "image") =
+        Attachment(id = id, kind = kind, mimeType = "image/jpeg", size = 1024)
 
     @Test
     fun `a plain-text message with no markdown is unchanged by sanitizing`() {
@@ -88,5 +100,125 @@ class MessageActionTest {
         val unsent = message("unsent", localId = 2, serverId = null)
 
         assertEquals("synced\n\nunsent", joinForExport(listOf(unsent, synced)))
+    }
+
+    @Test
+    fun `a media message with no caption contributes nothing to the join — no leading blank line`() {
+        val mediaNoCaption = message("", localId = 1, serverId = 10, attachments = listOf(attachment("att_a")))
+        val texted = message("hello", localId = 2, serverId = 20)
+
+        assertEquals("hello", joinForExport(listOf(mediaNoCaption, texted)))
+    }
+
+    @Test
+    fun `an uncaptioned media message between two texted ones leaves no stray blank line`() {
+        val first = message("one", localId = 1, serverId = 10)
+        val mediaNoCaption = message("", localId = 2, serverId = 20, attachments = listOf(attachment("att_a")))
+        val third = message("three", localId = 3, serverId = 30)
+
+        assertEquals("one\n\nthree", joinForExport(listOf(first, mediaNoCaption, third)))
+    }
+
+    // ---------------------------------------------------------------- selectionAttachments
+
+    @Test
+    fun `selectionAttachments flattens every message's attachments in thread order`() {
+        val first = message("", localId = 1, serverId = 10, attachments = listOf(attachment("att_a")))
+        val second = message("", localId = 2, serverId = 20, attachments = listOf(attachment("att_b"), attachment("att_c")))
+
+        // Passed in reverse of thread order — the flatten must still read oldest to newest.
+        val result = selectionAttachments(listOf(second, first))
+
+        assertEquals(listOf("att_a", "att_b", "att_c"), result.map { it.id })
+    }
+
+    @Test
+    fun `selectionAttachments ignores a still-queued message's pendingAttachments`() {
+        val queued = message("", localId = 1, serverId = null)
+
+        assertTrue(selectionAttachments(listOf(queued)).isEmpty())
+    }
+
+    // ---------------------------------------------------------------- selectionCarriesText
+
+    @Test
+    fun `a media-only message with no caption carries no text`() {
+        val mediaOnly = message("", attachments = listOf(attachment("att_a")))
+
+        assertFalse(selectionCarriesText(listOf(mediaOnly)))
+    }
+
+    @Test
+    fun `a caption on a media message still counts as text`() {
+        val captioned = message("On the summit!", attachments = listOf(attachment("att_a")))
+
+        assertTrue(selectionCarriesText(listOf(captioned)))
+    }
+
+    /**
+     * The user's own case: copying this selection used to silently drop the text message,
+     * copying only nothing (the photo has no caption to contribute) — the same silent-loss
+     * failure the rest of this slice removes everywhere else, now applied to Copy too.
+     */
+    @Test
+    fun `a text message plus an UNCAPTIONED photo carries no text — one contributes nothing`() {
+        val texted = message("hello", localId = 1, serverId = 10)
+        val mediaOnly = message("", localId = 2, serverId = 20, attachments = listOf(attachment("att_a")))
+
+        assertFalse(selectionCarriesText(listOf(mediaOnly, texted)))
+    }
+
+    @Test
+    fun `a text message plus a CAPTIONED photo carries text — every message contributes`() {
+        val texted = message("hello", localId = 1, serverId = 10)
+        val captioned = message("On the summit!", localId = 2, serverId = 20, attachments = listOf(attachment("att_a")))
+
+        assertTrue(selectionCarriesText(listOf(captioned, texted)))
+    }
+
+    @Test
+    fun `two or more text-only messages carry text`() {
+        val first = message("hello", localId = 1, serverId = 10)
+        val second = message("there", localId = 2, serverId = 20)
+
+        assertTrue(selectionCarriesText(listOf(first, second)))
+    }
+
+    @Test
+    fun `an empty selection carries no text`() {
+        assertFalse(selectionCarriesText(emptyList()))
+    }
+
+    // ---------------------------------------------------------------- selectionIsShareCoherent
+
+    @Test
+    fun `an all text-only selection is coherent`() {
+        val first = message("hello", localId = 1, serverId = 10)
+        val second = message("there", localId = 2, serverId = 20)
+
+        assertTrue(selectionIsShareCoherent(listOf(first, second)))
+    }
+
+    @Test
+    fun `a single media message with its own caption is coherent`() {
+        val captioned = message("On the summit!", attachments = listOf(attachment("att_a")))
+
+        assertTrue(selectionIsShareCoherent(listOf(captioned)))
+    }
+
+    @Test
+    fun `several media messages, captioned or not, are coherent`() {
+        val captioned = message("view from the top", localId = 1, serverId = 10, attachments = listOf(attachment("att_a")))
+        val uncaptioned = message("", localId = 2, serverId = 20, attachments = listOf(attachment("att_b")))
+
+        assertTrue(selectionIsShareCoherent(listOf(captioned, uncaptioned)))
+    }
+
+    @Test
+    fun `a media message's own caption plus a SEPARATE text-only message is NOT coherent`() {
+        val captionedMedia = message("view from the top", localId = 1, serverId = 10, attachments = listOf(attachment("att_a")))
+        val standaloneText = message("also, we're heading down soon", localId = 2, serverId = 20)
+
+        assertFalse(selectionIsShareCoherent(listOf(captionedMedia, standaloneText)))
     }
 }

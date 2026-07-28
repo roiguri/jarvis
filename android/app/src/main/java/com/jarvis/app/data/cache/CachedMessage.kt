@@ -3,6 +3,8 @@ package com.jarvis.app.data.cache
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.PendingAttachment
 
 /**
  * One row of the cached thread.
@@ -43,6 +45,20 @@ data class CachedMessage(
     val text: String,
     val createdAt: String,
     val sendState: String,
+    /**
+     * Stored as a JSON blob via [AttachmentListConverter] — Room has no column type for a
+     * list, and there is exactly one caller of this column (the message row), so a child
+     * table would be machinery with nothing to join against yet.
+     */
+    val attachments: List<Attachment> = emptyList(),
+    /**
+     * The local picks a still-unsent user message carries — what the queued bubble renders
+     * before the hub has minted real ids, and what the outbox re-reads to resume an upload a
+     * WorkManager retry interrupted (each part's [PendingAttachment.uploadedId] is the resume
+     * point). Emptied the moment [MessageCache.adopt] confirms the send: the hub's own
+     * [attachments] is canonical from then on, and there is nothing left to resume.
+     */
+    val pendingAttachments: List<PendingAttachment> = emptyList(),
 )
 
 /** Where a message is in its journey to the hub. Only [SENT] rows have a [CachedMessage.serverId]. */

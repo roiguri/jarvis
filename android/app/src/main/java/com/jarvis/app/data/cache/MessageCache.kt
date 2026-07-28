@@ -3,10 +3,16 @@ package com.jarvis.app.data.cache
 import androidx.paging.PagingSource
 import androidx.room.withTransaction
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 
 /**
@@ -28,11 +34,61 @@ interface MessageCache {
     /** The `before_id=` cursor: the oldest message we hold that the hub knows about. */
     suspend fun backCursor(): Int?
 
-    suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage
+    suspend fun stageOutgoing(
+        clientMsgId: String,
+        text: String,
+        pendingAttachments: List<PendingAttachment> = emptyList(),
+    ): CachedMessage
     suspend fun markFailed(clientMsgId: String)
+
+    /**
+     * The row staged for [clientMsgId] — what the outbox reads to resume a send: its pending
+     * attachments, and which of them already carry a hub id. Null only if this id was never
+     * staged at all; once [adopt] has reconciled the row, [CachedMessage.pendingAttachments] on
+     * the row this still returns is already empty, so a caller finds nothing left to resume
+     * either way.
+     */
+    suspend fun outgoingRow(clientMsgId: String): CachedMessage?
+
+    /**
+     * Record that one pending attachment's upload finished — the resume point a retried send
+     * checks before re-uploading anything already on the hub. A no-op if the row or the named
+     * part is gone (the send already finished and reconciled the row out from under a
+     * straggling caller).
+     */
+    suspend fun recordAttachmentUploaded(clientMsgId: String, localId: String, uploadedId: String)
+
+    /**
+     * One part's live upload progress, for the queued bubble's ring. Same no-op guard as
+     * [recordAttachmentUploaded] — a straggling progress callback from an attempt the send has
+     * already moved past has nothing left to update.
+     */
+    suspend fun updateAttachmentProgress(clientMsgId: String, localId: String, progress: Float)
 
     /** A rejected send, put back in flight by a manual retry. FAILED → QUEUED. */
     suspend fun markQueued(clientMsgId: String)
+
+    /**
+     * Removes a rejected send outright — the only [SendState] this may act on. A FAILED row is
+     * the one thing this cache holds that the hub does not (see [SendState.FAILED]), so deleting
+     * it locally is the whole story: there is no server copy for a sync to bring back. Anything
+     * else — QUEUED (still in flight; a WorkManager job still owns it) or a row that has since
+     * adopted a server id — is left untouched, which is why the guard lives in the DAO query
+     * itself rather than a check made here and then trusted.
+     *
+     * **Two different kinds of local file, two different answers.** A [CachedMessage.pendingAttachments]
+     * entry's own picked-file URI (a staged document, a recorded voice note not yet uploaded) is
+     * left exactly where it lies: a *successful* send never deletes that source either, so doing
+     * it only on discard would make discard the one path that behaves differently for a condition
+     * this app already tolerates uniformly. But a part whose upload already **succeeded** before
+     * the send itself was refused is a different case: its bytes have already been moved or copied
+     * into the same cache a downloaded attachment's bytes live in
+     * (`RecordedAudioCache.promote`/`SentFileCache.copy`), and this row's own
+     * [CachedMessage.pendingAttachments] is the only remaining pointer to that attachment id —
+     * once the row is gone, nothing in the app can ever name it again. Those files ARE released
+     * here, before the row itself is deleted, because this is the last moment that is possible.
+     */
+    suspend fun discard(localId: Long)
 
     /** Take one live message from the hub: adopt it into a row we already have, or insert it. */
     suspend fun adopt(message: Message)
@@ -92,7 +148,24 @@ interface MessageCache {
  * The unique indices on both columns are the backstop: if a code path ever slips past
  * this class, the insert fails loudly instead of silently doubling a message.
  */
-class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
+class RoomMessageCache(
+    private val db: ChatDatabase,
+    /**
+     * Where an already-uploaded attachment's cached bytes live, for [discard] to release —
+     * a supplier, not a resolved [File], the same deferral every other attachment-cache class
+     * in this app takes: resolving it can touch disk on first use, and a caller decides what
+     * thread that runs on ([discard] is the one method here that does).
+     */
+    private val cacheDir: () -> File,
+    /**
+     * Where [discard] runs the file release — [Dispatchers.IO] in production, the one default
+     * every other disk-touching call in this app already takes. Overridable only so a test can
+     * collapse it onto the calling coroutine: a real dispatcher hop inside a fire-and-forget
+     * `viewModelScope.launch` is invisible to `advanceUntilIdle()`, the same class of problem
+     * `ChatViewModelTest` already worked around for Room's own executors.
+     */
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : MessageCache {
 
     private val dao = db.messages()
     private val writeLock = Mutex()
@@ -115,7 +188,11 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
      * It has no [CachedMessage.serverId] yet, so the thread ordering keeps it at the
      * bottom; it adopts a canonical id the moment the hub echoes it back (see [adopt]).
      */
-    override suspend fun stageOutgoing(clientMsgId: String, text: String): CachedMessage =
+    override suspend fun stageOutgoing(
+        clientMsgId: String,
+        text: String,
+        pendingAttachments: List<PendingAttachment>,
+    ): CachedMessage =
         writeLock.withLock {
             val row = CachedMessage(
                 serverId = null,
@@ -129,8 +206,31 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
                 // cannot be left blank.
                 createdAt = Instant.now().toString(),
                 sendState = SendState.QUEUED.name,
+                pendingAttachments = pendingAttachments,
             )
             row.copy(localId = dao.insert(row))
+        }
+
+    // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
+    // readers.
+    override suspend fun outgoingRow(clientMsgId: String): CachedMessage? = dao.findByClientMsgId(clientMsgId)
+
+    override suspend fun recordAttachmentUploaded(clientMsgId: String, localId: String, uploadedId: String) =
+        writeLock.withLock {
+            val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+            val updated = row.pendingAttachments.map {
+                if (it.localId == localId) it.copy(uploadedId = uploadedId, progress = null) else it
+            }
+            dao.update(row.copy(pendingAttachments = updated))
+        }
+
+    override suspend fun updateAttachmentProgress(clientMsgId: String, localId: String, progress: Float) =
+        writeLock.withLock {
+            val row = dao.findByClientMsgId(clientMsgId) ?: return@withLock
+            val updated = row.pendingAttachments.map {
+                if (it.localId == localId) it.copy(progress = progress) else it
+            }
+            dao.update(row.copy(pendingAttachments = updated))
         }
 
     /**
@@ -154,6 +254,18 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         dao.update(row.copy(sendState = SendState.QUEUED.name))
     }
 
+    override suspend fun discard(localId: Long) = writeLock.withLock {
+        // Read first: the row's own pendingAttachments name what an already-uploaded part still
+        // owns, and that has to be known before the row naming it is gone. Checked against
+        // FAILED here too, ahead of the file release below — [MessageDao.deleteFailed]'s own SQL
+        // guard protects the ROW from ever being deleted at the wrong state, but only this check
+        // stops a QUEUED row's still-in-flight upload from having its bytes released early.
+        val row = dao.findByLocalId(localId) ?: return@withLock
+        if (row.sendState != SendState.FAILED.name) return@withLock
+        withContext(ioDispatcher) { releaseUploadedAttachmentFiles(cacheDir(), row.pendingAttachments) }
+        dao.deleteFailed(localId)
+    }
+
     // ------------------------------------------------------------------ receiving
 
     override suspend fun adopt(message: Message) = writeLock.withLock { adoptLocked(message) }
@@ -166,6 +278,7 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         dao.update(
             row.copy(
                 text = message.text,
+                attachments = message.attachments,
                 sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
             ),
         )
@@ -258,6 +371,12 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
                     serverId = message.id,
                     createdAt = message.createdAt,
                     sendState = message.deliveredState(),
+                    // The hub's own attachments (real ids, in the order it linked them) replace
+                    // the local picks now that the send is confirmed — pendingAttachments has
+                    // done its one job (rendering the queued bubble, resuming an interrupted
+                    // upload) and a stale local URI must not outlive it.
+                    attachments = message.attachments,
+                    pendingAttachments = emptyList(),
                 ),
             )
             return
@@ -273,10 +392,35 @@ class RoomMessageCache(private val db: ChatDatabase) : MessageCache {
         text = text,
         createdAt = createdAt,
         sendState = deliveredState(),
+        attachments = attachments,
     )
 
     // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live
     // event and for history fetched after the fact.
     private fun Message.deliveredState() =
         if (deliveredAt != null) SendState.DELIVERED.name else SendState.SENT.name
+}
+
+/**
+ * Deletes the attachment-cache folder an already-uploaded `audio`/`file` part owns — the same
+ * folder `RecordedAudioCache.promote`/`SentFileCache.copy` wrote it into the moment its own
+ * upload succeeded. [discard]'s own doc has the full reasoning for why this runs at all; here,
+ * only the "which parts, which folder" question.
+ *
+ * A part with no [PendingAttachment.uploadedId] never finished uploading — nothing was moved or
+ * copied anywhere yet, so there is no folder to release. `image` parts are skipped even when
+ * uploaded: `MessageSender`'s own doc is explicit that an image needs no promotion (Coil already
+ * cached it off the picker's own local URI), so there is no attachment-keyed folder here for one
+ * to own.
+ *
+ * Best-effort, like the two callers whose work this undoes: nothing downstream depends on this
+ * succeeding, a missing folder is simply skipped, and a failed delete only leaves the same kind
+ * of orphan an interrupted promote/copy could already leave.
+ */
+private fun releaseUploadedAttachmentFiles(cacheDir: File, pendingAttachments: List<PendingAttachment>) {
+    for (part in pendingAttachments) {
+        val uploadedId = part.uploadedId ?: continue
+        if (part.kind != "audio" && part.kind != "file") continue
+        runCatching { attachmentCacheFolder(cacheDir, uploadedId).deleteRecursively() }
+    }
 }

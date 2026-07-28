@@ -16,14 +16,25 @@ import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.addPickedFiles
+import com.jarvis.app.ui.chat.attachments.cancelDiscard
+import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import com.jarvis.app.ui.chat.attachments.removeCurrentPick
+import com.jarvis.app.ui.chat.attachments.removePickedFile
+import com.jarvis.app.ui.chat.attachments.requestDiscard
+import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -72,6 +83,16 @@ class ChatViewModel(
      */
     val readSnapshot: StateFlow<Int?> = MutableStateFlow<Int?>(null).also { flow ->
         viewModelScope.launch { flow.value = cache.lastReadId() }
+    }.asStateFlow()
+
+    /**
+     * The signed-in `base_url`, resolved once for the life of this ViewModel — what an image
+     * cell needs to form its attachment URL client-side (architecture §6). Null only for the
+     * one frame before the session resolves; the attachment slot degrades a null to its
+     * placeholder rather than crashing, so there is nothing for the screen to gate on.
+     */
+    val baseUrl: StateFlow<String?> = MutableStateFlow<String?>(null).also { flow ->
+        viewModelScope.launch { flow.value = session.currentSession()?.connection?.baseUrl }
     }.asStateFlow()
 
     /**
@@ -130,16 +151,69 @@ class ChatViewModel(
         streamJob = null
     }
 
-    /** Stage the message at the clock and hand it to the outbox. Blank drafts do nothing. */
-    fun send(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
+    /**
+     * The composer's own staged-document chip row (Files, not Photos/Camera — those stage in
+     * [mediaPreview] instead, the design's own split between the two composition paths). Held
+     * here for the same reason [mediaPreview] is: a rotation recreates `ChatScreen` from scratch,
+     * and only a ViewModel-owned list survives that to keep the chips typed-and-caption-pending
+     * documents were staged for rather than discarding them.
+     */
+    private val stagedDocumentsFlow = MutableStateFlow<List<PickedFile>>(emptyList())
+    internal val stagedDocuments: StateFlow<List<PickedFile>> = stagedDocumentsFlow.asStateFlow()
+
+    /**
+     * Appends freshly picked documents to the composer's chip row, capped at the per-message
+     * limit ([addPickedFiles]) — returns how many the cap left out, so the caller can say so out
+     * loud (§7b) rather than silently dropping the tail.
+     */
+    internal fun addStagedDocuments(picks: List<PickedFile>): Int {
+        val update = addPickedFiles(stagedDocumentsFlow.value, picks)
+        stagedDocumentsFlow.value = update.files
+        return update.droppedByCap
+    }
+
+    /** The chip's own ✕ — drops exactly the one document tapped, leaving the rest staged. */
+    fun removeStagedDocument(localId: String) {
+        stagedDocumentsFlow.update { removePickedFile(it, localId) }
+    }
+
+    /** Stage one outbound row and hand it to the outbox — the one path every send funnels
+     * through, whatever picked it: a bare text message, a media-preview bundle, or the
+     * composer's own staged documents ([send]). [MessageSender] only ever needs "one row,
+     * however many parts", never a kind-specific fork. */
+    private fun stageAndEnqueue(text: String, pendingAttachments: List<PendingAttachment> = emptyList()) {
         val clientMsgId = UUID.randomUUID().toString()
         viewModelScope.launch {
-            val row = cache.stageOutgoing(clientMsgId, trimmed)
+            val row = cache.stageOutgoing(clientMsgId, text, pendingAttachments)
             // The staged row's createdAt is the compose time — the client_ts sent to the hub.
-            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = trimmed)
+            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = text)
         }
+    }
+
+    /**
+     * The composer's own send button. A plain draft sends as before; a draft with documents
+     * staged in the chip row rides the same outbound row as its attachments, with the draft
+     * itself as the caption — blank allowed once a document is staged (a bare-attachment
+     * message is valid, architecture §5), the same rule [sendMediaPreview] already follows for a
+     * media bundle. A no-op only when there is neither text nor a staged document to send.
+     * Clears the staged chip row on send, mirroring [sendMediaPreview]'s own clear of the preview.
+     */
+    fun send(text: String) {
+        val trimmed = text.trim()
+        val documents = stagedDocumentsFlow.value
+        if (trimmed.isEmpty() && documents.isEmpty()) return
+        stageAndEnqueue(trimmed, documents.map { it.attachment })
+        if (documents.isNotEmpty()) stagedDocumentsFlow.value = emptyList()
+    }
+
+    /**
+     * The mic's own send path — a release hands the finished take straight here
+     * (`ChatScreen`'s own `onRecordRelease`), with no intermediate staging state to hold or
+     * clear: the mic only ever shows on an empty composer, so a voice note never carries typed
+     * text (architecture §5 permits a bare-attachment message).
+     */
+    fun sendVoiceNote(pending: PendingAttachment) {
+        stageAndEnqueue(text = "", pendingAttachments = listOf(pending))
     }
 
     /**
@@ -165,6 +239,101 @@ class ChatViewModel(
             cache.markQueued(clientMsgId)
             outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = row.text, replace = true)
         }
+    }
+
+    /**
+     * The failed-message footer's own confirm — which [CachedMessage.localId] it is raised for,
+     * or null while nothing is pending. Held here rather than remembered in `ChatScreen` for the
+     * same reason [mediaPreview]'s own confirm is: a rotation must reopen on the dialog still up,
+     * not silently drop it and let the tap that raised it be forgotten.
+     *
+     * The confirm itself is load-bearing, not decoration: the failed-message footer is exactly
+     * where a retry-tap habit lands, so a tap there must land on a question rather than on the
+     * delete directly — see [MessageCache.discard]'s own doc for why nothing recovers a row once
+     * this confirms.
+     */
+    private val discardTargetFlow = MutableStateFlow<Long?>(null)
+    val discardTarget: StateFlow<Long?> = discardTargetFlow.asStateFlow()
+
+    /** The footer's "Discard" tap — raises the confirm rather than deleting outright. Only ever
+     * called for a FAILED row; [MessageCache.discard]'s own guard is what makes that true
+     * regardless of what this call site assumes. */
+    fun requestMessageDiscard(localId: Long) {
+        discardTargetFlow.value = localId
+    }
+
+    /** Keep the message — drops the pending confirm, nothing deleted. */
+    fun cancelMessageDiscard() {
+        discardTargetFlow.value = null
+    }
+
+    /** The confirm's own "Discard" — removes the row and closes the confirm. */
+    fun confirmMessageDiscard() {
+        val target = discardTargetFlow.value ?: return
+        discardTargetFlow.value = null
+        viewModelScope.launch { cache.discard(target) }
+    }
+
+    /**
+     * The fullscreen media preview a Photo Picker bundle opens into — `null` when closed. Held
+     * here, not `remember`ed in the composable, so a rotation (which recreates the whole screen)
+     * reopens on the exact same picks, page and caption rather than discarding them. Every
+     * transition below is a thin wrapper over a pure function in `ui.chat.attachments` — the
+     * state class and its transitions are what carry the actual logic and what the unit tests
+     * exercise directly, the same split `SlashMenuState`/`AttachSheetState` already follow.
+     */
+    private val mediaPreviewFlow = MutableStateFlow<MediaPreviewState?>(null)
+    internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
+
+    /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
+    fun openMediaPreview(picks: List<PendingAttachment>) {
+        mediaPreviewFor(picks)?.let { mediaPreviewFlow.value = it }
+    }
+
+    /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only
+     * ever reports a pager's `settledPage`), so a rotation reopens on the same slide. */
+    fun setMediaPreviewIndex(index: Int) {
+        mediaPreviewFlow.update { it?.let { state -> withCurrentIndex(state, index) } }
+    }
+
+    fun setMediaPreviewCaption(caption: String) {
+        mediaPreviewFlow.update { it?.copy(caption = caption) }
+    }
+
+    /** Drops the CURRENT pick, closing the preview outright once the last one is gone — the one
+     * exit that does NOT go through [requestCloseMediaPreview]: emptying the bundle is the
+     * deliberate act, not an accidental one to guard against. */
+    fun removeCurrentMediaPreviewPick() {
+        mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
+    }
+
+    /** The top-bar arrow and system Back both land here — raises the leave-confirm rather than
+     * closing outright, since every pick staged here is real work with nowhere else it survives. */
+    fun requestCloseMediaPreview() {
+        mediaPreviewFlow.update { it?.let(::requestDiscard) }
+    }
+
+    /** Keep editing — drops the pending confirm, leaving the preview exactly as it was. */
+    fun cancelCloseMediaPreview() {
+        mediaPreviewFlow.update { it?.let(::cancelDiscard) }
+    }
+
+    /** The confirm's own "Discard" — drops whatever was staged, with nothing sent. */
+    fun closeMediaPreview() {
+        mediaPreviewFlow.value = null
+    }
+
+    /**
+     * The send FAB, once `ChatScreen`'s own size pre-check (`oversizedPick`) has already let
+     * every pick through. [stageAndEnqueue]s [state]'s picks as one outbound row, skipping
+     * [send]'s blank-text guard: a bare-image message is valid (architecture §5), and
+     * [MediaPreviewState.picks] is never empty while the preview is open. Closes the preview
+     * immediately — the point of tapping send is that the preview goes away, not that it waits
+     * on the network first.
+     */
+    internal fun sendMediaPreview(state: MediaPreviewState) {
+        stageAndEnqueue(state.caption.trim(), state.picks)
+        closeMediaPreview()
     }
 
     companion object {

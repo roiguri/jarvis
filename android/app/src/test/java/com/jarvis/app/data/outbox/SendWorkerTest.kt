@@ -7,13 +7,16 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.chat.MessagesApi
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
@@ -48,9 +51,15 @@ class SendWorkerTest {
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
             .allowMainThreadQueries().build()
-        cache = RoomMessageCache(db)
+        cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         api = FakeApi()
-        factory = SendWorkerFactory(MessageSender(cache, api, session()))
+        val attachmentSource = AttachmentUploadSource { error("no pick in this file's fixtures") }
+        val blurEncoder = BlurPreviewEncoder { error("no image pick in this file's fixtures") }
+        val recordedAudioCache = RecordedAudioCache(cacheDir = { error("no audio pick in this file's fixtures") })
+        val sentFileCache = SentFileCache(cacheDir = { error("no file pick in this file's fixtures") }, attachmentSource = attachmentSource)
+        factory = SendWorkerFactory(
+            MessageSender(cache, api, session(), attachmentSource, blurEncoder, recordedAudioCache, sentFileCache),
+        )
     }
 
     @After
@@ -123,7 +132,22 @@ private class FakeApi : MessagesApi {
         clientMsgId: String,
         clientTs: String,
         text: String,
+        attachmentIds: List<String>,
     ): NetworkOutcome<Message> = next
+
+    override suspend fun uploadAttachment(
+        baseUrl: String,
+        token: String,
+        mimeType: String,
+        filename: String?,
+        sizeBytes: Long?,
+        width: Int?,
+        height: Int?,
+        blurPreview: String?,
+        durationMs: Int?,
+        openBytes: () -> java.io.InputStream,
+        onProgress: (Float) -> Unit,
+    ): NetworkOutcome<Attachment> = error("no attachment in this file's fixtures")
 }
 
 private fun session(): SessionRepository = object : SessionRepository {

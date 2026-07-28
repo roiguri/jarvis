@@ -1,0 +1,58 @@
+package com.jarvis.app.ui.chat.attachments
+
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+
+/**
+ * One image inside a gallery. [attachmentId] is what [FullscreenImageViewer] keys that page's own
+ * zoom state on — an image's identity, not its position, is what should own a zoom level, so
+ * swiping away and back never bleeds one image's zoom onto another. [imageUrl] rides along rather
+ * than being re-derived later, since the cell that produced it already had it
+ * (`attachmentUrl(baseUrl, id)` — the same URL Coil loaded inline).
+ *
+ * Public, unlike [GalleryTarget] below it: this one crosses into `AttachmentSlot`'s and
+ * `MessageRow`'s own public `onImageTap` signatures, so it cannot be more restricted than they
+ * are — those two stay public because they are called across packages (`ui.chat` ↔
+ * `ui.chat.attachments`).
+ */
+data class GalleryImage(val attachmentId: String, val imageUrl: String)
+
+/**
+ * The gallery the fullscreen viewer is showing, or null when it is closed — hoisted above the
+ * message list (`ChatScreen`), not kept per-cell, so a tap on any cell in the thread opens the
+ * SAME viewer instance rather than each cell owning a fullscreen state of its own. [images] is
+ * the tapped message's own image attachments, in the same order the inline stack renders them;
+ * [startIndex] is which one was tapped. A single-image message is just a one-image gallery —
+ * there is no separate "single" type, which is what lets the pager's chrome-only-if->1-image rule
+ * (`FullscreenImageViewer`) be the only place that distinction is ever made.
+ */
+internal data class GalleryTarget(val images: List<GalleryImage>, val startIndex: Int)
+
+/**
+ * [GalleryTarget]'s `rememberSaveable` saver — `startIndex` then each image's id/url pair,
+ * flattened into one list. A closed ([target] null) viewer saves nothing at all: `listSaver`
+ * returns `null` for an empty list rather than persisting one, so the closed state is never
+ * written to the Bundle — but that is still correct, because a slot with nothing saved restores
+ * by falling back to the caller's own `mutableStateOf<GalleryTarget?>(null)` default, the same
+ * closed state. What actually survives a rotation is the OPEN case, where there is something to
+ * round-trip — that, and the CURRENT PAGE, which `HorizontalPager`'s own `rememberPagerState`
+ * already saves on its own (it carries a `Saver` of its own), so this type never duplicates it.
+ */
+internal val GalleryTargetSaver: Saver<GalleryTarget?, Any> = listSaver(
+    save = { target ->
+        if (target == null) {
+            emptyList()
+        } else {
+            listOf(target.startIndex) + target.images.flatMap { listOf(it.attachmentId, it.imageUrl) }
+        }
+    },
+    restore = { saved ->
+        if (saved.isEmpty()) {
+            null
+        } else {
+            val startIndex = saved[0] as Int
+            val images = saved.drop(1).chunked(2).map { (id, url) -> GalleryImage(id as String, url as String) }
+            GalleryTarget(images, startIndex)
+        }
+    },
+)

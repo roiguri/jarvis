@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 
 /**
  * The local chat cache.
@@ -27,15 +28,19 @@ import androidx.room.RoomDatabase
  * no "2.4.x", the release carrying Kotlin 2.4.0 support is 2.3.10, and searching for a
  * "2.4" prefix finds nothing and wrongly suggests Room is unusable here. It is not.
  */
-@Database(entities = [CachedMessage::class, ReadState::class], version = 2, exportSchema = false)
+@Database(entities = [CachedMessage::class, ReadState::class], version = 4, exportSchema = false)
+@TypeConverters(AttachmentListConverter::class, PendingAttachmentListConverter::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
 
     companion object {
         fun open(context: Context): ChatDatabase =
             Room.databaseBuilder(context, ChatDatabase::class.java, "chat-cache.db")
+                // This one call covers both directions: it also sets the downgrade flag
+                // Room's Builder exposes as a separate fallbackToDestructiveMigrationOnDowngrade
+                // method. Calling that method too, after this one, resets requireMigration
+                // to true and brings upgrade migrations back — so it must never be added back.
                 .fallbackToDestructiveMigration(dropAllTables = true)
-                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }
 }

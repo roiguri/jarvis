@@ -61,3 +61,38 @@ CREATE TABLE IF NOT EXISTS bot_updates (
   type     TEXT NOT NULL,
   payload  TEXT NOT NULL
 );
+
+-- One row per uploaded blob (architecture §5: attachments are bytes,
+-- referenced by id). id is a prefixed ULID minted by the caller, not the
+-- schema, same discipline as devices.device_id. Bytes only, owned by
+-- device_id — except a bot upload has none: the agent authenticates as one
+-- static token, not a per-row identity (auth/agent.py), so there is no
+-- device to reference and device_id is NULL. NULL is what "belongs to the
+-- agent" means for the ownership check a bot send runs over its own
+-- attachment_ids, the same way a specific device_id is what "belongs to
+-- this device" means for a client send. message_id and position start NULL
+-- (an upload precedes the send that will reference it) and are set
+-- together, in the same transaction as the send that links it, from the
+-- id's index in that send's attachment_ids — the row it points at is never
+-- re-created, so CASCADE is the correct cleanup if a message ever is.
+-- position exists because a read must serve attachments back in the order
+-- the user arranged them in the composer, which upload-completion order
+-- does not reliably preserve.
+CREATE TABLE IF NOT EXISTS attachments (
+  id            TEXT PRIMARY KEY,
+  device_id     TEXT REFERENCES devices(device_id) ON DELETE CASCADE,
+  message_id    INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+  position      INTEGER,
+  kind          TEXT NOT NULL,
+  mime_type     TEXT NOT NULL,
+  size          INTEGER NOT NULL,
+  storage_path  TEXT NOT NULL,
+  filename      TEXT,
+  duration_ms   INTEGER,
+  width         INTEGER,
+  height        INTEGER,
+  blur_preview  TEXT,
+  created_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_message_id ON attachments (message_id, position);

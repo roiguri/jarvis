@@ -2,7 +2,8 @@
 
 Pins: it declares its commands (they surface on `GET /v1/commands`) · a user
 message round-trips to an echoed assistant reply · a keyword sends the demo
-`card` block and relays tool chips · and — the reason the poll loop is two
+`card` block and relays tool chips · the `attach` keyword uploads and sends
+the demo image/voice/file bundle · and — the reason the poll loop is two
 tasks — in slow-turn mode the message is **acked (`delivered_at`) before the
 reply exists**, because the fetcher's re-poll acks while the consumer is still
 thinking.
@@ -53,6 +54,12 @@ def _configured_db(storage_dir, db_path, monkeypatch):
     config_file.write_text(f"storage_dir: {storage_dir}\nagent_token: {AGENT_TOKEN}\n")
     monkeypatch.setenv("JARVIS_APP_CONFIG", str(config_file))
     db.init_db(db_path)
+    # `ASGITransport` never runs ASGI lifespan (`test_db.py`'s finding), so
+    # nothing else creates `attachments_dir` here the way `app.py`'s real
+    # startup path does — needed for the `attach` keyword's uploads.
+    from jarvis_app_backend.config import load_config
+
+    load_config().attachments_dir.mkdir(parents=True, exist_ok=True)
     return db_path
 
 
@@ -157,6 +164,67 @@ async def test_a_keyword_sends_a_card_and_relays_chips(agent_client, device_clie
     assert reply["blocks"][0]["kind"] == "card"
     chips = [e["type"] for e in published if str(e.get("type", "")).startswith("tool_call")]
     assert chips == ["tool_call_started", "tool_call_result"]
+
+
+async def test_the_attach_keyword_sends_the_demo_attachment_bundle(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "attach please"})
+        reply = await _wait_for(device_client, _assistant)
+
+    attachments = reply["attachments"]
+    assert len(attachments) == 3
+    image, voice, file_ = attachments
+    assert image["kind"] == "image"
+    assert image["mime_type"] == "image/jpeg"
+    assert image["width"] == fake_agent.DEMO_IMAGE_WIDTH
+    assert image["height"] == fake_agent.DEMO_IMAGE_HEIGHT
+    assert voice["kind"] == "audio"
+    assert voice["mime_type"] == "audio/ogg"
+    assert voice["duration_ms"] == fake_agent.DEMO_VOICE_DURATION_MS
+    assert file_["kind"] == "file"
+    assert file_["mime_type"] == "application/pdf"
+
+
+def _gallery_reply(items):
+    return next(
+        (m for m in items if m["role"] == "assistant" and m["text"].startswith("A gallery of")),
+        None,
+    )
+
+
+async def test_the_gallery_keyword_sends_that_many_images(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery 3"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    attachments = reply["attachments"]
+    assert len(attachments) == 3
+    assert {a["kind"] for a in attachments} == {"image"}
+    assert len({a["id"] for a in attachments}) == 3  # each upload is its own attachment
+
+
+async def test_a_bare_gallery_uses_the_arrangement_boundary_default(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    assert len(reply["attachments"]) == fake_agent.GALLERY_DEFAULT
+
+
+async def test_gallery_clamps_to_a_ceiling(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "gallery 99"})
+        reply = await _wait_for(device_client, _gallery_reply)
+    assert len(reply["attachments"]) == fake_agent.GALLERY_MAX
+
+
+async def test_gallery_only_triggers_as_a_command_not_mid_sentence(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages", json={**USER_MSG, "text": "gallery of great paintings"}
+        )
+        # Getting the ordinary echo at all proves it was not treated as the command —
+        # the gallery path returns before the echo is ever sent.
+        reply = await _wait_for(device_client, _assistant)
+    assert reply["text"] == "You said: gallery of great paintings"
 
 
 async def test_a_transient_poll_error_does_not_kill_the_fetch_loop(

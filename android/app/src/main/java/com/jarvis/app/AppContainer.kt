@@ -3,6 +3,10 @@ package com.jarvis.app
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
+import com.jarvis.app.data.attachments.AttachmentSaver
+import com.jarvis.app.data.attachments.mediaStoreWriter
+import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
 import com.jarvis.app.data.cache.ChatDatabase
@@ -17,21 +21,32 @@ import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
+import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
+import com.jarvis.app.data.network.AttachmentFileDownloader
+import com.jarvis.app.data.network.AttachmentImageLoaderFactory
+import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.Connectivity
+import com.jarvis.app.data.network.ContentResolverAttachmentSource
 import com.jarvis.app.data.network.HttpClientFactory
 import com.jarvis.app.data.network.JsonHttp
+import com.jarvis.app.data.network.attachmentAuthedClient
 import com.jarvis.app.data.session.ConnectionStore
 import com.jarvis.app.data.session.DataStoreConnectionStore
 import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
@@ -55,13 +70,36 @@ class AppContainer(context: Context) {
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
-    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase) }
+    val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase, cacheDir = { appContext.cacheDir }) }
     val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
 
-    private val messageSender by lazy { MessageSender(messageCache, messagesApi, sessionRepository) }
+    /** Reads a picked attachment's bytes for the upload side of sending — shared with
+     * [blurPreviewEncoder], which reads through the same source rather than a second one. */
+    private val attachmentUploadSource: AttachmentUploadSource by lazy { ContentResolverAttachmentSource(appContext) }
+    private val blurPreviewEncoder: BlurPreviewEncoder by lazy { AttachmentBlurEncoder(attachmentUploadSource) }
+
+    /** Where a sent voice note's temp recording lands once its upload confirms — see
+     * [MessageSender]'s own KDoc for why that has to happen at all. */
+    private val recordedAudioCache by lazy { RecordedAudioCache(cacheDir = { appContext.cacheDir }) }
+
+    /** The same end state for a sent `file`-kind attachment, reached by copying [attachmentUploadSource]'s
+     * bytes again rather than moving a file the app doesn't own — see [MessageSender]'s own KDoc. */
+    private val sentFileCache by lazy { SentFileCache(cacheDir = { appContext.cacheDir }, attachmentSource = attachmentUploadSource) }
+
+    private val messageSender by lazy {
+        MessageSender(
+            messageCache,
+            messagesApi,
+            sessionRepository,
+            attachmentUploadSource,
+            blurPreviewEncoder,
+            recordedAudioCache,
+            sentFileCache,
+        )
+    }
 
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
     val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
@@ -69,5 +107,41 @@ class AppContainer(context: Context) {
 
     val eventStream: EventStream by lazy {
         EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
+    }
+
+    /**
+     * Shares [httpClient]'s connection pool and adds the attachment auth interceptor on top
+     * (architecture §6) — a second, unrelated [OkHttpClient][okhttp3.OkHttpClient] would be a
+     * second token mechanism in spirit, even reading the same store. Every attachment fetch —
+     * Coil's inline images and the file chip's download-to-cache alike — rides this one client.
+     */
+    private val attachmentHttpClient by lazy { attachmentAuthedClient(httpClient, sessionRepository) }
+
+    val attachmentImageLoader by lazy {
+        AttachmentImageLoaderFactory.create(appContext, attachmentHttpClient)
+    }
+
+    val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
+
+    /** The fullscreen viewer's own Save button — writes an image attachment into the device's
+     * gallery. [appContext.cacheDir] is the same root every other attachment cache (the file
+     * chip, a promoted voice note, Share) already reads and writes through
+     * `attachmentCacheFile` — never a second cache directory that could disagree with theirs
+     * about where one attachment's bytes already are. */
+    val attachmentSaver by lazy {
+        AttachmentSaver(cacheDir = { appContext.cacheDir }, mediaStoreWriter = mediaStoreWriter(appContext))
+    }
+
+    /** Outlives any one screen on purpose — a `ViewModel`'s own scope dies with it, and a voice
+     * note must keep playing (or fetching) across whatever composable started it leaving. Never
+     * cancelled: the process ending is this app's only "shut everything down." */
+    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    val audioPlaybackController by lazy {
+        AudioPlaybackController(
+            scope = appScope,
+            cacheDir = { appContext.cacheDir },
+            downloader = attachmentFileDownloader,
+        )
     }
 }

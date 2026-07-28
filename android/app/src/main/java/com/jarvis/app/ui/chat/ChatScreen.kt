@@ -1,9 +1,19 @@
 package com.jarvis.app.ui.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.SystemClock
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,20 +21,26 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -42,11 +58,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -56,33 +74,79 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewModelScope
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
+import coil3.ImageLoader
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import com.jarvis.app.data.attachments.AttachmentSaveOutcome
+import com.jarvis.app.data.attachments.AttachmentSaver
+import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
+import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.attachmentKindForMime
+import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.network.AttachmentFileDownloader
+import com.jarvis.app.ui.chat.attachments.AttachSheet
+import com.jarvis.app.ui.chat.attachments.AttachSheetState
+import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
+import com.jarvis.app.ui.chat.attachments.GalleryImage
+import com.jarvis.app.ui.chat.attachments.GalleryTarget
+import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
+import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
+import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
+import com.jarvis.app.ui.chat.attachments.cameraCaptureUri
+import com.jarvis.app.ui.chat.attachments.coilCacheReader
+import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
+import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
+import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
+import com.jarvis.app.ui.chat.attachments.oversizedPick
+import com.jarvis.app.ui.chat.attachments.unsupportedMimeMessage
+import com.jarvis.app.ui.chat.attachments.unsupportedMimePick
 import com.jarvis.app.ui.components.BannerTone
+import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
+import com.jarvis.app.data.voice.MediaMetadataDurationProbe
+import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
+import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
+import com.jarvis.app.data.voice.VoiceRecorder
+import com.jarvis.app.data.voice.VoiceRecorderState
+import com.jarvis.app.data.voice.onRecordAudioPermissionResult
+import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
 
 /**
  * How long a message takes to fade in, and to dissolve away. Symmetric on purpose: arriving
@@ -95,6 +159,9 @@ import java.time.ZonedDateTime
  * it. See `MessageCache.merge`. The animation is honest only because the data is.
  */
 private const val MESSAGE_FADE_MILLIS = 260
+
+/** How long the attach tray takes to grow into view from the bottom, and shrink back on dismiss. */
+private const val ATTACH_TRAY_ANIMATION_MILLIS = 240
 
 /**
  * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
@@ -130,26 +197,48 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 /**
  * The chat thread — the app's home. History only: paged from the hub, rendered oldest to
  * newest. Nothing here composes a message; that arrives with the outbox.
+ *
+ * [imageLoader] is Coil's, wired once in `AppContainer` with the attachment auth interceptor
+ * and disk cache — every image cell in the thread shares it rather than each building its own.
+ * [fileDownloader] is the file chip's download-to-cache counterpart, sharing the same authed
+ * client `AppContainer` builds [imageLoader] from. [audioPlayback] is the voice-note player's
+ * own single-instance state, also `AppContainer`-owned — see [AudioPlaybackController]'s own
+ * doc for why it lives outside this screen rather than as one of its `remember`ed values.
+ * [attachmentSaver] is the save-to-device machinery both the fullscreen viewer's own Save button
+ * and the selection bar's bulk Save share, `AppContainer`-owned for the same reason as the other
+ * two.
+ *
+ * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
+ * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
+ * the `Scaffold` below, over the whole screen rather than only its content area.
  */
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenMenu: () -> Unit,
+    imageLoader: ImageLoader,
+    fileDownloader: AttachmentFileDownloader,
+    audioPlayback: AudioPlaybackController,
+    attachmentSaver: AttachmentSaver,
     onContentReady: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
 
-    // The live SSE connection is foreground-only: open it while the chat is started, drop it
-    // when it stops or leaves composition. onStopOrDispose closing the connection is what
-    // makes it "foreground-only" rather than "forever". The refresh() is §6b ("the sync runs
-    // on every foreground"): it catches history up AND clears a stale "couldn't reach the hub"
-    // error, which a failed RemoteMediator refresh does not re-run on its own.
+    // The live SSE connection and a playing voice note are both foreground-only: the connection
+    // opens and the note plays while the chat is started, and onStopOrDispose drops both the
+    // moment it stops or leaves composition — the same "foreground-only, not forever" policy for
+    // both, since neither has anywhere else the user could reach it from. The refresh() is §6b
+    // ("the sync runs on every foreground"): it catches history up AND clears a stale "couldn't
+    // reach the hub" error, which a failed RemoteMediator refresh does not re-run on its own.
     LifecycleStartEffect(Unit) {
         viewModel.connect()
         lazyPagingItems.refresh()
-        onStopOrDispose { viewModel.disconnect() }
+        onStopOrDispose {
+            viewModel.disconnect()
+            audioPlayback.pauseForBackground()
+        }
     }
 
     // Report to the splash (MainActivity) when the thread's first page is ready, so the splash
@@ -186,11 +275,290 @@ fun ChatScreen(
         slashMenu = slashMenuState.current
     }
 
+    // The `+` sheet's own open/closed state — same plain-holder-plus-mirror split as
+    // `slashMenuState` above. Non-modal (see `AttachSheetState`'s own KDoc): the tray coexists
+    // with typing and with the slash menu, so opening or closing it has nothing else to
+    // coordinate with — `onAddAttachmentsClick` (the `+`/`×` button's own tap) is a plain toggle.
+    val attachSheetState = remember { AttachSheetState() }
+    var attachSheetOpen by remember { mutableStateOf(attachSheetState.isOpen) }
+    val onAddAttachmentsClick: () -> Unit = {
+        attachSheetState.toggle()
+        attachSheetOpen = attachSheetState.isOpen
+    }
+    val onDismissAttachSheet: () -> Unit = {
+        attachSheetState.dismiss()
+        attachSheetOpen = attachSheetState.isOpen
+    }
+
+    val context = LocalContext.current
+
+    // The Photo Picker's own multi-select, capped at the per-message limit before any per-pick
+    // work runs (bounds decode, permission persist — `PendingAttachmentFactory`). `maxItems` also
+    // caps the SYSTEM picker's own UI where the device honours it, but a device that falls back to
+    // the legacy multi-select picker does not enforce it there — so `capPicks` stays the one place
+    // a bundle can never exceed the cap regardless of which picker path the device took.
+    val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS_PER_MESSAGE),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val capped = capPicks(uris)
+        if (capped.size < uris.size) {
+            // §7b: a dropped pick is said out loud, never silently discarded.
+            Toast.makeText(
+                context,
+                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE photos were added",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        // `viewModel.viewModelScope`, not a composition-scoped `rememberCoroutineScope()`: the
+        // picker can return moments before a rotation tears this composable down, and a
+        // composition-scoped launch would be cancelled mid-decode — the picks would vanish with
+        // no preview and no signal, exactly the silent loss §7b forbids. The ViewModel outlives
+        // that teardown, so the preview still opens once processing finishes.
+        viewModel.viewModelScope.launch {
+            viewModel.openMediaPreview(capped.map { uri -> pendingAttachmentFactory.create(uri) })
+        }
+    }
+    val onPickPhotos: () -> Unit = {
+        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    // The Camera tile: a capture is a pick like any other once it lands here — it rides the
+    // same `pendingAttachmentFactory` and the same preview `onPickPhotos` opens, just built from
+    // the tile's own permission + intent instead of a picker result.
+    //
+    // `TakePicture` writes the photo straight into the URI it is launched with, so there is no
+    // separate "read the result back" step the way a picker's return value needs — only whether
+    // the capture happened at all. The URI itself has to survive past the launch, since the
+    // camera app owns the screen (and may own the process) until this callback fires; saved
+    // rather than merely remembered for the same reason `galleryTarget` above is.
+    var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (captured && uri != null) {
+            viewModel.viewModelScope.launch {
+                viewModel.openMediaPreview(listOf(pendingAttachmentFactory.createFromCapture(uri)))
+            }
+        }
+        // `captured == false` is backing out of the camera app — a deliberate cancel, the same
+        // as the Photo Picker returning no picks, not a failure to signal.
+    }
+
+    // A fresh cache file + its `FileProvider` URI, per shot. Both `newCameraCaptureFile` (creates
+    // the cache subdirectory on first touch) and `cameraCaptureUri` (a `getCanonicalPath()` disk
+    // read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
+    // `launch`, which starts the camera activity, runs back on it.
+    val launchCameraCapture: () -> Unit = {
+        viewModel.viewModelScope.launch {
+            val uri = withContext(Dispatchers.IO) { cameraCaptureUri(context, newCameraCaptureFile(context.cacheDir)) }
+            pendingCameraUri = uri
+            cameraCaptureLauncher.launch(uri)
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onCameraPermissionResult(
+            granted = granted,
+            onGranted = launchCameraCapture,
+            onDenied = {
+                // A denial is a real dead end, not a deferred one — there is no retry affordance
+                // left on screen once the system dialog closes, so silence here would be exactly
+                // the "tap that appears to do nothing" §7b forbids.
+                Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    val onCapturePhoto: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // The mic. Two pieces of state, deliberately not one: `voiceGestureActive` tracks the FINGER
+    // (it is what draws the recording bar) while `voiceElapsedMs` tracks CAPTURE. They come apart
+    // at the five-minute cap, which stops the encoder while the finger is still down — the count
+    // freezes, the bar stays, and the press keeps its meaning until it is released.
+    val haptics = LocalHapticFeedback.current
+    val voiceScope = rememberCoroutineScope()
+    val voiceRecorder = remember {
+        VoiceRecorder(
+            cacheDir = { context.cacheDir },
+            engineFactory = { AndroidVoiceRecorderEngine() },
+            elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
+        )
+    }
+    val voiceDurationProbe = remember { MediaMetadataDurationProbe() }
+    var voiceGestureActive by remember { mutableStateOf(false) }
+    var voiceElapsedMs by remember { mutableLongStateOf(0L) }
+    var voiceTakeJob by remember { mutableStateOf<Job?>(null) }
+
+    val startVoiceTake: () -> Unit = {
+        voiceGestureActive = true
+        voiceElapsedMs = 0L
+        voiceTakeJob?.cancel()
+        voiceTakeJob = voiceScope.launch {
+            // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
+            // neither may run on Main (StrictMode) — only the state the bar reads comes back here.
+            withContext(Dispatchers.IO) { voiceRecorder.start() }
+            if (voiceRecorder.current !is VoiceRecorderState.Recording) {
+                // The encoder refused (mic held by another app, hardware failure). The recorder has
+                // already cleaned up after itself; all that is left is to stop pretending.
+                voiceGestureActive = false
+                return@launch
+            }
+            // Only here, past the encoder's own verdict — a tick on the press would promise a
+            // recording that a busy mic or dead hardware is about to refuse, and the refusal
+            // itself is silent.
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val startedAt = SystemClock.elapsedRealtime()
+            while (true) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (elapsed >= VOICE_NOTE_MAX_DURATION_MS) {
+                    voiceElapsedMs = VOICE_NOTE_MAX_DURATION_MS
+                    // The cap is otherwise invisible: the count simply stops climbing, and a
+                    // thumb still held down has no way to tell that capture ended. The tick is
+                    // what makes that moment noticeable without a message on screen.
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    // The cap calls the same stop() a release does — never a second path — and
+                    // then this loop ends without touching `voiceGestureActive`, which is what
+                    // leaves the still-down press live.
+                    withContext(Dispatchers.IO) { voiceRecorder.stop() }
+                    return@launch
+                }
+                voiceElapsedMs = elapsed
+                delay(VOICE_NOTE_TICK_MS)
+            }
+        }
+    }
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onRecordAudioPermissionResult(
+            granted = granted,
+            // Nothing starts here. A take only ever begins from a finger held on the mic, and by
+            // the time the system dialog closes that finger is long gone — starting one now would
+            // record with nothing on screen holding it. Granting arms the mic; the next hold uses it.
+            onGranted = {},
+            onDenied = {
+                // The same dead end the camera denial is: the dialog is gone and nothing on screen
+                // explains the silence, which is exactly the tap-that-does-nothing §7b forbids.
+                Toast.makeText(context, "Microphone permission is needed to record a voice message", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    val onRecordPress: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceTake()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    val onRecordRelease: () -> Unit = {
+        if (voiceGestureActive) {
+            voiceGestureActive = false
+            voiceTakeJob?.cancel()
+            voiceTakeJob = null
+            // Idempotent by design: the cap may already have stopped the encoder, in which case
+            // this returns the state it reached rather than doing anything twice. A take
+            // discarded under the minimum-keep floor (or a hard failure) lands back at Idle —
+            // there is nothing to send. Building the PendingAttachment on IO too: `file.length()`
+            // and the duration probe both touch disk, the same reason `voiceRecorder.stop()` runs
+            // there.
+            voiceScope.launch {
+                val stopped = withContext(Dispatchers.IO) { voiceRecorder.stop() }
+                if (stopped is VoiceRecorderState.Stopped) {
+                    val pending = withContext(Dispatchers.IO) {
+                        val durationMs = resolveVoiceNoteDurationMs(voiceDurationProbe, stopped.file, stopped.durationMs)
+                        voiceNotePendingAttachment(stopped.file, durationMs)
+                    }
+                    viewModel.sendVoiceNote(pending)
+                }
+            }
+        }
+    }
+    val onRecordCancel: () -> Unit = {
+        // Guarded the same way `onRecordRelease` is, and that guard is what makes the release
+        // that follows a cancel a no-op: it always fires from `MicButton`'s own up event, but by
+        // then `voiceGestureActive` is already false.
+        if (voiceGestureActive) {
+            voiceGestureActive = false
+            voiceTakeJob?.cancel()
+            voiceTakeJob = null
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.cancel() } }
+        }
+    }
+
+    // The Files tile: SAF's own multi-select, arbitrary MIME — unlike the Photo Picker there is
+    // no `maxItems` this contract can enforce for us, so the per-message cap is entirely
+    // `addStagedDocuments`'s own job (`PickedFile.kt`), the same way `capPicks` is the one place
+    // a Photo Picker bundle can never exceed it either. Picks stage directly into the composer's
+    // own chip row rather than opening a preview — the document half of the design's two
+    // composition paths never shares the media path's staging surface.
+    val stagedDocuments by viewModel.stagedDocuments.collectAsState()
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        // `viewModel.viewModelScope`, not a composition-scoped scope — same reason the Photo
+        // Picker's own callback uses it: the picker can return moments before a rotation tears
+        // this composable down, and a picked file must still reach the chip row rather than
+        // vanishing with the coroutine that was decoding it.
+        viewModel.viewModelScope.launch {
+            val picks = uris.map { uri -> pendingAttachmentFactory.createDocument(uri) }
+            // Refused before it ever stages, named rather than left to a silent-later upload
+            // failure (§7b): SAF's own MIME filter is arbitrary, so a pick here can be anything
+            // from a `.zip` to an `.apk` — types the hub's allowlist was never going to accept.
+            val (supported, unsupported) = picks.partition {
+                unsupportedMimePick(listOf(it.attachment), ATTACHMENT_MIME_ALLOWLIST) == null
+            }
+            if (unsupported.isNotEmpty()) {
+                Toast.makeText(context, unsupportedMimeMessage(unsupported.map { it.attachment }), Toast.LENGTH_SHORT).show()
+            }
+            val (accepted, oversized) = supported.partition {
+                oversizedPick(listOf(it.attachment), ATTACHMENT_MAX_BYTES) == null
+            }
+            if (oversized.isNotEmpty()) {
+                // §7b: refused before it ever stages, named rather than silently dropped —
+                // spending minutes of uplink to earn a 4xx the size already predicted.
+                val first = oversized.first().attachment.displayName ?: "A file"
+                val extra = if (oversized.size > 1) " (+${oversized.size - 1} more)" else ""
+                val verb = if (oversized.size > 1) "are" else "is"
+                Toast.makeText(
+                    context,
+                    "$first$extra $verb over the ${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            val droppedByCap = viewModel.addStagedDocuments(accepted)
+            if (droppedByCap > 0) {
+                Toast.makeText(
+                    context,
+                    "Only up to $MAX_ATTACHMENTS_PER_MESSAGE files can be attached to one message",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+    val onPickFiles: () -> Unit = { documentPickerLauncher.launch(arrayOf("*/*")) }
+
     // Rebuilding `slashMenuState` when `commands` arrives (empty → fetched) re-seeds it with the
     // CURRENT draft below, so a menu typed before the fetch resolved opens the moment it does,
     // rather than waiting for the next keystroke.
+    //
+    // `distinctUntilChanged()`: `TextFieldState.text` carries selection/composition alongside
+    // the characters, so it invalidates on more than an edit — losing focus, or the system
+    // reclaiming it, touches it too. Without this, that non-edit would still reach
+    // `onDraftChanged`, which resets a prior dismissal (see its own KDoc: "any edit... clears a
+    // prior dismissal") for an interaction that was never an edit at all.
     LaunchedEffect(slashMenuState) {
         snapshotFlow { draftState.text.toString() }
+            .distinctUntilChanged()
             .collect { draft ->
                 // The fetch itself only ever runs once per process (CommandsCache); calling this
                 // on every '/'-prefixed edit is just how the screen names "the first plausible
@@ -298,6 +666,8 @@ fun ChatScreen(
     // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
     // divider holds its place while advance-on-read moves the live cursor past it.
     val readSnapshot by viewModel.readSnapshot.collectAsState()
+    // What an inbound image cell needs to form its own fetch URL (architecture §6).
+    val baseUrl by viewModel.baseUrl.collectAsState()
     // The two signals the open-position decision needs: has this visit's catch-up finished (the
     // unread often arrive through it, not Paging's load), and how many unread there are per Room
     // (which updates on the merge, ahead of Paging's reload).
@@ -310,12 +680,32 @@ fun ChatScreen(
     // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
     // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
     // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
-    // Share over `Intent.ACTION_SEND`. Neither needs its own join logic; both read
-    // `joinForExport`, already thread-ordered.
+    // Share over `Intent.ACTION_SEND`(`_MULTIPLE`), handing over only bytes already on the
+    // device — `attachmentCacheFile`, or Coil's own disk cache copied into it — and never
+    // fetching over the network. Neither needs its own join logic;
+    // both read `joinForExport`, already thread-ordered.
     val clipboard = LocalClipboard.current
     val copyAction = remember(clipboard) { CopyAction(clipboard) }
-    val context = LocalContext.current
-    val shareAction = remember(context) { ShareAction(context) }
+    // The same [imageLoader] every inline image surface already renders through — reading its
+    // disk cache (never fetching from it) is what lets Share resolve a photo that was only ever
+    // rendered, never explicitly downloaded. Handed over as a supplier, not called here: resolving
+    // it is a disk read, and this line runs on the composing thread — `coilCacheReader`'s own doc
+    // has the rest.
+    val coilCache = remember(imageLoader) { coilCacheReader { imageLoader.diskCache } }
+    val shareAction = remember(context, coilCache) {
+        ShareAction(
+            context = context,
+            cacheDir = { context.cacheDir },
+            // Read fresh on every share, not the composition-scoped `baseUrl` snapshot above —
+            // this lambda is captured once by `remember` and must not go stale across a session
+            // reconnect.
+            baseUrl = { viewModel.baseUrl.value },
+            coilCache = coilCache,
+            onUnavailable = {
+                Toast.makeText(context, "Couldn't share — one of the selected items isn't downloaded", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
     val actionScope = rememberCoroutineScope()
     val onCopySelection: () -> Unit = {
         val selected = messages.filter { it.localId in selectedIds }
@@ -324,6 +714,122 @@ fun ChatScreen(
     val onShareSelection: () -> Unit = {
         val selected = messages.filter { it.localId in selectedIds }
         actionScope.launch { shareAction.perform(selected) }
+    }
+    // Copy's own enablement — see `SelectionBar`'s own doc: false exactly when nothing selected
+    // has text a clipboard could receive.
+    val copyEnabled = remember(messages, selectedIds) {
+        selectionCarriesText(messages.filter { it.localId in selectedIds })
+    }
+    // Whether every attachment in the selection is already on the device — the ONE disk-read
+    // Share and Save both gate on (`selectionAttachmentsPresent`), computed exactly once here
+    // rather than once per action: a second `LaunchedEffect` running the identical check would be
+    // a second thing to go stale, in the same change that exists partly to avoid that. Starts
+    // `false` (never a stale "enabled" hanging over from the previous selection) and settles once
+    // the check resolves, the same "starts conservative, promotes once confirmed" shape
+    // `FileAttachmentCell`'s own cache check already follows.
+    var selectionAttachmentsLocal by remember { mutableStateOf(false) }
+    LaunchedEffect(messages, selectedIds) {
+        val selected = messages.filter { it.localId in selectedIds }
+        selectionAttachmentsLocal = selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
+    }
+    // Share's own enablement — `selectionIsShareCoherent` is checked first and short-circuits on
+    // a mixed text/media selection; no presence check is worth reading twice for a selection
+    // Share is going to refuse either way.
+    val shareEnabled = remember(messages, selectedIds, selectionAttachmentsLocal) {
+        selectionIsShareCoherent(messages.filter { it.localId in selectedIds }) && selectionAttachmentsLocal
+    }
+
+    // The selection bar's own bulk Save — every attachment in the selection, kind-routed by
+    // `AttachmentSaver.saveAttachment` itself (image/video/everything-else), reported as one
+    // honest summary rather than a flat success (§7b). No progress is surfaced while a batch
+    // runs — see `SaveAction`'s own doc for why that was tried and reversed — so `savingSelection`
+    // is a plain flag, never a count: it only dims the button for the span of the call and blocks
+    // a second tap on the same selection mid-batch.
+    var savingSelection by remember { mutableStateOf(false) }
+    // "You just saved THIS selection" — held only for as long as `selectedIds` itself doesn't
+    // change, never re-derived by comparing against what was saved: the `LaunchedEffect` below
+    // resets this the instant `selectedIds` changes to ANY new value, including one that later
+    // happens to match an earlier selection again, so the claim is never re-checked, only ever
+    // discarded — the same reason `FullscreenImageViewer`'s own per-image memory resets on
+    // teardown rather than by comparing a reopened target against the one before it (a `Set`
+    // rebuilt to the same content would otherwise read as "unchanged" under equality, which is
+    // exactly the trap that memory avoids). Only a FULLY successful batch sets it
+    // ([allAttachmentsSaved]) — a partial failure must leave Save live, or the failures it left
+    // behind have no way back in (§7b).
+    var justFullySavedThisSelection by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIds) { justFullySavedThisSelection = false }
+    val saveAction = remember(coilCache) {
+        SaveAction(
+            attachmentSaver = attachmentSaver,
+            // Read fresh on every attachment, not the composition-scoped `baseUrl` snapshot above
+            // — the same reasoning `shareAction`'s own `baseUrl` lambda already gives.
+            baseUrl = { viewModel.baseUrl.value },
+            coilCache = coilCache,
+            onResult = { outcomes ->
+                savingSelection = false
+                if (allAttachmentsSaved(outcomes)) justFullySavedThisSelection = true
+                Toast.makeText(context, saveSummaryMessage(outcomes), Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+    val onSaveSelection: () -> Unit = {
+        val selected = messages.filter { it.localId in selectedIds }
+        savingSelection = true
+        actionScope.launch { saveAction.perform(selected) }
+    }
+    // Save's own enablement: every selected message carries an attachment (the true mirror of
+    // `copyEnabled` — see `selectionHasAttachments`'s own doc), every one of them already on the
+    // device (Save never fetches, the same rule Share applies and the same disk read as
+    // `shareEnabled` above), and this exact selection was not just fully saved.
+    val saveEnabled = remember(messages, selectedIds, selectionAttachmentsLocal, justFullySavedThisSelection) {
+        selectionHasAttachments(messages.filter { it.localId in selectedIds }) &&
+            selectionAttachmentsLocal &&
+            !justFullySavedThisSelection
+    }
+
+    // The fullscreen viewer's own Save button. The viewer owns the button's own state (which page
+    // is running, its progress, which pages already finished) — this is only the byte-moving step
+    // it calls to do that, plus telling the user what happened. The `Attachment` itself is looked
+    // up fresh from the current paged snapshot rather than carried on `GalleryImage` (which
+    // deliberately holds only an id and a URL — see its own KDoc), the same "read the live
+    // snapshot at the moment of the tap, rather than carry a copy forward" approach
+    // `onCopySelection`/`onShareSelection`/`shareEnabled` above already take for a selection.
+    //
+    // Returns `null`, never a widened `AttachmentSaveOutcome`, when the attachment itself never
+    // resolved: `AttachmentSaveOutcome` is `attachmentSaver.saveAttachment`'s own three-way
+    // result, and "never got as far as attempting a save" is not a fourth way that call can end —
+    // it is a condition of THIS lookup, resolved before `attachmentSaver.saveAttachment` — the one
+    // suspend call in this whole function — is ever reached. `AttachmentSaveOutcome` stays exactly
+    // three cases for this reason: a selection's own attachments (`SaveAction`, `MessageAction.kt`)
+    // come straight off `CachedMessage.attachments`, with no equivalent "might not resolve" step,
+    // so a case only this lookup can produce has no business on a type meant to describe what
+    // `saveAttachment` itself decided.
+    val onSaveImage: suspend (GalleryImage, (Float?) -> Unit) -> AttachmentSaveOutcome? = { image, onProgress ->
+        val attachment = messages.firstNotNullOfOrNull { message ->
+            message.attachments.firstOrNull { it.id == image.attachmentId }
+        }
+        if (attachment == null) {
+            // The message this image belonged to fell out of the loaded page window between the
+            // tap and this lookup — the same edge Share already accepts for a stale selection,
+            // never a crash, just nothing to save (§7b: said plainly, not swallowed).
+            Toast.makeText(context, "Couldn't save — the image is no longer available", Toast.LENGTH_SHORT).show()
+            null
+        } else {
+            val outcome = attachmentSaver.saveAttachment(
+                attachment = attachment,
+                url = image.imageUrl,
+                coilCache = coilCache,
+                download = fileDownloader::download,
+                onProgress = onProgress,
+            )
+            val message = when (outcome) {
+                AttachmentSaveOutcome.Saved -> "Saved to Pictures/Jarvis"
+                AttachmentSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the image"
+                AttachmentSaveOutcome.WriteFailed -> "Couldn't save — couldn't write to the gallery"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            outcome
+        }
     }
 
     val rows = remember(messages, today, zone, readSnapshot) {
@@ -644,6 +1150,13 @@ fun ChatScreen(
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // The fullscreen gallery's own open/closed state, hoisted above the message list (every
+    // row's `onImageTap` writes here, so any image opens the same viewer instance) and saved
+    // ([GalleryTargetSaver]) rather than merely remembered — a rotation recreates this composable
+    // from scratch, and only a saved value survives that to reopen the same gallery rather than
+    // silently closing the viewer.
+    var galleryTarget by rememberSaveable(stateSaver = GalleryTargetSaver) { mutableStateOf<GalleryTarget?>(null) }
+
     Scaffold(
         topBar = {
             if (!(imeVisible && isLandscape)) {
@@ -653,6 +1166,11 @@ fun ChatScreen(
                         onExit = exitSelection,
                         onCopy = onCopySelection,
                         onShare = onShareSelection,
+                        onSave = onSaveSelection,
+                        copyEnabled = copyEnabled,
+                        shareEnabled = shareEnabled,
+                        saveEnabled = saveEnabled,
+                        saving = savingSelection,
                     )
                 } else {
                     ChatTopBar(onOpenMenu = onOpenMenu)
@@ -675,16 +1193,13 @@ fun ChatScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
                 // safeDrawing is the UNION of the system bars, the IME and the display
-                // CUTOUT, resolved for us: the nav bar when the keyboard is closed, the
-                // keyboard when it is open, never both — and, in landscape, the notch.
-                // Horizontal is not optional: rotate the phone and the cutout is on the
-                // side, where the list would otherwise run underneath it.
-                // Top is omitted because the top bar consumes it itself.
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                    ),
-                )
+                // CUTOUT, resolved for us — and, in landscape, the notch. Horizontal is not
+                // optional: rotate the phone and the cutout is on the side, where the list
+                // would otherwise run underneath it. Top is omitted because the top bar
+                // consumes it itself. Bottom rides on the composer+tray Column's own
+                // `imePadding()` plus its trailing nav-bar strip instead (below), so neither
+                // inset is a padding this Column has to re-derive.
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
@@ -776,15 +1291,25 @@ fun ChatScreen(
                                     role = row.message.role,
                                     text = row.message.text,
                                     localId = row.message.localId,
+                                    imageLoader = imageLoader,
+                                    fileDownloader = fileDownloader,
+                                    audioPlayback = audioPlayback,
                                     time = formatMessageTime(row.message.createdAt, is24Hour),
                                     sendState = row.message.uiSendState(),
                                     onRetry = { viewModel.retry(row.message) },
+                                    onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
                                     isSelected = row.message.localId in selectedIds,
                                     selectionActive = selectedIds.isNotEmpty(),
                                     mergeAbove = runEdges?.mergeAbove ?: false,
                                     mergeBelow = runEdges?.mergeBelow ?: false,
                                     onLongPress = { enterSelection(row.message.localId) },
                                     onTap = { toggleSelection(row.message.localId) },
+                                    attachments = row.message.attachments,
+                                    pendingAttachments = row.message.pendingAttachments,
+                                    baseUrl = baseUrl,
+                                    onImageTap = { images, startIndex ->
+                                        galleryTarget = GalleryTarget(images, startIndex)
+                                    },
                                     modifier = itemModifier,
                                 )
                             }
@@ -951,28 +1476,160 @@ fun ChatScreen(
                 )
             }
 
-            ChatInputBar(
-                state = draftState,
-                onSend = {
-                    viewModel.send(draftState.text.toString())
-                    draftState.clearText()
-                    // A send is a deliberate "show me what I just wrote": snap the follow flag on
-                    // so the newest-row effect above scrolls to it, even if you had scrolled up.
-                    followBottom = true
-                    // A send that reaches the hub proves it is reachable, so clear any stale
-                    // "couldn't reach the hub" refresh error at the same time.
-                    lazyPagingItems.retry()
+            // The composer's own inset is the keyboard alone. The nav bar is handled below, as a
+            // fixed-height coloured strip rather than a padding — so the only thing that animates
+            // on open/close is the tray's own content height, never an inset riding along inside it.
+            val reducedMotion = rememberReducedMotion()
+            val trayAnimationMillis = if (reducedMotion) 0 else ATTACH_TRAY_ANIMATION_MILLIS
+
+            // The strip's colour crossfades between the tray's own surface (open — it reads as
+            // that surface continuing down to the physical edge) and the ordinary chat background
+            // (closed), on the tray's own timing. A colour has no layout impact, unlike the inset
+            // it replaces, so animating it here can never reintroduce the geometry the tray's own
+            // transition is built to hold constant.
+            val stripColor by animateColorAsState(
+                targetValue = if (attachSheetOpen) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.background
                 },
-                slashMenu = slashMenu,
-                onSlashCommandSelected = { command ->
-                    // The trailing space is what closes the menu: the state machine above treats
-                    // any space as "the name is finished, an argument has started" and the next
-                    // collected draft change closes it — no separate dismiss call needed here.
-                    draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
-                },
-                onSlashMenuDismissed = dismissSlashMenu,
+                animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                label = "navBarStripColor",
             )
+
+            Column(modifier = Modifier.imePadding()) {
+                ChatInputBar(
+                    state = draftState,
+                    onSend = {
+                        viewModel.send(draftState.text.toString())
+                        draftState.clearText()
+                        // A send is a deliberate "show me what I just wrote": snap the follow flag on
+                        // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                        followBottom = true
+                        // A send that reaches the hub proves it is reachable, so clear any stale
+                        // "couldn't reach the hub" refresh error at the same time.
+                        lazyPagingItems.retry()
+                    },
+                    slashMenu = slashMenu,
+                    onSlashCommandSelected = { command ->
+                        // The trailing space is what closes the menu: the state machine above treats
+                        // any space as "the name is finished, an argument has started" and the next
+                        // collected draft change closes it — no separate dismiss call needed here.
+                        draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                    },
+                    onSlashMenuDismissed = dismissSlashMenu,
+                    onAddAttachmentsClick = onAddAttachmentsClick,
+                    attachSheetOpen = attachSheetOpen,
+                    documents = stagedDocuments,
+                    onRemoveDocument = viewModel::removeStagedDocument,
+                    recording = voiceGestureActive,
+                    recordingElapsedMs = voiceElapsedMs,
+                    onRecordPress = onRecordPress,
+                    onRecordRelease = onRecordRelease,
+                    onRecordCancel = onRecordCancel,
+                )
+
+                AnimatedVisibility(
+                    visible = attachSheetOpen,
+                    enter = expandVertically(
+                        animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                        expandFrom = Alignment.Top,
+                    ) + fadeIn(tween(trayAnimationMillis, easing = LinearOutSlowInEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(trayAnimationMillis, easing = LinearOutSlowInEasing),
+                        shrinkTowards = Alignment.Top,
+                    ) + fadeOut(tween(trayAnimationMillis, easing = LinearOutSlowInEasing)),
+                ) {
+                    AttachSheet(
+                        onDismissRequest = onDismissAttachSheet,
+                        onPickPhotos = onPickPhotos,
+                        onCapturePhoto = onCapturePhoto,
+                        onPickFiles = onPickFiles,
+                    )
+                }
+
+                // The nav bar's own footprint, painted rather than padded, so the tray's surface
+                // (or the chat background) reaches the physical bottom edge instead of stopping
+                // above the bar. Its height tracks only the IME inset, never `attachSheetOpen` —
+                // that is what keeps it out of the tray's animation entirely. Ordinarily that is
+                // exactly the nav bar's own height; once the keyboard rises far enough to already
+                // cover that same strip (its own inset reaches past the nav bar's), the strip
+                // collapses to zero rather than doubling the gap between the keyboard and the tray.
+                val density = LocalDensity.current
+                val stripHeightPx = (
+                    WindowInsets.navigationBars.getBottom(density) - WindowInsets.ime.getBottom(density)
+                    ).coerceAtLeast(0)
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { stripHeightPx.toDp() })
+                        .background(stripColor),
+                )
+            }
         }
+    }
+
+    // A sibling of `Scaffold`, not nested inside it: the viewer is full-bleed over the WHOLE
+    // screen (status bar included, via its own `safeDrawing` inset handling — see
+    // `FullscreenImageViewer`), not just the Scaffold's content area under its top bar.
+    galleryTarget?.let { target ->
+        FullscreenImageViewer(
+            target = target,
+            imageLoader = imageLoader,
+            onDismiss = { galleryTarget = null },
+            onSave = onSaveImage,
+        )
+    }
+
+    // Hoisted in the ViewModel, not remembered here (see `MediaPreviewState`'s own KDoc) — a
+    // rotation recreates this whole composable, and only a ViewModel-owned value survives that to
+    // reopen the same picks, page and caption rather than discarding them.
+    val mediaPreview by viewModel.mediaPreview.collectAsState()
+    mediaPreview?.let { state ->
+        MediaPreviewScreen(
+            state = state,
+            imageLoader = imageLoader,
+            onIndexChange = viewModel::setMediaPreviewIndex,
+            onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
+            onCaptionChange = viewModel::setMediaPreviewCaption,
+            onRequestDiscard = viewModel::requestCloseMediaPreview,
+            onConfirmDiscard = viewModel::closeMediaPreview,
+            onCancelDiscard = viewModel::cancelCloseMediaPreview,
+            // The size pre-check runs here, before the preview closes or anything stages — a
+            // refusal leaves the preview open with every pick still in it, rather than closing
+            // on a send that was never going to reach the hub (§7b).
+            onSend = {
+                val oversized = oversizedPick(state.picks, ATTACHMENT_MAX_BYTES)
+                if (oversized != null) {
+                    Toast.makeText(
+                        context,
+                        "${oversized.displayName ?: "This photo"} is over the " +
+                            "${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    viewModel.sendMediaPreview(state)
+                }
+            },
+        )
+    }
+
+    // The failed-bubble footer's own "Discard" — held in the ViewModel (see its own KDoc) rather
+    // than remembered here, for the same rotation-survives-the-confirm reason `mediaPreview`'s own
+    // discard is. Reuses the app's one confirm dialog rather than new chrome: its onDismiss (a tap
+    // outside, system Back) already routes to "keep", never to the delete, so no stray dismissal
+    // can be read as confirming — only the explicit "Discard" button does.
+    val discardTarget by viewModel.discardTarget.collectAsState()
+    if (discardTarget != null) {
+        ConfirmDialog(
+            title = "Discard message?",
+            body = "This message was never sent, and discarding it can't be recovered.",
+            confirmLabel = "Discard",
+            dismissLabel = "Keep",
+            onConfirm = viewModel::confirmMessageDiscard,
+            onDismiss = viewModel::cancelMessageDiscard,
+            destructive = true,
+        )
     }
 }
 
@@ -1021,3 +1678,36 @@ private fun JumpToNewestOverlay(
 /** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
 private fun CachedMessage.uiSendState(): SendState? =
     if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null
+
+/**
+ * The bare-attachment [PendingAttachment] a release hands to [ChatViewModel.sendVoiceNote] —
+ * [file] straight from [VoiceRecorderState.Stopped], [durationMs] already resolved by
+ * [resolveVoiceNoteDurationMs]. A `file://` URI, not a picker's `content://` one:
+ * [com.jarvis.app.data.audio.RecordedAudioCache] reads that scheme back to tell a recorded take
+ * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
+ * off Main.
+ *
+ * [displayName] reaches the hub as this part's own metadata filename, and its `.ogg` extension is
+ * what `attachmentCacheFile` (`ui/chat/attachments/AttachmentFileCache.kt`) reads back to give the
+ * cached copy a real extension, unlike [file]'s own bare-uuid on-disk name. It does not reach a
+ * receiving app through Share, though: `resolveLocalAttachment` hands out a `content://` URI over
+ * that same cache file, and stock `FileProvider` reports the cache file's own name
+ * (`<attachment.id>.ogg`) as `DISPLAY_NAME` — never this string.
+ */
+private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
+    val mimeType = "audio/ogg"
+    return PendingAttachment(
+        localId = UUID.randomUUID().toString(),
+        uri = "file://${file.absolutePath}",
+        mimeType = mimeType,
+        kind = attachmentKindForMime(mimeType),
+        displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",
+        sizeBytes = file.length(),
+        durationMs = durationMs,
+    )
+}
+
+/** [voiceNotePendingAttachment]'s own display-name clock — `HH-mm-ss` rather than `HH:mm:ss`
+ * since `:` is not a safe filename character on every receiving app's storage. */
+private val VOICE_NOTE_NAME_TIME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.US)

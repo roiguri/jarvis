@@ -24,6 +24,7 @@ import sqlite3
 
 from .. import db
 from ..messages.db import message_from_row, stamp_delivered
+from ..messages.models import Message
 
 
 def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -> int:
@@ -32,25 +33,26 @@ def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -
     Called inside the *same* transaction as the message insert (see the send
     route), so a message and its update commit together — never one without the
     other. The payload is the message frozen at enqueue time; the agent reads
-    its text and blocks, and ignores `delivered_at`, which is the client's
-    receipt and not the agent's concern.
+    its text, blocks and attachments, and ignores `delivered_at`, which is the
+    client's receipt and not the agent's concern.
     """
-    payload = json.dumps(message_from_row(message_row).model_dump(mode="json"))
+    payload = json.dumps(message_from_row(conn, message_row).model_dump(mode="json"))
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("message", payload)
     )
     return cur.lastrowid
 
 
-def fetch_and_ack(
-    conn: sqlite3.Connection, offset: int
-) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+def fetch_and_ack(conn: sqlite3.Connection, offset: int) -> tuple[list[Message], list[sqlite3.Row]]:
     """Ack everything below `offset`, then return the batch at or above it.
 
-    Returns `(newly_stamped_messages, updates)`: the message rows this poll
-    freshly stamped `delivered_at` on (for the caller to publish
-    `message_updated`), and the update rows to hand back to the agent. A poll at
-    `offset=0` acks nothing and returns everything.
+    Returns `(newly_stamped_messages, updates)`: the messages this poll freshly
+    stamped `delivered_at` on (for the caller to publish `message_updated`),
+    already built into wire envelopes here — building one reads the
+    attachments table, so it must happen inside this function's transaction,
+    off the event loop, rather than in the route after this returns. `updates`
+    are the raw rows to hand back to the agent. A poll at `offset=0` acks
+    nothing and returns everything.
     """
     with db.transaction(conn):
         # The messages being acked — read their ids off the frozen payloads
@@ -58,12 +60,12 @@ def fetch_and_ack(
         acked = conn.execute(
             "SELECT payload FROM bot_updates WHERE id < ? AND type = 'message'", (offset,)
         ).fetchall()
-        newly_stamped: list[sqlite3.Row] = []
+        newly_stamped: list[Message] = []
         for r in acked:
             message_id = json.loads(r["payload"])["id"]
             stamped = stamp_delivered(conn, message_id)
             if stamped is not None:
-                newly_stamped.append(stamped)
+                newly_stamped.append(message_from_row(conn, stamped))
 
         conn.execute("DELETE FROM bot_updates WHERE id < ?", (offset,))
 

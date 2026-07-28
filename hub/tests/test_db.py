@@ -1,6 +1,6 @@
-"""`db.py` + `schema.sql`: the connect/transaction discipline, the three
-tables (`users`, `devices`, `messages`), the `devices.user_id → users` cascade,
-and the app's lifespan, which is what actually calls `init_db()` on boot.
+"""`db.py` + `schema.sql`: the connect/transaction discipline, the declared
+tables, the `devices.user_id → users` cascade, and the app's lifespan, which
+is what actually calls `init_db()` on boot.
 """
 
 from __future__ import annotations
@@ -33,7 +33,13 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
     # The exact set of tables the schema declares. A table lands only when a
     # feature first reads it, so this set grows one table at a time — an
     # unexpected name here means a table was added before anything reads it.
-    assert {r["name"] for r in rows} == {"users", "devices", "messages", "bot_updates"}
+    assert {r["name"] for r in rows} == {
+        "users",
+        "devices",
+        "messages",
+        "bot_updates",
+        "attachments",
+    }
 
 
 def test_messages_table_has_the_impl_column_list(db_path: Path) -> None:
