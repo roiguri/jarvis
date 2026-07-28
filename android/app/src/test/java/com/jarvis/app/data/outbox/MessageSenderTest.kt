@@ -49,7 +49,7 @@ class MessageSenderTest {
         ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db)
         api = FakeMessagesApi()
-        sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache())
+        sender = MessageSender(cache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache(), unusedSentFileCache())
     }
 
     @After
@@ -123,7 +123,7 @@ class MessageSenderTest {
     @Test
     fun `no session fails the send rather than sending unauthenticated`() = runTest {
         cache.stageOutgoing("req-1", "hello")
-        sender = MessageSender(cache, api, signedOutSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache())
+        sender = MessageSender(cache, api, signedOutSession(), unusedAttachmentSource(), unusedBlurEncoder(), unusedRecordedAudioCache(), unusedSentFileCache())
 
         val outcome = sender.send("req-1", "2026-07-11T12:00:00Z", "hello")
 
@@ -167,7 +167,7 @@ private class FakeMessagesApi : MessagesApi {
 }
 
 // No pick in this file's fixtures ever reaches the attachment path — every fake here is a
-// text-only send — so all three just refuse to be called rather than doing anything real.
+// text-only send — so all four just refuse to be called rather than doing anything real.
 private fun unusedAttachmentSource(): AttachmentUploadSource =
     AttachmentUploadSource { error("no pick in this file's fixtures") }
 
@@ -176,6 +176,9 @@ private fun unusedBlurEncoder(): BlurPreviewEncoder =
 
 private fun unusedRecordedAudioCache(): RecordedAudioCache =
     RecordedAudioCache(cacheDir = { error("no audio pick in this file's fixtures") })
+
+private fun unusedSentFileCache(): SentFileCache =
+    SentFileCache(cacheDir = { error("no file pick in this file's fixtures") }, attachmentSource = unusedAttachmentSource())
 
 private fun signedInSession(): SessionRepository = fakeSession(
     ActiveSession(

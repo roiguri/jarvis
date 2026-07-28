@@ -50,13 +50,16 @@ enum class SendOutcome {
  * row again and skips straight past what already finished. Only once every part carries an id
  * does the send itself go out, in the row's own pick order.
  *
- * ## A voice note's own bytes never make the round trip back
+ * ## A sent attachment's own bytes never make the round trip back
  *
- * The instant an `audio` part's upload lands, [recordedAudioCache] moves its temp file straight
- * into the same cache a download would have written to — so the confirmed cell finds its bytes
- * already sitting there and never re-fetches the note the phone just recorded. The move is
- * best-effort by construction ([RecordedAudioCache.promote] never throws): the hub already has
- * the bytes, so a failed move costs nothing but that one shortcut.
+ * The instant an `audio` or `file` part's upload lands, [recordedAudioCache] or [sentFileCache]
+ * gets its bytes straight into the same cache a download would have written to — so the
+ * confirmed cell finds them already sitting there and never re-fetches what the phone just sent.
+ * An `audio` part moves its own temp file ([RecordedAudioCache.promote]); a `file` part's bytes
+ * live behind a SAF grant the app does not own, so [sentFileCache] reads them again and copies
+ * them instead ([SentFileCache.copy]). An `image` part needs neither: Coil already cached it to
+ * render the bubble. Both are best-effort by construction (neither ever throws): the hub already
+ * has the bytes, so a failure costs nothing but that one shortcut.
  */
 class MessageSender(
     private val cache: MessageCache,
@@ -65,6 +68,7 @@ class MessageSender(
     private val attachmentSource: AttachmentUploadSource,
     private val blurEncoder: BlurPreviewEncoder,
     private val recordedAudioCache: RecordedAudioCache,
+    private val sentFileCache: SentFileCache,
 ) {
     suspend fun send(clientMsgId: String, clientTs: String, text: String): SendOutcome {
         val active = session.currentSession() ?: run {
@@ -78,7 +82,10 @@ class MessageSender(
             val id = part.uploadedId ?: when (val outcome = uploadPart(clientMsgId, active, part)) {
                 is UploadStepOutcome.Ready -> {
                     cache.recordAttachmentUploaded(clientMsgId, part.localId, outcome.attachment.id)
-                    if (part.kind == "audio") recordedAudioCache.promote(part.uri, outcome.attachment)
+                    when (part.kind) {
+                        "audio" -> recordedAudioCache.promote(part.uri, outcome.attachment)
+                        "file" -> sentFileCache.copy(part.uri, outcome.attachment)
+                    }
                     outcome.attachment.id
                 }
                 UploadStepOutcome.Rejected -> {
@@ -148,8 +155,8 @@ class MessageSender(
     private sealed interface UploadStepOutcome {
         /** Carries the whole [Attachment], not just its id — [send]'s own loop needs the rest
          * (the filename, for [com.jarvis.app.ui.chat.attachments.attachmentCacheFile]'s own
-         * extension) to promote an audio part's temp file into the cache the moment its id is
-         * known. */
+         * extension) to promote an audio part's temp file, or copy a file part's picked bytes,
+         * into the cache the moment its id is known. */
         data class Ready(val attachment: Attachment) : UploadStepOutcome
         data object Rejected : UploadStepOutcome
         data object Deferred : UploadStepOutcome

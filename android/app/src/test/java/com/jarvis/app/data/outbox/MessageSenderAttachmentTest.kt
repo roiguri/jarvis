@@ -50,6 +50,7 @@ class MessageSenderAttachmentTest {
     private lateinit var cache: MessageCache
     private lateinit var api: FakeAttachmentUploadApi
     private lateinit var blurEncoder: FakeBlurPreviewEncoder
+    private lateinit var attachmentSource: AttachmentUploadSource
     private lateinit var sender: MessageSender
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "message-sender-test-${System.nanoTime()}")
 
@@ -62,7 +63,16 @@ class MessageSenderAttachmentTest {
         cache = RoomMessageCache(db)
         api = FakeAttachmentUploadApi()
         blurEncoder = FakeBlurPreviewEncoder()
-        sender = MessageSender(cache, api, attachmentTestSession(), fakeAttachmentSource(), blurEncoder, RecordedAudioCache(cacheDir = { cacheRoot }))
+        attachmentSource = fakeAttachmentSource()
+        sender = MessageSender(
+            cache,
+            api,
+            attachmentTestSession(),
+            attachmentSource,
+            blurEncoder,
+            RecordedAudioCache(cacheDir = { cacheRoot }),
+            SentFileCache(cacheDir = { cacheRoot }, attachmentSource = attachmentSource),
+        )
     }
 
     @After
@@ -335,6 +345,66 @@ class MessageSenderAttachmentTest {
         assertEquals("the send itself must succeed regardless", SendOutcome.Sent, outcome)
         assertFalse(
             "no bytes ever moved, so the confirmed cell falls back to fetching them",
+            attachmentCacheFile(cacheRoot, uploaded).exists(),
+        )
+    }
+
+    // ---------------------------------------------------------------- sent files
+
+    @Test
+    fun `a sent file's bytes are copied into the attachment cache under its uploaded id`() = runTest {
+        cache.stageOutgoing("req-1", "", listOf(filePick("b")))
+        val uploaded = Attachment(id = "att_b", kind = "file", mimeType = "application/pdf", size = 20)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        val cached = attachmentCacheFile(cacheRoot, uploaded)
+        assertTrue("a sent file must open and share without a fetch, from the very first tap", cached.exists())
+        assertEquals(
+            "content://picked/b".toByteArray().toList(),
+            cached.readBytes().toList(),
+        )
+    }
+
+    @Test
+    fun `an image pick's bytes are never copied — Coil already cached them to render the bubble`() = runTest {
+        cache.stageOutgoing("req-1", "", listOf(imagePick("a")))
+        val uploaded = Attachment(id = "att_a", kind = "image", mimeType = "image/jpeg", size = 10)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertFalse(
+            "nothing copies an image pick's bytes into the file cache — only kind == \"file\" does",
+            attachmentCacheFile(cacheRoot, uploaded).exists(),
+        )
+    }
+
+    @Test
+    fun `a copy failure never fails the send — it falls back to the ordinary fetch path`() = runTest {
+        cache.stageOutgoing("req-1", "", listOf(filePick("b")))
+        val uploaded = Attachment(id = "att_b", kind = "file", mimeType = "application/pdf", size = 20)
+        api.uploadResults = mutableListOf(NetworkOutcome.Success(uploaded))
+        api.sendResult = accepted("req-1")
+        val failingSource = AttachmentUploadSource { error("the source is gone by the time the copy re-reads it") }
+        val failingSender = MessageSender(
+            cache,
+            api,
+            attachmentTestSession(),
+            failingSource,
+            blurEncoder,
+            RecordedAudioCache(cacheDir = { cacheRoot }),
+            SentFileCache(cacheDir = { cacheRoot }, attachmentSource = failingSource),
+        )
+
+        val outcome = failingSender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertEquals("the send itself must succeed regardless", SendOutcome.Sent, outcome)
+        assertFalse(
+            "no bytes ever copied, so the confirmed cell falls back to fetching them",
             attachmentCacheFile(cacheRoot, uploaded).exists(),
         )
     }

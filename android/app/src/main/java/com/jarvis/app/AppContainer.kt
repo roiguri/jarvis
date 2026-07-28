@@ -23,6 +23,7 @@ import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
+import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.network.AndroidConnectivity
@@ -82,8 +83,20 @@ class AppContainer(context: Context) {
      * [MessageSender]'s own KDoc for why that has to happen at all. */
     private val recordedAudioCache by lazy { RecordedAudioCache(cacheDir = { appContext.cacheDir }) }
 
+    /** The same end state for a sent `file`-kind attachment, reached by copying [attachmentUploadSource]'s
+     * bytes again rather than moving a file the app doesn't own — see [MessageSender]'s own KDoc. */
+    private val sentFileCache by lazy { SentFileCache(cacheDir = { appContext.cacheDir }, attachmentSource = attachmentUploadSource) }
+
     private val messageSender by lazy {
-        MessageSender(messageCache, messagesApi, sessionRepository, attachmentUploadSource, blurPreviewEncoder, recordedAudioCache)
+        MessageSender(
+            messageCache,
+            messagesApi,
+            sessionRepository,
+            attachmentUploadSource,
+            blurPreviewEncoder,
+            recordedAudioCache,
+            sentFileCache,
+        )
     }
 
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */

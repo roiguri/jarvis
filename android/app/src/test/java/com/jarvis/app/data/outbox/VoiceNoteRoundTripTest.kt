@@ -104,6 +104,7 @@ class VoiceNoteRoundTripTest {
             fakeAttachmentSource(),
             unusedBlurEncoder(),
             RecordedAudioCache(cacheDir = { cacheRoot }),
+            unusedSentFileCache(),
         )
 
         // A real send: the upload response's id lands, and MessageSender's own promotion moves
@@ -180,6 +181,9 @@ private fun fakeAttachmentSource(): AttachmentUploadSource =
 
 private fun unusedBlurEncoder(): BlurPreviewEncoder =
     BlurPreviewEncoder { error("no image pick in this file's fixtures") }
+
+private fun unusedSentFileCache(): SentFileCache =
+    SentFileCache(cacheDir = { error("no file pick in this file's fixtures") }, attachmentSource = fakeAttachmentSource())
 
 private fun signedInSession(): SessionRepository = object : SessionRepository {
     override suspend fun resolveStartup() = error("unused")

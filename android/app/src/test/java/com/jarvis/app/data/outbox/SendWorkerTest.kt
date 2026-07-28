@@ -56,7 +56,10 @@ class SendWorkerTest {
         val attachmentSource = AttachmentUploadSource { error("no pick in this file's fixtures") }
         val blurEncoder = BlurPreviewEncoder { error("no image pick in this file's fixtures") }
         val recordedAudioCache = RecordedAudioCache(cacheDir = { error("no audio pick in this file's fixtures") })
-        factory = SendWorkerFactory(MessageSender(cache, api, session(), attachmentSource, blurEncoder, recordedAudioCache))
+        val sentFileCache = SentFileCache(cacheDir = { error("no file pick in this file's fixtures") }, attachmentSource = attachmentSource)
+        factory = SendWorkerFactory(
+            MessageSender(cache, api, session(), attachmentSource, blurEncoder, recordedAudioCache, sentFileCache),
+        )
     }
 
     @After
