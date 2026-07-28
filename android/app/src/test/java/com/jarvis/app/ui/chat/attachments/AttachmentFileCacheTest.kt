@@ -21,7 +21,10 @@ import java.io.File
  * Also [materializeAttachmentImage] — the copy-out-of-Coil's-cache step Share (and, later, the
  * image saver) reuse — pinned against [FakeCoilCacheReader], never a real
  * [coil3.disk.DiskCache]: this suite only needs to prove the copy-or-no-op logic, not exercise
- * Coil's own LRU machinery.
+ * Coil's own LRU machinery. And [coilCacheReader] itself, over a counting supplier rather than
+ * a real [coil3.disk.DiskCache]: it only needs to prove the supplier stays untouched until
+ * [CoilCacheReader.contains]/[CoilCacheReader.copyCachedBytes] actually run, which a JVM test can
+ * observe directly — whether that lands on the right thread at runtime is not.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -255,6 +258,25 @@ class AttachmentFileCacheTest {
 
         assertFalse(result)
         assertFalse(destination.exists())
+    }
+
+    // ---------------------------------------------------------------- coilCacheReader
+
+    @Test
+    fun `building the reader never resolves the disk cache — only contains or copyCachedBytes does`() {
+        var resolveCount = 0
+        val reader = coilCacheReader {
+            resolveCount++
+            null
+        }
+
+        assertEquals(0, resolveCount)
+
+        reader.contains("some-key")
+        assertEquals(1, resolveCount)
+
+        reader.copyCachedBytes("some-key", File.createTempFile("coil-reader-test", ".tmp"))
+        assertEquals(2, resolveCount)
     }
 }
 

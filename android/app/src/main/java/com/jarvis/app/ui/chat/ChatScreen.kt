@@ -687,8 +687,10 @@ fun ChatScreen(
     val copyAction = remember(clipboard) { CopyAction(clipboard) }
     // The same [imageLoader] every inline image surface already renders through — reading its
     // disk cache (never fetching from it) is what lets Share resolve a photo that was only ever
-    // rendered, never explicitly downloaded.
-    val coilCache = remember(imageLoader) { coilCacheReader(imageLoader.diskCache) }
+    // rendered, never explicitly downloaded. Handed over as a supplier, not called here: resolving
+    // it is a disk read, and this line runs on the composing thread — `coilCacheReader`'s own doc
+    // has the rest.
+    val coilCache = remember(imageLoader) { coilCacheReader { imageLoader.diskCache } }
     val shareAction = remember(context, coilCache) {
         ShareAction(
             context = context,

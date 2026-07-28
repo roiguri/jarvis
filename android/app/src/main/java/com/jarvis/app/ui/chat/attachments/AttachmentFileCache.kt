@@ -168,25 +168,32 @@ interface CoilCacheReader {
 }
 
 /**
- * The real [CoilCacheReader], over a live [coil3.disk.DiskCache] — [diskCache] is
+ * The real [CoilCacheReader], over a live [coil3.disk.DiskCache] — [diskCache] resolves to
  * [coil3.ImageLoader.diskCache] (`AttachmentImageLoaderFactory`'s own configured cache);
- * nullable only because Coil's own property is, never actually null for this app's loader. Both
- * methods close the [coil3.disk.DiskCache.Snapshot] they open — Coil holds a lock on an entry for
- * as long as its snapshot stays open, so [contains] closing immediately after checking is what
- * keeps a mere lookup from starving a real copy of the same entry.
+ * nullable only because Coil's own property is, never actually null for this app's loader. Taken
+ * as a supplier rather than the resolved cache itself: that Coil property does a disk read the
+ * first time anything asks for it (creating its cache directory if it isn't there yet), so
+ * resolving it up front would just move that read to whichever thread builds this reader instead
+ * of the thread that actually asks [contains] or [copyCachedBytes] a question — both current
+ * callers already run those under a background dispatcher, and deferring the read into them is
+ * what keeps it there. Both methods close the [coil3.disk.DiskCache.Snapshot] they open — Coil
+ * holds a lock on an entry for as long as its snapshot stays open, so [contains] closing
+ * immediately after checking is what keeps a mere lookup from starving a real copy of the same
+ * entry.
  */
-internal fun coilCacheReader(diskCache: DiskCache?): CoilCacheReader = object : CoilCacheReader {
+internal fun coilCacheReader(diskCache: () -> DiskCache?): CoilCacheReader = object : CoilCacheReader {
     override fun contains(key: String): Boolean {
-        val snapshot = diskCache?.openSnapshot(key) ?: return false
+        val snapshot = diskCache()?.openSnapshot(key) ?: return false
         snapshot.close()
         return true
     }
 
     override fun copyCachedBytes(key: String, destination: File): Boolean {
-        val snapshot = diskCache?.openSnapshot(key) ?: return false
+        val cache = diskCache() ?: return false
+        val snapshot = cache.openSnapshot(key) ?: return false
         snapshot.use {
             destination.parentFile?.mkdirs()
-            diskCache.fileSystem.source(it.data).buffer().use { source ->
+            cache.fileSystem.source(it.data).buffer().use { source ->
                 destination.sink().buffer().use { sink -> sink.writeAll(source) }
             }
         }
