@@ -1556,9 +1556,12 @@ private fun CachedMessage.uiSendState(): SendState? =
  * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
  * off Main.
  *
- * [displayName] is what actually reaches the hub as this part's filename (unlike [file]'s own
- * on-disk name, a bare uuid) — a receiving app's own Share/Save has nothing but this and the
- * `.ogg` extension to tell it what it opened.
+ * [displayName] reaches the hub as this part's own metadata filename, and its `.ogg` extension is
+ * what `attachmentCacheFile` (`ui/chat/attachments/AttachmentFileCache.kt`) reads back to give the
+ * cached copy a real extension, unlike [file]'s own bare-uuid on-disk name. It does not reach a
+ * receiving app through Share, though: `resolveLocalAttachment` hands out a `content://` URI over
+ * that same cache file, and stock `FileProvider` reports the cache file's own name
+ * (`<attachment.id>.ogg`) as `DISPLAY_NAME` — never this string.
  */
 private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
     val mimeType = "audio/ogg"
