@@ -25,14 +25,20 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import com.jarvis.app.data.voice.VoiceRecorder
+import com.jarvis.app.data.voice.VoiceRecorderEngine
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -65,6 +71,33 @@ class ChatViewModelTest {
     private lateinit var workManager: WorkManager
     private lateinit var vm: ChatViewModel
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "chat-view-model-test-${System.nanoTime()}")
+
+    /** [VoiceRecorderTest]'s own fake — no real encoder, so the voice orchestration tests below
+     * run as plain JVM tests too. */
+    private class FakeVoiceRecorderEngine : VoiceRecorderEngine {
+        var lastFile: File? = null
+            private set
+        var released = false
+            private set
+
+        override fun start(file: File) {
+            lastFile = file
+            file.writeBytes(byteArrayOf(1))
+        }
+
+        override fun stop() {}
+
+        override fun release() {
+            released = true
+        }
+    }
+
+    private val fakeVoiceEngine = FakeVoiceRecorderEngine()
+
+    /** The clock the fake recorder and [ChatViewModel]'s own tick loop both read — driven by
+     * hand, never real or virtual time, so "the elapsed clock tracks capture" is something a test
+     * can actually pin rather than take on faith. */
+    private var voiceClockMs = 0L
 
     private class FakeSessionRepository : SessionRepository {
         override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
@@ -141,7 +174,20 @@ class ChatViewModelTest {
         val history = FakeHistoryApi()
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         val commandsCache = CommandsCache(FakeCommandsApi())
-        vm = ChatViewModel(cache, history, session, Outbox(workManager), eventStream, commandsCache)
+        vm = ChatViewModel(
+            cache, history, session, Outbox(workManager), eventStream, commandsCache,
+            // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
+            // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
+            // this suite stays a plain JVM/Robolectric test. `Unconfined`, not the real
+            // `Dispatchers.IO` default, for the same reason `cache` above is built with
+            // `Dispatchers.Unconfined` — a real dispatcher hop inside a fire-and-forget
+            // `viewModelScope.launch` is invisible to `advanceUntilIdle()`.
+            voiceRecorderFactory = { dir ->
+                VoiceRecorder(cacheDir = dir, engineFactory = { fakeVoiceEngine }, elapsedRealtimeMs = { voiceClockMs })
+            },
+            voiceElapsedRealtimeMs = { voiceClockMs },
+            voiceIoDispatcher = Dispatchers.Unconfined,
+        )
     }
 
     @After
@@ -348,4 +394,239 @@ class ChatViewModelTest {
 
         assertFalse(folder.exists())
     }
+
+    // ---------------------------------------------------------------- voice orchestration
+
+    private val voiceCacheDir: () -> File = { cacheRoot }
+
+    /** Starts a take and runs it up to the tick loop's first `delay()` — the recorder has
+     * reached `Recording` by the time this returns, but no virtual or hand-driven time has
+     * passed yet. */
+    private fun TestScope.beginVoiceTake() {
+        vm.startVoiceTake(voiceCacheDir)
+        runCurrent()
+    }
+
+    @Test
+    fun `start, release, send — a stopped take past the keep floor is sent`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 2_000L
+
+        vm.releaseVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        val row = allRows().single()
+        assertEquals("", row.text)
+        assertEquals(1, row.pendingAttachments.size)
+        assertEquals("audio", row.pendingAttachments.single().kind)
+    }
+
+    @Test
+    fun `a release under the keep floor discards silently — nothing sent`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 500L
+
+        vm.releaseVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `cancelVoiceTake discards the take regardless of duration — nothing sent`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 4_000L
+
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertTrue(allRows().isEmpty())
+        assertFalse(fakeVoiceEngine.lastFile!!.exists())
+    }
+
+    @Test
+    fun `lockVoiceTake leaves the recorder running — the elapsed clock keeps advancing`() = runTest {
+        beginVoiceTake()
+
+        vm.lockVoiceTake()
+        assertTrue(vm.voiceLocked.value)
+
+        // Advance the clock the recorder itself reads, then move the scheduler far enough for
+        // the tick loop's own `delay()` to wake and re-read it — the same clock start-up
+        // already left the loop suspended on.
+        voiceClockMs = 3_000L
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(3_000L, vm.voiceElapsedMs.value)
+
+        // The tick loop is still running (that is the point of this test) — left alive past the
+        // test body, its own `while(true)` would keep scheduling itself against a hand-driven
+        // clock that never reaches the cap, and `runTest`'s own end-of-test drain would spin
+        // forever. Ending the take here is cleanup, not part of what this test asserts.
+        vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `lock then discard — nothing sent`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 5_000L
+
+        vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertFalse(vm.voiceLocked.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `lock then send — the locked take is sent`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 6_000L
+
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertFalse(vm.voiceLocked.value)
+        val row = allRows().single()
+        assertEquals(listOf("audio"), row.pendingAttachments.map { it.kind })
+    }
+
+    @Test
+    fun `the elapsed clock tracks the injected capture clock, not virtual scheduler time`() = runTest {
+        beginVoiceTake()
+
+        // The scheduler's own virtual clock moves; the injected capture clock does not — the
+        // tick loop must not confuse the two.
+        advanceTimeBy(5_000L)
+        runCurrent()
+        assertEquals(0L, vm.voiceElapsedMs.value)
+
+        voiceClockMs = 1_200L
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(1_200L, vm.voiceElapsedMs.value)
+
+        // Same cleanup reasoning as the lock test above — the tick loop is still running.
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `onCleared releases a still-recording take — nothing sent, the engine is torn down`() = runTest {
+        val store = ViewModelStore()
+        store.put("chat", vm)
+        beginVoiceTake()
+        voiceClockMs = 2_000L
+
+        store.clear()
+        advanceUntilIdle()
+
+        assertTrue(allRows().isEmpty())
+        assertTrue(fakeVoiceEngine.released)
+        assertFalse(fakeVoiceEngine.lastFile!!.exists())
+    }
+
+    @Test
+    fun `one stopped take produces exactly one send, even if release fires twice`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 2_000L
+
+        // Two release calls for the one gesture — a duplicate dispatch of the same up event, or
+        // a recomposition re-invoking a stale lambda, is the shape this is standing in for.
+        vm.releaseVoiceTake(voiceCacheDir)
+        vm.releaseVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `a stale release landing after a locked send still produces exactly one send`() = runTest {
+        // `ChatScreen` reads `voiceLocked` via `collectAsState()`, which can lag a ViewModel-side
+        // write by a frame — a release the composable dispatched before it caught up can still
+        // reach `releaseVoiceTake` after `sendLockedVoiceTake` already finalized the same take.
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 6_000L
+
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        vm.releaseVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertEquals(1, allRows().size)
+    }
+
+    @Test
+    fun `a release arriving after a lock does not stop or send the take`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        // Past the keep floor already, so a regression here sends for real rather than being
+        // masked by the keep-floor discard `VoiceRecorder.stop` would otherwise apply at 0ms.
+        voiceClockMs = 2_000L
+
+        // `runCurrent()`, not `advanceUntilIdle()`: a guarded release returns without touching
+        // the tick loop, which is still running past this point on a clock that never reaches
+        // the cap — draining fully here would spin forever. `runCurrent()` still runs anything
+        // actually queued, which is exactly a wrongful send if the guard were missing.
+        vm.releaseVoiceTake(voiceCacheDir)
+        runCurrent()
+        assertTrue(allRows().isEmpty())
+
+        // Untouched, not merely undelivered — provable by resolving it afterward exactly like
+        // any other locked take, rather than finding it already gone.
+        voiceClockMs = 4_000L
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+        val row = allRows().single()
+        assertEquals(listOf("audio"), row.pendingAttachments.map { it.kind })
+    }
+
+    @Test
+    fun `a stale discard after a locked send does not delete the staged take's file`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 3_000L
+
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        val sentFile = fakeVoiceEngine.lastFile!!
+        assertTrue(sentFile.exists())
+        val sentRow = allRows().single()
+
+        // A discard dispatched from a composable that had not yet observed the send.
+        vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertTrue(sentFile.exists())
+        assertEquals(listOf(sentRow.localId), allRows().map { it.localId })
+    }
+
+    @Test
+    fun `a stale send after a discard remains a no-op`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 3_000L
+
+        vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+        assertTrue(allRows().isEmpty())
+
+        // A send dispatched from a composable that had not yet observed the discard.
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertTrue(allRows().isEmpty())
+    }
+
+    // A release arriving after a lock does not stop or send the take (the test above) — checked
+    // by `releaseVoiceTake` itself, not left to `ChatScreen`'s own `!voiceLocked` guard, since a
+    // stale `collectAsState()` read can lag a ViewModel-side write by a frame and let one through
+    // regardless. On top of that, one stopped take is never sent twice, and a stale discard can
+    // never delete a file a send has already claimed, which is exactly what the dedup and
+    // claimed-file tests above pin.
 }

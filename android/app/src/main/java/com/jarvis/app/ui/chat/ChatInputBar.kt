@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -59,16 +61,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -77,10 +82,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.chat.CommandDto
+import com.jarvis.app.ui.chat.attachments.CircularAttachmentAffordance
 import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.formatAudioDuration
@@ -112,11 +119,17 @@ private const val DOCUMENT_CHIP_ROW_ANIMATION_MILLIS = 200
  * typing a command and the inline ghost-text completion below answers it, which a static hint in
  * an empty field cannot.
  *
- * **While [recording], the leading half of the pill is replaced** by a pulsing dot and the
- * elapsed count, and the trailing mic **stays mounted** — not for looks, but because it owns the
+ * **While holding, the leading half of the pill is replaced** by a pulsing dot and the elapsed
+ * count, and the trailing mic **stays mounted** — not for looks, but because it owns the
  * press-and-hold gesture: unmounting the node holding a still-down pointer makes Compose cancel
  * that gesture, which would end the take on the frame it began. Anything that reworks this row
  * must keep the mic composed for the whole press.
+ *
+ * **Once locked, the mic is gone instead** — [LockedBar] replaces the whole pill, not just its
+ * leading half, and the drag that got it there is dropped along with the node that ran it. That
+ * is safe precisely because capture no longer depends on the pointer stream by then: a lock
+ * hands the take off to state that lives above this composable and keeps running on its own, so
+ * losing the gesture that arrived here loses nothing the take needs.
  *
  * [attachSheetOpen] does not render anything here — the tray itself docks below this composer,
  * one level up in `ChatScreen`'s own bottom `Column`. It reaches this composable for one
@@ -156,6 +169,19 @@ private const val DOCUMENT_CHIP_ROW_ANIMATION_MILLIS = 200
  * tree while the ghost is showing, so ordinary typing, tap-to-place-caret and long-press-to-
  * select never share a frame with it.
  */
+internal enum class VoiceCaptureState {
+    /** No take running; the pill shows the field. */
+    Idle,
+
+    /** A finger is down and a take is running; the pill shows [RecordingReadout] and the drag can
+     * still cancel or lock. */
+    Holding,
+
+    /** The drag latched a lock; [LockedBar] owns the whole pill and the take keeps running with
+     * no finger on it. */
+    Locked,
+}
+
 @Composable
 internal fun ChatInputBar(
     state: TextFieldState,
@@ -167,11 +193,14 @@ internal fun ChatInputBar(
     attachSheetOpen: Boolean,
     documents: List<PickedFile>,
     onRemoveDocument: (localId: String) -> Unit,
-    recording: Boolean,
+    captureState: VoiceCaptureState,
     recordingElapsedMs: Long,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
     onRecordCancel: () -> Unit,
+    onRecordLock: () -> Unit,
+    onLockedDiscard: () -> Unit,
+    onLockedSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -187,25 +216,70 @@ internal fun ChatInputBar(
     // finger to track and a spring reads as the take being tossed back into place. Driving both
     // through one animation spec would either lag the drag or flatten the return.
     val micDrag = remember { Animatable(0f) }
+    // The rise's own twin — same reason as `micDrag`: the lock rail's own progress is driven by
+    // this drag, so it is read outside the mic that measures it.
+    val micDragY = remember { Animatable(0f) }
     // Starts invisible: at first composition no take has run, and an alpha of 1 here would paint
     // a puck sitting over an idle mic.
     val micPuckAlpha = remember { Animatable(0f) }
     val micDragScope = rememberCoroutineScope()
     val micOffsetX = micDrag.value
-    LaunchedEffect(recording) {
-        if (recording) {
-            micDrag.snapTo(0f)
-            micPuckAlpha.snapTo(1f)
+    val micOffsetY = micDragY.value
+    LaunchedEffect(captureState) {
+        when (captureState) {
+            VoiceCaptureState.Holding -> {
+                micDrag.snapTo(0f)
+                micDragY.snapTo(0f)
+                micPuckAlpha.snapTo(1f)
+            }
+            // A lock never runs `onDragSettle` — there is no row left to animate it home into
+            // (see `MicButton`'s own KDoc) — so without this, whatever the drag last read stays
+            // exactly where it was. That stale offset and alpha would otherwise be what the mic
+            // reads back the moment it remounts after a discard or a send, instead of at rest.
+            // A hard snap, not a spring: nothing is visibly animating home here, since the puck
+            // this belongs to is gone from the tree on this very frame.
+            VoiceCaptureState.Locked -> {
+                micDrag.snapTo(0f)
+                micDragY.snapTo(0f)
+                micPuckAlpha.snapTo(0f)
+            }
+            VoiceCaptureState.Idle -> Unit
         }
     }
-    val cancelSlidePx = with(LocalDensity.current) { VOICE_NOTE_CANCEL_SLIDE.toPx() }
+    val density = LocalDensity.current
+    val cancelSlidePx = with(density) { VOICE_NOTE_CANCEL_SLIDE.toPx() }
+    val lockRisePx = with(density) { VOICE_NOTE_LOCK_RISE.toPx() }
     val cancelProgress = (-micOffsetX / cancelSlidePx).coerceIn(0f, 1f)
-    // The puck outlives `recording` by exactly the length of its journey home: a cancel ends the
+    val lockProgress = (-micOffsetY / lockRisePx).coerceIn(0f, 1f)
+    // The puck outlives `Holding` by exactly the length of its journey home: a cancel ends the
     // take on the frame it fires, and unmounting the puck there would mean the return animation
-    // never has anything to draw.
+    // never has anything to draw. A lock never plays this animation — see `onDragSettle`'s own
+    // call site below — so this only ever matters for a cancel or an ordinary release.
     val puckVisible = micPuckAlpha.value > 0.01f
     val scrollState = rememberScrollState()
     var anchorWidthPx by remember { mutableStateOf(0) }
+    // Where the lock rail centres itself, in the composer `Box`'s own coordinate space — measured
+    // off the mic's own trailing slot rather than a fixed inset from the pill's edge, so the rail
+    // tracks wherever the mic actually sits instead of an inset tuned against one width.
+    //
+    // **Both sides must be checked `isAttached` before `localPositionOf`, not just non-null.** A
+    // `LayoutCoordinates` is a live handle to a node still in the tree; once that node leaves
+    // composition the handle stays in this `mutableStateOf` (nothing clears it) but querying it
+    // — even for a coordinate that used to be perfectly valid — throws
+    // `IllegalArgumentException: layouts are not part of the same hierarchy`, because there is no
+    // longer a common ancestor to walk to. This composer's own Locked branch (`return@Column`,
+    // above) unmounts the whole pill — including the trailing slot this is measured from — so
+    // the handle captured before a lock is exactly this kind of leftover the moment the take is
+    // discarded or sent and the pill remounts. `isAttached` is what tells the two apart from a
+    // plain "not measured yet", the same way the null-check already does for the first frame —
+    // this is that check's own missing other half, not a guard bolted on after the fact.
+    var outerBoxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var trailingSlotCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val micCenterXPx = outerBoxCoordinates?.takeIf { it.isAttached }?.let { outer ->
+        trailingSlotCoordinates?.takeIf { it.isAttached }?.let { slot ->
+            outer.localPositionOf(slot, Offset(slot.size.width / 2f, 0f)).x
+        }
+    }
 
     Column(modifier = modifier) {
         // `send()` clears `documents` synchronously, before the shrink below even starts — held
@@ -234,164 +308,226 @@ internal fun ChatInputBar(
                 modifier = Modifier.padding(bottom = 6.dp),
             )
         }
-        Box(modifier = Modifier.onGloballyPositioned { anchorWidthPx = it.size.width }) {
-            Row(
+        if (captureState == VoiceCaptureState.Locked) {
+            // Its own full pill, not content inside this one — see this composable's own KDoc on
+            // why the mic (and everything nested under it below) is gone rather than hidden.
+            LockedBar(
+                elapsedMs = recordingElapsedMs,
+                onDiscard = onLockedDiscard,
+                onSend = onLockedSend,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
-                    // Symmetric now that both ends carry a control (`+` leading, send trailing) —
-                    // each brings its own optical margin, so the pill no longer needs the text to
-                    // start flush against its edge the way it did with only a trailing button.
-                    .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
-                    // Innermost, so it constrains the CONTENT row, not the padded pill: the content is
-                    // always at least the send button's 48dp touch target. Otherwise a single line of text
-                    // is shorter than the button, and the bar's height jumps the moment the button appears
-                    // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
-                    // line limit drives the height (below), and because this composer is the chat Column's
-                    // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
-                    // height-animated: animating a growing box clips the very text it is revealing.
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp),
+            )
+            return@Column
+        }
+        Box(
+            modifier = Modifier.onGloballyPositioned {
+                anchorWidthPx = it.size.width
+                outerBoxCoordinates = it
+            },
+        ) {
+            // Composed — and so drawn — before the pill below: the puck lives inside that pill's
+            // own content (see `TrailingComposerControl`/`MicButton`), and Compose draws siblings
+            // in composition order, so the rail must go first for the puck to end up on top of it
+            // wherever the two overlap. At REST they never do — this rail sits well clear of the
+            // pill's own bounds — so ordering is a no-op until the puck RISES into the rail's own
+            // territory; a plain compose-before-not-after handles that already, no `zIndex` needed.
+            if (captureState == VoiceCaptureState.Holding) {
+                LockRail(
+                    lockProgress = lockProgress,
+                    cancelProgress = cancelProgress,
+                    // The mic is always composed and measured by the time a hold can begin — a
+                    // press can only land on a visible mic — so this is non-null in every case
+                    // that matters; the fallback only covers the one theoretical frame before
+                    // that measurement exists.
+                    centerXPx = micCenterXPx ?: (anchorWidthPx - with(density) {
+                        (LOCK_RAIL_FALLBACK_END_INSET + LOCK_RAIL_PILL_SIZE / 2).toPx()
+                    }),
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+            }
+
+            // The pill's own outer margin from the composer's edges — shared by both layers
+            // below, so the paint layer and the content layer agree on where the pill sits
+            // without either one driving the other's bounds.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp),
             ) {
-                // The recording bar replaces the leading half of the pill: the `+` and the
-                // field have nothing to offer mid-capture, and the design draws the elapsed
-                // count in their place. The trailing slot below is deliberately OUTSIDE this
-                // branch — see this composable's own KDoc on why the mic must stay composed.
-                if (recording) {
-                    RecordingReadout(
-                        elapsedMs = recordingElapsedMs,
-                        hintOffsetX = micOffsetX,
-                        cancelProgress = cancelProgress,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
-
-                    // The field's own viewport height, captured so the scroll thumb can size itself against
-                    // the content it is scrolling.
-                    var viewportPx by remember { mutableStateOf(0) }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                            .padding(vertical = 8.dp),
-                    ) {
-                        if (state.text.isEmpty()) {
-                            Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
-                        }
-
-                        // Shared with the real field below, so the invisible copy's glyphs measure at the
-                        // same width as what the field actually draws.
-                        val fieldTextStyle = LocalTextStyle.current.merge(
-                            TextStyle(
-                                fontSize = 16.sp,
-                                // Resolve the paragraph direction from the text itself, so the caret
-                                // sits on the correct edge rather than at the left of a Hebrew line.
-                                textDirection = TextDirection.Content,
-                            ),
+                // The pill's paint only — clipped so the rounded fill and border read correctly,
+                // but never the layer anything is laid out in. `matchParentSize` tracks the
+                // content Row below without this box ever being what decides that size (a plain
+                // `Row.clip(...)` here would double as the layout node too, and clip is not just
+                // a paint rule then — it also silently defeats anything drawn outside those
+                // bounds, which is exactly what was cutting the rising puck off at this pill's own
+                // top edge; hit-testing follows the clip, not whatever size a child reports).
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp)),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // Symmetric now that both ends carry a control (`+` leading, send trailing) —
+                        // each brings its own optical margin, so the pill no longer needs the text to
+                        // start flush against its edge the way it did with only a trailing button.
+                        .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                        // The content row's own height is what the paint layer above tracks: the content is
+                        // always at least the send button's 48dp touch target. Otherwise a single line of text
+                        // is shorter than the button, and the bar's height jumps the moment the button appears
+                        // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
+                        // line limit drives the height (below), and because this composer is the chat Column's
+                        // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
+                        // height-animated: animating a growing box clips the very text it is revealing.
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // While held (not yet locked) this replaces the leading half of the pill: the
+                    // `+` and the field have nothing to offer mid-capture, and the design draws the
+                    // elapsed count in their place. The trailing slot below is deliberately OUTSIDE
+                    // this branch — see this composable's own KDoc on why the mic must stay composed.
+                    if (captureState == VoiceCaptureState.Holding) {
+                        RecordingReadout(
+                            elapsedMs = recordingElapsedMs,
+                            hintOffsetX = micOffsetX,
+                            cancelProgress = cancelProgress,
+                            modifier = Modifier.weight(1f),
                         )
+                    } else {
+                        AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
 
-                        // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
-                        // undefined, so anything else shows nothing here.
-                        val draftText = state.text.toString()
-                        val ghost = ghostSuffix(slashMenu, draftText)
+                        // The field's own viewport height, captured so the scroll thumb can size itself against
+                        // the content it is scrolling.
+                        var viewportPx by remember { mutableStateOf(0) }
 
-                        if (ghost != null) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                // Invisible: its only job is to occupy exactly the width the real text
-                                // does, so the visible suffix after it lands right after the caret.
-                                Text(
-                                    text = draftText,
-                                    style = fieldTextStyle.copy(color = Color.Transparent),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip,
-                                )
-                                Text(
-                                    text = ghost,
-                                    style = fieldTextStyle.copy(color = colors.textTertiary),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip,
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                                .padding(vertical = 8.dp),
+                        ) {
+                            if (state.text.isEmpty()) {
+                                Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
+                            }
+
+                            // Shared with the real field below, so the invisible copy's glyphs measure at the
+                            // same width as what the field actually draws.
+                            val fieldTextStyle = LocalTextStyle.current.merge(
+                                TextStyle(
+                                    fontSize = 16.sp,
+                                    // Resolve the paragraph direction from the text itself, so the caret
+                                    // sits on the correct edge rather than at the left of a Hebrew line.
+                                    textDirection = TextDirection.Content,
+                                ),
+                            )
+
+                            // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
+                            // undefined, so anything else shows nothing here.
+                            val draftText = state.text.toString()
+                            val ghost = ghostSuffix(slashMenu, draftText)
+
+                            if (ghost != null) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    // Invisible: its only job is to occupy exactly the width the real text
+                                    // does, so the visible suffix after it lands right after the caret.
+                                    Text(
+                                        text = draftText,
+                                        style = fieldTextStyle.copy(color = Color.Transparent),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip,
+                                    )
+                                    Text(
+                                        text = ghost,
+                                        style = fieldTextStyle.copy(color = colors.textTertiary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip,
+                                    )
+                                }
+                            }
+
+                            BasicTextField(
+                                state = state,
+                                textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                                // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                                // long paste would swallow the whole screen.
+                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                                scrollState = scrollState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { viewportPx = it.height },
+                            )
+
+                            HiddenContentIndicator(
+                                scrollState = scrollState,
+                                viewportPx = viewportPx,
+                                thumbColor = colors.textTertiary,
+                            )
+
+                            // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
+                            // every ordinary keystroke, tap and long-press: there is nothing here to
+                            // arbitrate against when there is no ghost to accept.
+                            //
+                            // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
+                            // drag's orientation against touch slop before ever firing, so a tap (no
+                            // movement) or a long-press (held, no movement) never crosses that threshold and
+                            // this detector never consumes anything for either — the field's own
+                            // tap-to-place-caret and long-press-to-select see those events exactly as if this
+                            // modifier were absent. Only a drag that reads as dominantly horizontal past slop
+                            // fires `onDragStart`, and only from that point does it consume, so a vertical or
+                            // diagonal drag (e.g. one meant to scroll something else) is left alone too.
+                            // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
+                            // read the CURRENT match on whichever frame the drag actually resolves, rather
+                            // than whatever match was live when this box first entered composition.
+                            if (ghost != null) {
+                                val latestSlashMenu by rememberUpdatedState(slashMenu)
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .pointerInput(Unit) {
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { _ ->
+                                                    latestSlashMenu.matches.singleOrNull()
+                                                        ?.let(onSlashCommandSelected)
+                                                },
+                                                onHorizontalDrag = { change, _ -> change.consume() },
+                                            )
+                                        },
                                 )
                             }
                         }
-
-                        BasicTextField(
-                            state = state,
-                            textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            // Grow with the text up to five lines, then scroll inside — the relayout is instant,
-                            // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
-                            // long paste would swallow the whole screen.
-                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-                            scrollState = scrollState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onSizeChanged { viewportPx = it.height },
-                        )
-
-                        HiddenContentIndicator(
-                            scrollState = scrollState,
-                            viewportPx = viewportPx,
-                            thumbColor = colors.textTertiary,
-                        )
-
-                        // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
-                        // every ordinary keystroke, tap and long-press: there is nothing here to
-                        // arbitrate against when there is no ghost to accept.
-                        //
-                        // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
-                        // drag's orientation against touch slop before ever firing, so a tap (no
-                        // movement) or a long-press (held, no movement) never crosses that threshold and
-                        // this detector never consumes anything for either — the field's own
-                        // tap-to-place-caret and long-press-to-select see those events exactly as if this
-                        // modifier were absent. Only a drag that reads as dominantly horizontal past slop
-                        // fires `onDragStart`, and only from that point does it consume, so a vertical or
-                        // diagonal drag (e.g. one meant to scroll something else) is left alone too.
-                        // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
-                        // read the CURRENT match on whichever frame the drag actually resolves, rather
-                        // than whatever match was live when this box first entered composition.
-                        if (ghost != null) {
-                            val latestSlashMenu by rememberUpdatedState(slashMenu)
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .pointerInput(Unit) {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { _ ->
-                                                latestSlashMenu.matches.singleOrNull()
-                                                    ?.let(onSlashCommandSelected)
-                                            },
-                                            onHorizontalDrag = { change, _ -> change.consume() },
-                                        )
-                                    },
-                            )
-                        }
                     }
-                }
 
-                TrailingComposerControl(
-                    hasContent = hasContent,
-                    recording = recording,
-                    micOffsetX = micOffsetX,
-                    cancelProgress = cancelProgress,
-                    puckVisible = puckVisible,
-                    puckAlpha = micPuckAlpha.value,
-                    onSend = onSend,
-                    onRecordPress = onRecordPress,
-                    onRecordRelease = onRecordRelease,
-                    onRecordCancel = onRecordCancel,
-                    onMicDrag = { x -> micDragScope.launch { micDrag.snapTo(x) } },
-                    onMicDragSettle = {
-                        val homeward = tween<Float>(PUCK_RETURN_MS, easing = LinearOutSlowInEasing)
-                        micDragScope.launch { micDrag.animateTo(0f, homeward) }
-                        micDragScope.launch { micPuckAlpha.animateTo(0f, homeward) }
-                    },
-                )
+                    TrailingComposerControl(
+                        hasContent = hasContent,
+                        micOffsetX = micOffsetX,
+                        micOffsetY = micOffsetY,
+                        cancelProgress = cancelProgress,
+                        lockProgress = lockProgress,
+                        puckVisible = puckVisible,
+                        puckAlpha = micPuckAlpha.value,
+                        onSend = onSend,
+                        onRecordPress = onRecordPress,
+                        onRecordRelease = onRecordRelease,
+                        onRecordCancel = onRecordCancel,
+                        onRecordLock = onRecordLock,
+                        onMicDrag = { x, y -> micDragScope.launch { micDrag.snapTo(x); micDragY.snapTo(y) } },
+                        onMicDragSettle = {
+                            val homeward = tween<Float>(PUCK_RETURN_MS, easing = LinearOutSlowInEasing)
+                            micDragScope.launch { micDrag.animateTo(0f, homeward) }
+                            micDragScope.launch { micDragY.animateTo(0f, homeward) }
+                            micDragScope.launch { micPuckAlpha.animateTo(0f, homeward) }
+                        },
+                        onTrailingSlotPositioned = { trailingSlotCoordinates = it },
+                    )
+                }
             }
 
             // anchorWidthPx starts at 0 before the first layout pass; skipping the popover for that
@@ -437,19 +573,31 @@ internal fun ChatInputBar(
 @Composable
 private fun TrailingComposerControl(
     hasContent: Boolean,
-    recording: Boolean,
     micOffsetX: Float,
+    micOffsetY: Float,
     cancelProgress: Float,
+    lockProgress: Float,
     puckVisible: Boolean,
     puckAlpha: Float,
     onSend: () -> Unit,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
     onRecordCancel: () -> Unit,
-    onMicDrag: (Float) -> Unit,
+    onRecordLock: () -> Unit,
+    onMicDrag: (dx: Float, dy: Float) -> Unit,
     onMicDragSettle: () -> Unit,
+    onTrailingSlotPositioned: (LayoutCoordinates) -> Unit,
 ) {
-    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+    // Measured on this stable slot, never on `MicButton`/`SendButton` themselves — those cross-
+    // fade in and out under `AnimatedVisibility`'s own scale, and a coordinate read off a node
+    // mid-transform is not the mic's resting position. This 48dp box holds both and animates
+    // neither.
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .onGloballyPositioned(onTrailingSlotPositioned),
+        contentAlignment = Alignment.Center,
+    ) {
         // Appears only once there is something to send — the design's own behaviour. The mic is
         // its mirror, so the two never show together and the slot is never empty.
         AnimatedVisibility(
@@ -457,33 +605,10 @@ private fun TrailingComposerControl(
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
         ) {
-            // A 48dp touch target around a 40dp visual — the tap area meets the quality bar
-            // without inflating the button the design drew.
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onSend),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Send",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            SendButton(onClick = onSend)
         }
 
-        // One call site, never inside the composer's `recording` branch, so the node holding a
+        // One call site, never inside the composer's `Holding` branch, so the node holding a
         // still-down pointer is never torn down mid-press.
         AnimatedVisibility(
             visible = !hasContent,
@@ -494,12 +619,48 @@ private fun TrailingComposerControl(
                 puckVisible = puckVisible,
                 puckAlpha = puckAlpha,
                 offsetX = micOffsetX,
+                offsetY = micOffsetY,
                 cancelProgress = cancelProgress,
+                lockProgress = lockProgress,
                 onPress = onRecordPress,
                 onRelease = onRecordRelease,
                 onCancel = onRecordCancel,
+                onLock = onRecordLock,
                 onDrag = onMicDrag,
                 onDragSettle = onMicDragSettle,
+            )
+        }
+    }
+}
+
+/**
+ * The composer's send button — a 48dp touch target around a 40dp accent disc, the design's own
+ * treatment. Its own composable rather than inline in [TrailingComposerControl], because
+ * [LockedBar] draws the identical button unconditionally (the mock's own "send, the composer's
+ * own send button unchanged") and a second copy is exactly how this file's attachment cells once
+ * drifted into three different surfaces for the same role.
+ */
+@Composable
+private fun SendButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Send",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -538,27 +699,12 @@ private fun RecordingReadout(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
-    val pulse = rememberInfiniteTransition(label = "recordingDot")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = RECORDING_PULSE_PERIOD_MS / 2),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "recordingDotAlpha",
-    )
     Row(
         modifier = modifier.padding(start = 14.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(RECORDING_DOT_GAP),
     ) {
-        Box(
-            modifier = Modifier
-                .size(RECORDING_DOT_SIZE)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
-        )
+        PulsingRecordingDot()
         Text(
             text = formatAudioDuration(elapsedMs.toInt()),
             fontSize = 15.sp,
@@ -582,6 +728,32 @@ private fun RecordingReadout(
     }
 }
 
+/**
+ * The pulsing accent-danger dot that marks a take in progress — never reaching zero alpha, so
+ * "recording" is legible in a still screenshot as well as in motion. Its own composable because
+ * [RecordingReadout] and [LockedBar] both need it: pulled out the moment a second call site
+ * appeared, rather than each animating its own copy of the same cycle out of step with the other.
+ */
+@Composable
+private fun PulsingRecordingDot(modifier: Modifier = Modifier, size: Dp = RECORDING_DOT_SIZE) {
+    val pulse = rememberInfiniteTransition(label = "recordingDot")
+    val dotAlpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = RECORDING_PULSE_PERIOD_MS / 2),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "recordingDotAlpha",
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
+    )
+}
+
 /** How far left a hold must slide before the take is thrown away. Deliberately a long reach:
  * crossing it destroys the take outright, with no release to reconsider on. The design mock's
  * own figure is a much shorter -92dp; tried on glass, a reach that short fired off an ordinary
@@ -591,23 +763,77 @@ private fun RecordingReadout(
 private val VOICE_NOTE_CANCEL_SLIDE = 170.dp
 
 /**
- * How far *up* a hold must rise to leave the region a cancel can fire in.
- *
- * Nothing happens above this line today — the hands-free gesture that will one day claim it is
- * not built, and nothing on screen hints that it should be. It is read all the same, as a guard
- * on cancel: a thumb that has risen this far is not cancelling, however far left it also went.
- * That is what lets that gesture arrive later taking only territory cancel never had, instead of
- * carving a behaviour out of one people have already learned.
+ * How far *up* a hold must rise to latch a lock, short of half the cancel reach — see
+ * [voiceDragOutcome]. The mock's own figure was 74dp; on a real hold it latched almost the moment
+ * a thumb left the glyph, the same way [VOICE_NOTE_CANCEL_SLIDE]'s own mock figure fired too
+ * easily before it was moved. 130dp is a first move in that same direction, not yet a confirmed
+ * stopping point the way 170dp is — the trade runs the same both directions: too short and an
+ * ordinary hold latches before the thumb meant it to, too long and the gesture stops being
+ * reachable one-handed.
  */
-private val VOICE_NOTE_LOCK_RISE = 74.dp
+private val VOICE_NOTE_LOCK_RISE = 130.dp
 
 /** How far the puck may travel from home, so a long sweep never drags it off the input bar. */
 private val VOICE_NOTE_PUCK_MAX_TRAVEL_X = 200.dp
 
+/** How far the puck may follow the thumb upward — a fraction of the raw rise (see
+ * [PUCK_VERTICAL_FOLLOW_FRACTION]). Raised from an original 18dp, which was picked to keep the
+ * puck inside the composer pill's own clip — reasoning that stopped applying the moment the puck
+ * moved to the pill's unclipped paint-layer split (see the composer `Row`'s own comment on why),
+ * and which a real drag read as "the puck cannot move" rather than as a design choice. This is
+ * the clamp's whole job now: capping an unusually long rise, not hiding the puck inside a
+ * boundary it no longer respects. Still a first move, same as [VOICE_NOTE_LOCK_RISE] above. */
+private val VOICE_NOTE_PUCK_MAX_TRAVEL_Y = 36.dp
+
+/** How much of the thumb's rise the puck follows — its own fraction, not [HINT_DRAG_FOLLOW_FRACTION]:
+ * the two happen to share a value today, but one drives a puck's position and the other a hint
+ * text's, and nothing ties them together. */
+private const val PUCK_VERTICAL_FOLLOW_FRACTION = 0.4f
 
 /** The puck's own diameter, and the glyph inside it. */
 private val VOICE_NOTE_PUCK_SIZE = 44.dp
 private val VOICE_NOTE_PUCK_GLYPH_SIZE = 21.dp
+
+/** The puck's ring thickness at rest and fully risen — it thickens as the lock gets closer,
+ * mirroring the rail's own scale-up, so both affordances read as approaching the same threshold
+ * together. */
+private val VOICE_NOTE_PUCK_RING_GAP_MIN = 9.dp
+private val VOICE_NOTE_PUCK_RING_GAP_MAX = 14.dp
+
+/** The puck's own scale gain at a full lock rise — echoes [LOCK_RAIL_SCALE_GAIN] for the same
+ * reason the ring gap does. */
+private const val VOICE_NOTE_PUCK_LOCK_SCALE_GAIN = 0.1f
+
+/**
+ * The drag's own three-way verdict: whether the thumb's current position, measured from the
+ * press, throws the take away, latches it hands-free, or means nothing yet.
+ */
+internal enum class VoiceDragOutcome { NONE, CANCEL, LOCK }
+
+/**
+ * [dx] and [dy] are the raw drag distance from the press, already clamped to the
+ * leftward/upward quadrant the way [MicButton]'s own loop clamps them; [cancelSlidePx] and
+ * [lockRisePx] are [VOICE_NOTE_CANCEL_SLIDE] and [VOICE_NOTE_LOCK_RISE] in pixels.
+ *
+ * **Cancel wins the region it already owned**, regardless of how far the thumb also rose: a
+ * drag that has crossed the full cancel reach throws the take away even above the lock rise,
+ * because that territory was cancel's before lock existed and nothing here narrows it. Lock
+ * claims a disjoint region instead — risen past [lockRisePx] AND short of *half* the cancel
+ * reach — so the two can never both fire for the same drag. A thumb that has risen enough to
+ * lock but drifted past half the cancel reach without crossing all of it yields neither: still
+ * just a hold, until the next move resolves it one way or the other.
+ *
+ * Both boundaries are inclusive on the side that already had a caller depending on it: cancel's
+ * own `<=` is unchanged from before this verdict existed, and lock's rise re-uses the same `<=`
+ * on the mock's own condition. Lock's *other* edge, the half-reach guard, is a strict `>` per the
+ * mock — a thumb sitting exactly on that line falls through to [VoiceDragOutcome.NONE].
+ */
+internal fun voiceDragOutcome(dx: Float, dy: Float, cancelSlidePx: Float, lockRisePx: Float): VoiceDragOutcome =
+    when {
+        dx <= -cancelSlidePx -> VoiceDragOutcome.CANCEL
+        dy <= -lockRisePx && dx > -cancelSlidePx / 2 -> VoiceDragOutcome.LOCK
+        else -> VoiceDragOutcome.NONE
+    }
 
 /**
  * The mic: a hand-drawn glyph in a 48dp touch target, borderless like [AttachButton] beside it.
@@ -619,34 +845,45 @@ private val VOICE_NOTE_PUCK_GLYPH_SIZE = 21.dp
  * after the finger lands loses the first syllable. [onRelease] fires on the up *and* on a
  * cancellation, so a take can never be left running by a gesture the system took away.
  *
- * **While [recording] the glyph becomes a filled puck that follows the thumb** — it is the thing
- * being dragged, so it has to be visible under a finger, and its travel is clamped so a long
- * sweep never carries it off the input bar. It reddens on the way out (see [cancelProgress]):
- * crossing the line is irreversible, so the approach is the only warning there is. Letting go —
- * or crossing — springs it home.
+ * **While holding, the glyph becomes a filled puck that follows the thumb** — it is the thing
+ * being dragged, so it has to be visible under a finger, and its horizontal travel is clamped so
+ * a long sweep never carries it off the input bar. It reddens on the way to a cancel (see
+ * [cancelProgress]): crossing that line is irreversible, so the approach is the only warning
+ * there is. It also rises and grows on the way to a lock (see [lockProgress]) — a fraction of the
+ * thumb's own rise, clamped short of the pill's own rounded top edge. Letting go, crossing the
+ * cancel line, or latching the lock all end this puck's life one way or another: the first two
+ * spring it home, the third simply stops existing (see below).
  *
- * **The same loop measures the drag on both axes**, clamped to the leftward/upward quadrant.
- * [onCancel] fires **once, the instant the thumb crosses [VOICE_NOTE_CANCEL_SLIDE]** while still
- * below [VOICE_NOTE_LOCK_RISE] — there is no waiting for the release, so nothing can be taken
- * back and no preview of a pending decision is drawn. [onRelease] still fires on the eventual up;
- * the caller is what makes that a no-op once a cancel has already gone through.
+ * **The same loop measures the drag on both axes**, clamped to the leftward/upward quadrant, and
+ * hands both to [voiceDragOutcome] for the verdict. On [VoiceDragOutcome.CANCEL] it fires
+ * [onCancel] once and springs the puck home, same as before this gesture also had a lock to
+ * reach. On [VoiceDragOutcome.LOCK] it fires [onLock] once and does **not** spring anything home:
+ * the caller answers a lock by unmounting this whole composable (its own KDoc explains why that
+ * is safe), so there is nothing left here to animate back into place. Either verdict is terminal
+ * for the gesture — checked once per move, first one to fire wins, and neither fires twice.
+ * [onRelease] still fires on the eventual up regardless of which verdict (or none) preceded it;
+ * the caller decides what that means once a cancel or a lock has already gone through.
  */
 @Composable
 private fun MicButton(
     puckVisible: Boolean,
     puckAlpha: Float,
     offsetX: Float,
+    offsetY: Float,
     cancelProgress: Float,
+    lockProgress: Float,
     onPress: () -> Unit,
     onRelease: () -> Unit,
     onCancel: () -> Unit,
-    onDrag: (Float) -> Unit,
+    onLock: () -> Unit,
+    onDrag: (dx: Float, dy: Float) -> Unit,
     onDragSettle: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     val latestPress by rememberUpdatedState(onPress)
     val latestRelease by rememberUpdatedState(onRelease)
     val latestCancel by rememberUpdatedState(onCancel)
+    val latestLock by rememberUpdatedState(onLock)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestSettle by rememberUpdatedState(onDragSettle)
 
@@ -674,41 +911,50 @@ private fun MicButton(
                     // system takes away entirely drops out of `changes` and ends the loop, so a
                     // real cancellation still releases rather than leaving a take running.
                     var pointer = down
-                    var cancelled = false
+                    var settled = false
                     while (pointer.pressed) {
                         pointer = awaitPointerEvent().changes
                             .firstOrNull { it.id == down.id } ?: break
                         pointer.consume()
-                        if (cancelled) continue
-                        // Leftward travel is what the puck follows; the rise is measured but
-                        // never drawn (see the puck's own offset). Pulling right or down past the
-                        // start reads as coming back, not as going somewhere else.
+                        if (settled) continue
+                        // Leftward and upward travel is what the puck and the lock rail follow.
+                        // Pulling right or down past the start reads as coming back, not as going
+                        // somewhere else.
                         val dx = (pointer.position.x - down.position.x).coerceIn(-maxTravelX, 0f)
                         val dy = (pointer.position.y - down.position.y).coerceAtMost(0f)
-                        latestDrag(dx)
-                        if (dx <= -cancelSlide && dy > -lockRise) {
-                            cancelled = true
-                            latestSettle()
-                            latestCancel()
+                        latestDrag(dx, dy)
+                        when (voiceDragOutcome(dx, dy, cancelSlide, lockRise)) {
+                            VoiceDragOutcome.CANCEL -> {
+                                settled = true
+                                latestSettle()
+                                latestCancel()
+                            }
+                            VoiceDragOutcome.LOCK -> {
+                                settled = true
+                                latestLock()
+                            }
+                            VoiceDragOutcome.NONE -> {}
                         }
                     }
-                    // A cancel has already sent the puck home; only an uncancelled gesture still
-                    // owes it a return.
-                    if (!cancelled) latestSettle()
+                    // A cancel has already sent the puck home; a lock is about to unmount it
+                    // instead (see this function's own KDoc). Only a gesture that settled neither
+                    // way still owes the puck its return.
+                    if (!settled) latestSettle()
                     latestRelease()
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
         if (puckVisible) {
-            // Horizontal travel only. The pill clips its children to its own rounded shape and the
-            // puck has a few dp of headroom inside it, so a rise worth seeing would be sliced off
-            // at the bar's top edge — and nothing sits above the bar to move towards anyway. The
-            // vertical distance is still measured; it guards the cancel, it does not animate.
             MicPuck(
                 cancelProgress = cancelProgress,
+                lockProgress = lockProgress,
                 modifier = Modifier
-                    .offset { IntOffset(x = offsetX.roundToInt(), y = 0) }
+                    .offset {
+                        val followY = (offsetY * PUCK_VERTICAL_FOLLOW_FRACTION)
+                            .coerceAtLeast(-VOICE_NOTE_PUCK_MAX_TRAVEL_Y.toPx())
+                        IntOffset(x = offsetX.roundToInt(), y = followY.roundToInt())
+                    }
                     .alpha(puckAlpha),
             )
         } else {
@@ -721,16 +967,26 @@ private fun MicButton(
  * The mic while a take is running: an accent disc under a soft ring of its own colour, carrying
  * the same glyph in the surface tone. [cancelProgress] runs 0→1 across the cancel sweep and
  * carries the fill from accent to the error token, so how close the thumb is to throwing the take
- * away is legible without reading anything.
+ * away is legible without reading anything. [lockProgress] runs 0→1 across the rise instead, and
+ * grows both the ring (see [VOICE_NOTE_PUCK_RING_GAP_MIN]/`_MAX`) and the whole puck's own scale —
+ * the same approach-the-threshold language [LockRail] answers from above.
  *
  * The ring is drawn as a wider translucent circle behind the disc rather than a shadow or a
  * border, so it can grow without moving the disc or changing what the row measures.
  */
 @Composable
-private fun MicPuck(cancelProgress: Float, modifier: Modifier = Modifier) {
+private fun MicPuck(cancelProgress: Float, lockProgress: Float, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val fill = lerp(accent, MaterialTheme.colorScheme.error, cancelProgress)
-    Box(modifier = modifier.size(VOICE_NOTE_PUCK_SIZE), contentAlignment = Alignment.Center) {
+    val ringGap = VOICE_NOTE_PUCK_RING_GAP_MIN +
+        (VOICE_NOTE_PUCK_RING_GAP_MAX - VOICE_NOTE_PUCK_RING_GAP_MIN) * lockProgress
+    val scale = 1f + VOICE_NOTE_PUCK_LOCK_SCALE_GAIN * lockProgress
+    Box(
+        modifier = modifier
+            .size(VOICE_NOTE_PUCK_SIZE)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -739,7 +995,7 @@ private fun MicPuck(cancelProgress: Float, modifier: Modifier = Modifier) {
         )
         Box(
             modifier = Modifier
-                .size(VOICE_NOTE_PUCK_SIZE - 8.dp)
+                .size(VOICE_NOTE_PUCK_SIZE - ringGap)
                 .clip(CircleShape)
                 .background(fill),
             contentAlignment = Alignment.Center,
@@ -786,6 +1042,152 @@ private fun MicGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/** How far above the composer `Box`'s own bottom edge the lock rail sits — applied below as an
+ * `.offset(...)`, deliberately never a `.padding(...)`: an offset only moves where an already-
+ * measured child is drawn, while padding adds to what the parent `Box` measures it as needing,
+ * and a floating overlay must never make the row it floats above grow to make room for it. The
+ * mock's own figure (`bottom:70px`) — clear of the mic by a wide margin, which is the gap this
+ * keeps: horizontally the rail now centres on the mic's own measured position (see
+ * [ChatInputBar]'s own `micCenterXPx`) rather than a fixed inset from the trailing edge, so it
+ * tracks the mic wherever it sits instead of an inset tuned against one width. Also the gap
+ * between the rail's pill and its chevron, and how far it rises as the lock gets closer. */
+private val LOCK_RAIL_BOTTOM_INSET = 70.dp
+
+/** [LockRail]'s own horizontal position when [ChatInputBar]'s live measurement of the mic isn't
+ * available yet (composition's very first frame, before any layout pass has run) — a rough stand-
+ * in for the alignment above, not a value this file otherwise leans on. */
+private val LOCK_RAIL_FALLBACK_END_INSET = 19.dp
+
+private val LOCK_RAIL_GAP = 5.dp
+private val LOCK_RAIL_RISE = 8.dp
+private val LOCK_RAIL_PILL_SIZE = 36.dp
+
+/** Past this fraction of the lock reach, the rail flips from an outlined pill to an accent-filled
+ * one — the same "close enough to commit" language [MicPuck]'s own reddening cancel warns with. */
+private const val LOCK_RAIL_NEAR_THRESHOLD = 0.6f
+private const val LOCK_RAIL_SCALE_GAIN = 0.08f
+private const val LOCK_RAIL_COLOR_TRANSITION_MS = 120
+private const val LOCK_RAIL_CHEVRON_NUDGE_MS = 1_100
+private val LOCK_RAIL_CHEVRON_NUDGE_DISTANCE = 3.dp
+
+/**
+ * The affordance that appears above the mic while holding, not yet locked: a pill carrying the
+ * lock glyph, a chevron nudging above it. [lockProgress] drives its own rise and scale — nearer
+ * the lock, the pill lifts and grows, and past [LOCK_RAIL_NEAR_THRESHOLD] of the reach it flips
+ * from outlined to accent-filled, the same threshold-crossing language the rest of this gesture
+ * already uses. [cancelProgress] fades it out instead: a thumb closing in on a cancel is not
+ * closing in on a lock, however far it also rose, so showing both live at once would be a lie
+ * about which one is about to fire.
+ *
+ * [centerXPx] is the mic's own measured horizontal centre, in [modifier]'s coordinate space (see
+ * [ChatInputBar]'s own `micCenterXPx`) — this pill centres on it directly rather than being
+ * inset from an edge, so [modifier] carries [Alignment.BottomStart], not `BottomEnd`.
+ */
+@Composable
+private fun LockRail(lockProgress: Float, cancelProgress: Float, centerXPx: Float, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    val lockNear = lockProgress > LOCK_RAIL_NEAR_THRESHOLD
+    val fill by animateColorAsState(
+        targetValue = if (lockNear) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(LOCK_RAIL_COLOR_TRANSITION_MS),
+        label = "lockRailFill",
+    )
+    val glyphTint by animateColorAsState(
+        targetValue = if (lockNear) MaterialTheme.colorScheme.onPrimary else colors.textSecondary,
+        animationSpec = tween(LOCK_RAIL_COLOR_TRANSITION_MS),
+        label = "lockRailGlyph",
+    )
+    Column(
+        modifier = modifier
+            .offset {
+                IntOffset(
+                    x = (centerXPx - LOCK_RAIL_PILL_SIZE.toPx() / 2f).roundToInt(),
+                    y = -LOCK_RAIL_BOTTOM_INSET.roundToPx(),
+                )
+            }
+            .graphicsLayer {
+                val scale = 1f + LOCK_RAIL_SCALE_GAIN * lockProgress
+                scaleX = scale
+                scaleY = scale
+                translationY = -LOCK_RAIL_RISE.toPx() * lockProgress
+                alpha = (0.5f + 0.5f * lockProgress - 0.5f * cancelProgress).coerceIn(0f, 1f)
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(LOCK_RAIL_GAP),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(LOCK_RAIL_PILL_SIZE)
+                .shadow(elevation = 4.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(fill)
+                .border(1.dp, colors.borderField, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            LockGlyph(tint = glyphTint, modifier = Modifier.size(15.dp))
+        }
+        LockRailChevron(tint = colors.textQuaternary, modifier = Modifier.size(13.dp))
+    }
+}
+
+/** A padlock — a rounded body under an open shackle arc, hand-drawn for the same reason
+ * [MicGlyph] is: there is no lock icon in `material-icons-core`. */
+@Composable
+private fun LockGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val bodyWidth = w * 0.7f
+        val bodyTop = h * 0.42f
+        val bodyHeight = h * 0.5f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset((w - bodyWidth) / 2f, bodyTop),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = CornerRadius(w * 0.1f),
+        )
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.24f, h * 0.04f),
+            size = Size(w * 0.52f, h * 0.56f),
+            style = Stroke(width = w * 0.12f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** The rail's own chevron, nudging up and down on a loop while it is shown — the "keep going"
+ * cue the pill's rise alone does not carry once a drag has been held still for a beat. */
+@Composable
+private fun LockRailChevron(tint: Color, modifier: Modifier = Modifier) {
+    val reducedMotion = rememberReducedMotion()
+    val nudge = rememberInfiniteTransition(label = "lockRailChevron")
+    val nudgeProgress by nudge.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reducedMotion) 0f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(LOCK_RAIL_CHEVRON_NUDGE_MS / 2),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "lockRailChevronNudge",
+    )
+    Canvas(
+        modifier = modifier.offset {
+            IntOffset(0, -(nudgeProgress * LOCK_RAIL_CHEVRON_NUDGE_DISTANCE.toPx()).roundToInt())
+        },
+    ) {
+        val stroke = Stroke(width = size.width * 0.16f, cap = StrokeCap.Round)
+        val path = Path().apply {
+            moveTo(size.width * 0.18f, size.height * 0.68f)
+            lineTo(size.width * 0.5f, size.height * 0.28f)
+            lineTo(size.width * 0.82f, size.height * 0.68f)
+        }
+        drawPath(path, color = tint, style = stroke)
+    }
+}
+
 /**
  * The `+` affordance: a borderless glyph in a 48dp touch target, no drawn ring or fill of its
  * own even when idle. Idle, the glyph draws in a muted token; [active] (the sheet is open)
@@ -812,6 +1214,153 @@ private fun AttachButton(active: Boolean, onClick: () -> Unit) {
             fontSize = 24.sp,
             color = if (active) accent else colors.textSecondary,
             modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
+    }
+}
+
+/** [LockedBar]'s own corner radius, the gap between its children, its internal padding
+ * (`top/end/bottom/start`, mirroring the mock's own `5/6/5/12`), and its fade-in entrance. */
+private val LOCKED_BAR_CORNER = 24.dp
+private val LOCKED_BAR_GAP = 9.dp
+private val LOCKED_BAR_PADDING_TOP = 5.dp
+private val LOCKED_BAR_PADDING_END = 6.dp
+private val LOCKED_BAR_PADDING_BOTTOM = 5.dp
+private val LOCKED_BAR_PADDING_START = 12.dp
+private const val LOCKED_BAR_ENTRANCE_MS = 180
+
+/** [LockedBar]'s discard button: its visual disc size (a 48dp touch target still wraps it — see
+ * [CircularAttachmentAffordance]) and the trash glyph inside it. */
+private val LOCKED_BAR_DISCARD_VISUAL_SIZE = 34.dp
+private val LOCKED_BAR_TRASH_GLYPH_SIZE = 16.dp
+
+/**
+ * The bar a locked take replaces the whole composer pill with: a discard button, the same
+ * pulsing dot [RecordingReadout] draws, a live timer, and the composer's own [SendButton] —
+ * nothing else. No pause and no waveform belong here yet: neither the recorder nor this bar reads
+ * or drives them, and drawing either regardless would be exactly the honest-UX violation §7b
+ * forbids — a control that shows a capability it cannot back.
+ *
+ * Its own full pill rather than content inside the composer's — [ChatInputBar]'s own call site
+ * gives it the same outer margin the ordinary pill gets, but the border, fill and corner radius
+ * are drawn here, not shared with it, because nothing about this bar's shape needs to match a
+ * text field's.
+ *
+ * Enters on a short fade rather than appearing instantly: a lock is a state the user just
+ * committed to with a gesture, not a value that was already on screen, so it earns the same
+ * "arriving" treatment new content elsewhere in this app gets. Opacity only, deliberately no
+ * accompanying translate — the mock's own entrance pairs the fade with a 6px rise, but at this
+ * bar's own scale even that reads as a slide up from below rather than a settle, so the fade
+ * carries the whole thing alone.
+ */
+@Composable
+private fun LockedBar(
+    elapsedMs: Long,
+    onDiscard: () -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val reducedMotion = rememberReducedMotion()
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(
+            1f,
+            tween(if (reducedMotion) 0 else LOCKED_BAR_ENTRANCE_MS, easing = LinearOutSlowInEasing),
+        )
+    }
+    Row(
+        modifier = modifier
+            .graphicsLayer { alpha = entrance.value }
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(LOCKED_BAR_CORNER))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, colors.borderInput, RoundedCornerShape(LOCKED_BAR_CORNER))
+            .padding(
+                start = LOCKED_BAR_PADDING_START,
+                top = LOCKED_BAR_PADDING_TOP,
+                end = LOCKED_BAR_PADDING_END,
+                bottom = LOCKED_BAR_PADDING_BOTTOM,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LOCKED_BAR_GAP),
+    ) {
+        CircularAttachmentAffordance(
+            onClick = onDiscard,
+            onClickLabel = "Discard recording",
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(LOCKED_BAR_DISCARD_VISUAL_SIZE)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(LOCKED_BAR_TRASH_GLYPH_SIZE))
+            }
+        }
+        PulsingRecordingDot()
+        Text(
+            text = formatAudioDuration(elapsedMs.toInt()),
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        SendButton(onClick = onSend)
+    }
+}
+
+/** A bin — a lid with two open tabs over a ribbed body, hand-drawn for the same reason
+ * [MicGlyph] and [LockGlyph] are: there is no trash icon in `material-icons-core`. */
+@Composable
+private fun TrashGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.1f, cap = StrokeCap.Round)
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.15f, h * 0.28f),
+            end = Offset(w * 0.85f, h * 0.28f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.28f),
+            end = Offset(w * 0.42f, h * 0.12f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.62f, h * 0.28f),
+            end = Offset(w * 0.58f, h * 0.12f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.24f, h * 0.32f),
+            size = Size(w * 0.52f, h * 0.56f),
+            cornerRadius = CornerRadius(w * 0.06f),
+            style = stroke,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.4f, h * 0.42f),
+            end = Offset(w * 0.4f, h * 0.78f),
+            strokeWidth = stroke.width * 0.7f,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.6f, h * 0.42f),
+            end = Offset(w * 0.6f, h * 0.78f),
+            strokeWidth = stroke.width * 0.7f,
+            cap = StrokeCap.Round,
         )
     }
 }

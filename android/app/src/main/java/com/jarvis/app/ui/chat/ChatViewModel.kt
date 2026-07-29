@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -17,8 +18,16 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
+import com.jarvis.app.data.voice.MediaMetadataDurationProbe
+import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
+import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
+import com.jarvis.app.data.voice.VoiceRecorder
+import com.jarvis.app.data.voice.VoiceRecorderState
+import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
@@ -28,15 +37,26 @@ import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -48,13 +68,30 @@ import java.util.UUID
  * as the send is reconciled, so there is no separate send-state to hold here.
  */
 @OptIn(ExperimentalPagingApi::class)
-class ChatViewModel(
+class ChatViewModel internal constructor(
     private val cache: MessageCache,
     history: HistoryApi,
     private val session: SessionRepository,
     private val outbox: Outbox,
     private val eventStream: EventStream,
     private val commandsCache: CommandsCache,
+    // The three defaults below are exactly production behaviour — real recorder, real clock, real
+    // IO dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
+    // own constructor already takes suppliers instead of resolving them itself: a test needs to
+    // swap the encoder for `VoiceRecorderTest`'s own `FakeVoiceRecorderEngine`, drive a clock it
+    // controls rather than real wall time, and run the recorder's `Dispatchers.IO` hops
+    // synchronously — the same reasoning `RoomMessageCache`'s own injectable `ioDispatcher` already
+    // gives this file's tests for exactly this class of race (a real dispatcher hop is invisible to
+    // `advanceUntilIdle()`).
+    private val voiceRecorderFactory: (cacheDir: () -> File) -> VoiceRecorder = { dir ->
+        VoiceRecorder(
+            cacheDir = dir,
+            engineFactory = { AndroidVoiceRecorderEngine() },
+            elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
+        )
+    },
+    private val voiceElapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val voiceIoDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
@@ -216,6 +253,209 @@ class ChatViewModel(
         stageAndEnqueue(text = "", pendingAttachments = listOf(pending))
     }
 
+    // ---- Voice notes: the take's own lifetime ----
+    //
+    // `VoiceRecorder`, the lock flag and the elapsed clock all live here, on [viewModelScope], for
+    // exactly the reason `stagedDocuments` and `mediaPreview` above already do: a rotation
+    // recreates `ChatScreen` from scratch, and this is what a locked take needs to survive that
+    // the way a staged pick or an open preview already does. `ChatScreen`'s own
+    // `voiceGestureActive` stays where it is, deliberately not hoisted alongside these — a finger
+    // cannot survive a rotation any more than the gesture itself can (Android delivers a
+    // touch-cancel to the still-composed tree before tearing it down for a config change, which
+    // reaches `MicButton`'s own pointer loop the same way any other system-cancelled gesture
+    // already does, per that composable's own KDoc), so carrying it here would only be state
+    // nothing could ever read back.
+    //
+    // Haptics can't be called from here — `HapticFeedback` is a composition-scoped handle — so
+    // the two moments this used to buzz on directly from inside its own tick loop (a confirmed
+    // start, the five-minute cap) are one-shot events instead of state: [voiceHapticEvents] is a
+    // plain "buzz now", collected once in `ChatScreen`. [voiceStartFailedEvents] is the other
+    // correction the same tick loop used to make synchronously (the encoder's own refusal walking
+    // back an optimistic `voiceGestureActive = true`). Both are `SharedFlow`s, never `StateFlow`s
+    // — a `StateFlow`'s replay would re-fire the instant a rotation resumes collection, buzzing
+    // (or resetting a press that already resolved) for an event that already happened last time
+    // this screen was alive.
+
+    private val voiceLockedFlow = MutableStateFlow(false)
+    val voiceLocked: StateFlow<Boolean> = voiceLockedFlow.asStateFlow()
+
+    private val voiceElapsedMsFlow = MutableStateFlow(0L)
+    val voiceElapsedMs: StateFlow<Long> = voiceElapsedMsFlow.asStateFlow()
+
+    private val voiceHapticFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val voiceHapticEvents: SharedFlow<Unit> = voiceHapticFlow.asSharedFlow()
+
+    private val voiceStartFailedFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val voiceStartFailedEvents: SharedFlow<Unit> = voiceStartFailedFlow.asSharedFlow()
+
+    private var voiceRecorderInstance: VoiceRecorder? = null
+    private val voiceDurationProbe = MediaMetadataDurationProbe()
+    private var voiceTakeJob: Job? = null
+
+    /** The file behind the take [stopAndSendVoiceTake] has already sent — keyed on the file, not
+     * a plain in-progress flag, because a flag set and cleared around a suspending call has
+     * exactly the same race a stale Compose read does; the file is already unique per take
+     * ([com.jarvis.app.data.voice.newVoiceNoteFile]), so comparing against it asks the one honest
+     * question: has *this* take already gone out. */
+    private var voiceSentFile: File? = null
+
+    /** [cacheDir] is a supplier, not a stored value — the same reason [VoiceRecorder]'s own
+     * constructor takes one, since neither the cache directory's `mkdirs()` nor the encoder's
+     * spin-up may happen before a take actually starts. Built once and reused for the rest of
+     * this ViewModel's life, the same "new file per attempt" posture the recorder itself already
+     * gives every start. */
+    private fun voiceRecorder(cacheDir: () -> File): VoiceRecorder =
+        voiceRecorderInstance ?: voiceRecorderFactory(cacheDir).also { voiceRecorderInstance = it }
+
+    /**
+     * Begins a fresh take — entirely on [viewModelScope] from its very first line, not just the
+     * tick loop after it. A launch that only handed the loop off to [viewModelScope] once the
+     * encoder confirmed would still leave one gap open: a rotation landing between the encoder's
+     * own successful `start()` and the loop's own launch would cancel the caller before that
+     * hand-off line ever ran, leaving a live `MediaRecorder` nothing is left to stop or cap.
+     * Starting the whole thing here closes that gap by construction rather than narrowing it.
+     */
+    fun startVoiceTake(cacheDir: () -> File) {
+        voiceTakeJob?.cancel()
+        voiceElapsedMsFlow.value = 0L
+        voiceTakeJob = viewModelScope.launch {
+            val recorder = voiceRecorder(cacheDir)
+            // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
+            // neither may run on Main (StrictMode) — only the state `ChatScreen` reads comes back
+            // through the flows above.
+            withContext(voiceIoDispatcher) { recorder.start() }
+            if (recorder.current !is VoiceRecorderState.Recording) {
+                // The encoder refused (mic held by another app, hardware failure). The recorder
+                // has already cleaned up after itself; this is what corrects `ChatScreen`'s own
+                // optimistic `voiceGestureActive = true`.
+                voiceStartFailedFlow.tryEmit(Unit)
+                return@launch
+            }
+            // Only here, past the encoder's own verdict — buzzing on the press itself would
+            // promise a recording that a busy mic or dead hardware is about to refuse, and the
+            // refusal itself is silent otherwise.
+            voiceHapticFlow.tryEmit(Unit)
+            val startedAt = voiceElapsedRealtimeMs()
+            while (true) {
+                val elapsed = voiceElapsedRealtimeMs() - startedAt
+                if (elapsed >= VOICE_NOTE_MAX_DURATION_MS) {
+                    voiceElapsedMsFlow.value = VOICE_NOTE_MAX_DURATION_MS
+                    // The cap is otherwise invisible: the count simply stops climbing, and
+                    // neither a still-held thumb nor a locked take with nobody watching has any
+                    // other way to tell capture ended.
+                    voiceHapticFlow.tryEmit(Unit)
+                    // The cap calls the same stop() a release or a locked send does — never a
+                    // second path — and never touches `voiceLocked`, which is what leaves a
+                    // locked bar's send/discard live once it fires.
+                    withContext(voiceIoDispatcher) { recorder.stop() }
+                    return@launch
+                }
+                voiceElapsedMsFlow.value = elapsed
+                delay(VOICE_NOTE_TICK_MS)
+            }
+        }
+    }
+
+    /** An ordinary release-to-send. `ChatScreen`'s own guard (`voiceGestureActive && !voiceLocked`)
+     * is the ordinary path that keeps this unreachable once a lock has already taken the take
+     * over, but a `collectAsState()` read of that flag can lag a ViewModel-side write by a frame
+     * — a stale release dispatched just before the read caught up must not stop or send a take
+     * the user has since locked. Checking [voiceLocked] here too, rather than trusting the
+     * caller already did, is what makes that true regardless of what `ChatScreen` observed: a
+     * locked take is left exactly as it was, still running, for the locked bar's own
+     * discard/send to resolve later. */
+    fun releaseVoiceTake(cacheDir: () -> File) {
+        if (voiceLockedFlow.value) return
+        voiceTakeJob?.cancel()
+        voiceTakeJob = null
+        viewModelScope.launch { stopAndSendVoiceTake(cacheDir) }
+    }
+
+    /** The still-holding cancel — thrown away outright, no release left to reconsider on. */
+    fun cancelVoiceTake(cacheDir: () -> File) {
+        voiceTakeJob?.cancel()
+        voiceTakeJob = null
+        viewModelScope.launch { cancelUnclaimedVoiceTake(cacheDir) }
+    }
+
+    /** A slide-up latching — the take keeps running; only [voiceLocked] flips. */
+    fun lockVoiceTake() {
+        voiceLockedFlow.value = true
+    }
+
+    /** The locked bar's own discard — the same shape [cancelVoiceTake] gives a still-holding
+     * cancel, minus the gesture it no longer has; only [voiceLocked] gates this one. */
+    fun discardLockedVoiceTake(cacheDir: () -> File) {
+        voiceLockedFlow.value = false
+        voiceTakeJob?.cancel()
+        voiceTakeJob = null
+        viewModelScope.launch { cancelUnclaimedVoiceTake(cacheDir) }
+    }
+
+    /** [cancelVoiceTake] and [discardLockedVoiceTake] share this — [VoiceRecorder.cancel] deletes
+     * a [VoiceRecorderState.Stopped] file unconditionally, which is exactly right when nothing
+     * has claimed it yet (the cap stopping capture early, then a real cancel latching, is the
+     * ordinary shape of that). It stops being right the moment [stopAndSendVoiceTake] has already
+     * claimed that same file: a stale cancel or discard dispatched from a caller that has not yet
+     * observed the send — the same `collectAsState()` lag [releaseVoiceTake] already guards
+     * against — must not delete a file a staged, not-yet-uploaded message still points at.
+     * [voiceSentFile] is the one record of "already claimed" both send and this share, so
+     * checking it here, in the one place both callers funnel through, is what a third caller
+     * cannot get wrong by forgetting to. */
+    private suspend fun cancelUnclaimedVoiceTake(cacheDir: () -> File) {
+        val recorder = voiceRecorder(cacheDir)
+        val current = recorder.current
+        if (current is VoiceRecorderState.Stopped && current.file == voiceSentFile) return
+        withContext(voiceIoDispatcher) { recorder.cancel() }
+    }
+
+    /** The locked bar's own send — the same stop-then-send [releaseVoiceTake] runs, reachable
+     * from a tap instead of a release. */
+    fun sendLockedVoiceTake(cacheDir: () -> File) {
+        voiceLockedFlow.value = false
+        voiceTakeJob?.cancel()
+        voiceTakeJob = null
+        viewModelScope.launch { stopAndSendVoiceTake(cacheDir) }
+    }
+
+    /** [releaseVoiceTake] and [sendLockedVoiceTake] share this — stop the encoder, resolve the
+     * real duration, hand the result to [sendVoiceNote]. Idempotent by design: the cap may
+     * already have stopped the encoder, in which case [VoiceRecorder.stop] returns the state it
+     * already reached rather than doing anything twice — which is exactly why a second call into
+     * *this* function, for the same file, must not send a second time: a duplicate dispatch of
+     * the same gesture, or a caller acting on a lock flag it has not yet observed flip, would
+     * otherwise see the same already-`Stopped` state and build a second, independent
+     * [PendingAttachment] pointing at the one file. [voiceSentFile] is checked and claimed
+     * immediately after `stop()` returns, before either of the suspending calls below, so nothing
+     * intervenes between the two. A take discarded under the minimum-keep floor (or a hard
+     * failure) lands back at [VoiceRecorderState.Idle] — there is nothing to send. Building the
+     * [PendingAttachment] on IO too: `file.length()` and the duration probe both touch disk, the
+     * same reason `stop()` runs there. */
+    private suspend fun stopAndSendVoiceTake(cacheDir: () -> File) {
+        val recorder = voiceRecorder(cacheDir)
+        val stopped = withContext(voiceIoDispatcher) { recorder.stop() }
+        if (stopped !is VoiceRecorderState.Stopped || stopped.file == voiceSentFile) return
+        voiceSentFile = stopped.file
+        val pending = withContext(voiceIoDispatcher) {
+            val durationMs = resolveVoiceNoteDurationMs(voiceDurationProbe, stopped.file, stopped.durationMs)
+            voiceNotePendingAttachment(stopped.file, durationMs)
+        }
+        sendVoiceNote(pending)
+    }
+
+    /**
+     * Best-effort: if this ViewModel is torn down entirely — not merely rotated past — while a
+     * take is still live, this is the one place left to stop leaking the encoder. Nothing here is
+     * a user-facing "stop on leaving" decision (that stays deferred): by the time [onCleared]
+     * runs there is no screen left to show one on, so this only ever prevents an orphaned
+     * `MediaRecorder`, never ends a take a user could still discover and finish.
+     */
+    override fun onCleared() {
+        voiceTakeJob?.cancel()
+        voiceRecorderInstance?.cancel()
+        super.onCleared()
+    }
+
     /**
      * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
      * in the cache, so a smaller id — a scroll back up — never rewinds read state.
@@ -349,3 +589,36 @@ class ChatViewModel(
         }
     }
 }
+
+/**
+ * The bare-attachment [PendingAttachment] a stopped take hands to [ChatViewModel.sendVoiceNote] —
+ * [file] straight from [VoiceRecorderState.Stopped], [durationMs] already resolved by
+ * [resolveVoiceNoteDurationMs]. A `file://` URI, not a picker's `content://` one:
+ * [com.jarvis.app.data.audio.RecordedAudioCache] reads that scheme back to tell a recorded take
+ * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
+ * off Main.
+ *
+ * [displayName] reaches the hub as this part's own metadata filename, and its `.ogg` extension is
+ * what `attachmentCacheFile` (`ui/chat/attachments/AttachmentFileCache.kt`) reads back to give the
+ * cached copy a real extension, unlike [file]'s own bare-uuid on-disk name. It does not reach a
+ * receiving app through Share, though: `resolveLocalAttachment` hands out a `content://` URI over
+ * that same cache file, and stock `FileProvider` reports the cache file's own name
+ * (`<attachment.id>.ogg`) as `DISPLAY_NAME` — never this string.
+ */
+private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
+    val mimeType = "audio/ogg"
+    return PendingAttachment(
+        localId = UUID.randomUUID().toString(),
+        uri = "file://${file.absolutePath}",
+        mimeType = mimeType,
+        kind = attachmentKindForMime(mimeType),
+        displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",
+        sizeBytes = file.length(),
+        durationMs = durationMs,
+    )
+}
+
+/** [voiceNotePendingAttachment]'s own display-name clock — `HH-mm-ss` rather than `HH:mm:ss`
+ * since `:` is not a safe filename character on every receiving app's storage. */
+private val VOICE_NOTE_NAME_TIME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.US)

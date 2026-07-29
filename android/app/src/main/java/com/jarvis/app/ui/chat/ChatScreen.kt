@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
-import android.os.SystemClock
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -58,7 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -101,7 +99,6 @@ import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
-import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -126,16 +123,8 @@ import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
-import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
-import com.jarvis.app.data.voice.MediaMetadataDurationProbe
-import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
-import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
-import com.jarvis.app.data.voice.VoiceRecorder
-import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.onRecordAudioPermissionResult
-import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,9 +133,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import java.util.UUID
 
 /**
  * How long a message takes to fade in, and to dissolve away. Symmetric on purpose: arriving
@@ -379,61 +365,28 @@ fun ChatScreen(
         }
     }
 
-    // The mic. Two pieces of state, deliberately not one: `voiceGestureActive` tracks the FINGER
-    // (it is what draws the recording bar) while `voiceElapsedMs` tracks CAPTURE. They come apart
-    // at the five-minute cap, which stops the encoder while the finger is still down — the count
-    // freezes, the bar stays, and the press keeps its meaning until it is released.
+    // The mic. `voiceGestureActive` is the one piece of this that still lives here: it tracks
+    // the FINGER, and a finger cannot survive a rotation any more than the gesture itself can —
+    // Android delivers a touch-cancel to the still-composed tree before tearing it down for a
+    // config change, which reaches `MicButton`'s own pointer loop the same way any other
+    // system-cancelled gesture already does (see that composable's own KDoc), so an unlocked hold
+    // interrupted by a rotation ends through the ordinary release path below before recomposition
+    // ever happens. Everything the gesture itself cannot own instead — the recorder, the lock
+    // flag, the elapsed clock — lives on `ChatViewModel` now, for the same reason `stagedDocuments`
+    // and `mediaPreview` already do there (see that class's own note on it): a locked take has
+    // nothing further to do with the finger at all, so it needs to survive what the finger cannot.
     val haptics = LocalHapticFeedback.current
-    val voiceScope = rememberCoroutineScope()
-    val voiceRecorder = remember {
-        VoiceRecorder(
-            cacheDir = { context.cacheDir },
-            engineFactory = { AndroidVoiceRecorderEngine() },
-            elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
-        )
-    }
-    val voiceDurationProbe = remember { MediaMetadataDurationProbe() }
+    val voiceCacheDir: () -> File = { context.cacheDir }
     var voiceGestureActive by remember { mutableStateOf(false) }
-    var voiceElapsedMs by remember { mutableLongStateOf(0L) }
-    var voiceTakeJob by remember { mutableStateOf<Job?>(null) }
-
-    val startVoiceTake: () -> Unit = {
-        voiceGestureActive = true
-        voiceElapsedMs = 0L
-        voiceTakeJob?.cancel()
-        voiceTakeJob = voiceScope.launch {
-            // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
-            // neither may run on Main (StrictMode) — only the state the bar reads comes back here.
-            withContext(Dispatchers.IO) { voiceRecorder.start() }
-            if (voiceRecorder.current !is VoiceRecorderState.Recording) {
-                // The encoder refused (mic held by another app, hardware failure). The recorder has
-                // already cleaned up after itself; all that is left is to stop pretending.
-                voiceGestureActive = false
-                return@launch
-            }
-            // Only here, past the encoder's own verdict — a tick on the press would promise a
-            // recording that a busy mic or dead hardware is about to refuse, and the refusal
-            // itself is silent.
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            val startedAt = SystemClock.elapsedRealtime()
-            while (true) {
-                val elapsed = SystemClock.elapsedRealtime() - startedAt
-                if (elapsed >= VOICE_NOTE_MAX_DURATION_MS) {
-                    voiceElapsedMs = VOICE_NOTE_MAX_DURATION_MS
-                    // The cap is otherwise invisible: the count simply stops climbing, and a
-                    // thumb still held down has no way to tell that capture ended. The tick is
-                    // what makes that moment noticeable without a message on screen.
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    // The cap calls the same stop() a release does — never a second path — and
-                    // then this loop ends without touching `voiceGestureActive`, which is what
-                    // leaves the still-down press live.
-                    withContext(Dispatchers.IO) { voiceRecorder.stop() }
-                    return@launch
-                }
-                voiceElapsedMs = elapsed
-                delay(VOICE_NOTE_TICK_MS)
-            }
-        }
+    val voiceLocked by viewModel.voiceLocked.collectAsState()
+    val voiceElapsedMs by viewModel.voiceElapsedMs.collectAsState()
+    // Both one-shot events, not state — see `ChatViewModel`'s own note on why a `StateFlow` would
+    // re-fire either of these the moment a rotation resumes collection.
+    LaunchedEffect(Unit) {
+        viewModel.voiceHapticEvents.collect { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
     }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -453,44 +406,62 @@ fun ChatScreen(
     }
     val onRecordPress: () -> Unit = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startVoiceTake()
+            voiceGestureActive = true
+            viewModel.startVoiceTake(voiceCacheDir)
         } else {
             recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
     val onRecordRelease: () -> Unit = {
-        if (voiceGestureActive) {
+        // `!voiceLocked` is the release's own half of the lock handoff: a lock has already
+        // claimed this take, and the finger lifting afterward — from `MicButton`'s own up event,
+        // fired unconditionally — must find nothing left for it to do here. Stopping capture,
+        // sending, or cancelling from a release once locked would all be the take ending on a
+        // gesture that no longer owns it.
+        if (voiceGestureActive && !voiceLocked) {
             voiceGestureActive = false
-            voiceTakeJob?.cancel()
-            voiceTakeJob = null
-            // Idempotent by design: the cap may already have stopped the encoder, in which case
-            // this returns the state it reached rather than doing anything twice. A take
-            // discarded under the minimum-keep floor (or a hard failure) lands back at Idle —
-            // there is nothing to send. Building the PendingAttachment on IO too: `file.length()`
-            // and the duration probe both touch disk, the same reason `voiceRecorder.stop()` runs
-            // there.
-            voiceScope.launch {
-                val stopped = withContext(Dispatchers.IO) { voiceRecorder.stop() }
-                if (stopped is VoiceRecorderState.Stopped) {
-                    val pending = withContext(Dispatchers.IO) {
-                        val durationMs = resolveVoiceNoteDurationMs(voiceDurationProbe, stopped.file, stopped.durationMs)
-                        voiceNotePendingAttachment(stopped.file, durationMs)
-                    }
-                    viewModel.sendVoiceNote(pending)
-                }
-            }
+            viewModel.releaseVoiceTake(voiceCacheDir)
         }
     }
     val onRecordCancel: () -> Unit = {
         // Guarded the same way `onRecordRelease` is, and that guard is what makes the release
         // that follows a cancel a no-op: it always fires from `MicButton`'s own up event, but by
-        // then `voiceGestureActive` is already false.
+        // then `voiceGestureActive` is already false. A cancel can never reach here once locked —
+        // the drag that fires it is gone along with the mic (see `ChatInputBar`'s own KDoc) — so
+        // this needs no `voiceLocked` guard of its own.
         if (voiceGestureActive) {
             voiceGestureActive = false
-            voiceTakeJob?.cancel()
-            voiceTakeJob = null
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            voiceScope.launch { withContext(Dispatchers.IO) { voiceRecorder.cancel() } }
+            viewModel.cancelVoiceTake(voiceCacheDir)
+        }
+    }
+    val onRecordLock: () -> Unit = {
+        // The gesture ends here; the take does not. This leaves `voiceGestureActive` set —
+        // deliberately: `onLockedDiscard`/`onLockedSend` are what clear it on the way back to
+        // `Idle`, and both need it true going in the same way `onRecordCancel` does. Nothing
+        // between here and there may clear it early, or `captureState` would fall through to
+        // `Holding` the instant a lock latches.
+        if (voiceGestureActive && !voiceLocked) {
+            viewModel.lockVoiceTake()
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    val onLockedDiscard: () -> Unit = {
+        // The same shape `onRecordCancel` gives a still-holding cancel, minus the gesture-active
+        // guard that button no longer applies to: a lock has already cleared the finger from the
+        // equation, so only `voiceLocked` gates this.
+        if (voiceLocked) {
+            voiceGestureActive = false
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            viewModel.discardLockedVoiceTake(voiceCacheDir)
+        }
+    }
+    val onLockedSend: () -> Unit = {
+        // The same stop-then-send `onRecordRelease` runs on an ordinary release, reachable here
+        // from a tap instead — see that function's own note on why a release itself must not.
+        if (voiceLocked) {
+            voiceGestureActive = false
+            viewModel.sendLockedVoiceTake(voiceCacheDir)
         }
     }
 
@@ -1522,11 +1493,18 @@ fun ChatScreen(
                     attachSheetOpen = attachSheetOpen,
                     documents = stagedDocuments,
                     onRemoveDocument = viewModel::removeStagedDocument,
-                    recording = voiceGestureActive,
+                    captureState = when {
+                        voiceLocked -> VoiceCaptureState.Locked
+                        voiceGestureActive -> VoiceCaptureState.Holding
+                        else -> VoiceCaptureState.Idle
+                    },
                     recordingElapsedMs = voiceElapsedMs,
                     onRecordPress = onRecordPress,
                     onRecordRelease = onRecordRelease,
                     onRecordCancel = onRecordCancel,
+                    onRecordLock = onRecordLock,
+                    onLockedDiscard = onLockedDiscard,
+                    onLockedSend = onLockedSend,
                 )
 
                 AnimatedVisibility(
@@ -1678,36 +1656,3 @@ private fun JumpToNewestOverlay(
 /** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
 private fun CachedMessage.uiSendState(): SendState? =
     if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null
-
-/**
- * The bare-attachment [PendingAttachment] a release hands to [ChatViewModel.sendVoiceNote] —
- * [file] straight from [VoiceRecorderState.Stopped], [durationMs] already resolved by
- * [resolveVoiceNoteDurationMs]. A `file://` URI, not a picker's `content://` one:
- * [com.jarvis.app.data.audio.RecordedAudioCache] reads that scheme back to tell a recorded take
- * apart from anything else a message can carry. Touches disk ([File.length]) — callers keep this
- * off Main.
- *
- * [displayName] reaches the hub as this part's own metadata filename, and its `.ogg` extension is
- * what `attachmentCacheFile` (`ui/chat/attachments/AttachmentFileCache.kt`) reads back to give the
- * cached copy a real extension, unlike [file]'s own bare-uuid on-disk name. It does not reach a
- * receiving app through Share, though: `resolveLocalAttachment` hands out a `content://` URI over
- * that same cache file, and stock `FileProvider` reports the cache file's own name
- * (`<attachment.id>.ogg`) as `DISPLAY_NAME` — never this string.
- */
-private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAttachment {
-    val mimeType = "audio/ogg"
-    return PendingAttachment(
-        localId = UUID.randomUUID().toString(),
-        uri = "file://${file.absolutePath}",
-        mimeType = mimeType,
-        kind = attachmentKindForMime(mimeType),
-        displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",
-        sizeBytes = file.length(),
-        durationMs = durationMs,
-    )
-}
-
-/** [voiceNotePendingAttachment]'s own display-name clock — `HH-mm-ss` rather than `HH:mm:ss`
- * since `:` is not a safe filename character on every receiving app's storage. */
-private val VOICE_NOTE_NAME_TIME_FORMAT: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.US)
