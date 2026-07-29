@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -94,6 +95,8 @@ class ChatViewModelTest {
         override fun pause() {}
 
         override fun resume() {}
+
+        override fun maxAmplitude(): Int = 0
     }
 
     private val fakeVoiceEngine = FakeVoiceRecorderEngine()
@@ -102,6 +105,12 @@ class ChatViewModelTest {
      * hand, never real or virtual time, so "the elapsed clock tracks capture" is something a test
      * can actually pin rather than take on faith. */
     private var voiceClockMs = 0L
+
+    /** [Dispatchers.setMain]'s own dispatcher, held onto so [voiceIoDispatcher] below can share
+     * its [kotlinx.coroutines.test.TestCoroutineScheduler] — an [UnconfinedTestDispatcher] built
+     * on any other scheduler would run the waveform poller's `delay` in real wall-clock time
+     * instead of the virtual time every `advanceTimeBy`/`runCurrent` call here drives. */
+    private val mainDispatcher = StandardTestDispatcher()
 
     private class FakeSessionRepository : SessionRepository {
         override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
@@ -143,7 +152,7 @@ class ChatViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        Dispatchers.setMain(mainDispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
             .allowMainThreadQueries()
@@ -182,14 +191,16 @@ class ChatViewModelTest {
             cache, history, session, Outbox(workManager), eventStream, commandsCache,
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
-            // this suite stays a plain JVM/Robolectric test. `Unconfined`, not the real
-            // `Dispatchers.IO` default, for the same reason `cache` above is built with
-            // `Dispatchers.Unconfined` — a real dispatcher hop inside a fire-and-forget
-            // `viewModelScope.launch` is invisible to `advanceUntilIdle()`.
+            // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing
+            // `mainDispatcher`'s own scheduler, not the real `Dispatchers.Unconfined` — the
+            // waveform poller launched on this dispatcher runs a `delay()` loop of its own, and a
+            // real `Unconfined` would let that `delay` run in actual wall-clock time rather than
+            // the virtual time every `advanceTimeBy`/`runCurrent` call here drives, leaving a real
+            // background timer looping for any test that never reaches a terminal voice action.
             voiceRecorderFactory = { dir ->
                 VoiceRecorder(cacheDir = dir, engineFactory = { fakeVoiceEngine }, elapsedRealtimeMs = { voiceClockMs })
             },
-            voiceIoDispatcher = Dispatchers.Unconfined,
+            voiceIoDispatcher = UnconfinedTestDispatcher(mainDispatcher.scheduler),
         )
     }
 

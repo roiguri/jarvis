@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -87,6 +86,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.chat.CommandDto
+import com.jarvis.app.data.voice.VOICE_WAVEFORM_BAR_COUNT
 import com.jarvis.app.ui.chat.attachments.CircularAttachmentAffordance
 import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
@@ -200,6 +200,7 @@ internal fun ChatInputBar(
     onRecordCancel: () -> Unit,
     onRecordLock: () -> Unit,
     voicePaused: Boolean,
+    voiceWaveformSamples: List<Float>,
     onLockedDiscard: () -> Unit,
     onLockedPause: () -> Unit,
     onLockedResume: () -> Unit,
@@ -317,6 +318,7 @@ internal fun ChatInputBar(
             LockedBar(
                 elapsedMs = recordingElapsedMs,
                 paused = voicePaused,
+                waveformSamples = voiceWaveformSamples,
                 onDiscard = onLockedDiscard,
                 onPause = onLockedPause,
                 onResume = onLockedResume,
@@ -1246,12 +1248,24 @@ private val LOCKED_BAR_ACTION_VISUAL_SIZE = 34.dp
 private val LOCKED_BAR_TRASH_GLYPH_SIZE = 16.dp
 private val LOCKED_BAR_PAUSE_GLYPH_SIZE = 15.dp
 
+/** [Waveform]'s own height and the gap between its bars — the mock's own `22px`/`3px` figures. */
+private val VOICE_WAVEFORM_HEIGHT = 22.dp
+private val VOICE_WAVEFORM_BAR_GAP = 3.dp
+
+/** A silent bar still draws this fraction of [VOICE_WAVEFORM_HEIGHT] — a hairline rather than
+ * nothing, so a flat stretch of real silence reads as the strip holding still, not as the strip
+ * having vanished. */
+private const val VOICE_WAVEFORM_MIN_HEIGHT_FRACTION = 0.08f
+
+/** [Waveform]'s own paused treatment — the mock's `40%`/`55%` figures, applied uniformly to
+ * whatever the strip already holds rather than replacing it with anything new. */
+private const val VOICE_WAVEFORM_PAUSED_HEIGHT_FRACTION = 0.4f
+private const val VOICE_WAVEFORM_PAUSED_ALPHA = 0.55f
+
 /**
  * The bar a locked take replaces the whole composer pill with: a discard button, the same
- * pulsing dot [RecordingReadout] draws, a live timer, a pause/resume button, and the composer's
- * own [SendButton]. No waveform belongs here yet: neither the recorder nor this bar reads or
- * drives one, and drawing it regardless would be exactly the honest-UX violation §7b forbids — a
- * control that shows a capability it cannot back.
+ * pulsing dot [RecordingReadout] draws, a live timer, a centred [Waveform], a pause/resume
+ * button, and the composer's own [SendButton].
  *
  * Its own full pill rather than content inside the composer's — [ChatInputBar]'s own call site
  * gives it the same outer margin the ordinary pill gets, but the border, fill and corner radius
@@ -1269,6 +1283,7 @@ private val LOCKED_BAR_PAUSE_GLYPH_SIZE = 15.dp
 private fun LockedBar(
     elapsedMs: Long,
     paused: Boolean,
+    waveformSamples: List<Float>,
     onDiscard: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -1323,8 +1338,13 @@ private fun LockedBar(
             color = MaterialTheme.colorScheme.onBackground,
             style = TextStyle(fontFeatureSettings = "tnum"),
         )
-        Spacer(modifier = Modifier.weight(1f))
-        // No waveform sits in the gap this spacer leaves — see this composable's own KDoc.
+        Waveform(
+            samples = waveformSamples,
+            paused = paused,
+            modifier = Modifier
+                .weight(1f)
+                .height(VOICE_WAVEFORM_HEIGHT),
+        )
         CircularAttachmentAffordance(
             onClick = if (paused) onResume else onPause,
             onClickLabel = if (paused) "Resume recording" else "Pause recording",
@@ -1348,6 +1368,44 @@ private fun LockedBar(
             }
         }
         SendButton(onClick = onSend)
+    }
+}
+
+/**
+ * [LockedBar]'s waveform — a scrolling window onto [ChatViewModel.voiceWaveformSamples], oldest
+ * first, one bar per entry: a poll pushes a fresh bar in at the right and the oldest falls off
+ * the left, and a bar drawn once never changes again, so speech piles bars up and silence leaves
+ * a visibly flat run scrolling through. [samples] holding fewer than
+ * [VOICE_WAVEFORM_BAR_COUNT] entries — the first fraction of a second of a fresh take — draws
+ * only that many bars, right-aligned, rather than padding in fabricated silence on the left.
+ *
+ * No per-bar loop: the mock's own 620–980ms alternating animation is decoration tuned for a
+ * static mock, and a bar here already carries a real reading — animating it on top would make it
+ * lie about a second one that never arrived. [paused] scales every bar already drawn to the
+ * mock's own paused figures rather than swapping in new data — [ChatViewModel]'s own poller has
+ * already stopped appending by the time this is ever true, so the strip is already exactly what
+ * it draws, just dimmed and flattened in place.
+ */
+@Composable
+private fun Waveform(samples: List<Float>, paused: Boolean, modifier: Modifier = Modifier) {
+    val barColor = LocalJarvisColors.current.iconPrimary
+    val gapPx = with(LocalDensity.current) { VOICE_WAVEFORM_BAR_GAP.toPx() }
+    val heightScale = if (paused) VOICE_WAVEFORM_PAUSED_HEIGHT_FRACTION else 1f
+    val alpha = if (paused) VOICE_WAVEFORM_PAUSED_ALPHA else 1f
+    Canvas(modifier = modifier) {
+        val barWidth = (size.width - gapPx * (VOICE_WAVEFORM_BAR_COUNT - 1)) / VOICE_WAVEFORM_BAR_COUNT
+        val leadingEmptySlots = VOICE_WAVEFORM_BAR_COUNT - samples.size
+        samples.forEachIndexed { index, amplitude ->
+            val barHeight = size.height * (VOICE_WAVEFORM_MIN_HEIGHT_FRACTION +
+                (1f - VOICE_WAVEFORM_MIN_HEIGHT_FRACTION) * amplitude) * heightScale
+            val x = (leadingEmptySlots + index) * (barWidth + gapPx)
+            drawRoundRect(
+                color = barColor.copy(alpha = alpha),
+                topLeft = Offset(x, (size.height - barHeight) / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f),
+            )
+        }
     }
 }
 

@@ -25,8 +25,11 @@ import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
 import com.jarvis.app.data.voice.MediaMetadataDurationProbe
 import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
 import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
+import com.jarvis.app.data.voice.VOICE_WAVEFORM_BAR_COUNT
+import com.jarvis.app.data.voice.VOICE_WAVEFORM_POLL_MS
 import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderState
+import com.jarvis.app.data.voice.normalizedBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.PickedFile
@@ -288,6 +291,13 @@ class ChatViewModel internal constructor(
     private val voicePausedFlow = MutableStateFlow(false)
     val voicePaused: StateFlow<Boolean> = voicePausedFlow.asStateFlow()
 
+    /** A scrolling window onto [VoiceRecorder.maxAmplitude], oldest first — the locked bar's
+     * waveform draws this list directly, one bar per entry. Bounded to [VOICE_WAVEFORM_BAR_COUNT]
+     * by the poller below, which is the one writer; nothing here re-derives the window from a
+     * longer history. */
+    private val voiceWaveformSamplesFlow = MutableStateFlow<List<Float>>(emptyList())
+    val voiceWaveformSamples: StateFlow<List<Float>> = voiceWaveformSamplesFlow.asStateFlow()
+
     private val voiceHapticFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val voiceHapticEvents: SharedFlow<Unit> = voiceHapticFlow.asSharedFlow()
 
@@ -325,6 +335,7 @@ class ChatViewModel internal constructor(
         voiceTakeJob?.cancel()
         voiceElapsedMsFlow.value = 0L
         voicePausedFlow.value = false
+        voiceWaveformSamplesFlow.value = emptyList()
         voiceTakeJob = viewModelScope.launch {
             val recorder = voiceRecorder(cacheDir)
             // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
@@ -342,6 +353,15 @@ class ChatViewModel internal constructor(
             // promise a recording that a busy mic or dead hardware is about to refuse, and the
             // refusal itself is silent otherwise.
             voiceHapticFlow.tryEmit(Unit)
+            // A child of this same coroutine, launched the same way `AudioPlaybackController`'s
+            // own position ticker is — off [voiceIoDispatcher], not Main, since
+            // `MediaRecorder.getMaxAmplitude()` is a call into the encoder, not free arithmetic
+            // the way `elapsedMs()` below is. Cancelling `voiceTakeJob` (every terminal action
+            // below already does) cancels this along with it; [pollVoiceWaveform] additionally
+            // stops itself once the recorder leaves `Recording`/`Paused`, which is the only exit
+            // the cap has — its own branch below returns from this coroutine without cancelling
+            // it, since the cap is not one of those terminal actions.
+            launch(voiceIoDispatcher) { pollVoiceWaveform(recorder) }
             // [VoiceRecorder.elapsedMs] is the one place pause-aware clock math happens — reading
             // it here rather than computing a wall-clock diff of our own is what makes a pause
             // freeze this timer and the cap below without either needing its own branch for it.
@@ -362,6 +382,23 @@ class ChatViewModel internal constructor(
                 voiceElapsedMsFlow.value = elapsed
                 delay(VOICE_NOTE_TICK_MS)
             }
+        }
+    }
+
+    /** [startVoiceTake]'s own waveform half — reads [VoiceRecorder.maxAmplitude] on a
+     * [VOICE_WAVEFORM_POLL_MS] loop and folds each reading into a bounded, oldest-first window
+     * the locked bar's waveform draws one bar per entry from. A `null` reading (paused, or the
+     * one frame between the loop's own last check and the take actually ending) is skipped rather
+     * than appended — the window holds whatever it already has instead of a fabricated silent
+     * bar, which is what leaves the strip frozen rather than flattening on its own. The loop's
+     * own exit: once the recorder is no longer `Recording` or `Paused` there is nothing left to
+     * read, ever again, for this take. */
+    private suspend fun pollVoiceWaveform(recorder: VoiceRecorder) {
+        while (recorder.current is VoiceRecorderState.Recording || recorder.current is VoiceRecorderState.Paused) {
+            recorder.maxAmplitude()?.let { raw ->
+                voiceWaveformSamplesFlow.update { (it + normalizedBarHeight(raw)).takeLast(VOICE_WAVEFORM_BAR_COUNT) }
+            }
+            delay(VOICE_WAVEFORM_POLL_MS)
         }
     }
 

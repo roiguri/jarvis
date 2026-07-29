@@ -27,6 +27,7 @@ private class FakeVoiceRecorderEngine(
         private set
     var resumeCount = 0
         private set
+    var amplitude = 0
 
     override fun start(file: File) {
         lastFile = file
@@ -51,6 +52,8 @@ private class FakeVoiceRecorderEngine(
         resumeCount++
         if (failOnResume) throw RuntimeException("resume failed")
     }
+
+    override fun maxAmplitude(): Int = amplitude
 }
 
 class VoiceRecorderTest {
@@ -564,6 +567,58 @@ class VoiceRecorderTest {
         assertEquals(VoiceRecorderState.Idle, result)
         assertFalse(fake.lastFile!!.exists())
         assertTrue(fake.released)
+    }
+
+    // ---------------------------------------------------------------- waveform
+
+    @Test
+    fun `maxAmplitude reads the engine while Recording`() {
+        val fake = FakeVoiceRecorderEngine()
+        engine = fake
+        val recorder = recorder()
+        recorder.start()
+        fake.amplitude = 12_345
+
+        assertEquals(12_345, recorder.maxAmplitude())
+    }
+
+    @Test
+    fun `maxAmplitude is null while Paused — the platform leaves it undefined there`() {
+        val fake = FakeVoiceRecorderEngine()
+        engine = fake
+        val recorder = recorder()
+        recorder.start()
+        fake.amplitude = 9_000
+        recorder.pause()
+
+        assertEquals(null, recorder.maxAmplitude())
+    }
+
+    @Test
+    fun `maxAmplitude is null on Idle`() {
+        val recorder = recorder()
+
+        assertEquals(null, recorder.maxAmplitude())
+    }
+
+    @Test
+    fun `maxAmplitude is null once Stopped`() {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 3_000
+        recorder.stop()
+
+        assertEquals(null, recorder.maxAmplitude())
+    }
+
+    @Test
+    fun `maxAmplitude is null once Cancelled`() {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_000
+        recorder.cancel()
+
+        assertEquals(null, recorder.maxAmplitude())
     }
 
     @Test

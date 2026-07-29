@@ -381,6 +381,7 @@ fun ChatScreen(
     val voiceLocked by viewModel.voiceLocked.collectAsState()
     val voiceElapsedMs by viewModel.voiceElapsedMs.collectAsState()
     val voicePaused by viewModel.voicePaused.collectAsState()
+    val voiceWaveformSamples by viewModel.voiceWaveformSamples.collectAsState()
     // Both one-shot events, not state — see `ChatViewModel`'s own note on why a `StateFlow` would
     // re-fire either of these the moment a rotation resumes collection.
     LaunchedEffect(Unit) {
@@ -1518,6 +1519,7 @@ fun ChatScreen(
                     onRecordCancel = onRecordCancel,
                     onRecordLock = onRecordLock,
                     voicePaused = voicePaused,
+                    voiceWaveformSamples = voiceWaveformSamples,
                     onLockedDiscard = onLockedDiscard,
                     onLockedPause = onLockedPause,
                     onLockedResume = onLockedResume,

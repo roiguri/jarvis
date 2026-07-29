@@ -52,6 +52,12 @@ internal interface VoiceRecorderEngine {
      * Throws on a hard failure the same way [start] does. */
     fun pause()
     fun resume()
+
+    /** `MediaRecorder.getMaxAmplitude()` — the peak input level since the last call, 0..32767.
+     * The platform docs leave its behaviour undefined while paused or freshly resumed;
+     * [VoiceRecorder.maxAmplitude] is what keeps this from ever being called in that window,
+     * rather than this seam having to guess at what it would return. */
+    fun maxAmplitude(): Int
 }
 
 /** [VoiceRecorderEngine] backed by a real [MediaRecorder] — never unit-tested directly (there is
@@ -92,6 +98,8 @@ internal class AndroidVoiceRecorderEngine : VoiceRecorderEngine {
     override fun resume() {
         recorder?.resume()
     }
+
+    override fun maxAmplitude(): Int = recorder?.maxAmplitude ?: 0
 }
 
 /** Where one take currently stands. */
@@ -156,6 +164,17 @@ internal class VoiceRecorder(
         val now = elapsedRealtimeMs()
         val openPauseMs = pausedSinceMs?.let { now - it } ?: 0L
         return now - startedAtMs - pausedAccumulatedMs - openPauseMs
+    }
+
+    /** The take's current peak input level, or `null` while there is nothing live to read one
+     * from. Deliberately narrower than [elapsedMs]'s own reach: [VoiceRecorderState.Paused]
+     * returns `null` here rather than a reading, since [VoiceRecorderEngine.maxAmplitude] leaves
+     * that case undefined — a caller polling this is what "flattened, never blanked" means in
+     * practice, holding whatever samples it already has instead of asking the engine for one it
+     * cannot trust. */
+    fun maxAmplitude(): Int? {
+        if (current !is VoiceRecorderState.Recording) return null
+        return engine?.maxAmplitude()
     }
 
     /** Releases [activeEngine] and deletes [activeFile] — the terminal cleanup a discarded
