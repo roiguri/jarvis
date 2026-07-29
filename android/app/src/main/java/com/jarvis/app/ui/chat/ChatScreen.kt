@@ -101,7 +101,6 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
-import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
