@@ -16,6 +16,8 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 
 **`docs/CONTRACT.md` is generated from the Pydantic models. Never hand-edit it.**
 
+**Before writing a fact down, name the doc that owns it — and check whether that doc already says it.** The table above is a routing rule, not just a reading order. Two failures it prevents, both of which happened: architecture written into the checklist, which holds progress and ordering *only*, so reasoning ended up in a tracker and had to be moved out again; and a second design doc for a subsystem whose existing doc was already titled for it, duplicating one of its rules verbatim. The instinct to write where you are already working is the drift itself, and the guard costs one glance at the table.
+
 ## Rules that do not bend
 
 - **No backward compatibility** (§7c). No migrations before A7, no API or DB versioning, no dead code keeping an old option alive. **A schema change means: delete the database file.** It is rebuilt on start.
