@@ -43,6 +43,8 @@ jarvis-review               blind — one pass over the diff and the spec, never
 
 **A finding goes back to a builder, not to you.** When the review lands findings, spawn a builder to fix them and the reviewer to re-check — you do not edit the file yourself. One exception: a *trivial mechanical* fix (a version pin, a constant, a comment reword) you may apply inline — but its re-verification is still delegated, never self-run.
 
+**A report and a dispatch cross in flight.** A builder's report and your next instruction travel independently, so it will answer messages it has not read yet, and read a new instruction as a repeat of the last one. Two habits, both learned the expensive way: **every instruction to a working builder stands on its own** — restate what it needs rather than pointing back, since *"as I said above"* is unreadable to something that never received the above. And when one replies *already done*, **check the tree yourself** before believing it or contradicting it: it may be right about work you have not seen, or answering a message that is not the one you sent. A builder that verifies before re-editing is behaving correctly even when it has misread you.
+
 **More than two build↔review rounds is a smell, not a wall.** It usually means the slice was mis-specified — surface that to the user rather than grinding a third round. Guidance, not a hard stop.
 
 **The checklist tick belongs in the slice's own commit** — the only place it cannot be forgotten. Commit when the user approves, and start the next slice once the last one has landed.
