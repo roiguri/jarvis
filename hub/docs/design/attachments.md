@@ -2,8 +2,9 @@
 
 The attachment pipeline end to end: the hub's byte store, the URL the client forms for itself,
 the two on-device caches (attachment bytes, Coil's image cache) and the three actions that read
-them, and the single audio player. What follows is what must stay true, and what breaks if it
-changes — not a walkthrough.
+them, and the single audio player. Then, at the end, **where a voice note's bytes come from in the
+first place** — the recorder, its gestures, and the platform behaviour that constrains them. What
+follows is what must stay true, and what breaks if it changes — not a walkthrough.
 
 ## The hub stores bytes; it understands none of them
 
@@ -172,3 +173,139 @@ for either is a future manual "clear cache." The hub carries the same shape of d
 an uploaded attachment that a message never links (an abandoned pick, a killed app) is never swept —
 the per-upload size cap is the only bound today, and a reaper is future ops work, not tracked to a
 phase. Both are accepted, and both are recorded here rather than found later as a surprise.
+
+---
+
+# Recording a voice note — invariants
+
+Where those bytes come from. Everything above is about handling bytes that already exist; this is
+about producing them. Each rule below was paid for — the alternative was built, or nearly built, and
+broke on a real phone.
+
+## The platform lies about failure
+
+**`MediaRecorder.stop()` does not throw when the audio session underneath it is gone — it blocks
+forever.** The OS tears the session down when the app leaves the foreground; a `stop()` arriving
+after that hangs, leaving `AudioFlinger: session id … not found` as the only trace, and nothing after
+the call ever runs.
+
+This is the most expensive fact in this subsystem, because it defeats the obvious defence:
+`VoiceRecorder.stop()` catches `RuntimeException` and treats it as a hard failure — *delete the file*
+— and that catch is never reached. So:
+
+- **A take must be stopped while its session is still alive.** That is why leaving the app stops the
+  take from `ON_PAUSE`, not `ON_STOP`: by `ON_STOP` the session can already be gone. Moving this
+  later reintroduces a permanent hang.
+- **Do not bound it with a timeout instead.** A timeout converts a hang into a file the encoder never
+  finalised, and an unplayable take is worse than a stopped one. Considered and rejected.
+- **A hung `stop()` poisons every later one.** State never advances, so the next `stop()`/`cancel()`
+  passes the same guard and hangs too. No recovery within the process.
+
+The symptom is not a crash — it is a take that cannot resolve, and a send attempt then clears the
+locked bar as though it worked while nothing is ever uploaded.
+
+## A take outlives the composition; a finger does not
+
+**The recorder, the locked state and the elapsed clock live on `ChatViewModel`.** A locked take
+survives rotation only because of this; when they lived in the composition, rotating destroyed the
+recording. Proven with a real destroy-and-recreate mid-take, against the resulting note's own
+duration.
+
+The split cuts both ways:
+
+- **Drag offsets and "a gesture is active" belong to the composition** and *should* die with it. A
+  finger cannot survive a rotation, and Android delivers the pointer cancel before tearing the window
+  down, so an unlocked hold ends through the ordinary release path.
+- **The encoder cannot be handed across scopes mid-take**, so the recorder starts from the *first
+  press*, not from the lock. Starting it later leaves a window where a rotation strands a running
+  encoder nothing owns.
+- **Haptics are events, not state** (`replay = 0`): a replaying flow re-fires the buzz on the very
+  recomposition a rotation causes.
+
+`onCleared` is therefore the last defence against a leaked encoder — and it cannot be `suspend`,
+which is why its cleanup is best-effort. ARCH §7 carries the accepted risk.
+
+## What may guard a send, and what may not
+
+**Never guard a non-idempotent path on a value read through `collectAsState()`.** A composition's
+read can lag the write that set it by a frame — enough for a second send. The guards live where the
+writes are synchronous:
+
+- **A send claims its take by file identity, not a boolean.** A flag that is set and cleared has the
+  same race it was introduced to fix.
+- **A release refuses to act on a locked take**, and **cancel/discard refuse to delete a file a send
+  has claimed** — which matters because `cancel()` deletes unconditionally from `Stopped`, while a
+  send does not move the file to safety until its upload succeeds.
+
+Derived UI state may lag freely; one stale frame on the pause button costs nothing. The rule is about
+*decisions*, not rendering.
+
+## One clock, and it measures capture
+
+**`VoiceRecorder` solely owns elapsed time, and elapsed means *active* capture** — paused spans do
+not count, so a take paused for an hour and recorded for four minutes still has a minute before the
+cap. The failure this prevents is two clocks disagreeing: when the timer and the cap each computed
+`now - startedAtMs`, pausing changed neither. Any new consumer reads the recorder's clock rather than
+computing its own.
+
+Duration on the wire is measured from the **encoded file**, not the clock — the encoder's startup
+latency makes every take read longer than it was.
+
+## Transitions are serialised; reads are not
+
+**A `Mutex` serialises `start`/`stop`/`pause`/`resume`/`cancel`.** Without it two `stop()` calls on
+different IO threads both read a stale state and both enter `MediaRecorder.stop()` — reachable by the
+cap firing while send is tapped. The mutex is what makes `stop()`'s idempotence real; cancelling a
+coroutine does not, since there is no cancellation checkpoint inside the platform call.
+
+Reads (`elapsedMs()`, `maxAmplitude()`) deliberately stay outside the lock; a sample read mid-update
+is self-correcting. **That tolerance ends the moment a read informs a decision** — a stray waveform
+bar is nothing, a stale read deciding whether a take may be sent is not. ARCH §7.
+
+## Capture stopping is not a send
+
+**Nothing may send a take the user did not send.** The five-minute cap and leaving the app both stop
+capture on their own, and both land in the same place: capture stopped, bar up, send and discard
+live, nothing uploaded. This is why the cap deliberately does *not* clear the locked state — leaving
+it set is what keeps the bar on screen with live controls. Any future stop trigger inherits the rule.
+
+**Leaving the app stops rather than pauses.** A paused `MediaRecorder` still holds the microphone —
+the OS privacy indicator stays lit while the user is elsewhere — and a `resume()` after the OS
+revoked mic access can throw, which is the delete-the-file path. Stop finalises the bytes first, so
+its worst case is a finished take rather than no take.
+
+## The waveform must be able to be wrong
+
+**Bars are driven by real amplitude, and silence must look different from speech** (§7b). A strip
+that moves the same whether or not you are talking is decoration impersonating feedback, which is
+worse than no strip. Concretely that forbids:
+
+- **Decorative per-bar animation.** The mock's looping bars are for a static picture; here they would
+  lie. A bar is frozen history and never re-animates once drawn.
+- **Pushing silence while paused.** `maxAmplitude()` reports nothing unless recording, so a paused
+  strip holds its last real content. Pausing stops capture; it does not erase what was captured —
+  which is why a paused strip **dims** rather than flattens. Scaling heights down crushes real speech
+  into the silence floor and reads as blank.
+- **Geometry that depends on the width it is given.** When bar width was derived from available
+  space, a control leaving the row silently re-laid-out the same samples as fatter bars — which is
+  what "the waveform went flat" turned out to be. Fixed geometry, centred, offset floored so a
+  too-narrow row crowds rather than drawing off-canvas (Compose clips without complaining).
+
+Sensitivity is honest but poor — the mapping is linear against the platform's full range and ordinary
+speech occupies under 3% of it. Improving it is planned (ARCH §9, Stage 14), bounded by the same
+rule: more sensitivity must not become a gain that makes silence look like speech.
+
+Amplitude is sampled off the main thread and discarded as it ages, so the strip is a short rolling
+window and **a sent note's shape is not retained.** Drawing a note's waveform later means persisting
+the samples first.
+
+## What has no automated coverage, and cannot
+
+The Compose half — rendering, animation, pointer plumbing — has no harness in this repo. What carries
+tests is every seam that could be pulled out of it: the drag's three-way outcome, the recorder's
+state machine and pause arithmetic, the amplitude-to-height mapping, the poll-to-bar folding, and the
+ViewModel's orchestration.
+
+**So the on-glass pass is the only instrument for a whole class of defect here.** Two real bugs — the
+flat waveform, and bars stretching in landscape — were invisible to the tests and to logcat, and were
+found by looking.
