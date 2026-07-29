@@ -26,10 +26,11 @@ import com.jarvis.app.data.voice.MediaMetadataDurationProbe
 import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
 import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
 import com.jarvis.app.data.voice.VOICE_WAVEFORM_BAR_COUNT
+import com.jarvis.app.data.voice.VOICE_WAVEFORM_POLLS_PER_BAR
 import com.jarvis.app.data.voice.VOICE_WAVEFORM_POLL_MS
 import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderState
-import com.jarvis.app.data.voice.normalizedBarHeight
+import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.PickedFile
@@ -41,17 +42,24 @@ import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +78,7 @@ import java.util.UUID
  * [Outbox] the work — the row's own delivery state (clock → ✓) is what the list reflects
  * as the send is reconciled, so there is no separate send-state to hold here.
  */
-@OptIn(ExperimentalPagingApi::class)
+@OptIn(ExperimentalPagingApi::class, ExperimentalCoroutinesApi::class)
 class ChatViewModel internal constructor(
     private val cache: MessageCache,
     history: HistoryApi,
@@ -304,7 +312,11 @@ class ChatViewModel internal constructor(
     private val voiceStartFailedFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val voiceStartFailedEvents: SharedFlow<Unit> = voiceStartFailedFlow.asSharedFlow()
 
-    private var voiceRecorderInstance: VoiceRecorder? = null
+    /** Null until the first take ever starts, then fixed for the rest of this ViewModel's life —
+     * see [voiceRecorder]'s own doc. A [MutableStateFlow] rather than a plain `var` so
+     * [voiceCaptureLive] below has something to observe from before that first take exists,
+     * instead of needing the recorder itself to be built eagerly. */
+    private val voiceRecorderInstanceFlow = MutableStateFlow<VoiceRecorder?>(null)
     private val voiceDurationProbe = MediaMetadataDurationProbe()
     private var voiceTakeJob: Job? = null
 
@@ -315,13 +327,29 @@ class ChatViewModel internal constructor(
      * question: has *this* take already gone out. */
     private var voiceSentFile: File? = null
 
+    /** Whether there is still a live take under the locked bar for [pauseVoiceTake]/
+     * [resumeVoiceTake] to act on — derived straight from [VoiceRecorder.current] rather than a
+     * second, hand-toggled flag any of this file's own transitions would otherwise have to
+     * remember to keep in step with: true exactly while the recorder is
+     * [VoiceRecorderState.Recording] or [VoiceRecorderState.Paused], false everywhere else,
+     * [VoiceRecorderState.Idle] included — before any take has ever started,
+     * [voiceRecorderInstanceFlow] is still null and this reads as not-live rather than waiting on
+     * a recorder that does not exist yet. What the locked bar's own pause/resume control is gated
+     * on: past either trigger it would otherwise sit there doing nothing, since
+     * [VoiceRecorder.pause] is already a no-op on anything but [VoiceRecorderState.Recording]. A
+     * different question from [voicePaused] — a paused take is still live. */
+    val voiceCaptureLive: StateFlow<Boolean> = voiceRecorderInstanceFlow
+        .flatMapLatest { recorder -> recorder?.current ?: flowOf(VoiceRecorderState.Idle) }
+        .map { it is VoiceRecorderState.Recording || it is VoiceRecorderState.Paused }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** [cacheDir] is a supplier, not a stored value — the same reason [VoiceRecorder]'s own
      * constructor takes one, since neither the cache directory's `mkdirs()` nor the encoder's
      * spin-up may happen before a take actually starts. Built once and reused for the rest of
      * this ViewModel's life, the same "new file per attempt" posture the recorder itself already
      * gives every start. */
     private fun voiceRecorder(cacheDir: () -> File): VoiceRecorder =
-        voiceRecorderInstance ?: voiceRecorderFactory(cacheDir).also { voiceRecorderInstance = it }
+        voiceRecorderInstanceFlow.value ?: voiceRecorderFactory(cacheDir).also { voiceRecorderInstanceFlow.value = it }
 
     /**
      * Begins a fresh take — entirely on [viewModelScope] from its very first line, not just the
@@ -342,13 +370,15 @@ class ChatViewModel internal constructor(
             // neither may run on Main (StrictMode) — only the state `ChatScreen` reads comes back
             // through the flows above.
             withContext(voiceIoDispatcher) { recorder.start() }
-            if (recorder.current !is VoiceRecorderState.Recording) {
+            if (recorder.current.value !is VoiceRecorderState.Recording) {
                 // The encoder refused (mic held by another app, hardware failure). The recorder
                 // has already cleaned up after itself; this is what corrects `ChatScreen`'s own
                 // optimistic `voiceGestureActive = true`.
                 voiceStartFailedFlow.tryEmit(Unit)
                 return@launch
             }
+            // No `voiceCaptureLive` set here — it already reads true, derived straight from
+            // `recorder.current` having just settled on `Recording` above.
             // Only here, past the encoder's own verdict — buzzing on the press itself would
             // promise a recording that a busy mic or dead hardware is about to refuse, and the
             // refusal itself is silent otherwise.
@@ -375,7 +405,9 @@ class ChatViewModel internal constructor(
                     voiceHapticFlow.tryEmit(Unit)
                     // The cap calls the same stop() a release or a locked send does — never a
                     // second path — and never touches `voiceLocked`, which is what leaves a
-                    // locked bar's send/discard live once it fires.
+                    // locked bar's send/discard live once it fires. `voiceCaptureLive` needs no
+                    // update of its own: `recorder.current` is already `Stopped` by the time this
+                    // line runs, which is what it reads.
                     withContext(voiceIoDispatcher) { recorder.stop() }
                     return@launch
                 }
@@ -386,20 +418,47 @@ class ChatViewModel internal constructor(
     }
 
     /** [startVoiceTake]'s own waveform half — reads [VoiceRecorder.maxAmplitude] on a
-     * [VOICE_WAVEFORM_POLL_MS] loop and folds each reading into a bounded, oldest-first window
-     * the locked bar's waveform draws one bar per entry from. A `null` reading (paused, or the
-     * one frame between the loop's own last check and the take actually ending) is skipped rather
-     * than appended — the window holds whatever it already has instead of a fabricated silent
-     * bar, which is what leaves the strip frozen rather than flattening on its own. The loop's
-     * own exit: once the recorder is no longer `Recording` or `Paused` there is nothing left to
-     * read, ever again, for this take. */
+     * [VOICE_WAVEFORM_POLL_MS] loop, folding [VOICE_WAVEFORM_POLLS_PER_BAR] readings at a time
+     * into one bar of a bounded, oldest-first window the locked bar's waveform draws one bar per
+     * entry from. A `null` reading (paused, or the one frame between the loop's own last check and
+     * the take actually ending) is skipped rather than folded in — the pending span holds whatever
+     * real readings it already has instead of a fabricated silent one, which is what leaves the
+     * strip frozen rather than flattening on its own. `try`/`finally` rather than code after the
+     * loop: [stopVoiceTakeOnBackground] ends this by cancelling the job outright, which would
+     * otherwise drop a span already holding real readings on the floor instead of folding it in as
+     * one final, shorter-than-usual bar — the loop's own natural exit (the cap) reaches the same
+     * `finally` either way, so there is only one flush to keep correct. Nothing here needs to
+     * distrust a reading on its own: [stopVoiceTakeOnBackground] now fires from `ChatScreen`'s
+     * `ON_PAUSE`, which cancels this job before a real backgrounding's mic loss has anywhere near
+     * a window's worth of time to reach it — see that function's own doc for why `ON_PAUSE`
+     * rather than `ON_STOP`. */
     private suspend fun pollVoiceWaveform(recorder: VoiceRecorder) {
-        while (recorder.current is VoiceRecorderState.Recording || recorder.current is VoiceRecorderState.Paused) {
-            recorder.maxAmplitude()?.let { raw ->
-                voiceWaveformSamplesFlow.update { (it + normalizedBarHeight(raw)).takeLast(VOICE_WAVEFORM_BAR_COUNT) }
+        val pendingSpan = mutableListOf<Int>()
+        var spanIndex = 0
+        try {
+            while (recorder.current.value is VoiceRecorderState.Recording || recorder.current.value is VoiceRecorderState.Paused) {
+                recorder.maxAmplitude()?.let { raw -> pendingSpan += raw }
+                val spanTarget = VOICE_WAVEFORM_POLLS_PER_BAR[spanIndex % VOICE_WAVEFORM_POLLS_PER_BAR.size]
+                if (pendingSpan.size >= spanTarget) {
+                    appendWaveformBar(pendingSpan)
+                    spanIndex++
+                }
+                delay(VOICE_WAVEFORM_POLL_MS)
             }
-            delay(VOICE_WAVEFORM_POLL_MS)
+        } finally {
+            appendWaveformBar(pendingSpan)
         }
+    }
+
+    /** Folds [pendingSpan] into one bar and clears it — shared by [pollVoiceWaveform]'s ordinary
+     * span-complete path and its own trailing, possibly-partial flush. A no-op on an empty span
+     * (paused for the span's entire length), so nothing here ever fabricates a bar [peakBarHeight]
+     * was never given a real reading to fold. */
+    private fun appendWaveformBar(pendingSpan: MutableList<Int>) {
+        if (pendingSpan.isEmpty()) return
+        val bar = peakBarHeight(pendingSpan)
+        pendingSpan.clear()
+        voiceWaveformSamplesFlow.update { (it + bar).takeLast(VOICE_WAVEFORM_BAR_COUNT) }
     }
 
     /** An ordinary release-to-send. `ChatScreen`'s own guard (`voiceGestureActive && !voiceLocked`)
@@ -432,21 +491,41 @@ class ChatViewModel internal constructor(
     /** The locked bar's own pause. [voicePaused] reflects what [VoiceRecorder.pause] actually
      * reached, not the tap itself — a state it cannot act on (nothing recording, already paused)
      * is a safe no-op there, and a hard engine failure tears the take down instead of pausing it;
-     * either way this must not claim paused when it is not. */
+     * either way this must not claim paused when it is not. A hard failure also reaches
+     * [clearVoiceLockOnTeardown]: [VoiceRecorder.pause] deletes the file and lands on
+     * [VoiceRecorderState.Idle] on a throw — [voiceCaptureLive] already reads that as not-live on
+     * its own, but [voiceLocked] does not derive from the recorder and would otherwise leave the
+     * bar up over a take that no longer exists, with a later send silently producing no message,
+     * exactly the §7b gap the locked bar's other flags already guard against. */
     fun pauseVoiceTake(cacheDir: () -> File) {
         viewModelScope.launch {
             val result = withContext(voiceIoDispatcher) { voiceRecorder(cacheDir).pause() }
             voicePausedFlow.value = result is VoiceRecorderState.Paused
+            if (result is VoiceRecorderState.Idle) clearVoiceLockOnTeardown()
         }
     }
 
     /** The locked bar's own resume — the same "reflect what actually happened" reasoning
-     * [pauseVoiceTake] gives its own result. */
+     * [pauseVoiceTake] gives its own result, [clearVoiceLockOnTeardown] included. */
     fun resumeVoiceTake(cacheDir: () -> File) {
         viewModelScope.launch {
             val result = withContext(voiceIoDispatcher) { voiceRecorder(cacheDir).resume() }
             voicePausedFlow.value = result is VoiceRecorderState.Paused
+            if (result is VoiceRecorderState.Idle) clearVoiceLockOnTeardown()
         }
+    }
+
+    /** Drops [voiceLocked] the moment the recorder itself has already landed on
+     * [VoiceRecorderState.Idle] with nobody having sent or discarded — [pauseVoiceTake]/
+     * [resumeVoiceTake] on a hard engine failure, or [stopVoiceTakeOnBackground] finding the take
+     * fell under the keep floor. [voiceCaptureLive] needs no help here: it already reads
+     * [VoiceRecorderState.Idle] as not-live on its own, being derived straight from
+     * [VoiceRecorder.current]. [voiceLocked] does not derive from the recorder — it is what says
+     * the bar itself should still be up — so it is the one flag left that has to be told
+     * explicitly: a live send/discard still sitting there would be the bar disagreeing with what
+     * the recorder actually has. */
+    private fun clearVoiceLockOnTeardown() {
+        voiceLockedFlow.value = false
     }
 
     /** The locked bar's own discard — the same shape [cancelVoiceTake] gives a still-holding
@@ -470,7 +549,7 @@ class ChatViewModel internal constructor(
      * cannot get wrong by forgetting to. */
     private suspend fun cancelUnclaimedVoiceTake(cacheDir: () -> File) {
         val recorder = voiceRecorder(cacheDir)
-        val current = recorder.current
+        val current = recorder.current.value
         if (current is VoiceRecorderState.Stopped && current.file == voiceSentFile) return
         withContext(voiceIoDispatcher) { recorder.cancel() }
     }
@@ -482,6 +561,52 @@ class ChatViewModel internal constructor(
         voiceTakeJob?.cancel()
         voiceTakeJob = null
         viewModelScope.launch { stopAndSendVoiceTake(cacheDir) }
+    }
+
+    /**
+     * `ChatScreen`'s own `ON_PAUSE` reaches this when the app leaves the foreground with a locked
+     * take still capturing — no foreground service and no notification are coming (ARCH §10 keeps
+     * that bundle deferred, the same posture the SSE connection and voice-note playback already
+     * take on the same effect), so there is nothing to do but stop the encoder: the same
+     * [VoiceRecorder.stop] the cap already calls, reached from a different trigger.
+     *
+     * **Reached from `ON_PAUSE`, not `ON_STOP`.** `ON_STOP` looked right and was wrong on
+     * hardware: switching to another real app can leave `ON_STOP` over a second behind `ON_PAUSE`
+     * (measured on device), and by the time it fires the OS has already torn the recording
+     * session down from under the still-`Recording` encoder — `MediaRecorder.stop()` then blocks
+     * forever rather than throwing, wedging this coroutine and, with it, every later transition on
+     * the same recorder (see [VoiceRecorder]'s own mutex for why a wedge does not stay contained
+     * to just this call). `ON_PAUSE` fires while the session is still alive, so `stop()` is still
+     * talking to something real. `ChatScreen`'s own effect is what keeps this off a rotation, the
+     * one case `ON_PAUSE` also fires for that is not the user leaving.
+     *
+     * [voiceLocked] is left untouched on an ordinary stop, so the bar stays up holding the
+     * finished take for its own discard or send to resolve once the app is foreground again — this
+     * must never reach [stopAndSendVoiceTake]: leaving the app is not a send gesture. A no-op
+     * unless a take is locked; [VoiceRecorder.stop]'s own idempotence is what makes a second call —
+     * one the cap already stopped, or an earlier background pass already did — safe without
+     * checking [VoiceRecorder.current] here first. A take that fell under
+     * [com.jarvis.app.data.voice.VOICE_NOTE_MIN_KEEP_MS] lands on [VoiceRecorderState.Idle]
+     * instead, with its file already gone — [clearVoiceLockOnTeardown] is what keeps [voiceLocked]
+     * from leaving the bar up over a take that no longer exists in that case, rather than only the
+     * ordinary path where it stays up holding a real, finished file. Stored back into
+     * [voiceTakeJob] — a background pass that never resolves (the very wedge this trigger exists
+     * to avoid, should the mutex below ever queue behind a genuinely stuck call) must still be
+     * something a later terminal action can cancel, the same as every other path already is.
+     */
+    fun stopVoiceTakeOnBackground(cacheDir: () -> File) {
+        if (!voiceLockedFlow.value) return
+        voiceTakeJob?.cancel()
+        voiceTakeJob = viewModelScope.launch {
+            val stopped = withContext(voiceIoDispatcher) { voiceRecorder(cacheDir).stop() }
+            // `voiceCaptureLive` needs no update either way — it reads `recorder.current` on its
+            // own, and `stop()` has already settled that above.
+            if (stopped is VoiceRecorderState.Stopped) {
+                voiceElapsedMsFlow.value = stopped.durationMs
+            } else {
+                clearVoiceLockOnTeardown()
+            }
+        }
     }
 
     /** [releaseVoiceTake] and [sendLockedVoiceTake] share this — stop the encoder, resolve the
@@ -515,10 +640,19 @@ class ChatViewModel internal constructor(
      * a user-facing "stop on leaving" decision (that stays deferred): by the time [onCleared]
      * runs there is no screen left to show one on, so this only ever prevents an orphaned
      * `MediaRecorder`, never ends a take a user could still discover and finish.
+     *
+     * [VoiceRecorder.cancel] is `suspend` now — [VoiceRecorder]'s own mutex needs a coroutine to
+     * take it in — but [onCleared] itself cannot be one, and `viewModelScope` is cancelled at
+     * essentially the same moment this runs, so a call launched on it here is not reliable. A
+     * short-lived scope of its own is what a best-effort cleanup that must outlive `viewModelScope`
+     * needs; there is nothing to join on afterward, the same "fire and forget, never a user-facing
+     * decision" posture this function already had before the mutex existed.
      */
     override fun onCleared() {
         voiceTakeJob?.cancel()
-        voiceRecorderInstance?.cancel()
+        voiceRecorderInstanceFlow.value?.let { recorder ->
+            CoroutineScope(voiceIoDispatcher).launch { recorder.cancel() }
+        }
         super.onCleared()
     }
 

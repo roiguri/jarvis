@@ -1,6 +1,11 @@
 package com.jarvis.app.data.voice
 
 import android.media.MediaRecorder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 
@@ -127,21 +132,43 @@ internal sealed interface VoiceRecorderState {
 
 /**
  * One take's own state machine — plain and Compose-free, the same shape `FileChipDownload`
- * gives the file chip's download (`FileChipDownloadState.kt`): easy to test directly, with a
- * `current` snapshot the caller copies out by hand on every transition.
+ * gives the file chip's download (`FileChipDownloadState.kt`): easy to test directly, every
+ * transition's return value the same [VoiceRecorderState] [current] itself settles on.
  *
  * [cacheDir] and [engineFactory] are suppliers, not resolved values, so a disk touch
  * ([newVoiceNoteFile]'s `mkdirs()`) or an encoder spin-up never happens before [start] is
  * actually called — the caller decides what thread that runs on. [elapsedRealtimeMs] is a clock
  * reading, injected so a test can drive duration without a real wall clock.
+ *
+ * [start]/[pause]/[resume]/[stop]/[cancel] all take [mutex] before touching [engine] — every one
+ * of them is a full state transition, and two running at once is reachable in this app, not
+ * hypothetical: the 5-minute cap and a send tapped in the same instant both read `current` and
+ * both call [stop] from their own `withContext(voiceIoDispatcher)` block, which is a *pool*, so
+ * they can land on different threads with no ordering between them. Closed here, on the class,
+ * rather than guarded at each call site — a call site is exactly the thing this file keeps
+ * growing, and a guard that has to be remembered at a fourth or fifth one is a guard that will
+ * eventually be forgotten at it. A transition that blocks inside the lock (a wedged
+ * `MediaRecorder.stop()`, the exact failure `ChatViewModel.stopVoiceTakeOnBackground`'s own doc
+ * records) still blocks every later transition behind it — that is accepted, not overlooked: a
+ * wedged encoder was already going to poison anything reading [current] afterward, and moving the
+ * trigger that used to reach a wedged `stop()` to `ON_PAUSE` is what keeps the lock from ever
+ * being asked to wait on one in the first place.
+ *
+ * [current] is a [StateFlow], not a plain property with a private setter — a caller that needs to
+ * know only "is there still a live take" (the locked bar's pause/resume control) reads this
+ * directly rather than a second, hand-toggled flag mirroring it: nothing can desync from a value
+ * because nothing is copying it anywhere. [currentFlow] is where the five transitions above
+ * actually write; there is no separate backing field for them to fall out of step with.
  */
 internal class VoiceRecorder(
     private val cacheDir: () -> File,
     private val engineFactory: () -> VoiceRecorderEngine,
     private val elapsedRealtimeMs: () -> Long,
 ) {
-    var current: VoiceRecorderState = VoiceRecorderState.Idle
-        private set
+    private val currentFlow = MutableStateFlow<VoiceRecorderState>(VoiceRecorderState.Idle)
+    val current: StateFlow<VoiceRecorderState> = currentFlow.asStateFlow()
+
+    private val mutex = Mutex()
 
     private var engine: VoiceRecorderEngine? = null
     private var file: File? = null
@@ -173,7 +200,7 @@ internal class VoiceRecorder(
      * practice, holding whatever samples it already has instead of asking the engine for one it
      * cannot trust. */
     fun maxAmplitude(): Int? {
-        if (current !is VoiceRecorderState.Recording) return null
+        if (currentFlow.value !is VoiceRecorderState.Recording) return null
         return engine?.maxAmplitude()
     }
 
@@ -198,8 +225,8 @@ internal class VoiceRecorder(
      * A hard failure — the encoder throws on `start` — deletes whatever the failed attempt wrote
      * and leaves [current] at [VoiceRecorderState.Idle], never a stale [VoiceRecorderState.Recording].
      */
-    fun start() {
-        if (current is VoiceRecorderState.Recording || current is VoiceRecorderState.Paused) return
+    suspend fun start(): Unit = mutex.withLock {
+        if (currentFlow.value is VoiceRecorderState.Recording || currentFlow.value is VoiceRecorderState.Paused) return@withLock
         val target = newVoiceNoteFile(cacheDir())
         val newEngine = engineFactory()
         try {
@@ -207,15 +234,15 @@ internal class VoiceRecorder(
         } catch (e: RuntimeException) {
             newEngine.release()
             target.delete()
-            current = VoiceRecorderState.Idle
-            return
+            currentFlow.value = VoiceRecorderState.Idle
+            return@withLock
         }
         engine = newEngine
         file = target
         startedAtMs = elapsedRealtimeMs()
         pausedAccumulatedMs = 0L
         pausedSinceMs = null
-        current = VoiceRecorderState.Recording
+        currentFlow.value = VoiceRecorderState.Recording
     }
 
     /**
@@ -225,20 +252,20 @@ internal class VoiceRecorder(
      * take cannot be trusted past it, so it is torn down and deleted rather than left in a state
      * nothing can verify.
      */
-    fun pause(): VoiceRecorderState {
-        if (current !is VoiceRecorderState.Recording) return current
-        val activeFile = file ?: return current
+    suspend fun pause(): VoiceRecorderState = mutex.withLock {
+        if (currentFlow.value !is VoiceRecorderState.Recording) return@withLock currentFlow.value
+        val activeFile = file ?: return@withLock currentFlow.value
         val activeEngine = engine
         try {
             activeEngine?.pause()
         } catch (e: RuntimeException) {
             releaseAndDelete(activeFile, activeEngine)
-            current = VoiceRecorderState.Idle
-            return current
+            currentFlow.value = VoiceRecorderState.Idle
+            return@withLock currentFlow.value
         }
         pausedSinceMs = elapsedRealtimeMs()
-        current = VoiceRecorderState.Paused
-        return current
+        currentFlow.value = VoiceRecorderState.Paused
+        currentFlow.value
     }
 
     /**
@@ -246,21 +273,21 @@ internal class VoiceRecorder(
      * span just closed into [pausedAccumulatedMs] before clearing [pausedSinceMs], so [elapsedMs]
      * never double-counts it. An engine failure is handled the same as [pause]'s own.
      */
-    fun resume(): VoiceRecorderState {
-        if (current !is VoiceRecorderState.Paused) return current
-        val activeFile = file ?: return current
+    suspend fun resume(): VoiceRecorderState = mutex.withLock {
+        if (currentFlow.value !is VoiceRecorderState.Paused) return@withLock currentFlow.value
+        val activeFile = file ?: return@withLock currentFlow.value
         val activeEngine = engine
         try {
             activeEngine?.resume()
         } catch (e: RuntimeException) {
             releaseAndDelete(activeFile, activeEngine)
-            current = VoiceRecorderState.Idle
-            return current
+            currentFlow.value = VoiceRecorderState.Idle
+            return@withLock currentFlow.value
         }
         pausedSinceMs?.let { pausedAccumulatedMs += elapsedRealtimeMs() - it }
         pausedSinceMs = null
-        current = VoiceRecorderState.Recording
-        return current
+        currentFlow.value = VoiceRecorderState.Recording
+        currentFlow.value
     }
 
     /**
@@ -282,31 +309,31 @@ internal class VoiceRecorder(
      * engine failure is treated as a hard failure: the temp file goes with it, same as a failed
      * `start`, rather than settling into a [VoiceRecorderState.Stopped] pointing at a broken file.
      */
-    fun stop(): VoiceRecorderState {
-        if (current !is VoiceRecorderState.Recording && current !is VoiceRecorderState.Paused) return current
-        val activeFile = file ?: return current
+    suspend fun stop(): VoiceRecorderState = mutex.withLock {
+        if (currentFlow.value !is VoiceRecorderState.Recording && currentFlow.value !is VoiceRecorderState.Paused) return@withLock currentFlow.value
+        val activeFile = file ?: return@withLock currentFlow.value
         val activeEngine = engine
         val durationMs = elapsedMs()
 
         if (durationMs < VOICE_NOTE_MIN_KEEP_MS) {
             runCatching { activeEngine?.stop() }
             releaseAndDelete(activeFile, activeEngine)
-            current = VoiceRecorderState.Idle
-            return current
+            currentFlow.value = VoiceRecorderState.Idle
+            return@withLock currentFlow.value
         }
 
         try {
             activeEngine?.stop()
         } catch (e: RuntimeException) {
             releaseAndDelete(activeFile, activeEngine)
-            current = VoiceRecorderState.Idle
-            return current
+            currentFlow.value = VoiceRecorderState.Idle
+            return@withLock currentFlow.value
         }
         activeEngine?.release()
         engine = null
         file = null
-        current = VoiceRecorderState.Stopped(activeFile, durationMs)
-        return current
+        currentFlow.value = VoiceRecorderState.Stopped(activeFile, durationMs)
+        currentFlow.value
     }
 
     /**
@@ -322,19 +349,19 @@ internal class VoiceRecorder(
      * A no-op from [VoiceRecorderState.Idle] or an already-[VoiceRecorderState.Cancelled] state —
      * there is nothing to throw away.
      */
-    fun cancel(): VoiceRecorderState {
-        when (val state = current) {
+    suspend fun cancel(): VoiceRecorderState = mutex.withLock {
+        when (val state = currentFlow.value) {
             is VoiceRecorderState.Recording, is VoiceRecorderState.Paused -> {
-                val activeFile = file ?: return current
+                val activeFile = file ?: return@withLock currentFlow.value
                 val activeEngine = engine
                 runCatching { activeEngine?.stop() }
                 releaseAndDelete(activeFile, activeEngine)
             }
             is VoiceRecorderState.Stopped -> state.file.delete()
-            else -> return current
+            else -> return@withLock currentFlow.value
         }
-        current = VoiceRecorderState.Cancelled
-        return current
+        currentFlow.value = VoiceRecorderState.Cancelled
+        currentFlow.value
     }
 }
 

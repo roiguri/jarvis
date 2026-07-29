@@ -200,6 +200,7 @@ internal fun ChatInputBar(
     onRecordCancel: () -> Unit,
     onRecordLock: () -> Unit,
     voicePaused: Boolean,
+    voiceCaptureLive: Boolean,
     voiceWaveformSamples: List<Float>,
     onLockedDiscard: () -> Unit,
     onLockedPause: () -> Unit,
@@ -318,6 +319,7 @@ internal fun ChatInputBar(
             LockedBar(
                 elapsedMs = recordingElapsedMs,
                 paused = voicePaused,
+                captureLive = voiceCaptureLive,
                 waveformSamples = voiceWaveformSamples,
                 onDiscard = onLockedDiscard,
                 onPause = onLockedPause,
@@ -1252,14 +1254,31 @@ private val LOCKED_BAR_PAUSE_GLYPH_SIZE = 15.dp
 private val VOICE_WAVEFORM_HEIGHT = 22.dp
 private val VOICE_WAVEFORM_BAR_GAP = 3.dp
 
+/** A ceiling on each bar's own width, tuned low enough that it is *always* the binding constraint
+ * — not just in landscape, but in portrait whether [LockedBar]'s pause/resume button is present or
+ * gone. [captureLive] going false drops that 48dp button plus its own gap from the row, which
+ * hands [Waveform] more width the same way a landscape row does; without a bound tight enough to
+ * already be biting in the narrower, button-present case, that extra width would go straight into
+ * fatter bars, and the strip would visibly resize the instant the button disappeared. Bounding the
+ * bar rather than the container is what makes this the same fix as the extra width, not a second
+ * one: the strip's total width falls out of the bar count and this one number, so gaining or
+ * losing room anywhere in the row only ever changes the empty space [Waveform] centres the strip
+ * in, never the bars themselves. 4dp is under the narrowest measured natural width (portrait, with
+ * the pause button, ~4.9dp on a Pixel 10 Pro) with a safety margin for other screens; landscape
+ * (~29dp natural) is nowhere near it either way. */
+private val VOICE_WAVEFORM_MAX_BAR_WIDTH = 4.dp
+
 /** A silent bar still draws this fraction of [VOICE_WAVEFORM_HEIGHT] — a hairline rather than
  * nothing, so a flat stretch of real silence reads as the strip holding still, not as the strip
  * having vanished. */
 private const val VOICE_WAVEFORM_MIN_HEIGHT_FRACTION = 0.08f
 
-/** [Waveform]'s own paused treatment — the mock's `40%`/`55%` figures, applied uniformly to
- * whatever the strip already holds rather than replacing it with anything new. */
-private const val VOICE_WAVEFORM_PAUSED_HEIGHT_FRACTION = 0.4f
+/** [Waveform]'s own paused treatment — dims, never scales. The mock's own 40% height figure
+ * described *its* bars, which were decorative and always tall (32-100%); real amplitude is
+ * already low, and scaling it further crushes most bars down to the same 8% floor a genuinely
+ * silent one draws at, reading as "the strip went flat" rather than "capture paused." Pausing
+ * stops capture, it does not erase what was captured, so nothing about the strip changes except
+ * that it stops moving — dimming alone says that; a squashed shape said something no longer true. */
 private const val VOICE_WAVEFORM_PAUSED_ALPHA = 0.55f
 
 /**
@@ -1278,11 +1297,19 @@ private const val VOICE_WAVEFORM_PAUSED_ALPHA = 0.55f
  * accompanying translate — the mock's own entrance pairs the fade with a 6px rise, but at this
  * bar's own scale even that reads as a slide up from below rather than a settle, so the fade
  * carries the whole thing alone.
+ *
+ * [captureLive] hides the pause/resume button entirely rather than merely disabling it: once the
+ * 5-minute cap or the app leaving the foreground has already stopped the encoder, there is
+ * nothing left for a tap to do — `VoiceRecorder.pause()` is already a no-op from anything but a
+ * live recording — and a control that visibly does nothing is worse than no control at all. The
+ * dot and the waveform take the same [paused] treatment once capture has ended this way — see
+ * `visuallyPaused`, below.
  */
 @Composable
 private fun LockedBar(
     elapsedMs: Long,
     paused: Boolean,
+    captureLive: Boolean,
     waveformSamples: List<Float>,
     onDiscard: () -> Unit,
     onPause: () -> Unit,
@@ -1291,6 +1318,14 @@ private fun LockedBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
+    // The dot's whole job is to say "capturing, right now" and the waveform's is to show what
+    // it's hearing — both would keep making that claim after the cap or a background-stop has
+    // already ended capture, since neither reads `captureLive` on its own. Once capture has
+    // ended there is nothing left for either to honestly report, so they take the SAME stilled/
+    // dimmed look `paused` already gives them — a real pause and an ended take describe the same
+    // fact to the user (nothing is being recorded right now), not two facts that happen to look
+    // alike.
+    val visuallyPaused = paused || !captureLive
     val reducedMotion = rememberReducedMotion()
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -1330,7 +1365,7 @@ private fun LockedBar(
                 TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(LOCKED_BAR_TRASH_GLYPH_SIZE))
             }
         }
-        PulsingRecordingDot(paused = paused)
+        PulsingRecordingDot(paused = visuallyPaused)
         Text(
             text = formatAudioDuration(elapsedMs.toInt()),
             fontSize = 14.5.sp,
@@ -1340,31 +1375,33 @@ private fun LockedBar(
         )
         Waveform(
             samples = waveformSamples,
-            paused = paused,
+            paused = visuallyPaused,
             modifier = Modifier
                 .weight(1f)
                 .height(VOICE_WAVEFORM_HEIGHT),
         )
-        CircularAttachmentAffordance(
-            onClick = if (paused) onResume else onPause,
-            onClickLabel = if (paused) "Resume recording" else "Pause recording",
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(LOCKED_BAR_ACTION_VISUAL_SIZE)
-                    .clip(CircleShape)
-                    // Deepens while paused rather than a second, separate fill — the same
-                    // "derive from Ink, don't invent a fresh neutral" reasoning
-                    // `ImageGridOverflowScrim` already gives this app's palette file.
-                    .background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (paused) 0.12f else 0.06f)),
-                contentAlignment = Alignment.Center,
+        if (captureLive) {
+            CircularAttachmentAffordance(
+                onClick = if (paused) onResume else onPause,
+                onClickLabel = if (paused) "Resume recording" else "Pause recording",
+                modifier = Modifier.size(48.dp),
             ) {
-                PauseResumeGlyph(
-                    paused = paused,
-                    tint = colors.iconPrimary,
-                    modifier = Modifier.size(LOCKED_BAR_PAUSE_GLYPH_SIZE),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(LOCKED_BAR_ACTION_VISUAL_SIZE)
+                        .clip(CircleShape)
+                        // Deepens while paused rather than a second, separate fill — the same
+                        // "derive from Ink, don't invent a fresh neutral" reasoning
+                        // `ImageGridOverflowScrim` already gives this app's palette file.
+                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (paused) 0.12f else 0.06f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PauseResumeGlyph(
+                        paused = paused,
+                        tint = colors.iconPrimary,
+                        modifier = Modifier.size(LOCKED_BAR_PAUSE_GLYPH_SIZE),
+                    )
+                }
             }
         }
         SendButton(onClick = onSend)
@@ -1379,26 +1416,40 @@ private fun LockedBar(
  * [VOICE_WAVEFORM_BAR_COUNT] entries — the first fraction of a second of a fresh take — draws
  * only that many bars, right-aligned, rather than padding in fabricated silence on the left.
  *
+ * Bar width is always [VOICE_WAVEFORM_MAX_BAR_WIDTH] and the strip is centred in whatever width
+ * the row hands this — that bound's own doc has why it is tuned to be the binding constraint in
+ * every case this composable is asked to fill, not just landscape's. That is what keeps the bars
+ * themselves a fixed size: only the empty space around the strip grows or shrinks when the row's
+ * available width does, which includes [LockedBar]'s pause/resume button appearing and
+ * disappearing, not only a rotation.
+ *
  * No per-bar loop: the mock's own 620–980ms alternating animation is decoration tuned for a
  * static mock, and a bar here already carries a real reading — animating it on top would make it
- * lie about a second one that never arrived. [paused] scales every bar already drawn to the
- * mock's own paused figures rather than swapping in new data — [ChatViewModel]'s own poller has
- * already stopped appending by the time this is ever true, so the strip is already exactly what
- * it draws, just dimmed and flattened in place.
+ * lie about a second one that never arrived. [paused] dims every bar already drawn via
+ * [VOICE_WAVEFORM_PAUSED_ALPHA] rather than swapping in new data or reshaping it — [ChatViewModel]'s
+ * own poller has already stopped appending by the time this is ever true, so the strip is already
+ * exactly what it draws, just dimmed in place.
  */
 @Composable
 private fun Waveform(samples: List<Float>, paused: Boolean, modifier: Modifier = Modifier) {
     val barColor = LocalJarvisColors.current.iconPrimary
-    val gapPx = with(LocalDensity.current) { VOICE_WAVEFORM_BAR_GAP.toPx() }
-    val heightScale = if (paused) VOICE_WAVEFORM_PAUSED_HEIGHT_FRACTION else 1f
+    val density = LocalDensity.current
+    val gapPx = with(density) { VOICE_WAVEFORM_BAR_GAP.toPx() }
+    val barWidth = with(density) { VOICE_WAVEFORM_MAX_BAR_WIDTH.toPx() }
     val alpha = if (paused) VOICE_WAVEFORM_PAUSED_ALPHA else 1f
     Canvas(modifier = modifier) {
-        val barWidth = (size.width - gapPx * (VOICE_WAVEFORM_BAR_COUNT - 1)) / VOICE_WAVEFORM_BAR_COUNT
+        val stripWidth = barWidth * VOICE_WAVEFORM_BAR_COUNT + gapPx * (VOICE_WAVEFORM_BAR_COUNT - 1)
+        // Floored at zero: a row narrower than the fixed strip (an extreme accessibility font
+        // scale, a very narrow foldable) would otherwise go negative here and draw the leftmost
+        // bars off-canvas — Compose clips silently, so an unfloored offset fails invisibly, with
+        // no crash and nothing to catch it, rather than the crowded-but-whole strip this gives it
+        // instead.
+        val leadingOffset = ((size.width - stripWidth) / 2f).coerceAtLeast(0f)
         val leadingEmptySlots = VOICE_WAVEFORM_BAR_COUNT - samples.size
         samples.forEachIndexed { index, amplitude ->
             val barHeight = size.height * (VOICE_WAVEFORM_MIN_HEIGHT_FRACTION +
-                (1f - VOICE_WAVEFORM_MIN_HEIGHT_FRACTION) * amplitude) * heightScale
-            val x = (leadingEmptySlots + index) * (barWidth + gapPx)
+                (1f - VOICE_WAVEFORM_MIN_HEIGHT_FRACTION) * amplitude)
+            val x = leadingOffset + (leadingEmptySlots + index) * (barWidth + gapPx)
             drawRoundRect(
                 color = barColor.copy(alpha = alpha),
                 topLeft = Offset(x, (size.height - barHeight) / 2f),

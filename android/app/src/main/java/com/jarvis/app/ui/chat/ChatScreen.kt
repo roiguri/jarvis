@@ -7,6 +7,7 @@ import android.net.Uri
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,6 +82,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewModelScope
 import androidx.paging.LoadState
@@ -211,19 +214,48 @@ fun ChatScreen(
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
+    val context = LocalContext.current
 
-    // The live SSE connection and a playing voice note are both foreground-only: the connection
-    // opens and the note plays while the chat is started, and onStopOrDispose drops both the
-    // moment it stops or leaves composition — the same "foreground-only, not forever" policy for
-    // both, since neither has anywhere else the user could reach it from. The refresh() is §6b
-    // ("the sync runs on every foreground"): it catches history up AND clears a stale "couldn't
-    // reach the hub" error, which a failed RemoteMediator refresh does not re-run on its own.
+    // Hoisted above the effects below, rather than staying beside the rest of the mic's own state
+    // further down — a locked take still capturing when the chat leaves the foreground has to be
+    // stopped from inside the `ON_PAUSE` effect below, which runs before `context` would
+    // otherwise be read.
+    val voiceCacheDir: () -> File = { context.cacheDir }
+
+    // Both effects below fire on a rotation too — `MainActivity` declares no
+    // `android:configChanges`, so a rotation destroys and recreates the Activity and runs every
+    // lifecycle callback the recreate passes through. `isChangingConfigurations` is what tells
+    // that apart from the user actually leaving. The recorder lives on `ChatViewModel`, so it
+    // survives a configuration change on its own — stopping capture on every `ON_PAUSE` regardless
+    // of cause would take that away by a different path than losing the recorder itself would.
+    val activity = LocalActivity.current
+
+    // The live SSE connection and a playing voice note are both foreground-only, dropped the
+    // moment the chat stops or leaves composition — neither has anywhere else the user could
+    // reach it from. The refresh() is §6b ("the sync runs on every foreground"): it catches
+    // history up AND clears a stale "couldn't reach the hub" error, which a failed RemoteMediator
+    // refresh does not re-run on its own.
     LifecycleStartEffect(Unit) {
         viewModel.connect()
         lazyPagingItems.refresh()
         onStopOrDispose {
             viewModel.disconnect()
             audioPlayback.pauseForBackground()
+        }
+    }
+
+    // A still-capturing LOCKED take is foreground-only too, but stopped from `ON_PAUSE` rather
+    // than from `onStopOrDispose`'s own `ON_STOP` above — `ON_STOP` looked right and was wrong on
+    // hardware: switching to another real app can leave it firing over a second behind `ON_PAUSE`
+    // (measured on device), and `ChatViewModel.stopVoiceTakeOnBackground`'s own doc has the rest
+    // of why that gap matters. Stopping here is best-effort and never a send: leaving the app is
+    // not a send gesture, so this only ever stops capture, leaving the locked bar up over
+    // whatever was recorded for its own discard or send to resolve later.
+    // `stopVoiceTakeOnBackground` acts only on a LOCKED take — a still-held, unlocked mic is
+    // untouched by this effect.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        if (activity?.isChangingConfigurations != true) {
+            viewModel.stopVoiceTakeOnBackground(voiceCacheDir)
         }
     }
 
@@ -275,8 +307,6 @@ fun ChatScreen(
         attachSheetState.dismiss()
         attachSheetOpen = attachSheetState.isOpen
     }
-
-    val context = LocalContext.current
 
     // The Photo Picker's own multi-select, capped at the per-message limit before any per-pick
     // work runs (bounds decode, permission persist — `PendingAttachmentFactory`). `maxItems` also
@@ -376,11 +406,11 @@ fun ChatScreen(
     // and `mediaPreview` already do there (see that class's own note on it): a locked take has
     // nothing further to do with the finger at all, so it needs to survive what the finger cannot.
     val haptics = LocalHapticFeedback.current
-    val voiceCacheDir: () -> File = { context.cacheDir }
     var voiceGestureActive by remember { mutableStateOf(false) }
     val voiceLocked by viewModel.voiceLocked.collectAsState()
     val voiceElapsedMs by viewModel.voiceElapsedMs.collectAsState()
     val voicePaused by viewModel.voicePaused.collectAsState()
+    val voiceCaptureLive by viewModel.voiceCaptureLive.collectAsState()
     val voiceWaveformSamples by viewModel.voiceWaveformSamples.collectAsState()
     // Both one-shot events, not state — see `ChatViewModel`'s own note on why a `StateFlow` would
     // re-fire either of these the moment a rotation resumes collection.
@@ -1519,6 +1549,7 @@ fun ChatScreen(
                     onRecordCancel = onRecordCancel,
                     onRecordLock = onRecordLock,
                     voicePaused = voicePaused,
+                    voiceCaptureLive = voiceCaptureLive,
                     voiceWaveformSamples = voiceWaveformSamples,
                     onLockedDiscard = onLockedDiscard,
                     onLockedPause = onLockedPause,

@@ -25,6 +25,8 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import com.jarvis.app.data.voice.VOICE_NOTE_MAX_DURATION_MS
+import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
 import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderEngine
 import com.jarvis.app.ui.chat.attachments.PickedFile
@@ -81,6 +83,12 @@ class ChatViewModelTest {
         var released = false
             private set
 
+        /** Flipped by a test that needs `pauseVoiceTake`/`resumeVoiceTake` to hit the engine's own
+         * hard-failure branch — mutable, not a constructor parameter, since every test in this
+         * suite shares the one [fakeVoiceEngine] instance. */
+        var failOnPause = false
+        var failOnResume = false
+
         override fun start(file: File) {
             lastFile = file
             file.writeBytes(byteArrayOf(1))
@@ -92,9 +100,13 @@ class ChatViewModelTest {
             released = true
         }
 
-        override fun pause() {}
+        override fun pause() {
+            if (failOnPause) throw RuntimeException("pause failed")
+        }
 
-        override fun resume() {}
+        override fun resume() {
+            if (failOnResume) throw RuntimeException("resume failed")
+        }
 
         override fun maxAmplitude(): Int = 0
     }
@@ -695,6 +707,172 @@ class ChatViewModelTest {
         vm.sendLockedVoiceTake(voiceCacheDir)
         advanceUntilIdle()
 
+        assertTrue(allRows().isEmpty())
+    }
+
+    // ---------------------------------------------------------------- a locked take ending on its own
+
+    @Test
+    fun `voiceCaptureLive turns true once the encoder confirms recording`() = runTest {
+        beginVoiceTake()
+        try {
+            assertTrue(vm.voiceCaptureLive.value)
+        } finally {
+            // The tick loop is still running past this point — same cleanup reasoning as
+            // `lockVoiceTake leaves the recorder running`, above.
+            vm.cancelVoiceTake(voiceCacheDir)
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `reaching the cap while locked drops voiceCaptureLive without touching voiceLocked or sending`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+
+        voiceClockMs = VOICE_NOTE_MAX_DURATION_MS
+        advanceTimeBy(VOICE_NOTE_TICK_MS)
+        runCurrent()
+
+        assertTrue(vm.voiceLocked.value)
+        assertFalse(vm.voiceCaptureLive.value)
+        assertEquals(VOICE_NOTE_MAX_DURATION_MS, vm.voiceElapsedMs.value)
+        assertTrue(allRows().isEmpty())
+
+        // Send and discard both still resolve the take the cap already stopped — the same
+        // `stop()` idempotence `VoiceRecorderTest`'s own cap tests pin at the recorder level.
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+        val row = allRows().single()
+        assertEquals(listOf("audio"), row.pendingAttachments.map { it.kind })
+    }
+
+    @Test
+    fun `stopVoiceTakeOnBackground stops capture but leaves the take locked and unsent`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 4_000L
+
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertTrue(vm.voiceLocked.value)
+        assertFalse(vm.voiceCaptureLive.value)
+        assertEquals(4_000L, vm.voiceElapsedMs.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `stopVoiceTakeOnBackground is a no-op on an unlocked take`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 2_000L
+
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        try {
+            assertTrue(vm.voiceCaptureLive.value)
+        } finally {
+            // Still running — the no-op left the tick loop exactly as it was.
+            vm.cancelVoiceTake(voiceCacheDir)
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `stopVoiceTakeOnBackground with nothing locked or recording is a safe no-op`() = runTest {
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertFalse(vm.voiceLocked.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `discard still resolves a take the background already stopped`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 4_000L
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        advanceUntilIdle()
+        val backgroundedFile = fakeVoiceEngine.lastFile!!
+
+        vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertFalse(vm.voiceLocked.value)
+        assertTrue(allRows().isEmpty())
+        assertFalse(backgroundedFile.exists())
+    }
+
+    @Test
+    fun `send still resolves a take the background already stopped`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 4_000L
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        advanceUntilIdle()
+
+        vm.sendLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+
+        assertFalse(vm.voiceLocked.value)
+        val row = allRows().single()
+        assertEquals(listOf("audio"), row.pendingAttachments.map { it.kind })
+    }
+
+    @Test
+    fun `a hard failure on pause drops voiceCaptureLive and voiceLocked, not just voicePaused`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        fakeVoiceEngine.failOnPause = true
+
+        vm.pauseVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        // The recorder tore the take down to Idle and deleted the file — a bar still claiming a
+        // live pause control, or still up at all, would be lying about what is left to send.
+        assertFalse(vm.voicePaused.value)
+        assertFalse(vm.voiceCaptureLive.value)
+        assertFalse(vm.voiceLocked.value)
+
+        // Cleanup, same reasoning as the ordinary pause test above — the tick loop never noticed
+        // the recorder tore itself down and would otherwise keep scheduling against a clock that
+        // never reaches the cap.
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a hard failure on resume drops voiceCaptureLive and voiceLocked, not just voicePaused`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        vm.pauseVoiceTake(voiceCacheDir)
+        runCurrent()
+        fakeVoiceEngine.failOnResume = true
+
+        vm.resumeVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        assertFalse(vm.voiceCaptureLive.value)
+        assertFalse(vm.voiceLocked.value)
+
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `stopVoiceTakeOnBackground on a take under the keep floor clears voiceLocked too`() = runTest {
+        beginVoiceTake()
+        vm.lockVoiceTake()
+        voiceClockMs = 500L
+
+        vm.stopVoiceTakeOnBackground(voiceCacheDir)
+        advanceUntilIdle()
+
+        // The recorder discarded the file rather than landing in Stopped — the ordinary
+        // background-stop test above pins the bar staying up over a real file; this pins it NOT
+        // staying up over one that no longer exists.
+        assertFalse(vm.voiceLocked.value)
+        assertFalse(vm.voiceCaptureLive.value)
         assertTrue(allRows().isEmpty())
     }
 
