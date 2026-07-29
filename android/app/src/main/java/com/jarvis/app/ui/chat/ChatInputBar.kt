@@ -199,7 +199,10 @@ internal fun ChatInputBar(
     onRecordRelease: () -> Unit,
     onRecordCancel: () -> Unit,
     onRecordLock: () -> Unit,
+    voicePaused: Boolean,
     onLockedDiscard: () -> Unit,
+    onLockedPause: () -> Unit,
+    onLockedResume: () -> Unit,
     onLockedSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -313,7 +316,10 @@ internal fun ChatInputBar(
             // why the mic (and everything nested under it below) is gone rather than hidden.
             LockedBar(
                 elapsedMs = recordingElapsedMs,
+                paused = voicePaused,
                 onDiscard = onLockedDiscard,
+                onPause = onLockedPause,
+                onResume = onLockedResume,
                 onSend = onLockedSend,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -733,9 +739,14 @@ private fun RecordingReadout(
  * "recording" is legible in a still screenshot as well as in motion. Its own composable because
  * [RecordingReadout] and [LockedBar] both need it: pulled out the moment a second call site
  * appeared, rather than each animating its own copy of the same cycle out of step with the other.
+ *
+ * [paused] holds it still at full opacity in `colors.textQuaternary` instead — nothing is
+ * actively capturing, so nothing here should read as still pulsing. Only [LockedBar] ever passes
+ * `true`: an ordinary hold has no pause to reach.
  */
 @Composable
-private fun PulsingRecordingDot(modifier: Modifier = Modifier, size: Dp = RECORDING_DOT_SIZE) {
+private fun PulsingRecordingDot(modifier: Modifier = Modifier, size: Dp = RECORDING_DOT_SIZE, paused: Boolean = false) {
+    val colors = LocalJarvisColors.current
     val pulse = rememberInfiniteTransition(label = "recordingDot")
     val dotAlpha by pulse.animateFloat(
         initialValue = 1f,
@@ -750,7 +761,7 @@ private fun PulsingRecordingDot(modifier: Modifier = Modifier, size: Dp = RECORD
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
+            .background(if (paused) colors.textQuaternary else MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
     )
 }
 
@@ -1228,17 +1239,19 @@ private val LOCKED_BAR_PADDING_BOTTOM = 5.dp
 private val LOCKED_BAR_PADDING_START = 12.dp
 private const val LOCKED_BAR_ENTRANCE_MS = 180
 
-/** [LockedBar]'s discard button: its visual disc size (a 48dp touch target still wraps it — see
- * [CircularAttachmentAffordance]) and the trash glyph inside it. */
-private val LOCKED_BAR_DISCARD_VISUAL_SIZE = 34.dp
+/** [LockedBar]'s discard and pause/resume buttons share this visual disc size — the mock's own
+ * note on the two of them being the same 34px figure — wrapped by a 48dp touch target each (see
+ * [CircularAttachmentAffordance]). */
+private val LOCKED_BAR_ACTION_VISUAL_SIZE = 34.dp
 private val LOCKED_BAR_TRASH_GLYPH_SIZE = 16.dp
+private val LOCKED_BAR_PAUSE_GLYPH_SIZE = 15.dp
 
 /**
  * The bar a locked take replaces the whole composer pill with: a discard button, the same
- * pulsing dot [RecordingReadout] draws, a live timer, and the composer's own [SendButton] —
- * nothing else. No pause and no waveform belong here yet: neither the recorder nor this bar reads
- * or drives them, and drawing either regardless would be exactly the honest-UX violation §7b
- * forbids — a control that shows a capability it cannot back.
+ * pulsing dot [RecordingReadout] draws, a live timer, a pause/resume button, and the composer's
+ * own [SendButton]. No waveform belongs here yet: neither the recorder nor this bar reads or
+ * drives one, and drawing it regardless would be exactly the honest-UX violation §7b forbids — a
+ * control that shows a capability it cannot back.
  *
  * Its own full pill rather than content inside the composer's — [ChatInputBar]'s own call site
  * gives it the same outer margin the ordinary pill gets, but the border, fill and corner radius
@@ -1255,7 +1268,10 @@ private val LOCKED_BAR_TRASH_GLYPH_SIZE = 16.dp
 @Composable
 private fun LockedBar(
     elapsedMs: Long,
+    paused: Boolean,
     onDiscard: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1291,7 +1307,7 @@ private fun LockedBar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(LOCKED_BAR_DISCARD_VISUAL_SIZE)
+                    .size(LOCKED_BAR_ACTION_VISUAL_SIZE)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
@@ -1299,7 +1315,7 @@ private fun LockedBar(
                 TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(LOCKED_BAR_TRASH_GLYPH_SIZE))
             }
         }
-        PulsingRecordingDot()
+        PulsingRecordingDot(paused = paused)
         Text(
             text = formatAudioDuration(elapsedMs.toInt()),
             fontSize = 14.5.sp,
@@ -1308,6 +1324,29 @@ private fun LockedBar(
             style = TextStyle(fontFeatureSettings = "tnum"),
         )
         Spacer(modifier = Modifier.weight(1f))
+        // No waveform sits in the gap this spacer leaves — see this composable's own KDoc.
+        CircularAttachmentAffordance(
+            onClick = if (paused) onResume else onPause,
+            onClickLabel = if (paused) "Resume recording" else "Pause recording",
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(LOCKED_BAR_ACTION_VISUAL_SIZE)
+                    .clip(CircleShape)
+                    // Deepens while paused rather than a second, separate fill — the same
+                    // "derive from Ink, don't invent a fresh neutral" reasoning
+                    // `ImageGridOverflowScrim` already gives this app's palette file.
+                    .background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (paused) 0.12f else 0.06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                PauseResumeGlyph(
+                    paused = paused,
+                    tint = colors.iconPrimary,
+                    modifier = Modifier.size(LOCKED_BAR_PAUSE_GLYPH_SIZE),
+                )
+            }
+        }
         SendButton(onClick = onSend)
     }
 }
@@ -1362,6 +1401,44 @@ private fun TrashGlyph(tint: Color, modifier: Modifier = Modifier) {
             strokeWidth = stroke.width * 0.7f,
             cap = StrokeCap.Round,
         )
+    }
+}
+
+/** Two rounded bars while recording, a right-pointing triangle while [paused] — the glyph shows
+ * the tap's own effect (pause it / resume it), not the current state, the same convention
+ * `AudioPlayerCell`'s own play/pause glyph already follows. Hand-drawn for the same reason
+ * [TrashGlyph] is: no icon in `material-icons-core` covers a pause bars glyph, and drawing both
+ * shapes the same way keeps them a matched pair rather than one drawn and one borrowed. */
+@Composable
+private fun PauseResumeGlyph(paused: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        if (paused) {
+            val path = Path().apply {
+                moveTo(size.width * 0.24f, size.height * 0.1f)
+                lineTo(size.width * 0.24f, size.height * 0.9f)
+                lineTo(size.width * 0.88f, size.height * 0.5f)
+                close()
+            }
+            drawPath(path, color = tint)
+        } else {
+            val barWidth = size.width * 0.22f
+            val barHeight = size.height * 0.8f
+            val gap = size.width * 0.2f
+            val top = (size.height - barHeight) / 2f
+            val radius = CornerRadius(1.dp.toPx())
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(size.width / 2f - gap / 2f - barWidth, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius,
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(size.width / 2f + gap / 2f, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius,
+            )
+        }
     }
 }
 

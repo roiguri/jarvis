@@ -90,6 +90,10 @@ class ChatViewModelTest {
         override fun release() {
             released = true
         }
+
+        override fun pause() {}
+
+        override fun resume() {}
     }
 
     private val fakeVoiceEngine = FakeVoiceRecorderEngine()
@@ -185,7 +189,6 @@ class ChatViewModelTest {
             voiceRecorderFactory = { dir ->
                 VoiceRecorder(cacheDir = dir, engineFactory = { fakeVoiceEngine }, elapsedRealtimeMs = { voiceClockMs })
             },
-            voiceElapsedRealtimeMs = { voiceClockMs },
             voiceIoDispatcher = Dispatchers.Unconfined,
         )
     }
@@ -465,6 +468,67 @@ class ChatViewModelTest {
         // clock that never reaches the cap, and `runTest`'s own end-of-test drain would spin
         // forever. Ending the take here is cleanup, not part of what this test asserts.
         vm.discardLockedVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `pauseVoiceTake pauses the recorder — voicePaused reflects it`() = runTest {
+        beginVoiceTake()
+
+        // `runCurrent()`, not `advanceUntilIdle()`: the tick loop is still running (pausing
+        // never cancels it), so a full drain here would spin the same way the test above avoids.
+        vm.pauseVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        assertTrue(vm.voicePaused.value)
+
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `resumeVoiceTake resumes the recorder — voicePaused reflects it`() = runTest {
+        beginVoiceTake()
+        vm.pauseVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        vm.resumeVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        assertFalse(vm.voicePaused.value)
+
+        vm.cancelVoiceTake(voiceCacheDir)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `the elapsed clock freezes while paused and resumes climbing after resume`() = runTest {
+        beginVoiceTake()
+        voiceClockMs = 2_000L
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(2_000L, vm.voiceElapsedMs.value)
+
+        vm.pauseVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        // The clock the recorder reads moves 8s while paused; the tick loop keeps ticking against
+        // it regardless (pausing never cancels the loop) — the frozen value is `elapsedMs()`'s own
+        // doing, not a branch in the loop that skips ticking.
+        voiceClockMs = 10_000L
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(2_000L, vm.voiceElapsedMs.value)
+
+        vm.resumeVoiceTake(voiceCacheDir)
+        runCurrent()
+
+        voiceClockMs = 11_000L
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(3_000L, vm.voiceElapsedMs.value)
+
+        vm.cancelVoiceTake(voiceCacheDir)
         advanceUntilIdle()
     }
 

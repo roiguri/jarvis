@@ -380,6 +380,7 @@ fun ChatScreen(
     var voiceGestureActive by remember { mutableStateOf(false) }
     val voiceLocked by viewModel.voiceLocked.collectAsState()
     val voiceElapsedMs by viewModel.voiceElapsedMs.collectAsState()
+    val voicePaused by viewModel.voicePaused.collectAsState()
     // Both one-shot events, not state — see `ChatViewModel`'s own note on why a `StateFlow` would
     // re-fire either of these the moment a rotation resumes collection.
     LaunchedEffect(Unit) {
@@ -462,6 +463,19 @@ fun ChatScreen(
         if (voiceLocked) {
             voiceGestureActive = false
             viewModel.sendLockedVoiceTake(voiceCacheDir)
+        }
+    }
+    val onLockedPause: () -> Unit = {
+        // Gated on `voiceLocked` the same way `onLockedDiscard`/`onLockedSend` are, for the same
+        // consistency — `VoiceRecorder.pause` is already a safe no-op on anything but a live
+        // recording, so this guard is belt-and-suspenders, not the thing making it safe.
+        if (voiceLocked) {
+            viewModel.pauseVoiceTake(voiceCacheDir)
+        }
+    }
+    val onLockedResume: () -> Unit = {
+        if (voiceLocked) {
+            viewModel.resumeVoiceTake(voiceCacheDir)
         }
     }
 
@@ -1503,7 +1517,10 @@ fun ChatScreen(
                     onRecordRelease = onRecordRelease,
                     onRecordCancel = onRecordCancel,
                     onRecordLock = onRecordLock,
+                    voicePaused = voicePaused,
                     onLockedDiscard = onLockedDiscard,
+                    onLockedPause = onLockedPause,
+                    onLockedResume = onLockedResume,
                     onLockedSend = onLockedSend,
                 )
 

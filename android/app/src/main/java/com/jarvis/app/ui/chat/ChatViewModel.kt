@@ -75,14 +75,15 @@ class ChatViewModel internal constructor(
     private val outbox: Outbox,
     private val eventStream: EventStream,
     private val commandsCache: CommandsCache,
-    // The three defaults below are exactly production behaviour — real recorder, real clock, real
-    // IO dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
+    // The two defaults below are exactly production behaviour — real recorder, real IO
+    // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
-    // swap the encoder for `VoiceRecorderTest`'s own `FakeVoiceRecorderEngine`, drive a clock it
-    // controls rather than real wall time, and run the recorder's `Dispatchers.IO` hops
+    // swap the encoder for `VoiceRecorderTest`'s own `FakeVoiceRecorderEngine`, drive the clock it
+    // controls through that same recorder, and run the recorder's `Dispatchers.IO` hops
     // synchronously — the same reasoning `RoomMessageCache`'s own injectable `ioDispatcher` already
     // gives this file's tests for exactly this class of race (a real dispatcher hop is invisible to
-    // `advanceUntilIdle()`).
+    // `advanceUntilIdle()`). There is no separate clock parameter here: [VoiceRecorder.elapsedMs]
+    // is the one place that math happens now, so nothing in this class reads a clock of its own.
     private val voiceRecorderFactory: (cacheDir: () -> File) -> VoiceRecorder = { dir ->
         VoiceRecorder(
             cacheDir = dir,
@@ -90,7 +91,6 @@ class ChatViewModel internal constructor(
             elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
         )
     },
-    private val voiceElapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val voiceIoDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -282,6 +282,12 @@ class ChatViewModel internal constructor(
     private val voiceElapsedMsFlow = MutableStateFlow(0L)
     val voiceElapsedMs: StateFlow<Long> = voiceElapsedMsFlow.asStateFlow()
 
+    /** Whether the live take is currently paused — read from what [VoiceRecorder.pause]/
+     * [VoiceRecorder.resume] actually reached, never assumed, so a hard failure that tears the
+     * take down instead of pausing it is never shown as paused. */
+    private val voicePausedFlow = MutableStateFlow(false)
+    val voicePaused: StateFlow<Boolean> = voicePausedFlow.asStateFlow()
+
     private val voiceHapticFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val voiceHapticEvents: SharedFlow<Unit> = voiceHapticFlow.asSharedFlow()
 
@@ -318,6 +324,7 @@ class ChatViewModel internal constructor(
     fun startVoiceTake(cacheDir: () -> File) {
         voiceTakeJob?.cancel()
         voiceElapsedMsFlow.value = 0L
+        voicePausedFlow.value = false
         voiceTakeJob = viewModelScope.launch {
             val recorder = voiceRecorder(cacheDir)
             // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
@@ -335,9 +342,11 @@ class ChatViewModel internal constructor(
             // promise a recording that a busy mic or dead hardware is about to refuse, and the
             // refusal itself is silent otherwise.
             voiceHapticFlow.tryEmit(Unit)
-            val startedAt = voiceElapsedRealtimeMs()
+            // [VoiceRecorder.elapsedMs] is the one place pause-aware clock math happens — reading
+            // it here rather than computing a wall-clock diff of our own is what makes a pause
+            // freeze this timer and the cap below without either needing its own branch for it.
             while (true) {
-                val elapsed = voiceElapsedRealtimeMs() - startedAt
+                val elapsed = recorder.elapsedMs()
                 if (elapsed >= VOICE_NOTE_MAX_DURATION_MS) {
                     voiceElapsedMsFlow.value = VOICE_NOTE_MAX_DURATION_MS
                     // The cap is otherwise invisible: the count simply stops climbing, and
@@ -381,6 +390,26 @@ class ChatViewModel internal constructor(
     /** A slide-up latching — the take keeps running; only [voiceLocked] flips. */
     fun lockVoiceTake() {
         voiceLockedFlow.value = true
+    }
+
+    /** The locked bar's own pause. [voicePaused] reflects what [VoiceRecorder.pause] actually
+     * reached, not the tap itself — a state it cannot act on (nothing recording, already paused)
+     * is a safe no-op there, and a hard engine failure tears the take down instead of pausing it;
+     * either way this must not claim paused when it is not. */
+    fun pauseVoiceTake(cacheDir: () -> File) {
+        viewModelScope.launch {
+            val result = withContext(voiceIoDispatcher) { voiceRecorder(cacheDir).pause() }
+            voicePausedFlow.value = result is VoiceRecorderState.Paused
+        }
+    }
+
+    /** The locked bar's own resume — the same "reflect what actually happened" reasoning
+     * [pauseVoiceTake] gives its own result. */
+    fun resumeVoiceTake(cacheDir: () -> File) {
+        viewModelScope.launch {
+            val result = withContext(voiceIoDispatcher) { voiceRecorder(cacheDir).resume() }
+            voicePausedFlow.value = result is VoiceRecorderState.Paused
+        }
     }
 
     /** The locked bar's own discard — the same shape [cancelVoiceTake] gives a still-holding

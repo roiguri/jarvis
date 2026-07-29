@@ -47,6 +47,11 @@ internal interface VoiceRecorderEngine {
      * actually a problem, since a take this short is discarded either way. */
     fun stop()
     fun release()
+
+    /** Suspends writing without ending the take — `MediaRecorder.pause()`/`.resume()`, API 24+.
+     * Throws on a hard failure the same way [start] does. */
+    fun pause()
+    fun resume()
 }
 
 /** [VoiceRecorderEngine] backed by a real [MediaRecorder] — never unit-tested directly (there is
@@ -79,6 +84,14 @@ internal class AndroidVoiceRecorderEngine : VoiceRecorderEngine {
         recorder?.release()
         recorder = null
     }
+
+    override fun pause() {
+        recorder?.pause()
+    }
+
+    override fun resume() {
+        recorder?.resume()
+    }
 }
 
 /** Where one take currently stands. */
@@ -88,6 +101,11 @@ internal sealed interface VoiceRecorderState {
 
     /** A `MediaRecorder` is live, writing to a temp file. */
     data object Recording : VoiceRecorderState
+
+    /** Capture suspended without ending the take — the same live `MediaRecorder`, not writing.
+     * [VoiceRecorder.stop]/[VoiceRecorder.cancel] tear this down exactly as they do
+     * [Recording]; only [VoiceRecorder.pause]/[VoiceRecorder.resume] treat it differently. */
+    data object Paused : VoiceRecorderState
 
     /** Capture ended and the clip stayed on disk. [durationMs] is measured against the injected
      * clock, not read back from the file, so it is available the instant capture stops. */
@@ -121,6 +139,25 @@ internal class VoiceRecorder(
     private var file: File? = null
     private var startedAtMs: Long = 0L
 
+    /** Total ms spent paused across every pause/resume cycle so far this take, plus
+     * [pausedSinceMs] for the span still open — [elapsedMs] is what turns the two into the one
+     * number both the live timer and [stop]'s own duration go through, so neither computes it
+     * independently. */
+    private var pausedAccumulatedMs: Long = 0L
+
+    /** When the current pause began, or `null` while not paused. */
+    private var pausedSinceMs: Long? = null
+
+    /** Active capture time so far — wall time since [start] minus every paused span, including
+     * one still open. The single reader [stop]'s [VoiceRecorderState.Stopped.durationMs] and the
+     * caller's live timer both go through, so a pause freezes both by construction rather than
+     * needing its own branch in either. */
+    fun elapsedMs(): Long {
+        val now = elapsedRealtimeMs()
+        val openPauseMs = pausedSinceMs?.let { now - it } ?: 0L
+        return now - startedAtMs - pausedAccumulatedMs - openPauseMs
+    }
+
     /** Releases [activeEngine] and deletes [activeFile] — the terminal cleanup a discarded
      * sub-second take, a hard failure, and a mid-take cancel all end with, so the three paths
      * that end without a usable file don't each restate it. Callers are responsible for stopping
@@ -133,17 +170,17 @@ internal class VoiceRecorder(
     }
 
     /**
-     * Begins a fresh take. A no-op while already [VoiceRecorderState.Recording] — every other
-     * state (including [VoiceRecorderState.Stopped]) starts a new one, the same "new file per
-     * attempt" posture [newVoiceNoteFile] already takes: a take nobody has claimed yet is simply
-     * abandoned on disk, harmless the same way an orphaned cache file from app death is (see this
-     * class's own callers).
+     * Begins a fresh take. A no-op while already [VoiceRecorderState.Recording] or
+     * [VoiceRecorderState.Paused] — every other state (including [VoiceRecorderState.Stopped])
+     * starts a new one, the same "new file per attempt" posture [newVoiceNoteFile] already takes:
+     * a take nobody has claimed yet is simply abandoned on disk, harmless the same way an
+     * orphaned cache file from app death is (see this class's own callers).
      *
      * A hard failure — the encoder throws on `start` — deletes whatever the failed attempt wrote
      * and leaves [current] at [VoiceRecorderState.Idle], never a stale [VoiceRecorderState.Recording].
      */
     fun start() {
-        if (current is VoiceRecorderState.Recording) return
+        if (current is VoiceRecorderState.Recording || current is VoiceRecorderState.Paused) return
         val target = newVoiceNoteFile(cacheDir())
         val newEngine = engineFactory()
         try {
@@ -157,7 +194,54 @@ internal class VoiceRecorder(
         engine = newEngine
         file = target
         startedAtMs = elapsedRealtimeMs()
+        pausedAccumulatedMs = 0L
+        pausedSinceMs = null
         current = VoiceRecorderState.Recording
+    }
+
+    /**
+     * Suspends capture without ending the take — a no-op from anything but
+     * [VoiceRecorderState.Recording], mirroring [stop]/[cancel]'s own idempotence on a state that
+     * cannot be acted on. An engine that throws is a hard failure exactly like one on [start]: the
+     * take cannot be trusted past it, so it is torn down and deleted rather than left in a state
+     * nothing can verify.
+     */
+    fun pause(): VoiceRecorderState {
+        if (current !is VoiceRecorderState.Recording) return current
+        val activeFile = file ?: return current
+        val activeEngine = engine
+        try {
+            activeEngine?.pause()
+        } catch (e: RuntimeException) {
+            releaseAndDelete(activeFile, activeEngine)
+            current = VoiceRecorderState.Idle
+            return current
+        }
+        pausedSinceMs = elapsedRealtimeMs()
+        current = VoiceRecorderState.Paused
+        return current
+    }
+
+    /**
+     * Resumes a paused take — a no-op from anything but [VoiceRecorderState.Paused]. Folds the
+     * span just closed into [pausedAccumulatedMs] before clearing [pausedSinceMs], so [elapsedMs]
+     * never double-counts it. An engine failure is handled the same as [pause]'s own.
+     */
+    fun resume(): VoiceRecorderState {
+        if (current !is VoiceRecorderState.Paused) return current
+        val activeFile = file ?: return current
+        val activeEngine = engine
+        try {
+            activeEngine?.resume()
+        } catch (e: RuntimeException) {
+            releaseAndDelete(activeFile, activeEngine)
+            current = VoiceRecorderState.Idle
+            return current
+        }
+        pausedSinceMs?.let { pausedAccumulatedMs += elapsedRealtimeMs() - it }
+        pausedSinceMs = null
+        current = VoiceRecorderState.Recording
+        return current
     }
 
     /**
@@ -165,9 +249,13 @@ internal class VoiceRecorder(
      * cap's own coroutine calls this and nothing else: it does not touch whatever is tracking the
      * still-live gesture, which is what lets the gesture outlive the cap.
      *
-     * Idempotent: once [current] has already left [VoiceRecorderState.Recording] — a release
-     * finding the cap got here first — a second call is a safe no-op that returns the state
-     * already reached, so neither caller has to check who got there first.
+     * Idempotent: once [current] has already left [VoiceRecorderState.Recording]/
+     * [VoiceRecorderState.Paused] — a release finding the cap got here first — a second call is a
+     * safe no-op that returns the state already reached, so neither caller has to check who got
+     * there first. Reachable from [VoiceRecorderState.Paused] too — a stop arriving while paused
+     * (the lock bar's send tapped mid-pause) tears down exactly as one from
+     * [VoiceRecorderState.Recording] does; [elapsedMs] already excludes the open pause, so the
+     * duration below needs no extra branch for it.
      *
      * A take under [VOICE_NOTE_MIN_KEEP_MS] is discarded regardless of whether the engine's own
      * `stop()` succeeds or throws — a take this short can make some encoders throw on stop, and
@@ -176,10 +264,10 @@ internal class VoiceRecorder(
      * `start`, rather than settling into a [VoiceRecorderState.Stopped] pointing at a broken file.
      */
     fun stop(): VoiceRecorderState {
-        if (current !is VoiceRecorderState.Recording) return current
+        if (current !is VoiceRecorderState.Recording && current !is VoiceRecorderState.Paused) return current
         val activeFile = file ?: return current
         val activeEngine = engine
-        val durationMs = elapsedRealtimeMs() - startedAtMs
+        val durationMs = elapsedMs()
 
         if (durationMs < VOICE_NOTE_MIN_KEEP_MS) {
             runCatching { activeEngine?.stop() }
@@ -203,19 +291,21 @@ internal class VoiceRecorder(
     }
 
     /**
-     * Throws away the current take — called once a slide-to-cancel latches. Handles both states
-     * the gesture can still be alive in: [VoiceRecorderState.Recording] (cancelled before the
-     * cap), where it stops the engine first, and [VoiceRecorderState.Stopped] (the cap already
-     * stopped capture but left the gesture live — see [stop]'s own note — and the cancel arrived
-     * after it), where there is nothing left to stop, only the file to delete. Either way lands
-     * in [VoiceRecorderState.Cancelled].
+     * Throws away the current take — called once a slide-to-cancel latches. Handles every state
+     * the gesture can still be alive in: [VoiceRecorderState.Recording] and
+     * [VoiceRecorderState.Paused] (cancelled before the cap, paused or not — a paused take tears
+     * down exactly the same, there is just nothing new for the engine to have written since), where
+     * it stops the engine first, and [VoiceRecorderState.Stopped] (the cap already stopped capture
+     * but left the gesture live — see [stop]'s own note — and the cancel arrived after it), where
+     * there is nothing left to stop, only the file to delete. Either way lands in
+     * [VoiceRecorderState.Cancelled].
      *
      * A no-op from [VoiceRecorderState.Idle] or an already-[VoiceRecorderState.Cancelled] state —
      * there is nothing to throw away.
      */
     fun cancel(): VoiceRecorderState {
         when (val state = current) {
-            is VoiceRecorderState.Recording -> {
+            is VoiceRecorderState.Recording, is VoiceRecorderState.Paused -> {
                 val activeFile = file ?: return current
                 val activeEngine = engine
                 runCatching { activeEngine?.stop() }

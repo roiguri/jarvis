@@ -25,6 +25,10 @@ val TextTertiary = Color(0xFFA79D8F)
 /** Message timestamps. A step back from tertiary — present, never competing with the words. */
 val TextQuaternary = Color(0xFFB7AE9F)
 
+/** A standalone glyph's own tone — stronger than [TextSecondary], which reads visibly light once
+ * it is the entire content of a small icon rather than a supporting line of text next to it. */
+val IconPrimary = Color(0xFF5B5348)
+
 /** Accent is reserved for actions. Static seed when Material You is unavailable. */
 val Accent = Color(0xFF5B7893)       // dusty blue
 val OnAccent = Color(0xFFFBF7EF)
