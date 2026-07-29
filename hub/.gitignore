@@ -26,3 +26,4 @@ android/local.properties
 
 # Local dev hub (persistent throwaway stack for driving the Android app)
 backend/.dev-hub/
+android/.kotlin/
