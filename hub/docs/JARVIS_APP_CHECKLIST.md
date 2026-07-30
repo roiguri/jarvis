@@ -108,7 +108,7 @@ the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only
 plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 
 - [x] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
-- [ ] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
+- [x] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
 - [ ] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
 - [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass*
 - [ ] **A5.2** At most one interactive block per message

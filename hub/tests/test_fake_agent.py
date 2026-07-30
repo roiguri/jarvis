@@ -256,7 +256,7 @@ async def test_the_confirm_keyword_sends_a_confirmation_block(agent_client, devi
         reply = await _wait_for(device_client, _assistant)
     block = reply["blocks"][0]
     assert block["kind"] == "confirmation"
-    assert block["callback_id"] == "demo-confirm-1"
+    assert block["payload"]["callback_id"] == "demo-confirm-1"
     # the question lives in the message text, never in the block (contract rule)
     assert reply["text"] and block.get("state") is None
 

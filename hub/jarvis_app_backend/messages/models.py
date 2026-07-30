@@ -10,19 +10,19 @@ every message reports the list it has, empty or not.
 `buttons` and `confirmation` carry no prose field at all — no `title`, no
 `prompt`, no `body` — so a question has exactly one place to live (the
 message's own `text`) and cannot be asked twice. `extra="forbid"` is what
-makes that structural rather than a convention: a `confirmation` block naming
-a prose field fails validation, it does not silently accept and ignore it.
+makes that structural rather than a convention: a `confirmation` naming a
+prose field fails validation, it does not silently accept and ignore it.
 
-Two adapters, deliberately, over the same four kinds:
-
-- `Block` (`Field(discriminator="kind")`) — strict. An unrecognised `kind`
-  is a validation error, which is what `SendMessageRequest.blocks` uses: the
-  inbound hub path is where a typo in an agent-authored kind must be caught
-  loudly, not degraded (architecture §5).
-- `LenientBlock` (a callable `Discriminator`) — an unrecognised `kind` decodes
-  to `UnknownBlock` instead of failing, so one block a reader doesn't
-  recognise doesn't sink the message it lives in. This is the read path: a
-  block written by a newer agent than this hub's models know about.
+Every kind shares one envelope — `{kind, state, payload}` — with `payload`
+a union discriminated on `kind`. The point is that `state` sits on the
+envelope rather than inside each kind, so the mechanisms built over it (is
+this resolved? may this action still be accepted?) are written once and hold
+for kinds that do not exist yet. `payload` is a *tagged* union and never an
+open bag: an unrecognised `kind`, and an unrecognised field inside a
+recognised one, are both validation errors. That is deliberate and it is
+one-directional — the hub is strict so an agent's typo is a loud 422 rather
+than a silent degradation, and leniency toward an unfamiliar kind belongs to
+the client, which is the only side that can meet one (architecture §5).
 
 There is no version field on the message or on any block — a `v` would be a
 field nothing reads, since nothing here ever runs two versions of a shape at
@@ -31,9 +31,9 @@ once (architecture §5, §7c).
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..attachments.models import Attachment
 from ..contract import contract_model
@@ -64,16 +64,14 @@ class Action(BaseModel):
     label: str
 
 
-# ---------------------------------------------------------------- block kinds
+# ---------------------------------------------------------------- payloads
 
 
-class CardBlock(BaseModel):
+class CardPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["card"] = "card"
     title: str
     subtitle: str | None = None
-    image: str | None = None
     body: str | None = None
     actions: list[Action] = Field(default_factory=list)
 
@@ -85,38 +83,86 @@ class FormField(BaseModel):
     label: str
 
 
-class FormBlock(BaseModel):
+class FormPayload(BaseModel):
+    """`fields` carries a label and an id and nothing else — there is no field
+    *type*, no required flag, no default. That is the whole taxonomy, and it
+    stays this small until a renderer forces the question: a type nothing can
+    draw is a promise the system cannot keep."""
+
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["form"] = "form"
     fields: list[FormField]
     submit_label: str = "Submit"
 
 
-class ButtonsBlock(BaseModel):
+class ButtonsPayload(BaseModel):
     """No prose field exists here — see the module docstring. `options`
-    absorbs what a separate `choice` kind would otherwise do; `state` is the
-    selected `action_id` once resolved, or `None` while the block is still
-    live."""
+    absorbs what a separate `choice` kind would otherwise do."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["buttons"] = "buttons"
     options: list[Action]
+
+
+class ConfirmationPayload(BaseModel):
+    """No prose field exists here either — the question this block asks lives
+    in the message's own `text`, never in the block. The two labels are what
+    vary between one confirmation and another."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    callback_id: str
+    confirm_label: str | None = None
+    cancel_label: str | None = None
+
+
+# ---------------------------------------------------------------- block kinds
+
+
+class BlockBase(BaseModel):
+    """The envelope every kind shares: `kind` selects the payload's shape,
+    `state` is the resolution, `payload` is the kind's own content.
+
+    `state` is declared wide here and **narrowed by the kinds that have a
+    vocabulary** — `confirmation` to its three outcomes. Both halves are
+    load-bearing. Wide on the base is what lets a caller ask *is this
+    resolved?* (`state is not None`) without knowing the kind, so one
+    re-validation serves every kind that will ever exist. Narrow on the
+    subclass is what keeps the schema refusing a nonsense value, which a
+    validator switching on `kind` would have turned into code that has to be
+    right. Pydantic enforces the subclass's type when it builds that subclass,
+    which the discriminated union below always does.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
     state: str | None = None
 
 
-class ConfirmationBlock(BaseModel):
-    """No prose field exists here either — the question this block asks
-    lives in the message's own `text`, never in the block."""
+class CardBlock(BlockBase):
+    kind: Literal["card"] = "card"
+    payload: CardPayload
 
-    model_config = ConfigDict(extra="forbid")
 
+class FormBlock(BlockBase):
+    kind: Literal["form"] = "form"
+    payload: FormPayload
+
+
+class ButtonsBlock(BlockBase):
+    """`state` is the selected `action_id` once resolved — an open string
+    rather than an enum, because the values are whatever the author of this
+    block's `options` chose."""
+
+    kind: Literal["buttons"] = "buttons"
+    payload: ButtonsPayload
+
+
+class ConfirmationBlock(BlockBase):
     kind: Literal["confirmation"] = "confirmation"
-    callback_id: str
     state: Literal["confirmed", "cancelled", "expired"] | None = None
-    confirm_label: str | None = None
-    cancel_label: str | None = None
+    payload: ConfirmationPayload
 
 
 for _cls in (CardBlock, FormBlock, ButtonsBlock, ConfirmationBlock):
@@ -124,51 +170,12 @@ for _cls in (CardBlock, FormBlock, ButtonsBlock, ConfirmationBlock):
 del _cls
 
 
-# ---------------------------------------------------------------- strict (inbound)
+# ---------------------------------------------------------------- strict
 
 Block = Annotated[
     CardBlock | FormBlock | ButtonsBlock | ConfirmationBlock,
     Field(discriminator="kind"),
 ]
-
-
-# ---------------------------------------------------------------- lenient (read)
-
-
-class UnknownBlock(BaseModel):
-    """A block whose `kind` this hub's models don't recognise.
-
-    Never produced by validating an inbound write — `POST /v1/messages` is
-    strict, and an unrecognised `kind` there is a 422 (architecture §5). This
-    exists only for the read side, so a block a newer agent wrote does not
-    sink the rest of the message it lives in; the client renders it as a
-    quiet "Update the app to see this" placeholder.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    kind: str
-
-
-_KNOWN_BLOCK_KINDS = {"card", "form", "buttons", "confirmation"}
-_UNKNOWN_TAG = "__unknown__"
-
-
-def _block_tag(value: Any) -> str:
-    kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
-    return kind if kind in _KNOWN_BLOCK_KINDS else _UNKNOWN_TAG
-
-
-LenientBlock = Annotated[
-    Annotated[CardBlock, Tag("card")]
-    | Annotated[FormBlock, Tag("form")]
-    | Annotated[ButtonsBlock, Tag("buttons")]
-    | Annotated[ConfirmationBlock, Tag("confirmation")]
-    | Annotated[UnknownBlock, Tag(_UNKNOWN_TAG)],
-    Discriminator(_block_tag),
-]
-
-LenientBlockAdapter: TypeAdapter[list[LenientBlock]] = TypeAdapter(list[LenientBlock])
 
 
 # ---------------------------------------------------------------- the message

@@ -196,13 +196,11 @@ def get_page(
 
 def _build_message(row: sqlite3.Row, attachment_rows: list[sqlite3.Row]) -> Message:
     """Assemble the wire envelope from a message row and its (already
-    fetched) attachment rows. Blocks decode against the strict `Block` union:
-    every row this function is handed today was itself validated on the way
-    in, by the same strict path (`SendMessageRequest`), so there is nothing
-    here yet for the lenient reader to catch. That reader
-    (`LenientBlockAdapter`) exists for the read paths still to come — a
-    history fetch or a bot-authored message — where a row may hold a `kind`
-    newer than this hub's models."""
+    fetched) attachment rows. Blocks decode against the strict `Block` union,
+    and that is safe rather than optimistic: every row reaching here was
+    validated on the way in by that same strict path, so a stored block cannot
+    carry a `kind` or a field these models do not know. Reading leniently would
+    guard a state the write path makes unreachable."""
     return Message(
         id=row["id"],
         client_msg_id=row["client_msg_id"],

@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `3b3a48f330f09a39`
+`contract_version`: `229df69cf0a38528`
 
 ## Endpoints
 
@@ -277,7 +277,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -285,12 +285,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -306,12 +302,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -333,24 +378,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -371,12 +398,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -405,21 +468,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -431,35 +502,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -481,6 +524,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     }
   },
@@ -571,7 +637,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -579,12 +645,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -600,12 +662,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -627,24 +738,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -665,12 +758,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -699,21 +828,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -725,35 +862,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -775,6 +884,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     }
   },
@@ -969,7 +1101,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -977,12 +1109,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -998,12 +1126,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -1025,24 +1202,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -1063,12 +1222,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -1097,21 +1292,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -1123,35 +1326,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -1173,6 +1348,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     },
     "Message": {
@@ -1376,10 +1574,28 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "title": "Action",
       "type": "object"
+    },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+  "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
   "properties": {
     "kind": {
       "const": "buttons",
@@ -1387,12 +1603,8 @@ the mounted routes under `backend/jarvis_app_backend`.
       "title": "Kind",
       "type": "string"
     },
-    "options": {
-      "items": {
-        "$ref": "#/$defs/Action"
-      },
-      "title": "Options",
-      "type": "array"
+    "payload": {
+      "$ref": "#/$defs/ButtonsPayload"
     },
     "state": {
       "anyOf": [
@@ -1408,7 +1620,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "required": [
-    "options"
+    "payload"
   ],
   "title": "ButtonsBlock",
   "type": "object"
@@ -1439,48 +1651,65 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "title": "Action",
       "type": "object"
+    },
+    "CardPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "CardPayload",
+      "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
-    "actions": {
-      "items": {
-        "$ref": "#/$defs/Action"
-      },
-      "title": "Actions",
-      "type": "array"
-    },
-    "body": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Body"
-    },
-    "image": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Image"
-    },
     "kind": {
       "const": "card",
       "default": "card",
       "title": "Kind",
       "type": "string"
     },
-    "subtitle": {
+    "payload": {
+      "$ref": "#/$defs/CardPayload"
+    },
+    "state": {
       "anyOf": [
         {
           "type": "string"
@@ -1490,15 +1719,11 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       ],
       "default": null,
-      "title": "Subtitle"
-    },
-    "title": {
-      "title": "Title",
-      "type": "string"
+      "title": "State"
     }
   },
   "required": [
-    "title"
+    "payload"
   ],
   "title": "CardBlock",
   "type": "object"
@@ -1533,42 +1758,57 @@ the mounted routes under `backend/jarvis_app_backend`.
 
 ```json
 {
+  "$defs": {
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "properties": {
+        "callback_id": {
+          "title": "Callback Id",
+          "type": "string"
+        },
+        "cancel_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancel Label"
+        },
+        "confirm_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirm Label"
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
-  "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
   "properties": {
-    "callback_id": {
-      "title": "Callback Id",
-      "type": "string"
-    },
-    "cancel_label": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Cancel Label"
-    },
-    "confirm_label": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Confirm Label"
-    },
     "kind": {
       "const": "confirmation",
       "default": "confirmation",
       "title": "Kind",
       "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/ConfirmationPayload"
     },
     "state": {
       "anyOf": [
@@ -1589,7 +1829,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "required": [
-    "callback_id"
+    "payload"
   ],
   "title": "ConfirmationBlock",
   "type": "object"
@@ -1619,31 +1859,57 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "title": "FormField",
       "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
+      "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
-    "fields": {
-      "items": {
-        "$ref": "#/$defs/FormField"
-      },
-      "title": "Fields",
-      "type": "array"
-    },
     "kind": {
       "const": "form",
       "default": "form",
       "title": "Kind",
       "type": "string"
     },
-    "submit_label": {
-      "default": "Submit",
-      "title": "Submit Label",
-      "type": "string"
+    "payload": {
+      "$ref": "#/$defs/FormPayload"
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "State"
     }
   },
   "required": [
-    "fields"
+    "payload"
   ],
   "title": "FormBlock",
   "type": "object"
@@ -1874,7 +2140,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -1882,12 +2148,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -1903,12 +2165,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -1930,24 +2241,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -1968,12 +2261,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -2002,21 +2331,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -2028,35 +2365,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -2078,6 +2387,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     },
     "MessageMeta": {
@@ -2384,7 +2716,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -2392,12 +2724,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -2413,12 +2741,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -2440,24 +2817,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -2478,12 +2837,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -2512,21 +2907,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -2538,35 +2941,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -2588,6 +2963,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     },
     "Message": {
@@ -2793,7 +3191,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ButtonsBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do; `state` is the\nselected `action_id` once resolved, or `None` while the block is still\nlive.",
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
       "properties": {
         "kind": {
           "const": "buttons",
@@ -2801,12 +3199,8 @@ the mounted routes under `backend/jarvis_app_backend`.
           "title": "Kind",
           "type": "string"
         },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
         },
         "state": {
           "anyOf": [
@@ -2822,12 +3216,61 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "options"
+        "payload"
       ],
       "title": "ButtonsBlock",
       "type": "object"
     },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
     "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
       "additionalProperties": false,
       "properties": {
         "actions": {
@@ -2849,24 +3292,6 @@ the mounted routes under `backend/jarvis_app_backend`.
           "default": null,
           "title": "Body"
         },
-        "image": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Image"
-        },
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
         "subtitle": {
           "anyOf": [
             {
@@ -2887,12 +3312,48 @@ the mounted routes under `backend/jarvis_app_backend`.
       "required": [
         "title"
       ],
-      "title": "CardBlock",
+      "title": "CardPayload",
       "type": "object"
     },
     "ConfirmationBlock": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks\nlives in the message's own `text`, never in the block.",
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        }
+      },
+      "required": [
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
       "properties": {
         "callback_id": {
           "title": "Callback Id",
@@ -2921,21 +3382,29 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
-        },
+        }
+      },
+      "required": [
+        "callback_id"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
         "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
+          "const": "form",
+          "default": "form",
           "title": "Kind",
           "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
         },
         "state": {
           "anyOf": [
             {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
               "type": "string"
             },
             {
@@ -2947,35 +3416,7 @@ the mounted routes under `backend/jarvis_app_backend`.
         }
       },
       "required": [
-        "callback_id"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
+        "payload"
       ],
       "title": "FormBlock",
       "type": "object"
@@ -2997,6 +3438,29 @@ the mounted routes under `backend/jarvis_app_backend`.
         "label"
       ],
       "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
       "type": "object"
     }
   },

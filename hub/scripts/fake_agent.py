@@ -84,16 +84,18 @@ COMMANDS = [
 
 CARD_BLOCK = {
     "kind": "card",
-    "title": "Signal Lost",
-    "subtitle": "Sci-fi thriller · 2h 04m",
-    "body": "A deep-space relay goes quiet.",
-    "actions": [
-        {"action_id": "add", "label": "Add to watchlist"},
-        {"action_id": "skip", "label": "Not tonight"},
-    ],
+    "payload": {
+        "title": "Signal Lost",
+        "subtitle": "Sci-fi thriller · 2h 04m",
+        "body": "A deep-space relay goes quiet.",
+        "actions": [
+            {"action_id": "add", "label": "Add to watchlist"},
+            {"action_id": "skip", "label": "Not tonight"},
+        ],
+    },
 }
 
-CONFIRM_BLOCK = {"kind": "confirmation", "callback_id": "demo-confirm-1"}
+CONFIRM_BLOCK = {"kind": "confirmation", "payload": {"callback_id": "demo-confirm-1"}}
 
 # ---------------------------------------------------------------- attachment fixtures
 #
@@ -508,8 +510,7 @@ MARKDOWN_LIST_DEPTH_GUARD = (
     "List nesting depth guard demo: the flat chain below nests 35 levels deep, past "
     "RichText.kt's MAX_NODE_DEPTH. The guard degrades the WHOLE message to one literal "
     "block, so every line - including this one - should render as raw text, not as a "
-    "styled list.\n\n"
-    + "\n".join("  " * level + f"- depth {level + 1}" for level in range(35))
+    "styled list.\n\n" + "\n".join("  " * level + f"- depth {level + 1}" for level in range(35))
 )
 
 
@@ -716,7 +717,9 @@ async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asy
             await queue.put(update)
 
 
-async def _consume_loop(client: httpx.AsyncClient, queue: asyncio.Queue, think_delay: float) -> None:
+async def _consume_loop(
+    client: httpx.AsyncClient, queue: asyncio.Queue, think_delay: float
+) -> None:
     while True:
         update = await queue.get()
         try:
@@ -752,7 +755,9 @@ async def run(client: httpx.AsyncClient, *, think_delay: float, stop: asyncio.Ev
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="fake_agent")
-    parser.add_argument("--base-url", default=os.environ.get("FAKE_AGENT_BASE_URL", DEFAULT_BASE_URL))
+    parser.add_argument(
+        "--base-url", default=os.environ.get("FAKE_AGENT_BASE_URL", DEFAULT_BASE_URL)
+    )
     parser.add_argument("--token", default=os.environ.get("FAKE_AGENT_TOKEN"))
     parser.add_argument(
         "--think-delay",

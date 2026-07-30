@@ -25,7 +25,7 @@ from jarvis_app_backend.auth import passwords
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
-CONFIRMATION = {"kind": "confirmation", "callback_id": "c1"}
+CONFIRMATION = {"kind": "confirmation", "payload": {"callback_id": "c1"}}
 
 
 @pytest.fixture(autouse=True)

@@ -500,6 +500,14 @@ Each needs a code and an ARCH §9 entry **before the slice that defers it lands*
 - A `title` on the `confirmation` block.
 - `destructive` styling — dropped rather than binned; recorded above with its reasoning.
 
+**Found while building A5.1, pre-existing and not this phase's to fix:** the backend suite **segfaults roughly
+one run in four**, and it is not flaky-in-the-harmless-sense — the fault dump shows a threadpool worker inside
+`bot/db.py`'s `fetch_and_ack` while the main thread is closing the same connection in `auth/dependencies.py`'s
+`auth_conn`, i.e. a SQLite connection used across threads as one is torn down. **Established on the base, not
+inferred:** the A5.1 working tree was stashed and the suite run repeatedly on `8b368e5`, where it reproduced.
+It matters more than a flake because it can mask a real failure — a crashed run reports no result at all — and
+because CI will hit it. Needs an owner: a code (ARCH §9) or a §10 entry, decided with the user.
+
 **To `APP_CHANNEL_PLAN.md`, before this phase closes** — two requirements on B2, from *Decisions taken* and
 A5.5. The receiving doc gets them before the slice that depends on them lands.
 

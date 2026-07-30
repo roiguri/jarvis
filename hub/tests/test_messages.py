@@ -15,7 +15,6 @@ from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
 from jarvis_app_backend.messages.db import MAX_PAGE_LIMIT, get_page, insert_message
-from jarvis_app_backend.messages.models import LenientBlockAdapter
 
 PASSWORD = "correct horse battery staple"
 
@@ -119,7 +118,9 @@ async def test_send_with_only_blocks_is_accepted(client, auth_headers):
     r = await _send(
         client,
         auth_headers,
-        blocks=[{"kind": "buttons", "options": [{"action_id": "yes", "label": "Yes"}]}],
+        blocks=[
+            {"kind": "buttons", "payload": {"options": [{"action_id": "yes", "label": "Yes"}]}}
+        ],
     )
     assert r.status_code == 201
     assert r.json()["text"] is None
@@ -176,7 +177,7 @@ async def test_idempotency_different_client_msg_id_makes_a_new_row(client, auth_
 
 
 async def test_unknown_block_kind_inbound_is_a_422(client, auth_headers):
-    r = await _send(client, auth_headers, blocks=[{"kind": "crad", "title": "typo"}])
+    r = await _send(client, auth_headers, blocks=[{"kind": "crad", "payload": {"title": "typo"}}])
     assert r.status_code == 422
 
 
@@ -187,7 +188,9 @@ async def test_confirmation_with_a_prose_field_is_a_422(client, auth_headers):
     r = await _send(
         client,
         auth_headers,
-        blocks=[{"kind": "confirmation", "callback_id": "del_1", "title": "Delete this?"}],
+        blocks=[
+            {"kind": "confirmation", "payload": {"callback_id": "del_1", "title": "Delete this?"}}
+        ],
     )
     assert r.status_code == 422
 
@@ -199,8 +202,10 @@ async def test_buttons_with_a_prose_field_is_a_422(client, auth_headers):
         blocks=[
             {
                 "kind": "buttons",
-                "prompt": "Pick one",
-                "options": [{"action_id": "a", "label": "A"}],
+                "payload": {
+                    "prompt": "Pick one",
+                    "options": [{"action_id": "a", "label": "A"}],
+                },
             }
         ],
     )
@@ -212,49 +217,80 @@ async def test_card_keeps_its_own_prose(client, auth_headers):
     r = await _send(
         client,
         auth_headers,
-        blocks=[{"kind": "card", "title": "Workout", "body": "3x5 squat"}],
+        blocks=[{"kind": "card", "payload": {"title": "Workout", "body": "3x5 squat"}}],
     )
     assert r.status_code == 201
-    assert r.json()["blocks"][0]["body"] == "3x5 squat"
+    assert r.json()["blocks"][0]["payload"]["body"] == "3x5 squat"
 
 
-# ---------------------------------------------------------------- LenientBlockAdapter
+# ---------------------------------------------------------------- strictness at the model
 
 
-def test_lenient_adapter_decodes_known_kinds_normally():
-    blocks = LenientBlockAdapter.validate_python(
-        [{"kind": "buttons", "options": [{"action_id": "a", "label": "A"}], "state": None}]
-    )
-    assert blocks[0].kind == "buttons"
-    assert blocks[0].options[0].action_id == "a"
-
-
-def test_lenient_adapter_does_not_sink_on_an_unrecognised_kind():
-    """The read-side counterpart to the inbound 422: a block kind this hub's
-    models don't know decodes to a placeholder instead of raising, so one
-    unknown block does not take the rest of the message down with it."""
-    blocks = LenientBlockAdapter.validate_python(
-        [
-            {"kind": "buttons", "options": [{"action_id": "a", "label": "A"}]},
-            {"kind": "some_future_kind", "anything": "goes"},
-        ]
-    )
-    assert blocks[0].kind == "buttons"
-    assert blocks[1].kind == "some_future_kind"
-
-
-def test_strict_adapter_does_raise_on_an_unrecognised_kind():
-    """Confirms the asymmetry the two adapters exist to express: the same
-    unrecognised kind that decodes leniently on the read side is a hard
-    validation error on the strict, inbound one."""
+def test_the_model_refuses_an_unrecognised_kind():
+    """The strictness the hub is built on, asserted at the model rather than
+    only through a route: an unfamiliar kind cannot be constructed, so it can
+    never reach storage and no reader downstream has to cope with one."""
     from jarvis_app_backend.messages.models import SendMessageRequest
 
     with pytest.raises(ValidationError):
         SendMessageRequest(
             client_msg_id="11111111-1111-4111-8111-111111111111",
             client_ts="2026-07-15T12:00:00+00:00",
-            blocks=[{"kind": "some_future_kind", "anything": "goes"}],
+            blocks=[{"kind": "some_future_kind", "payload": {"anything": "goes"}}],
         )
+
+
+def test_the_model_refuses_an_unrecognised_field_inside_a_known_kind():
+    """The other half, and the reason `payload` is a tagged union rather than
+    an open bag: an unrecognised field *inside* a recognised kind is caught
+    here too, not carried to the phone to fail at render time.
+
+    The payload is otherwise **valid and complete** on purpose. Given a
+    misspelled `callback_id` alone, this would pass whether the payload
+    forbade extras or ignored them — the required field would simply be
+    missing — and would then be pinning the wrong rule under this name.
+    """
+    from jarvis_app_backend.messages.models import SendMessageRequest
+
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            client_msg_id="11111111-1111-4111-8111-111111111111",
+            client_ts="2026-07-15T12:00:00+00:00",
+            blocks=[
+                {"kind": "confirmation", "payload": {"callback_id": "c1", "prompt": "Delete?"}}
+            ],
+        )
+
+
+def test_a_confirmation_state_outside_its_vocabulary_is_refused():
+    """`state` is wide on the envelope so generic code can read it, and narrow
+    on the kinds that have a vocabulary. This is the narrowing: the schema
+    itself refuses a nonsense outcome, with no validator switching on `kind`."""
+    from jarvis_app_backend.messages.models import ConfirmationBlock
+
+    with pytest.raises(ValidationError):
+        ConfirmationBlock(state="maybe", payload={"callback_id": "c1"})
+
+    assert ConfirmationBlock(state="confirmed", payload={"callback_id": "c1"}).state == "confirmed"
+
+
+def test_state_is_readable_off_the_envelope_without_knowing_the_kind():
+    """What the shared envelope buys: one resolved-or-not test that holds for
+    every kind, which is what lets the action path re-validate without a
+    per-kind branch."""
+    from jarvis_app_backend.messages.models import BlockBase, ButtonsBlock, ConfirmationBlock
+
+    live: list[BlockBase] = [
+        ConfirmationBlock(payload={"callback_id": "c1"}),
+        ButtonsBlock(payload={"options": [{"action_id": "a", "label": "A"}]}),
+    ]
+    assert [b.state is None for b in live] == [True, True]
+
+    resolved: list[BlockBase] = [
+        ConfirmationBlock(state="cancelled", payload={"callback_id": "c1"}),
+        ButtonsBlock(state="a", payload={"options": [{"action_id": "a", "label": "A"}]}),
+    ]
+    assert all(b.state is not None for b in resolved)
 
 
 # ---------------------------------------------------------------- history: get_page (direct)
