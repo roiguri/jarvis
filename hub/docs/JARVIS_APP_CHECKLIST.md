@@ -104,17 +104,18 @@ Sliced on `phase/confirmations` — the slices are [docs/plans/stage-5.md](plans
 the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only, ratified by Slice 0** —
 `card` / `form` / `buttons` render the unknown-block chip and their renderers move below the line.
 
-**A5 and M5 interleave here** — position is build order above the line, and this stage's is deliberately not
-hub-then-client (why: the plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
+**A5 and M5 interleave here**, as Stage 4 did — position is build order above the line (why this order: the
+plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 
 - [ ] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
 - [ ] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
 - [ ] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
 - [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass*
-- [ ] **A5.2** `POST /v1/actions` + the action update the agent polls (one commit — see the plan)
-- [ ] **A5.3** The stale tap — structured error carrying the current state
-- [ ] **A5.4** The PATCH guard — a resolved state cannot be overwritten
-- [ ] **A5.5** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
+- [ ] **A5.2** At most one interactive block per message
+- [ ] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan)
+- [ ] **A5.4** The stale tap — structured error carrying the current state
+- [ ] **A5.5** The PATCH guard — a resolved state cannot be overwritten
+- [ ] **A5.6** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
 - [ ] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued
 - [ ] **M5.4** Reconciling a resolution the app never saw
 - [ ] **M5.5** The unknown-block chip, with `fake_agent`'s `card` as its producer
