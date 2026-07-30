@@ -146,6 +146,45 @@ block it cannot handle.
 (M1–M4) still renders correctly against a post-A5.1 hub. It does, because it never decodes `blocks` in any
 shape — but that is a check, not a deduction to make under pressure.
 
+### A5.R — the long-poll's connection race *(a repair, not confirmations work)*
+
+**Goal.** `fetch_and_ack` stops running on a connection another thread may be closing. Coded outside the
+`A5.1`–`A5.6` sequence because it is not part of the confirmations arc — it interrupts it.
+
+**Not a flaky test — a defect in production code.** `get_updates` holds one `auth_conn` connection for the
+whole long-poll (up to `timeout`, default 25s) and hands it into `run_in_threadpool(fetch_and_ack, conn,
+offset)` each iteration (`routes/bot.py:86`). Cancel that coroutine mid-`execute()` and the worker thread
+**keeps running** while `CancelledError` propagates and fires `auth_conn`'s `finally: conn.close()`
+(`auth/dependencies.py:33`) on the event-loop thread. `db.py:20`'s comment states the assumption this breaks:
+*"check_same_thread=False… never used concurrently from two threads — a request touches it sequentially."*
+Four crashes in nine suite runs, byte-identical stacks, all bottoming out at `bot/db.py:60` against
+`auth/dependencies.py:33`. `tests/test_fake_agent.py` alone reproduces it, 2 in 5.
+
+**Dormant in production, one flag from live — which is why it is fixed rather than deferred.** The cancel that
+fires it in tests comes from `fake_agent`'s shutdown drain reaching the server's own Task through the
+in-process `ASGITransport`; a socket client cannot do that. But uvicorn's graceful-shutdown path calls
+`.cancel()` on in-flight tasks once `timeout_graceful_shutdown` elapses. It is unset by default and nothing
+here sets it, so a restart waits the poll out instead — but passing `--timeout-graceful-shutdown` under ~25s is
+ordinary ops hardening, and then this is a segfault on every restart that catches a live poll. An ordinary
+client disconnect was checked and does **not** fire it: `connection_lost` sets a flag, never cancels.
+
+**The fix is to stop threading a request-scoped connection through a multi-second loop**, not to defend against
+the cancellation. Each `fetch_and_ack` call opens and closes its own connection entirely on the worker thread,
+so the lifetime is sequenced on one thread by construction — `db.py:20`'s assumption restored rather than
+worked around. `require_agent` does no DB access, so nothing else needs that connection. **`asyncio.shield` is
+not the fix** and is recorded here so it is not reached for: it protects the inner task, which was never the
+problem — the caller is still cancelled and still runs its `finally`.
+
+**The one thing to measure rather than assume:** how often the poll loop iterates. A connection per call is
+cheap, not free, and that trade is not to be made blind.
+
+**No ARCH entry.** This restores an invariant `db.py:20` already documents; it changes no decision.
+
+**Done-when.** `pytest backend/tests/` — and the crash does not reproduce across repeated runs of
+`backend/tests/test_fake_agent.py`, which is the cheapest reproducer.
+**Observable.** The suite stops crashing. The ✓✓ receipt path still works — `fetch_and_ack`'s ack-stamp is
+what the long-poll exists to deliver, so it is the regression to watch.
+
 ### M5.1 — blocks reach the client and survive a restart
 
 **Goal.** A confirmation block decodes, persists, and comes back after process death. **No UI.**
@@ -500,13 +539,18 @@ Each needs a code and an ARCH §9 entry **before the slice that defers it lands*
 - A `title` on the `confirmation` block.
 - `destructive` styling — dropped rather than binned; recorded above with its reasoning.
 
-**Found while building A5.1, pre-existing and not this phase's to fix:** the backend suite **segfaults roughly
-one run in four**, and it is not flaky-in-the-harmless-sense — the fault dump shows a threadpool worker inside
-`bot/db.py`'s `fetch_and_ack` while the main thread is closing the same connection in `auth/dependencies.py`'s
-`auth_conn`, i.e. a SQLite connection used across threads as one is torn down. **Established on the base, not
-inferred:** the A5.1 working tree was stashed and the suite run repeatedly on `8b368e5`, where it reproduced.
-It matters more than a flake because it can mask a real failure — a crashed run reports no result at all — and
-because CI will hit it. Needs an owner: a code (ARCH §9) or a §10 entry, decided with the user.
+**Found while building A5.1 and *not* deferred — it became A5.R above** *(the user's call)*. Recorded here
+because the reasoning that moved it out of this section is worth keeping: diagnosis showed a defect in
+production code rather than a test artifact, with a small scoped fix, so neither a §9 code nor a §10 accepted
+risk fitted — §10's entries are all deliberate scope cuts with named reversal triggers, and *"we know how to fix
+this crash but won't"* is not one.
+
+**One claim made here was false, and it is worth knowing which:** that the crash could mask a real failure in
+CI. `.github/workflows/ci.yml:39` is a plain `pytest` step and a segfault exits 139, so the build already goes
+red — there was never a silent green. The real residual risk is narrower and human: no pytest summary on a
+crash, so once this is a *known* flake the reflex is *"re-run, it's the segfault"* without checking whether a
+genuine failure also appeared in that run. **`pytest-forked` would fix that localisation** and is noted rather
+than taken: it is a new dependency (stop-and-ask), and fixing the root cause makes it buy nothing.
 
 **To `APP_CHANNEL_PLAN.md`, before this phase closes** — two requirements on B2, from *Decisions taken* and
 A5.5. The receiving doc gets them before the slice that depends on them lands.
