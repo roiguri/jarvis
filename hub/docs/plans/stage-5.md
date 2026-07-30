@@ -162,12 +162,37 @@ still live"* — and a hub invariant closes the whole class of races rather than
 **This is validation, not resolution** — the hub still never decides an outcome (§10 D13); it refuses an
 illegal transition, which is the same job it already does on every other field.
 
-**Files.** `routes/actions.py` · `routes/bot.py` · `messages/db.py` (`update_message_blocks` gains the guard)
-· `errors.py`.
+**A PATCH may change `state` and nothing else.** ARCH §5 already says resolution is *"the agent PATCHes the
+message (`blocks[].state`)"* — but `BotPatchRequest` is `{blocks: list[Block]}` and `update_message_blocks`
+replaces the array wholesale, so today a PATCH could silently rewrite a block's `kind`, its payload, or the
+array's length. That is what leaves the write-once guard with **no reliable notion of *the same block*** to
+compare against. Enforcing state-only makes the guard well-defined and subsumes the narrower checks it would
+otherwise need (matching length, matching `kind` per position) — and it costs nothing, because an agent that
+wants different content sends a message rather than editing one.
+
+**Same-value PATCH is a no-op, not a violation.** The guard is *reject iff the current state is non-null **and**
+the new state differs from it.* A5.4's `fake_agent` may re-affirm an outcome it already knows defensively, and
+that must not be conflated with an illegal transition.
+
+**An agent cannot correct a state it just wrote, and that is deliberate.** Once `message_updated` has gone out
+the client has rendered the outcome, so flipping it afterwards is a decision un-happening — §7b on the other
+axis. The remedy for a wrong PATCH is a new message, never a looser guard. **Written down so nobody "fixes"
+this later by relaxing it.**
+
+**The guard is read-compare-write and must run inside `db.transaction()`.** `update_message_blocks` is a
+single blind `UPDATE` today (`messages/db.py:112-129`); adding a read step in autocommit is the TOCTOU
+`db.transaction()`'s own docstring exists to describe — *"a bare SELECT-then-INSERT is not atomic: two callers
+can both see no existing row, both act on that…"*. Two near-simultaneous PATCHes would each read `state = null`
+and each believe its write legal; SQLite's row lock decides who commits **last**, not who was right. Same
+`BEGIN IMMEDIATE` discipline as `fetch_and_ack`.
+
+**Files.** `routes/actions.py` · `routes/bot.py` · `bot/models.py` (`BotPatchRequest`) · `messages/db.py`
+(`update_message_blocks` gains the guard, inside a transaction) · `errors.py`.
 
 **Done-when.** `pytest backend/tests/test_actions.py backend/tests/test_bot_messages.py`
 **Observable.** Tap twice by curl; the second returns a structured error carrying the resolved state. PATCH a
-resolved block to a different state; it is refused and the state stands.
+resolved block to a different state; refused, and the state stands. PATCH the same state again; accepted as a
+no-op. PATCH a block whose `kind` or payload differs from what is stored; refused.
 
 ### A5.4 — `fake_agent` answers a confirmation, and expires an unknown one
 
@@ -405,8 +430,13 @@ Each needs a code and an ARCH §9 entry **before the slice that defers it lands*
 - A `title` on the `confirmation` block.
 - `destructive` styling — dropped rather than binned; recorded above with its reasoning.
 
-**To `APP_CHANNEL_PLAN.md`, before this phase closes** — B2 must PATCH `expired` on an unrecognised
-`callback_id` (see *Decisions taken*). The receiving doc gets it before the slice that depends on it lands.
+**To `APP_CHANNEL_PLAN.md`, before this phase closes** — two requirements on B2, both from *Decisions taken*
+and A5.3. The receiving doc gets them before the slice that depends on them lands.
+
+- B2 must PATCH `expired` on a `callback_id` it has **never seen**, and must distinguish that from one it has
+  **already resolved** — conflating them is what produces a false `expired`.
+- **A PATCH can now legitimately be rejected**, which it never could before: the losing side of a
+  broadcast race gets a refusal, and that is the correct outcome, not an error to surface or retry.
 
 ## Open questions
 
@@ -438,7 +468,16 @@ part. Recorded because the reasoning matters more than the outcome:
   A5.1, where the blocks array's shape is already being settled.
 - **Taken in part:** that base `state` on `card`/`form` is a field nothing reads. It is read — the generic
   re-validation reads `.state` for every kind on one path, which is the base's whole purpose, and applying the
-  rule per-kind rather than per-shape would forbid any base class. The finding's sharper half stands and is
-  recorded at A5.1: `form`'s payload churns again when its taxonomy is decided.
+  rule per-kind rather than per-shape would forbid any base class. **Withdrawn on re-review**, with a further
+  argument in support: `FormBlock.state` is not someday-symmetry either — a submitted form locking against
+  resubmission is the same *resolved* concept `confirmation` and `buttons` already have. The finding's sharper
+  half stands and is recorded at A5.1: `form`'s payload churns again when its taxonomy is decided.
 - **Verified sound:** every other file:line citation in the plan, the slice ordering, the Done-when patterns,
   M5.7's orphan enumeration, and the reconnect bug itself.
+
+A second pass reviewed the fold-in, since the write-once invariant was new design nobody had checked. It
+found the invariant's direction right and closed two implementation gaps that would have made it unsound in
+practice — a naive read-then-write guard, and a PATCH with no defined notion of *the same block*; both are now
+in A5.3. It also **ran** the two things this plan had asserted from reasoning alone: Pydantic's enforcement of
+a narrowed subclass field, and that `before_id=<id + 1>&limit=1` returns exactly one row including at the
+newest-message boundary and under concurrent inserts. Both hold.
