@@ -119,7 +119,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan) — `BotUpdate` is now a union discriminated on `type`; `MessageUpdate` is the old model renamed, so the ✓✓ wire shape is unchanged. The tap returns `202` and carries no outcome: the answer comes back over SSE
 - [x] **A5.4** The stale tap — structured error carrying the current state, in the envelope's existing `detail`. No new error shape; the client locks to the returned outcome without a refetch
 - [x] **A5.5** The PATCH guard — a resolved state cannot be overwritten. State-only, read-compare-write inside a transaction; a message with no blocks refuses any PATCH
-- [ ] **A5.6** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
+- [x] **A5.6** `fake_agent` answers a confirmation, and expires an unknown `callback_id` — *never seen* and *already resolved* are separate branches; only the first expires, the second re-affirms the stored outcome. Building it surfaced that a real agent cannot construct a legal resolution PATCH at all, which A5.7 fixes
 - [ ] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued
 - [ ] **M5.4** Reconciling a resolution the app never saw
 - [ ] **M5.5** The unknown-block chip, with `fake_agent`'s `card` as its producer

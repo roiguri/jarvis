@@ -6,7 +6,11 @@ message round-trips to an echoed assistant reply · a keyword sends the demo
 the demo image/voice/file bundle · and — the reason the poll loop is two
 tasks — in slow-turn mode the message is **acked (`delivered_at`) before the
 reply exists**, because the fetcher's re-poll acks while the consumer is still
-thinking.
+thinking. Also: a tap on a live confirmation resolves it to `confirmed` or
+`cancelled` via PATCH and a `message_updated` reaches the stream · a tap
+naming a `callback_id` this process never issued locks the block as
+`expired` · and a `callback_id` already resolved re-affirms that same
+outcome rather than being conflated with an unknown one.
 """
 
 from __future__ import annotations
@@ -341,3 +345,122 @@ async def test_a_non_seed_message_still_echoes_once(agent_client, device_client)
     replies = [m for m in items if m["role"] == "assistant"]
     assert len(replies) == 1
     assert replies[0]["text"] == "You said: hello jarvis"
+
+
+# ------------------------------------------------------------- confirmations
+
+
+def _resolved(message_id):
+    def pred(items):
+        m = next((m for m in items if m["id"] == message_id), None)
+        if m is not None and m["blocks"][0]["state"] is not None:
+            return m
+        return None
+
+    return pred
+
+
+async def test_a_confirm_tap_resolves_the_block_via_patch(agent_client, device_client, monkeypatch):
+    published: list[dict] = []
+    monkeypatch.setattr(app.state.event_hub, "publish", published.append)
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        message_id = reply["id"]
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": message_id, "action_id": "confirm"}
+        )
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
+    block = resolved["blocks"][0]
+    assert block["state"] == "confirmed"
+    # The PATCH changed only `state` — everything else is still the block
+    # `fake_agent` actually sent (the served payload also carries the
+    # optional fields' defaults, absent from the literal).
+    assert block["kind"] == fake_agent.CONFIRM_BLOCK["kind"]
+    assert block["summary"] == fake_agent.CONFIRM_BLOCK["summary"]
+    assert block["payload"]["callback_id"] == fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
+    assert block["payload"]["body"] == fake_agent.CONFIRM_BLOCK["payload"]["body"]
+
+    updates = [
+        e for e in published if e.get("type") == "message_updated" and e.get("id") == message_id
+    ]
+    assert updates, "expected a message_updated event for the resolved block"
+
+
+async def test_the_reserved_cancel_action_resolves_to_cancelled(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        message_id = reply["id"]
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": message_id, "action_id": "cancel"}
+        )
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
+    assert resolved["blocks"][0]["state"] == "cancelled"
+
+
+async def test_a_tap_naming_a_callback_id_it_never_issued_locks_as_expired(
+    agent_client, device_client
+):
+    """A confirmation `fake_agent` never sent — the stand-in for one an
+    earlier, now-forgotten process sent before a restart. Its `callback_id`
+    is missing from this run's store entirely, which this process cannot
+    tell apart from a restart having forgotten it — both get the same
+    answer."""
+    orphan = {
+        **fake_agent.CONFIRM_BLOCK,
+        "payload": {**fake_agent.CONFIRM_BLOCK["payload"], "callback_id": "never-issued"},
+    }
+    async with _running(agent_client):
+        sent = (await agent_client.post("/bot/v1/messages", json={"blocks": [orphan]})).json()
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": sent["id"], "action_id": "confirm"}
+        )
+        resolved = await _wait_for(device_client, _resolved(sent["id"]))
+
+    assert resolved["blocks"][0]["state"] == "expired"
+    assert resolved["blocks"][0]["payload"]["callback_id"] == "never-issued"
+
+
+async def test_an_already_resolved_callback_reaffirms_rather_than_expiring(
+    agent_client, device_client
+):
+    """A second tap on an already-resolved `callback_id` re-affirms the
+    stored outcome rather than deriving a fresh one from the new tap — the
+    second tap here names `"cancel"`, so an implementation that re-derived
+    instead of reading the store would produce `"cancelled"` and this would
+    catch it."""
+    sent = (
+        await agent_client.post("/bot/v1/messages", json={"blocks": [fake_agent.CONFIRM_BLOCK]})
+    ).json()
+    callback_id = fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
+
+    def _update(action_id: str) -> dict:
+        return {
+            "update_id": 0,
+            "type": "action",
+            "message_id": sent["id"],
+            "action_id": action_id,
+            "block_kind": "confirmation",
+            "callback_id": callback_id,
+        }
+
+    confirmations: dict[str, str | None] = {callback_id: None}
+
+    await fake_agent._resolve_action(agent_client, _update("confirm"), confirmations)
+    assert confirmations[callback_id] == "confirmed"
+
+    # Tapped again, naming the opposite outcome: the callback is now
+    # known-and-resolved, not unknown, so this must re-affirm "confirmed"
+    # rather than deriving "cancelled" from this tap's own `action_id`.
+    await fake_agent._resolve_action(agent_client, _update("cancel"), confirmations)
+    assert confirmations[callback_id] == "confirmed"
+
+    items = (await device_client.get("/v1/messages")).json()["items"]
+    resolved = next(m for m in items if m["id"] == sent["id"])
+    assert resolved["blocks"][0]["state"] == "confirmed"

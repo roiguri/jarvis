@@ -21,7 +21,14 @@ turn creates is the only thing that makes the tick observable — raise it with
 
 The `/confirm` demo sends a `confirmation` block and no message `text` of its
 own — the question lives in the block's `payload.body`, not any
-channel-native widget.
+channel-native widget. A tap on it comes back as its own update kind (`type:
+"action"`), not a message, and resolves by PATCHing the block's `state`
+rather than sending a reply. A dict kept for the run's lifetime is this
+process's only memory of which `callback_id`s are pending and how each was
+answered; losing that memory (a restart) looks identical to a `callback_id`
+this process never issued, and both get the same honest answer — the
+decision is gone, so the block locks as `expired` rather than a tap having
+no effect at all.
 
 It is dev tooling, not shipped with the hub, so it needs the backend's dev
 extras (which carry `httpx`): `pip install -e ./backend[dev]`.
@@ -531,6 +538,11 @@ async def _bot_send(client: httpx.AsyncClient, body: dict) -> None:
     r.raise_for_status()
 
 
+async def _bot_patch(client: httpx.AsyncClient, message_id: int, blocks: list[dict]) -> None:
+    r = await client.patch(f"/bot/v1/messages/{message_id}", json={"blocks": blocks})
+    r.raise_for_status()
+
+
 async def _upload_attachment(
     client: httpx.AsyncClient, *, filename: str, content: bytes, content_type: str, **fields
 ) -> dict:
@@ -650,7 +662,12 @@ def _gallery_count(text: str) -> int | None:
     return max(GALLERY_MIN, min(n, GALLERY_MAX))
 
 
-async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float) -> None:
+async def _run_turn(
+    client: httpx.AsyncClient,
+    update: dict,
+    think_delay: float,
+    confirmations: dict[str, str | None],
+) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
 
@@ -697,6 +714,11 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
         # be the same string twice on one message. This also exercises the
         # notification-body fallback onto the block's `summary`, since there
         # is no `text` for it to prefer.
+        #
+        # Registered as pending before it is even sent: a tap can only race
+        # ahead of this line if the hub notifies the poll loop faster than
+        # this coroutine resumes, which does not happen on one event loop.
+        confirmations[CONFIRM_BLOCK["payload"]["callback_id"]] = None
         body = {"blocks": [CONFIRM_BLOCK]}
     elif "markdown" in lowered:
         body = {"text": MARKDOWN_TORTURE}
@@ -706,6 +728,51 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
         body = {"text": f"You said: {text}" if text else "You said nothing at all."}
 
     await _bot_send(client, body)
+
+
+async def _resolve_action(
+    client: httpx.AsyncClient, update: dict, confirmations: dict[str, str | None]
+) -> None:
+    """Answer a tap on a live block by PATCHing its `state`.
+
+    Only `confirmation` resolves here — this fixture never sends any other
+    interactive kind, so there is nothing yet to switch to for `card` or
+    `buttons`. `confirmations` maps a `callback_id` this process itself
+    handed out to its outcome once resolved, or `None` while still pending.
+    A `callback_id` missing from it entirely is indistinguishable from one
+    this process forgot (a restart) — both mean the pending decision is
+    gone, so both answer `expired`. A `callback_id` already resolved
+    re-affirms the same outcome rather than deriving a fresh one from this
+    tap, so a second tap on a decided confirmation cannot flip it — that
+    distinction is the one the hub's own PATCH guard exists to enforce, and
+    conflating it here would just send it a PATCH doomed to trip that guard
+    on every tap after the first.
+
+    The PATCH itself must repeat the block's `kind`/`summary`/`payload`
+    unchanged (`update_message_blocks`'s read-compare-write only ever
+    replaces `state`), so this reuses `CONFIRM_BLOCK`'s own content rather
+    than reconstructing it from the update, which carries no payload —
+    correct because every confirmation this fixture ever sends or is asked
+    to resolve shares that one demo shape.
+    """
+    if update["block_kind"] != "confirmation":
+        return
+
+    callback_id = update["callback_id"]
+    if callback_id not in confirmations:
+        state = "expired"
+    elif confirmations[callback_id] is not None:
+        state = confirmations[callback_id]
+    else:
+        state = "confirmed" if update["action_id"] == "confirm" else "cancelled"
+        confirmations[callback_id] = state
+
+    block = {
+        **CONFIRM_BLOCK,
+        "payload": {**CONFIRM_BLOCK["payload"], "callback_id": callback_id},
+        "state": state,
+    }
+    await _bot_patch(client, update["message_id"], [block])
 
 
 async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asyncio.Event) -> None:
@@ -729,12 +796,18 @@ async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asy
 
 
 async def _consume_loop(
-    client: httpx.AsyncClient, queue: asyncio.Queue, think_delay: float
+    client: httpx.AsyncClient,
+    queue: asyncio.Queue,
+    think_delay: float,
+    confirmations: dict[str, str | None],
 ) -> None:
     while True:
         update = await queue.get()
         try:
-            await _run_turn(client, update, think_delay)
+            if update["type"] == "action":
+                await _resolve_action(client, update, confirmations)
+            else:
+                await _run_turn(client, update, think_delay, confirmations)
         except Exception as exc:  # one bad turn must not take the agent down
             print(f"fake_agent: turn failed: {exc}", file=sys.stderr)
         finally:
@@ -750,8 +823,9 @@ async def run(client: httpx.AsyncClient, *, think_delay: float, stop: asyncio.Ev
     """
     await _declare_commands(client)
     queue: asyncio.Queue = asyncio.Queue()
+    confirmations: dict[str, str | None] = {}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, stop))
-    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay))
+    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, confirmations))
 
     await stop.wait()
 
