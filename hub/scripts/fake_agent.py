@@ -19,8 +19,9 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-Confirmations here follow the hub's own block contract (a `confirmation` block
-whose question lives in the message text), not any channel-native widget.
+The `/confirm` demo sends a `confirmation` block and no message `text` of its
+own — the question lives in the block's `payload.body`, not any
+channel-native widget.
 
 It is dev tooling, not shipped with the hub, so it needs the backend's dev
 extras (which carry `httpx`): `pip install -e ./backend[dev]`.
@@ -84,6 +85,7 @@ COMMANDS = [
 
 CARD_BLOCK = {
     "kind": "card",
+    "summary": "Signal Lost — Sci-fi thriller, 2h 04m",
     "payload": {
         "title": "Signal Lost",
         "subtitle": "Sci-fi thriller · 2h 04m",
@@ -95,7 +97,11 @@ CARD_BLOCK = {
     },
 }
 
-CONFIRM_BLOCK = {"kind": "confirmation", "payload": {"callback_id": "demo-confirm-1"}}
+CONFIRM_BLOCK = {
+    "kind": "confirmation",
+    "summary": "Delete all your reminders?",
+    "payload": {"callback_id": "demo-confirm-1", "body": "Delete all your reminders?"},
+}
 
 # ---------------------------------------------------------------- attachment fixtures
 #
@@ -686,7 +692,12 @@ async def _run_turn(client: httpx.AsyncClient, update: dict, think_delay: float)
     if "card" in lowered:
         body = {"text": "Here's one for tonight:", "blocks": [CARD_BLOCK]}
     elif "confirm" in lowered:
-        body = {"text": "Delete all your reminders?", "blocks": [CONFIRM_BLOCK]}
+        # No `text` here, deliberately: the question already lives in
+        # CONFIRM_BLOCK's own `payload.body`, so a `text` repeating it would
+        # be the same string twice on one message. This also exercises the
+        # notification-body fallback onto the block's `summary`, since there
+        # is no `text` for it to prefer.
+        body = {"blocks": [CONFIRM_BLOCK]}
     elif "markdown" in lowered:
         body = {"text": MARKDOWN_TORTURE}
     elif "depth" in lowered:

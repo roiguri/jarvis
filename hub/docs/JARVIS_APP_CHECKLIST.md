@@ -112,7 +112,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **A5.R** The long-poll's connection race — a repair, outside the confirmations arc
 - [x] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
 - [x] **Slice 0.2** Doc reconciliation, round two — the payload-contains-everything ruling landed across ARCH/IMPL/APP_CHANNEL_PLAN/`hub-foundations.md`; `D45` deleted (its reasoning moved to ARCH §5, beside `ConfirmationPayload.title`), `D46`'s stale `text` premise repointed at `body`
-- [ ] **A5.1a** Catch the block envelope up to the ruling — `summary`, confirmation `title`/`body`
+- [x] **A5.1a** Catch the block envelope up to the ruling — `summary`, confirmation `title`/`body`
 - [ ] **M5.1a** Catch the client decode up to the same ruling
 - [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
 - [ ] **A5.2** At most one interactive block per message

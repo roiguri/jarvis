@@ -257,8 +257,13 @@ async def test_the_confirm_keyword_sends_a_confirmation_block(agent_client, devi
     block = reply["blocks"][0]
     assert block["kind"] == "confirmation"
     assert block["payload"]["callback_id"] == "demo-confirm-1"
-    # the question lives in the message text, never in the block (contract rule)
-    assert reply["text"] and block.get("state") is None
+    # this fixture sends no message `text` of its own — the question lives in
+    # the block's own `payload.body`; `summary` is the block's plain-text
+    # fallback for wherever the block itself cannot be shown
+    assert reply["text"] is None
+    assert block["summary"] == fake_agent.CONFIRM_BLOCK["summary"]
+    assert block["payload"]["body"] == fake_agent.CONFIRM_BLOCK["payload"]["body"]
+    assert block.get("state") is None
 
 
 async def test_slow_turn_acks_the_message_before_the_reply_exists(agent_client, device_client):

@@ -119,7 +119,11 @@ async def test_send_with_only_blocks_is_accepted(client, auth_headers):
         client,
         auth_headers,
         blocks=[
-            {"kind": "buttons", "payload": {"options": [{"action_id": "yes", "label": "Yes"}]}}
+            {
+                "kind": "buttons",
+                "summary": "Yes or no?",
+                "payload": {"options": [{"action_id": "yes", "label": "Yes"}]},
+            }
         ],
     )
     assert r.status_code == 201
@@ -181,15 +185,25 @@ async def test_unknown_block_kind_inbound_is_a_422(client, auth_headers):
     assert r.status_code == 422
 
 
-async def test_confirmation_with_a_prose_field_is_a_422(client, auth_headers):
-    """The schema itself refuses this — a `confirmation` has no field a
-    question could go in, so naming one is an unrecognised extra field, not a
-    value the model silently accepts."""
+async def test_confirmation_with_an_unrecognised_field_is_a_422(client, auth_headers):
+    """`confirmation` carries its own prose now (`title`, `body`), but the
+    payload is still `extra="forbid"` — a field beyond that declared set is
+    an unrecognised field, not a value the model silently accepts. The
+    payload is otherwise valid and complete, so the 422 can only be coming
+    from the stray field."""
     r = await _send(
         client,
         auth_headers,
         blocks=[
-            {"kind": "confirmation", "payload": {"callback_id": "del_1", "title": "Delete this?"}}
+            {
+                "kind": "confirmation",
+                "summary": "Delete this?",
+                "payload": {
+                    "callback_id": "del_1",
+                    "body": "Delete this?",
+                    "prompt": "Delete this?",
+                },
+            }
         ],
     )
     assert r.status_code == 422
@@ -202,6 +216,7 @@ async def test_buttons_with_a_prose_field_is_a_422(client, auth_headers):
         blocks=[
             {
                 "kind": "buttons",
+                "summary": "Pick one",
                 "payload": {
                     "prompt": "Pick one",
                     "options": [{"action_id": "a", "label": "A"}],
@@ -217,10 +232,55 @@ async def test_card_keeps_its_own_prose(client, auth_headers):
     r = await _send(
         client,
         auth_headers,
-        blocks=[{"kind": "card", "payload": {"title": "Workout", "body": "3x5 squat"}}],
+        blocks=[
+            {
+                "kind": "card",
+                "summary": "Workout",
+                "payload": {"title": "Workout", "body": "3x5 squat"},
+            }
+        ],
     )
     assert r.status_code == 201
     assert r.json()["blocks"][0]["payload"]["body"] == "3x5 squat"
+
+
+# ---------------------------------------------------------------- required `summary`/`body`
+
+
+async def test_confirmation_without_summary_is_a_422(client, auth_headers):
+    """`summary` lives on the base envelope and is required on every kind —
+    this is the point of putting it there rather than on one payload."""
+    r = await _send(
+        client,
+        auth_headers,
+        blocks=[{"kind": "confirmation", "payload": {"callback_id": "c1", "body": "Delete this?"}}],
+    )
+    assert r.status_code == 422
+
+
+async def test_card_without_summary_is_a_422(client, auth_headers):
+    """A second kind pinning the same base-level rule as the confirmation
+    above, so `summary`'s requiredness is proven structural, not confirmation-
+    specific."""
+    r = await _send(
+        client,
+        auth_headers,
+        blocks=[{"kind": "card", "payload": {"title": "Workout", "body": "3x5 squat"}}],
+    )
+    assert r.status_code == 422
+
+
+async def test_confirmation_without_body_is_a_422(client, auth_headers):
+    """`body` carries the question and is required, unlike `title`, which is
+    genuinely optional."""
+    r = await _send(
+        client,
+        auth_headers,
+        blocks=[
+            {"kind": "confirmation", "summary": "Delete this?", "payload": {"callback_id": "c1"}}
+        ],
+    )
+    assert r.status_code == 422
 
 
 # ---------------------------------------------------------------- strictness at the model
@@ -257,7 +317,11 @@ def test_the_model_refuses_an_unrecognised_field_inside_a_known_kind():
             client_msg_id="11111111-1111-4111-8111-111111111111",
             client_ts="2026-07-15T12:00:00+00:00",
             blocks=[
-                {"kind": "confirmation", "payload": {"callback_id": "c1", "prompt": "Delete?"}}
+                {
+                    "kind": "confirmation",
+                    "summary": "Delete?",
+                    "payload": {"callback_id": "c1", "body": "Delete?", "prompt": "Delete?"},
+                }
             ],
         )
 
@@ -269,9 +333,14 @@ def test_a_confirmation_state_outside_its_vocabulary_is_refused():
     from jarvis_app_backend.messages.models import ConfirmationBlock
 
     with pytest.raises(ValidationError):
-        ConfirmationBlock(state="maybe", payload={"callback_id": "c1"})
+        ConfirmationBlock(state="maybe", summary="s", payload={"callback_id": "c1", "body": "b"})
 
-    assert ConfirmationBlock(state="confirmed", payload={"callback_id": "c1"}).state == "confirmed"
+    assert (
+        ConfirmationBlock(
+            state="confirmed", summary="s", payload={"callback_id": "c1", "body": "b"}
+        ).state
+        == "confirmed"
+    )
 
 
 def test_state_is_readable_off_the_envelope_without_knowing_the_kind():
@@ -281,14 +350,18 @@ def test_state_is_readable_off_the_envelope_without_knowing_the_kind():
     from jarvis_app_backend.messages.models import BlockBase, ButtonsBlock, ConfirmationBlock
 
     live: list[BlockBase] = [
-        ConfirmationBlock(payload={"callback_id": "c1"}),
-        ButtonsBlock(payload={"options": [{"action_id": "a", "label": "A"}]}),
+        ConfirmationBlock(summary="s", payload={"callback_id": "c1", "body": "b"}),
+        ButtonsBlock(summary="s", payload={"options": [{"action_id": "a", "label": "A"}]}),
     ]
     assert [b.state is None for b in live] == [True, True]
 
     resolved: list[BlockBase] = [
-        ConfirmationBlock(state="cancelled", payload={"callback_id": "c1"}),
-        ButtonsBlock(state="a", payload={"options": [{"action_id": "a", "label": "A"}]}),
+        ConfirmationBlock(
+            state="cancelled", summary="s", payload={"callback_id": "c1", "body": "b"}
+        ),
+        ButtonsBlock(
+            state="a", summary="s", payload={"options": [{"action_id": "a", "label": "A"}]}
+        ),
     ]
     assert all(b.state is not None for b in resolved)
 

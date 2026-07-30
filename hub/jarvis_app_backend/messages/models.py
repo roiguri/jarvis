@@ -7,22 +7,28 @@ with none of the three is a 422 rather than an empty bubble (architecture §5,
 *Composing a message*). `attachments` on `Message` is not optional on read:
 every message reports the list it has, empty or not.
 
-`buttons` and `confirmation` carry no prose field at all — no `title`, no
-`prompt`, no `body` — so a question has exactly one place to live (the
-message's own `text`) and cannot be asked twice. `extra="forbid"` is what
-makes that structural rather than a convention: a `confirmation` naming a
-prose field fails validation, it does not silently accept and ignore it.
+`buttons` alone carries no prose field — no `title`, no `prompt` — so a
+question asked through it has exactly one place to live (the message's own
+`text`) and cannot be asked twice. `extra="forbid"` is what makes that
+structural rather than a convention: a `buttons` block naming a prose field
+fails validation, it does not silently accept and ignore it. `card` and
+`confirmation` carry their own prose instead — `confirmation`'s `body` is
+required, its `title` optional — so there is no such ambiguity to guard
+against there.
 
-Every kind shares one envelope — `{kind, state, payload}` — with `payload`
-a union discriminated on `kind`. The point is that `state` sits on the
-envelope rather than inside each kind, so the mechanisms built over it (is
-this resolved? may this action still be accepted?) are written once and hold
-for kinds that do not exist yet. `payload` is a *tagged* union and never an
-open bag: an unrecognised `kind`, and an unrecognised field inside a
-recognised one, are both validation errors. That is deliberate and it is
-one-directional — the hub is strict so an agent's typo is a loud 422 rather
-than a silent degradation, and leniency toward an unfamiliar kind belongs to
-the client, which is the only side that can meet one (architecture §5).
+Every kind shares one envelope — `{kind, summary, state, payload}` — with
+`payload` a union discriminated on `kind`. `summary` is the block's own
+plain-text representation, required on every kind: the fallback wherever the
+block itself cannot be shown (an old client's chip, a notification, a search
+snippet). `state` sits on the envelope rather than inside each kind, so the
+mechanisms built over it (is this resolved? may this action still be
+accepted?) are written once and hold for kinds that do not exist yet.
+`payload` is a *tagged* union and never an open bag: an unrecognised `kind`,
+and an unrecognised field inside a recognised one, are both validation
+errors. That is deliberate and it is one-directional — the hub is strict so
+an agent's typo is a loud 422 rather than a silent degradation, and leniency
+toward an unfamiliar kind belongs to the client, which is the only side that
+can meet one (architecture §5).
 
 There is no version field on the message or on any block — a `v` would be a
 field nothing reads, since nothing here ever runs two versions of a shape at
@@ -105,13 +111,17 @@ class ButtonsPayload(BaseModel):
 
 
 class ConfirmationPayload(BaseModel):
-    """No prose field exists here either — the question this block asks lives
-    in the message's own `text`, never in the block. The two labels are what
-    vary between one confirmation and another."""
+    """`body` carries the question this block asks — required, since nothing
+    else on the block carries it. `title` is optional and renders no row at
+    all when absent; it exists for the rarer confirmation whose question
+    needs a heading above detail. The two labels are what vary the button
+    wording between one confirmation and another."""
 
     model_config = ConfigDict(extra="forbid")
 
     callback_id: str
+    title: str | None = None
+    body: str
     confirm_label: str | None = None
     cancel_label: str | None = None
 
@@ -121,7 +131,15 @@ class ConfirmationPayload(BaseModel):
 
 class BlockBase(BaseModel):
     """The envelope every kind shares: `kind` selects the payload's shape,
-    `state` is the resolution, `payload` is the kind's own content.
+    `summary` is the block's plain-text representation, `state` is the
+    resolution, `payload` is the kind's own content.
+
+    `summary` is required on every kind, not only the ones that happen to
+    carry prose of their own — it is the one thing every block can be reduced
+    to wherever the block itself cannot be shown (an old client's chip, a
+    notification, a search snippet), and putting it on the base rather than
+    per-payload is what makes that guarantee structural instead of four
+    separate promises.
 
     `state` is declared wide here and **narrowed by the kinds that have a
     vocabulary** — `confirmation` to its three outcomes. Both halves are
@@ -137,6 +155,7 @@ class BlockBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: str
+    summary: str
     state: str | None = None
 
 

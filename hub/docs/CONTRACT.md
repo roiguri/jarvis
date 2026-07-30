@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `229df69cf0a38528`
+`contract_version`: `51b68da7bf10adc1`
 
 ## Endpoints
 
@@ -299,9 +299,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -348,9 +353,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -429,9 +439,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -439,8 +454,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -468,10 +487,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -499,9 +531,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",
@@ -659,9 +696,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -708,9 +750,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -789,9 +836,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -799,8 +851,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -828,10 +884,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -859,9 +928,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",
@@ -1123,9 +1197,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -1172,9 +1251,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -1253,9 +1337,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -1263,8 +1352,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -1292,10 +1385,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -1323,9 +1429,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",
@@ -1617,9 +1728,14 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "default": null,
       "title": "State"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
     }
   },
   "required": [
+    "summary",
     "payload"
   ],
   "title": "ButtonsBlock",
@@ -1720,9 +1836,14 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "default": null,
       "title": "State"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
     }
   },
   "required": [
+    "summary",
     "payload"
   ],
   "title": "CardBlock",
@@ -1761,8 +1882,12 @@ the mounted routes under `backend/jarvis_app_backend`.
   "$defs": {
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -1790,10 +1915,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -1826,9 +1964,14 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "default": null,
       "title": "State"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
     }
   },
   "required": [
+    "summary",
     "payload"
   ],
   "title": "ConfirmationBlock",
@@ -1906,9 +2049,14 @@ the mounted routes under `backend/jarvis_app_backend`.
       ],
       "default": null,
       "title": "State"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
     }
   },
   "required": [
+    "summary",
     "payload"
   ],
   "title": "FormBlock",
@@ -2162,9 +2310,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -2211,9 +2364,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -2292,9 +2450,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -2302,8 +2465,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -2331,10 +2498,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -2362,9 +2542,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",
@@ -2738,9 +2923,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -2787,9 +2977,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -2868,9 +3063,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -2878,8 +3078,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -2907,10 +3111,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -2938,9 +3155,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",
@@ -3213,9 +3435,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ButtonsBlock",
@@ -3262,9 +3489,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "CardBlock",
@@ -3343,9 +3575,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "ConfirmationBlock",
@@ -3353,8 +3590,12 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "ConfirmationPayload": {
       "additionalProperties": false,
-      "description": "No prose field exists here either \u2014 the question this block asks lives\nin the message's own `text`, never in the block. The two labels are what\nvary between one confirmation and another.",
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
       "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
         "callback_id": {
           "title": "Callback Id",
           "type": "string"
@@ -3382,10 +3623,23 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [
-        "callback_id"
+        "callback_id",
+        "body"
       ],
       "title": "ConfirmationPayload",
       "type": "object"
@@ -3413,9 +3667,14 @@ the mounted routes under `backend/jarvis_app_backend`.
           ],
           "default": null,
           "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
         }
       },
       "required": [
+        "summary",
         "payload"
       ],
       "title": "FormBlock",

@@ -25,7 +25,11 @@ from jarvis_app_backend.auth import passwords
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
-CONFIRMATION = {"kind": "confirmation", "payload": {"callback_id": "c1"}}
+CONFIRMATION = {
+    "kind": "confirmation",
+    "summary": "Delete this?",
+    "payload": {"callback_id": "c1", "body": "Delete this?"},
+}
 
 
 @pytest.fixture(autouse=True)
@@ -119,6 +123,74 @@ async def test_bot_send_carries_blocks(client, agent_headers):
     assert len(blocks) == 1
     assert blocks[0]["kind"] == "confirmation"
     assert blocks[0]["state"] is None
+
+
+# ------------------------------------------------ `summary`/`title`/`body`
+
+
+async def test_bot_send_confirmation_round_trips_summary_and_body(
+    client, agent_headers, auth_headers
+):
+    r = await client.post(
+        "/bot/v1/messages", json={"blocks": [CONFIRMATION]}, headers=agent_headers
+    )
+    assert r.status_code == 201
+    sent = r.json()
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    got = next(m for m in hist["items"] if m["id"] == sent["id"])
+    block = got["blocks"][0]
+    assert block["summary"] == CONFIRMATION["summary"]
+    assert block["payload"]["body"] == CONFIRMATION["payload"]["body"]
+    assert block["payload"]["title"] is None  # genuinely absent, not ""
+
+
+async def test_bot_send_confirmation_with_a_title_round_trips_it(
+    client, agent_headers, auth_headers
+):
+    with_title = {
+        "kind": "confirmation",
+        "summary": "Delete Severance with files (1.2 TB)?",
+        "payload": {
+            "callback_id": "c2",
+            "title": "Confirm deletion",
+            "body": "Delete Severance with files (1.2 TB)?",
+        },
+    }
+    r = await client.post("/bot/v1/messages", json={"blocks": [with_title]}, headers=agent_headers)
+    assert r.status_code == 201
+    sent = r.json()
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    got = next(m for m in hist["items"] if m["id"] == sent["id"])
+    assert got["blocks"][0]["payload"]["title"] == "Confirm deletion"
+
+
+async def test_bot_send_confirmation_without_summary_is_a_422(client, agent_headers):
+    r = await client.post(
+        "/bot/v1/messages",
+        json={
+            "blocks": [
+                {"kind": "confirmation", "payload": {"callback_id": "c1", "body": "Delete?"}}
+            ]
+        },
+        headers=agent_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_bot_send_confirmation_without_body_is_a_422(client, agent_headers):
+    """`body` carries the question and is required, unlike `title`."""
+    r = await client.post(
+        "/bot/v1/messages",
+        json={
+            "blocks": [
+                {"kind": "confirmation", "summary": "Delete?", "payload": {"callback_id": "c1"}}
+            ]
+        },
+        headers=agent_headers,
+    )
+    assert r.status_code == 422
 
 
 async def test_bot_send_honours_an_explicit_meta_source(client, agent_headers):
