@@ -649,6 +649,40 @@ is the executable spec B2 copies, so a conflation here propagates into the agent
 **Observable.** Curl a tap; the block's state flips and a `message_updated` lands on the SSE stream. Curl a
 tap naming a `callback_id` it never issued; the block locks as expired.
 
+### A5.7 — resolution carries `state` alone
+
+**Goal.** `BotPatchRequest` becomes `{state}`. The guard keeps its terminality check and its transaction and
+loses its content comparison, because a body that cannot express content has nothing to compare.
+
+**Added mid-phase, because building `A5.6` proved the contract unimplementable by any real agent.** `A5.5`
+made a resolution legal only if the PATCH echoed the stored block back byte-identical except `state`. But the
+action update carries `{message_id, action_id, block_kind, callback_id}` and no content, and the Bot API has
+no read — so the only source of that content is the agent's own memory of sending it. `fake_agent` passes
+because it rebuilds one hardcoded block from a module constant; nothing else can.
+
+**The expiry case is the one that cannot be patched around, and it is what forces this rather than a store
+change.** The unknown-`callback_id` rule answers a tap whose decision the agent has forgotten — and the same
+loss took the block's `summary` and `payload` with it. Requiring content to resolve makes the rule
+unsatisfiable in exactly the situation it exists for. Retaining block content in the agent's store fixes the
+ordinary path and does nothing here, which is why the fix is on the wire and not in `APP_CHANNEL_PLAN`.
+
+**Addressing is already settled and is not re-opened.** The body names no block because `A5.2` guarantees at
+most one per message and the URL already carries `message_id` — the same reasoning that kept `id` off the base
+envelope. If the one-block rule is ever dropped, an address arrives with it, exactly as that decision says.
+
+**What `A5.5` keeps.** Terminality, the `already_resolved` refusal with its `detail`, the read-compare-write
+inside `db.transaction()`. Only the content comparison goes. **`state`-only is now structural rather than
+validated** — the same move `A5.1` made when it put the block envelope's generic mechanisms into the type
+instead of leaving them conventions.
+
+**Files.** `bot/models.py` (`BotPatchRequest`) · `routes/bot.py` · `messages/db.py` (`update_message_blocks`
+loses `_without_state`, keeps the guard) · `scripts/fake_agent.py` (stops reconstructing `CONFIRM_BLOCK`).
+
+**Done-when.** `pytest backend/tests/test_bot_messages.py backend/tests/test_fake_agent.py`
+**Observable.** A resolution PATCH carrying only `{"state": …}` settles the block. A second PATCH to a
+different state is refused; the same state is a no-op. `fake_agent` expires an unknown `callback_id` without
+knowing anything about the block.
+
 ### M5.3 — the tap
 
 **Goal.** The phase's point: tap Confirm on the phone, the agent resolves, the block locks.
@@ -900,6 +934,19 @@ carried.
   module that no longer merely reads and writes rows — its docstring is corrected to say so. **Recorded because
   a future reader will otherwise read it as drift and "fix" it by moving the guard out**, which would quietly
   reopen the race.
+- **A resolution PATCH carries `state` alone, superseding `A5.5`'s content comparison** *(decided with the
+  user, after `A5.6` was built)*. `A5.5` required the PATCH to echo the stored block back unchanged except
+  `state`, reasoning that this gave the guard a stable notion of *the same block*. That reasoning was sound
+  and the conclusion was still wrong, because **it assumed the agent could supply the block** — and nothing
+  gives it one: the action update carries no content, and the Bot API has no read. The failure is total in the
+  expiry case, where the agent has forgotten the decision *and* its content in the same loss, so the tap the
+  unknown-`callback_id` rule exists to answer is the one it could never answer. Only `fake_agent` was ever
+  able to comply, by rebuilding a hardcoded constant — **the fixture's cheat is what hid the hole**, and it
+  surfaced only when a reviewer asked what a real agent would do instead. The fix is on the wire rather than
+  in the agent's store: a store that retains block content still cannot help the case that lost it. What
+  `A5.5` keeps is everything else — terminality, the refusal and its `detail`, the transaction. **Recorded so
+  the reversal reads as a phase learning something, not as two slices disagreeing**; and `§7c` is what makes
+  it free, one hub deploy and no migration.
 
 ## Deferrals raised
 
