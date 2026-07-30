@@ -117,7 +117,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
 - [x] **A5.2** At most one interactive block per message — validated inbound on both send paths; 422. Every kind is interactive (§5), so it is a length check, not a kind filter
 - [x] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan) — `BotUpdate` is now a union discriminated on `type`; `MessageUpdate` is the old model renamed, so the ✓✓ wire shape is unchanged. The tap returns `202` and carries no outcome: the answer comes back over SSE
-- [ ] **A5.4** The stale tap — structured error carrying the current state
+- [x] **A5.4** The stale tap — structured error carrying the current state, in the envelope's existing `detail`. No new error shape; the client locks to the returned outcome without a refetch
 - [ ] **A5.5** The PATCH guard — a resolved state cannot be overwritten
 - [ ] **A5.6** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
 - [ ] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued

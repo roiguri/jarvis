@@ -69,7 +69,14 @@ async def post_action(
             if block is None:
                 raise ApiException(404, "not_found", "No such message, or it carries no block.")
             if block["state"] is not None:
-                raise ApiException(422, "already_resolved", "This block has already been resolved.")
+                # Carries the resolved state so the client can lock to the
+                # right outcome without a refetch.
+                raise ApiException(
+                    422,
+                    "already_resolved",
+                    "This block has already been resolved.",
+                    detail={"state": block["state"]},
+                )
             _validate_tap(block, body.action_id)
             enqueue_action_update(
                 conn,

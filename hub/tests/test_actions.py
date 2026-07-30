@@ -4,11 +4,12 @@ Pins: a tap on a live confirmation is accepted and shows up on the agent's
 long-poll carrying `message_id`, `action_id`, `block_kind` and `callback_id`
 · a tap on a live `card` carries no `callback_id` (the kind has none) · an
 `action_id` the block did not declare, or is not one of `confirmation`'s two
-reserved outcomes, is a 422 · a tap on an already-resolved block is refused ·
-a tap naming an unknown message, a message with no block, or a *user*
-message is a 404 · the surface is client-only · the hub never flips `state`
-itself — only the PATCH the agent later sends does that · acking past an
-action update deletes it and never crashes the poll.
+reserved outcomes, is a 422 · a tap on an already-resolved block is refused,
+carrying that block's resolved `state` in the error's `detail` · a tap
+naming an unknown message, a message with no block, or a *user* message is
+a 404 · the surface is client-only · the hub never flips `state` itself —
+only the PATCH the agent later sends does that · acking past an action
+update deletes it and never crashes the poll.
 """
 
 from __future__ import annotations
@@ -242,7 +243,9 @@ async def test_a_tap_on_an_already_resolved_block_is_refused(client, agent_heade
         headers=auth_headers,
     )
     assert r.status_code == 422
-    assert r.json()["error"]["code"] == "already_resolved"
+    error = r.json()["error"]
+    assert error["code"] == "already_resolved"
+    assert error["detail"] == {"state": "confirmed"}
 
 
 async def test_a_repeat_tap_on_a_live_confirmation_enqueues_a_second_update(
