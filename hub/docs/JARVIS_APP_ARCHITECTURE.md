@@ -214,7 +214,7 @@ Updates: `{update_id, type: "message"|"action"|"app_query", ...}`. Action update
 
 ### Conventions
 
-- Every non-2xx response is `{"error": {"code", "message", "retry_after_s"?}}` (the onboarding error taxonomy maps to `code`)
+- Every non-2xx response is `{"error": {"code", "message", "retry_after_s"?, "detail"?}}` (the onboarding error taxonomy maps to `code`). **`detail` is a code-specific payload whose shape follows from `code`** — optional, omitted by any code with nothing to add, and read by a client only for codes it knows. It is not free-form debug text: a refused tap on an already-resolved block carries `{"state": …}`, and that is what lets the app lock to the settled outcome without refetching the message. Because a client branches on it, a code's `detail` shape is contract — adding a key is additive, changing one is not
 - Timestamps ISO-8601 UTC; the app renders local
 - **`client_msg_id`** = client-generated UUIDv4, global UNIQUE — a *reconciliation key only*. The server `id` is message identity (Room PK, history, paging, search). History rows carry `client_msg_id` so replays reconcile onto existing rows, never duplicate.
 - **Send-reconciliation:** the app writes a local Room row keyed by `client_msg_id` (no server id yet → "sending" bubble); the POST response, the `message_created` SSE event, or any later history fetch carries both ids — the app matches on `client_msg_id`, stamps the server `id`, and any incoming copy reconciles onto the existing row instead of inserting.
