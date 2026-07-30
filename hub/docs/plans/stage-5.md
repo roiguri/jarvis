@@ -1,0 +1,383 @@
+# Stage 5 — Confirmations end to end (A5 + M5)
+
+Live plan for `phase/confirmations`. Deleted when the phase merges; its history stays in `main`.
+Progress lives in the [checklist](../JARVIS_APP_CHECKLIST.md); the *what and why* it ratifies lives in
+[ARCH](../JARVIS_APP_ARCHITECTURE.md) and [IMPL](../JARVIS_APP_IMPL.md). This file holds only the slicing,
+the decisions taken while it runs, and what it hands on.
+
+## The outcome
+
+**At phase close, a confirmation works end to end against `fake_agent`:** Jarvis asks, the phone shows
+Confirm/Cancel, a tap reaches the agent, the agent resolves it, and the buttons lock — surviving an app
+restart, because the state lives in the message row.
+
+`card`, `form` and `buttons` **are not rendered**. They render the unknown-block chip instead, which is what
+finally gives that chip a producer it can be tested against. The real-agent half of confirmations is **B2**,
+in the `jarvis-agent` repo; A5.2's update shape is what unblocks it.
+
+## The callback model
+
+Three ids, three owners. Worth reading once before any slice.
+
+| Id | Owner | Meaning |
+|---|---|---|
+| `callback_id` | the **agent** | its handle for the pending decision; Track B's store is keyed by it. Hub and app never interpret it |
+| `message_id` | the **hub** | identity of the message carrying the block |
+| `action_id` | the **contract** | which button was tapped |
+
+**Where each id comes from, and who writes the outcome:** the *agent* declares a block's affordances
+(explicit `Action`s on `card`/`buttons`; implicit on `confirmation`, which has only two outcomes) · the
+*client* names one when it taps · the *hub* validates the tap against what the block declares · the *agent*
+decides the outcome and PATCHes `state`. **The hub never resolves a block** — it validates and relays. That
+follows from §10 D13, and it is why there is no confirm logic hub-side at all.
+
+`state`'s vocabulary is per kind: `confirmation` → `confirmed|cancelled|expired`; `buttons` → the selected
+`action_id`.
+
+The tap and the answer travel by different routes, and that asymmetry is the whole design:
+
+```
+phone ──POST /v1/actions──> hub ──bot_updates──> agent     (the tap)
+phone <──SSE message_updated── hub <───PATCH──── agent     (the answer)
+```
+
+The POST can only say *accepted* — at that instant nothing has decided anything, and the agent has not yet
+polled. So the answer arrives later on the open SSE stream. **That gap is why the block needs three render
+states, not two:** live → awaiting → locked.
+
+## Slices
+
+### Slice 0 — doc reconciliation *(no code, ahead of everything)*
+
+**Goal.** Ratify confirmation-only scope, and resolve IMPL §M5's two open items rather than carrying them.
+
+**Route.** `/jarvis-amend` + a reviewer who has not seen the planning conversation, confirming nothing else
+leans on the old wording. Not an inline edit — §8's MVP claim is load-bearing and cited.
+
+**Files.** `JARVIS_APP_ARCHITECTURE.md` §8 (the *renders every block kind* claim) · §9 (reasoning for the
+three deferred renderers) · §10 (whatever the expiry decision does to D13) · `JARVIS_APP_IMPL.md` §M5
+(rewritten to confirmation-only; both open items closed) and §M2.5 (its *"M5's card bodies and form labels"*
+citation goes stale) · `APP_CHANNEL_PLAN.md` B4 (which now inherits the renderers, not only the producer) ·
+`JARVIS_APP_CHECKLIST.md` (new post-MVP codes for the deferred renderers).
+
+Also: ARCH §5's *Blocks* section and its taxonomy table are **rewritten** to the base envelope (see
+*Decisions taken*) — they described four models with disjoint fields. `APP_CHANNEL_PLAN.md`'s block
+description and B4's emit design follow them. ARCH §5's *Client API* list gains `GET /v1/messages/{id}`
+(A5.4). `POST /v1/actions` is already there.
+
+**Stays true and untouched:** IMPL's contract notes at §A1 (the taxonomy is unchanged — only its
+*expression* is), and §10 D13's *"expiry is the agent's"*. The hub keeps all four block kinds — see
+*Decisions taken*.
+
+**Done-when.** No code, so the gate is the amend's own conflict enumeration plus the blind review.
+**Observable.** Nothing.
+
+### A5.1 — the block envelope
+
+**Goal.** All four kinds restructured onto one base — `{kind, state, payload}` — with `payload` discriminated
+on `kind`. Ahead of the endpoint, because A5.2's re-validation is written against the base `state`.
+
+**Why the base and not four disjoint models:** the generic mechanisms §5 already claims are inherited for
+free — `state` + PATCH + `message_updated`, one action endpoint, the unknown chip — are only conventions
+today. `card` and `form` carry no `state` at all, so re-validation has teeth on two kinds of four. A base
+makes the claim structural, and scaling to a new kind becomes a renderer rather than a model.
+
+**Not an opaque bag.** `payload` is a tagged union, so `extra="forbid"` still catches a typo *inside* a known
+kind and an unknown `kind` is still a 422 — §5's *"the one place agent bugs get caught"* is preserved
+exactly. The same pattern the top level already uses (`Field(discriminator="kind")` strict, a callable
+`Discriminator` lenient), nested one level.
+
+**Files.** `messages/models.py` (the four models → base + payloads; `UnknownBlock` now keeps its base fields
+and holds `payload` as raw JSON, where today it discards everything but `kind`) · `bot/models.py` ·
+`docs/CONTRACT.md` (regenerated, never hand-edited) · `scripts/fake_agent.py` (its `CONFIRM_BLOCK` and
+`CARD_BLOCK` move to the new shape — which is what makes this slice exercisable end to end rather than a
+type-level edit).
+
+**Free here:** `messages.blocks` is a JSON column, so the shape change costs no DDL; §7c means the database
+is deleted rather than migrated.
+
+**Done-when.** `pytest backend/tests/test_messages.py backend/tests/test_bot_messages.py backend/tests/test_fake_agent.py`
+**Observable.** A confirmation and a card round-trip through `POST /bot/v1/messages` → `GET /v1/messages` in
+the new shape; an unknown kind survives a read with its payload intact.
+
+### A5.2 — the action endpoint and the update it enqueues
+
+**Goal.** `POST /v1/actions` accepts a tap on a live confirmation, and the agent's poll returns it.
+
+**One commit by necessity.** The endpoint, the current-block-state lookup, the `BotUpdate` union widening,
+and the `block_kind`/`callback_id` stamping cannot split: `BotUpdate.message` is required today, so an
+action update `GET /bot/v1/updates` cannot serialize would break the live ✓✓ poll.
+
+**Files.** new `routes/actions.py` · `messages/models.py` (the action request) · `bot/models.py`
+(`BotUpdate` → a union) · `bot/db.py` (enqueue an action update) · `messages/db.py` (block lookup) ·
+`app.py` (mount) · `routes/bot.py` (serialize the new type).
+
+**Two checks, and only one of them is generic.** Staleness is kind-agnostic off the base — `state is not
+None` means resolved, for every kind that will ever exist. Whether the tap names a real affordance is
+**per-kind**: reserved `confirm`/`cancel` for `confirmation`, declared ids in the payload for `card`/`buttons`.
+One generic check plus a small per-kind one; not a single function, and worth not expecting one.
+
+**Carries the at-most-one-interactive-block validator**, on `SendMessageRequest` and `BotSendRequest` — it is
+what makes `{message_id, action_id}` an unambiguous address, so it belongs with the endpoint that relies on
+it, not in a slice of its own.
+
+**Free here:** `bot_updates(type, payload)` is already generic, and `fetch_and_ack` already filters
+`type = 'message'` on the ack-stamp path — so no schema change, and the ✓✓ receipt cannot be corrupted.
+
+**Done-when.** `pytest backend/tests/test_actions.py`
+**Observable.** A curl'd tap appears on the agent's long-poll, carrying `block_kind` and `callback_id`.
+
+### A5.3 — the stale tap
+
+**Goal.** A second tap on an already-resolved block is refused with the current state, so the app can
+re-render instead of hanging.
+
+Its own slice because the response shape touches the **uniform** error envelope, which every endpoint
+shares (ARCH §5 *Conventions*) — one subtle thing, reviewed on its own.
+
+**Files.** `routes/actions.py` · `errors.py` · `contract.py` if the envelope's shape is modelled.
+
+**Done-when.** `pytest backend/tests/test_actions.py`
+**Observable.** Tap twice by curl; the second returns a structured error carrying the resolved state.
+
+### A5.4 — fetch one message by id
+
+**Goal.** `GET /v1/messages/{id}`, so the client can re-read a message whose *block state* changed while it
+was not listening. M5.4 is the consumer, and there is no other way to get it: `since_id` is `WHERE id > ?`
+(`messages/db.py:170`) and a resolution bumps `updated_at`, never `id`, so a resolved block sits **below**
+the reconnect cursor and is never refetched.
+
+**Files.** `routes/messages.py` · `messages/db.py` (`get_message` already exists).
+
+**Done-when.** `pytest backend/tests/test_messages.py`
+**Observable.** Nothing on its own — it lands with the phase's only caller, M5.4.
+
+### A5.5 — `fake_agent` answers a confirmation, and expires an unknown one
+
+**Goal.** The executable spec B2 copies: consume `type: "action"`, switch on `block_kind`, PATCH the block
+to `confirmed`/`cancelled` — **and PATCH `expired` when it does not recognise the `callback_id`.**
+
+That second behaviour is the one that matters, and it is why expiry can stay with the agent at all: see
+*Expiry* below. `fake_agent` demonstrating it is what stops B2 from being written without it.
+
+**Files.** `scripts/fake_agent.py` (the `/confirm` command and `CONFIRM_BLOCK` already exist).
+
+**Done-when.** `pytest backend/tests/test_fake_agent.py`
+**Observable.** Curl a tap; the block's state flips and a `message_updated` lands on the SSE stream. Curl a
+tap naming a `callback_id` it never issued; the block locks as expired.
+
+### M5.1 — blocks reach the client and survive a restart
+
+**Goal.** A confirmation block decodes, persists, and comes back after process death. **No UI.**
+
+The client's leniency lives here: a decoder for A5.1's base envelope that knows `confirmation`'s payload and
+holds every other kind's as opaque. `MessageDto.kt`'s own comment already promised this — *"the open-`kind`
+leniency … now lives at the block level, and arrives with the blocks it protects."* **Written against the base
+from the start**, which is the reason A5.1 comes first rather than being deferred to the second renderer.
+
+**Files.** `data/chat/MessageDto.kt` · new block models under `data/model/` · `data/cache/CachedMessage.kt`
+(+ a converter, + the Room version bump — destructive per §7c, `fallbackToDestructiveMigration(dropAllTables = true)`
+is already set) · `data/cache/MessageCache.kt` (`applyUpdate` carrying blocks).
+
+**Done-when.** `./gradlew :app:testDebugUnitTest --tests '*BlockDecode*' --tests '*MessageCache*'`
+**Observable.** **Nothing on glass — this is a scaffold, and says so.** The unknown-kind decode is pinned
+here by test, because no producer for it exists yet.
+
+### M5.2 — a confirmation renders, and locks when resolved
+
+**Goal.** The block draws below `text`/`attachments`, and a resolution from the agent locks it live.
+
+Buttons are **inert** — no POST yet. `confirm_label`/`cancel_label` drive the wording, with the client
+supplying the defaults when they are null.
+
+**Files.** new `ui/chat/blocks/` (the slot + the confirmation renderer) · `ui/chat/ChatComponents.kt`
+(the container gains its third slot) · `ui/chat/ChatViewModel.kt`.
+
+**Needs the design project** — the confirmation section of `Jarvis Chat - Content Types.dc.html` is the
+authority. Map its values onto `LocalJarvisColors`; never its hex.
+
+**Done-when.** No Compose harness in this repo, so the covered part is the state→render decision as a pure
+function; the composable itself is verified on glass.
+**Observable.** `/confirm` shows buttons; a curl'd PATCH locks them while you watch.
+
+### M5.3 — the tap
+
+**Goal.** The phase's point: tap Confirm, the agent resolves, the block locks.
+
+Carries the three-state render (live → awaiting → locked), the offline pre-flight, the stale-error
+re-render, and the network-failure retry state. The pre-flight is the one pattern salvaged for this path —
+refuse and never touch the network — which is ARCH §4's asymmetry with queued messages, deliberately.
+
+**Files.** new `data/actions/ActionsApi.kt` · `ui/chat/blocks/` · `ui/chat/ChatViewModel.kt`.
+
+**The awaiting state is never persisted** — on restart the truthful render is the hub's state, which M5.4
+corrects. Persisting *awaiting* would persist a claim the app cannot verify.
+
+**The awaiting state times out, and the timeout must not offer a retry.** If the agent is down the tap sits
+durably in `bot_updates` and will be delivered whenever it returns, so a retry sends a *second* action. The
+copy says Jarvis has not answered; it does not invite a re-tap.
+
+**Done-when.** `./gradlew :app:testDebugUnitTest --tests '*ActionsApi*'`
+**Observable.** On the phone: tap Confirm → `fake_agent` resolves → it locks. With the network off, the tap
+is refused rather than queued.
+
+### M5.4 — reconciling a resolution the app never saw
+
+**Goal.** A confirmation resolved while the phone was not listening stops being drawn as live.
+
+**This is an honesty bug, not a correctness bug, and the distinction is what keeps it small.** The hub's
+re-validation already makes a stale tap *safe* — it refuses with the current state, which renders as locked.
+What is wrong is only that the app **displays** a live button that isn't. So: on SSE (re)connect and on cold
+start, refetch the cached messages carrying an unresolved interactive block — the client knows exactly which,
+and there will normally be zero or one.
+
+**Files.** `data/events/EventStream.kt` (the reconnect hook) · `data/cache/MessageDao.kt` (select the rows
+with a live block) · `data/chat/MessagesApi.kt` (A5.4's endpoint) · `ui/chat/ChatViewModel.kt`.
+
+**This also covers the TTL case** — an expiry PATCH missed while offline arrives by the same route, which is
+why agent-owned expiry needs nothing further here.
+
+**Done-when.** `./gradlew :app:testDebugUnitTest --tests '*Reconcile*'`
+**Observable.** Resolve a confirmation by curl with the phone in airplane mode; on reconnect the buttons lock
+without a tap.
+
+### M5.5 — the unknown-block chip
+
+**Goal.** A block this app cannot render degrades quietly, and the rest of the message still renders.
+
+`fake_agent`'s existing `card` is the producer — which is why this is verifiable on glass at all. The hub
+rejects genuinely unknown kinds by design (§5), so without confirmation-only scope this chip could never
+have been exercised end to end.
+
+**Files.** `ui/chat/blocks/`.
+
+**Done-when.** covered by M5.1's decode test; the render is on glass.
+**Observable.** A card message shows the chip, and its `text` renders above it untouched.
+
+### M5.6 — the redundant-code sweep
+
+**Goal.** Remove what nothing reads.
+
+- `LenientBlockAdapter` (`messages/models.py:171`) — no production caller; `messages/db.py:203` says as much
+  in its own docstring. The lenient reader that matters is the client's, and M5.1 writes it.
+- `card.image` — nothing produces it, nothing renders it, and its meaning was never settled (SALVAGE calls
+  it an attachment id; the model says `str`).
+
+**Done-when.** `pytest backend/tests`
+**Observable.** Nothing.
+
+### M5.7 — delete `docs/SALVAGE.md`
+
+**Goal.** Retire the scaffolding, without stranding what cites it.
+
+**Not a `rm`** — sized by what it orphans: `CLAUDE.md` (the routing-table row) · `JARVIS_APP_IMPL.md`
+(the paragraph defining the file's life) · `JARVIS_APP_ARCHITECTURE.md` §10 D18 (cites `SALVAGE.md §2.1, §2.4`
+as its evidence) · and three skills — `jarvis-plan`, `jarvis-amend`, and `jarvis-import`, whose entire premise
+is the sheet.
+
+**Worth knowing before starting:** A5 and M5 import nothing as code, so **the last import already landed in
+M4** — IMPL's stated trigger has passed. What remains in the file for this phase is prior-art pointers into
+an archive that stays readable.
+
+**Done-when.** No code. Every citation above resolved, and the substance IMPL is supposed to carry actually
+carried.
+**Observable.** Nothing.
+
+## Decisions taken
+
+- **`destructive` is dropped, not deferred with intent** *(with the user)*. The question lives in `text`,
+  which already carries the weight; a second visual channel adds emphasis, not information (§7b). It cannot
+  be a safety mechanism — §7 accepts that a stolen `AGENT_TOKEN` posts confirmations as Jarvis, and such an
+  attacker sets the flag to false. And a flag the agent must remember to set correctly is the
+  convention-the-LLM-forgets that §5's no-prose rule exists to make unexpressible. §7c keeps it free to add
+  the day a real case wants it. **This closes IMPL §M5's second open item** — resolved, not carried forward.
+- **The `form` field taxonomy is not invented here** — it moves below the line with the block that needs it,
+  which also closes IMPL §M5's first open item. Inventing a taxonomy for a producer that does not exist is
+  the field-nothing-reads failure at schema scale.
+- **`values` does not ship on the action payload.** It exists for exactly the form case; with `form`
+  deferred, nothing reads it (§5). The form phase adds it.
+- **The three other hub block models stay.** They are built, tested, and validating them *is* the hub's job —
+  and keeping them is what gives M5.4's chip a live producer. Deleting them would also force an amendment to
+  ARCH §5's taxonomy table, which otherwise stays true.
+- **A confirmation tap needs a third render state**, because the POST cannot carry the outcome — the answer
+  returns asynchronously over SSE after a round trip through the agent. Approved with the user.
+- **Per-confirmation button wording needs no contract change** — `confirm_label`/`cancel_label` already exist.
+  A `title` on the block was considered and declined: with the question in `text`, a title is the
+  asked-twice problem in miniature. Additive later under §7c.
+- **The question stays in `text` — but §5's stated reason is not the reason.** Challenged by the user and
+  re-examined rather than defended. §5 argues *"don't fill both is a convention the LLM forgets"*, and that
+  does not survive contact with `APP_CHANNEL_PLAN` B4: **block payloads are never LLM-generated JSON** — tool
+  code builds the dict, and the LLM only decides to call the tool. Two unwritten reasons carry it instead,
+  and Slice 0 records them:
+  - **The notification body is derived from `text`** (§5 *Text*). A message with none falls back to a
+    synthesised stub — *"Jarvis needs your confirmation"*. Prose in the block means `text` goes null, so every
+    confirmation reaches the lock screen saying nothing about what is being asked — the one surface where a
+    confirmation most needs to be actionable without opening the app.
+  - **Search.** M6 indexes messages and returns a snippet; prose inside a JSON blob column is not in that
+    index without a separate decision nobody has made. In `text` it is findable later; in the block it is
+    invisible to search permanently.
+- **All blocks share one base envelope — `{kind, state, payload}`, `payload` discriminated on `kind`** *(the
+  user's call, and taken now rather than at the second renderer, to avoid drifting from the context that
+  designed it)*. Three consequences worth holding onto:
+  - **`state` is `str | null` on the base, and the vocabulary is the payload's business.** The generic
+    mechanisms only ever need *resolved or not*, so `state is not None` is a staleness test valid for every
+    kind that will ever exist — which closes the hole where `card` and `form` carried no `state` and could
+    therefore never be re-validated. The per-kind payload validator still refuses a confirmation PATCHed to
+    `"maybe"`, so nothing is loosened.
+  - **No `id` on the base.** It would be a field nothing reads: the at-most-one-interactive-block rule already
+    makes `{message_id, action_id}` unambiguous. If that rule is ever dropped, `id` arrives with it — §7c
+    keeps that free.
+  - **`payload`, not `values`.** `values` is already the action payload's name for submitted form data, and
+    two `values` meaning different things is a collision worth not shipping *(agreed with the user)*.
+- **The client composes `text` and the block into one surface** *(the user's proposal, taken)*. The question
+  stays in `text` on the wire, and the *renderer* binds it to the block — a confirmation container whose body
+  is the message's markdown, with the buttons attached — rather than a paragraph with buttons floating below
+  it. **No contract change:** §5 already says render order is not contract, *"purely how the client stacks
+  three things it already holds."* This is what answers *"how do we control what is visible"* — the
+  composition rule is ours, in one client file. It also removes the one real objection to prose-outside-block,
+  that the binding between question and buttons was implicit. **Rules M5.2 must state:** no `text` → buttons
+  only (legal, and the notification falls back to the synthesised stub); `text` + attachments + a block →
+  decide whether the attachments sit inside the container or above it; long-press selection still acts on
+  whole messages (M3.2), so Copy/Share are unaffected, but the selection tint now covers a container — a
+  device-found detail.
+- **At most one interactive block per message, validated inbound.** The composition rule above only has a
+  meaning if there is exactly one block for the text to bind to — otherwise *"which question does the text
+  belong to?"* has no answer. Making it a hub rule also **dissolves the block-addressing problem**:
+  `{message_id, action_id}` becomes unambiguous, so no `block_id` is invented and three existing models keep
+  their shape. **Cost:** a message cannot carry a card *and* a confirmation. B4's workout card is a single
+  card, so it costs nothing above the line, and §7c keeps it revisitable.
+- **A confirmation tap posts a reserved `action_id` — `"confirm"` or `"cancel"`.** `card` and `buttons` have N
+  affordances the agent declares, so their taps name a declared `action_id`; `confirmation` has exactly two
+  outcomes implicit in the kind, and nothing declares them. Giving `ConfirmationBlock` its own `Action`s was
+  the alternative and was declined: the agent would author ids for two fixed outcomes — more rope, no gain.
+  **This closes the third open hole found while drawing the data flow.**
+- **Expiry stays with the agent** *(decided by the user)*, which leaves §10 D13 intact and takes a contract
+  change, a hub clock and a wire deadline out of this phase. It holds on **one** addition, and the whole
+  decision rests on it: **an action naming a `callback_id` the agent's store does not know must be answered
+  by PATCHing the block to `expired`.** An unknown `callback_id` *means* expired — the decision being tracked
+  is gone — so the tap gets a truthful answer and the block locks. Without it, `store.resolve()` is a silent
+  no-op and a confirmation orphaned by an agent restart can be tapped forever with no effect, which is §7b.
+  This is a **B2 requirement**; A5.4 demonstrates it in `fake_agent` so B2 cannot be written without it.
+  **Accepted risk:** until it is tapped, an orphaned confirmation still *looks* live. Far weaker than a
+  button that never works — the affordance tells the truth the moment it is used.
+
+## Deferrals raised
+
+Each needs a code and an ARCH §9 entry **before the slice that defers it lands** — Slice 0 carries them.
+
+- The `card` renderer, the `buttons` renderer, and the `form` renderer + its field taxonomy + local drafts.
+- A `title` on the `confirmation` block.
+- `destructive` styling — dropped rather than binned; recorded above with its reasoning.
+
+**To `APP_CHANNEL_PLAN.md`, before this phase closes** — B2 must PATCH `expired` on an unrecognised
+`callback_id` (see *Decisions taken*). The receiving doc gets it before the slice that depends on it lands.
+
+## Open questions
+
+None blocking Slice 0. These are decided inside the slices that own them:
+
+1. **Whether attachments sit inside the confirmation container or above it** (M5.2) — the composition rule's
+   one unresolved case.
+2. **The awaiting timeout's length and copy** (M5.3). Long enough not to cut off an agent mid-turn.
+3. **The chip's wording** (M5.5). *"Update the app to see this"* implies a newer app would render it; for a
+   `card` today, none will.
