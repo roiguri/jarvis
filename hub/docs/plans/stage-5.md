@@ -168,22 +168,37 @@ here sets it, so a restart waits the poll out instead — but passing `--timeout
 ordinary ops hardening, and then this is a segfault on every restart that catches a live poll. An ordinary
 client disconnect was checked and does **not** fire it: `connection_lost` sets a flag, never cancels.
 
-**The fix is to stop threading a request-scoped connection through a multi-second loop**, not to defend against
-the cancellation. Each `fetch_and_ack` call opens and closes its own connection entirely on the worker thread,
-so the lifetime is sequenced on one thread by construction — `db.py:20`'s assumption restored rather than
-worked around. `require_agent` does no DB access, so nothing else needs that connection. **`asyncio.shield` is
-not the fix** and is recorded here so it is not reached for: it protects the inner task, which was never the
-problem — the caller is still cancelled and still runs its `finally`.
+**The fix keeps the request-scoped connection and makes the cancellation safe** — catch `CancelledError`
+around the `run_in_threadpool` await, await the dispatched call to completion, then re-raise. The connection is
+then never closed while a worker is still inside it, which is the defect itself, and **no extra connection is
+opened anywhere**. `asyncio.shield` does **not** achieve this and is recorded so it is not reached for: it
+protects the *inner* task, which was never the problem — the caller is still cancelled and still runs its
+`finally`.
 
-**The one thing to measure rather than assume:** how often the poll loop iterates. A connection per call is
-cheap, not free, and that trade is not to be made blind.
+**The shape this replaces, and the measurement that killed it** *(the user's call, on evidence)*. The first
+plan here was the opposite: drop the shared connection and let each `fetch_and_ack` open and close its own on
+the worker thread. Built, and it worked — the segfault went `4/20 → 0/20` on `tests/test_fake_agent.py`. But
+the same 20 runs took an **intermittent hang** from `1/20` to `4/20`, and the mechanism is not incidental:
+`db.py:14-38`'s `connect()` runs three pragmas including a `journal_mode=WAL` switch, and instrumentation
+caught a woken long-poll doing **14 connect/close cycles in ~250ms**. A poll that resolves on its first look
+adds no connects; the churn is entirely the *multi-iteration-within-one-held-poll* case, which `notifier.wait`
+produces whenever sends arrive that do not match the caller's offset.
+
+**Why the trade was refused even though it cured the crash:** a segfault exits 139 in seconds, and a hang runs
+to GitHub's default job limit. Total non-clean runs barely moved (`5/20 → 4/20`) while the *cost* of each
+failure went from seconds to hours. **The right question was never how often the poll loop iterates** — it was
+how many `connect()` calls overlap, and what one costs. That framing error is recorded because it is the
+reason a whole build was thrown away.
+
+**Do not break the ✓✓ receipt.** `fetch_and_ack`'s ack-stamp is live shipped behaviour and the transaction
+boundary is the risky part of this diff; a double-ack or a lost ack needs a test that would actually catch it.
 
 **No ARCH entry.** This restores an invariant `db.py:20` already documents; it changes no decision.
 
-**Done-when.** `pytest backend/tests/` — and the crash does not reproduce across repeated runs of
-`backend/tests/test_fake_agent.py`, which is the cheapest reproducer.
-**Observable.** The suite stops crashing. The ✓✓ receipt path still works — `fetch_and_ack`'s ack-stamp is
-what the long-poll exists to deliver, so it is the regression to watch.
+**Done-when.** `pytest backend/tests/` — and across ≥20 wrapped runs of `backend/tests/test_fake_agent.py`
+(the cheapest reproducer) the segfault is gone **and the hang count is no worse than the base's `1/20`**. One
+clean run proves nothing against a ~20% intermittent fault, and the hang is the specific regression to watch.
+**Observable.** The suite stops crashing without starting to hang.
 
 ### M5.1 — blocks reach the client and survive a restart
 
@@ -544,6 +559,17 @@ because the reasoning that moved it out of this section is worth keeping: diagno
 production code rather than a test artifact, with a small scoped fix, so neither a §9 code nor a §10 accepted
 risk fitted — §10's entries are all deliberate scope cuts with named reversal triggers, and *"we know how to fix
 this crash but won't"* is not one.
+
+**Still open, and genuinely deferred — the intermittent hang.** Distinct from the segfault and *not* caused by
+it or by A5.R: measured at **`1/20`** on `563fdfe` with no fix applied. Three worker threads park past 45s —
+two inside the raw `sqlite3.connect()` C call at `db.py:20` and one inside `conn.close()` — and every stuck
+thread's last trace is *before any pragma runs on that connection*, which rules out `journal_mode=WAL`
+contention as literally stated. Best-supported read, explicitly **not** confirmed: an opening and a closing
+connection contending inside SQLite's WAL shared-memory bookkeeping, which `busy_timeout` never sees — the only
+clean explanation for a 45s park under a 5000ms timeout. Pinning it needs `strace`/`gdb` into the C library.
+**Needs a code and an owner**, and unlike the segfault this one fits a §9 entry: nobody knows its mechanism yet,
+and finding out is its own piece of work. §9's existing Stage 15–21 bins are all client-surface, so it likely
+wants a new backend/test-infra bin rather than a force-fit.
 
 **One claim made here was false, and it is worth knowing which:** that the crash could mask a real failure in
 CI. `.github/workflows/ci.yml:39` is a plain `pytest` step and a segfault exits 139, so the build already goes
