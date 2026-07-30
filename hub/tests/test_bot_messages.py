@@ -4,13 +4,13 @@ path.
 Pins: a bot send persists an `assistant` row (source defaults to `agent`, never
 delivered) and fires one `message_created` that reaches the client · a bare
 send and an unknown block kind are each a 422 · the surface is agent-only · a
-patch replaces the blocks and fires one `message_updated` · a patch of an
-unknown id, or of a *user* message, is a 404 · a patch with an unknown block
-kind is a 422 · a patch that would change a resolved block to a different
-state is refused, carrying that state in `detail`, and the stored state does
-not move · a patch re-sending the same resolved state is accepted as a no-op
-· a patch whose `kind` or `payload` differs from what is stored is refused ·
-a patch against a message with no blocks is refused.
+patch resolves the stored block's `state` and fires one `message_updated` · a
+patch of an unknown id, or of a *user* message, is a 404 · a patch naming a
+`state` outside the stored kind's own vocabulary is a 422 · a patch that
+would change a resolved block to a different state is refused, carrying that
+state in `detail`, and the stored state does not move · a patch re-sending
+the same resolved state is accepted as a no-op · a patch against a message
+with no blocks is refused.
 
 `attachment_ids` on a bot send — validation, linking, the count cap, and the
 trust boundary — is `test_bot_attachments.py`'s, not this file's.
@@ -274,7 +274,7 @@ async def test_bot_send_requires_the_agent_token(client, auth_headers):
 # --------------------------------------------------------------------- patch
 
 
-async def test_bot_patch_replaces_blocks_and_emits_updated(client, agent_headers, published):
+async def test_bot_patch_resolves_state_and_emits_updated(client, agent_headers, published):
     sent = (
         await client.post(
             "/bot/v1/messages",
@@ -284,9 +284,8 @@ async def test_bot_patch_replaces_blocks_and_emits_updated(client, agent_headers
     ).json()
     published.clear()  # drop the message_created from the send
 
-    resolved = {**CONFIRMATION, "state": "confirmed"}
     r = await client.patch(
-        f"/bot/v1/messages/{sent['id']}", json={"blocks": [resolved]}, headers=agent_headers
+        f"/bot/v1/messages/{sent['id']}", json={"state": "confirmed"}, headers=agent_headers
     )
     assert r.status_code == 200
     assert r.json()["blocks"][0]["state"] == "confirmed"
@@ -313,7 +312,7 @@ async def test_bot_patch_bumps_updated_at_but_not_created_at(client, agent_heade
     monkeypatch.setattr(messages_db, "utcnow", lambda: "2099-01-01T00:00:00+00:00")
     r = await client.patch(
         f"/bot/v1/messages/{sent['id']}",
-        json={"blocks": [{**CONFIRMATION, "state": "confirmed"}]},
+        json={"state": "confirmed"},
         headers=agent_headers,
     )
     body = r.json()
@@ -323,7 +322,7 @@ async def test_bot_patch_bumps_updated_at_but_not_created_at(client, agent_heade
 
 async def test_bot_patch_of_an_unknown_id_is_404(client, agent_headers):
     r = await client.patch(
-        "/bot/v1/messages/999999", json={"blocks": [CONFIRMATION]}, headers=agent_headers
+        "/bot/v1/messages/999999", json={"state": "confirmed"}, headers=agent_headers
     )
     assert r.status_code == 404
 
@@ -342,12 +341,12 @@ async def test_bot_patch_will_not_touch_a_user_message(client, agent_headers, au
     ).json()
     # The agent may only mutate messages it authored; a user row is out of reach.
     r = await client.patch(
-        f"/bot/v1/messages/{sent['id']}", json={"blocks": [CONFIRMATION]}, headers=agent_headers
+        f"/bot/v1/messages/{sent['id']}", json={"state": "confirmed"}, headers=agent_headers
     )
     assert r.status_code == 404
 
 
-async def test_bot_patch_rejects_an_unknown_block_kind(client, agent_headers):
+async def test_bot_patch_rejects_a_state_outside_the_stored_kinds_vocabulary(client, agent_headers):
     sent = (
         await client.post(
             "/bot/v1/messages",
@@ -357,10 +356,11 @@ async def test_bot_patch_rejects_an_unknown_block_kind(client, agent_headers):
     ).json()
     r = await client.patch(
         f"/bot/v1/messages/{sent['id']}",
-        json={"blocks": [{"kind": "not_a_real_kind"}]},
+        json={"state": "not_a_real_state"},
         headers=agent_headers,
     )
     assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation_error"
 
 
 # ------------------------------------------------------- the terminal-state guard
@@ -376,7 +376,7 @@ async def _send_and_resolve(client, agent_headers, state: str) -> dict:
     ).json()
     r = await client.patch(
         f"/bot/v1/messages/{sent['id']}",
-        json={"blocks": [{**CONFIRMATION, "state": state}]},
+        json={"state": state},
         headers=agent_headers,
     )
     assert r.status_code == 200
@@ -388,7 +388,7 @@ async def test_a_patch_changing_a_resolved_state_is_refused(client, agent_header
 
     r = await client.patch(
         f"/bot/v1/messages/{sent['id']}",
-        json={"blocks": [{**CONFIRMATION, "state": "cancelled"}]},
+        json={"state": "cancelled"},
         headers=agent_headers,
     )
     assert r.status_code == 422
@@ -410,7 +410,7 @@ async def test_a_patch_re_sending_the_same_resolved_state_is_a_no_op(
 
     r = await client.patch(
         f"/bot/v1/messages/{sent['id']}",
-        json={"blocks": [{**CONFIRMATION, "state": "confirmed"}]},
+        json={"state": "confirmed"},
         headers=agent_headers,
     )
     assert r.status_code == 200
@@ -420,33 +420,12 @@ async def test_a_patch_re_sending_the_same_resolved_state_is_a_no_op(
     assert len(updated) == 1
 
 
-async def test_a_patch_changing_kind_or_payload_is_refused(client, agent_headers):
-    sent = (
-        await client.post(
-            "/bot/v1/messages",
-            json={"text": "confirm?", "blocks": [CONFIRMATION]},
-            headers=agent_headers,
-        )
-    ).json()
-
-    different_body = {
-        "kind": "confirmation",
-        "summary": CONFIRMATION["summary"],
-        "payload": {**CONFIRMATION["payload"], "body": "Actually, delete everything?"},
-    }
-    r = await client.patch(
-        f"/bot/v1/messages/{sent['id']}", json={"blocks": [different_body]}, headers=agent_headers
-    )
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "validation_error"
-
-
 async def test_a_patch_against_a_message_with_no_blocks_is_refused(client, agent_headers):
     sent = (
         await client.post("/bot/v1/messages", json={"text": "just text"}, headers=agent_headers)
     ).json()
     r = await client.patch(
-        f"/bot/v1/messages/{sent['id']}", json={"blocks": [CONFIRMATION]}, headers=agent_headers
+        f"/bot/v1/messages/{sent['id']}", json={"state": "confirmed"}, headers=agent_headers
     )
     assert r.status_code == 422
     assert r.json()["error"]["code"] == "validation_error"
@@ -503,7 +482,7 @@ def test_concurrent_patches_race_and_only_one_ever_wins(db_path):
     def _attempt(state: str) -> None:
         conn = db.connect(db_path)
         try:
-            messages_db.update_message_blocks(conn, message_id, [{**CONFIRMATION, "state": state}])
+            messages_db.update_message_blocks(conn, message_id, state)
             results.append(("ok", state))
         except messages_db.ApiException as exc:
             results.append((exc.code, state))

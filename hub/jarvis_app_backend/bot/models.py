@@ -103,19 +103,24 @@ class BotSendRequest(BaseModel):
 
 @contract_model
 class BotPatchRequest(BaseModel):
-    """Replaces a message's blocks — how the agent resolves a live one (a
-    `confirmation` to `confirmed`/`cancelled`/`expired`, a `buttons` `state`).
-    Blocks are validated strict, same as a send.
+    """Resolves a message's one block by setting its `state` alone — how the
+    agent answers a `confirmation` (`confirmed`/`cancelled`/`expired`) or
+    names a `buttons` selection. The body carries no block: `message_id` in
+    the URL plus "at most one interactive block per message" (architecture
+    §5) is already an unambiguous address, and there is no content for the
+    agent to send even if it wanted to — an action update carries none, and
+    the Bot API has no read.
 
     This model cannot enforce the terminal-state rule itself — it has no way
-    to see what is already stored, only what was sent. The guard lives in
-    `messages.db.update_message_blocks`: once a stored block's `state` is
-    non-null, a PATCH may change `state` and nothing else, and only to the
-    same value again."""
+    to see what is already stored, only what was sent. That guard, and the
+    per-kind check on `state`'s own vocabulary, both live in
+    `messages.db.update_message_blocks`, the only place that holds the
+    stored block to check against: once a stored block's `state` is
+    non-null, a PATCH may change it only to the same value again."""
 
     model_config = ConfigDict(extra="forbid")
 
-    blocks: list[Block]
+    state: str
 
 
 @contract_model

@@ -538,8 +538,8 @@ async def _bot_send(client: httpx.AsyncClient, body: dict) -> None:
     r.raise_for_status()
 
 
-async def _bot_patch(client: httpx.AsyncClient, message_id: int, blocks: list[dict]) -> None:
-    r = await client.patch(f"/bot/v1/messages/{message_id}", json={"blocks": blocks})
+async def _bot_patch(client: httpx.AsyncClient, message_id: int, state: str) -> None:
+    r = await client.patch(f"/bot/v1/messages/{message_id}", json={"state": state})
     r.raise_for_status()
 
 
@@ -733,7 +733,9 @@ async def _run_turn(
 async def _resolve_action(
     client: httpx.AsyncClient, update: dict, confirmations: dict[str, str | None]
 ) -> None:
-    """Answer a tap on a live block by PATCHing its `state`.
+    """Answer a tap on a live block by PATCHing its `state` alone — the wire
+    body carries nothing else, so there is no block content to send back
+    even for the one demo shape this fixture ever sends (architecture §5).
 
     Only `confirmation` resolves here — this fixture never sends any other
     interactive kind, so there is nothing yet to switch to for `card` or
@@ -747,13 +749,6 @@ async def _resolve_action(
     distinction is the one the hub's own PATCH guard exists to enforce, and
     conflating it here would just send it a PATCH doomed to trip that guard
     on every tap after the first.
-
-    The PATCH itself must repeat the block's `kind`/`summary`/`payload`
-    unchanged (`update_message_blocks`'s read-compare-write only ever
-    replaces `state`), so this reuses `CONFIRM_BLOCK`'s own content rather
-    than reconstructing it from the update, which carries no payload —
-    correct because every confirmation this fixture ever sends or is asked
-    to resolve shares that one demo shape.
     """
     if update["block_kind"] != "confirmation":
         return
@@ -767,12 +762,7 @@ async def _resolve_action(
         state = "confirmed" if update["action_id"] == "confirm" else "cancelled"
         confirmations[callback_id] = state
 
-    block = {
-        **CONFIRM_BLOCK,
-        "payload": {**CONFIRM_BLOCK["payload"], "callback_id": callback_id},
-        "state": state,
-    }
-    await _bot_patch(client, update["message_id"], [block])
+    await _bot_patch(client, update["message_id"], state)
 
 
 async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asyncio.Event) -> None:

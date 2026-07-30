@@ -232,9 +232,8 @@ async def test_an_undeclared_action_on_a_card_is_a_422(client, agent_headers, au
 
 async def test_a_tap_on_an_already_resolved_block_is_refused(client, agent_headers, auth_headers):
     sent = await _send_block(client, agent_headers, CONFIRMATION)
-    resolved = {**CONFIRMATION, "state": "confirmed"}
     await client.patch(
-        f"/bot/v1/messages/{sent['id']}", json={"blocks": [resolved]}, headers=agent_headers
+        f"/bot/v1/messages/{sent['id']}", json={"state": "confirmed"}, headers=agent_headers
     )
 
     r = await client.post(

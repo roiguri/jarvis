@@ -14,6 +14,8 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 
+from pydantic import TypeAdapter, ValidationError
+
 from .. import db
 from ..attachments.db import (
     attachment_from_row,
@@ -21,7 +23,13 @@ from ..attachments.db import (
     get_attachments_for_messages,
 )
 from ..errors import ApiException
-from .models import Message
+from .models import Block, Message
+
+# Re-validates a stored block plus its new `state` on the way back in
+# (below) — the same discriminated union a send already validates against,
+# reused rather than a second, hand-written table of which kind allows which
+# `state` values.
+_BLOCK_ADAPTER = TypeAdapter(Block)
 
 # GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
 # silently rather than rejected: the cap is the store's business, and a
@@ -114,18 +122,12 @@ def insert_message(
     return row
 
 
-def _without_state(block: dict) -> dict:
-    """`block`, minus `state` — what "the same block" means for the guard
-    below: everything but `state` must match exactly, or there is nothing
-    well-defined for a new `state` to apply to."""
-    return {k: v for k, v in block.items() if k != "state"}
-
-
 def update_message_blocks(
-    conn: sqlite3.Connection, message_id: int, blocks: list[dict]
+    conn: sqlite3.Connection, message_id: int, state: str
 ) -> sqlite3.Row | None:
-    """Replace an assistant message's blocks, returning the updated row — or
-    None if there is no such assistant message to update.
+    """Resolve an assistant message's one block by setting its `state`,
+    returning the updated row — or None if there is no such assistant
+    message to update.
 
     Scoped to `role = 'assistant'`: the agent resolves the blocks it authored,
     and a user message has none to mutate, so a patch aimed at one is a miss
@@ -133,15 +135,23 @@ def update_message_blocks(
     row. `updated_at` bumps because the content genuinely changed here — unlike
     a delivery stamp, which leaves it alone.
 
+    The caller supplies `state` alone (architecture §5) — there is no block
+    to compare it against, because a body that cannot express content has
+    nothing to compare. A message stored with no blocks still refuses the
+    PATCH outright, as `ApiException("validation_error")`: with nothing
+    stored, there is no block for `state` to apply to either way. Where a
+    block *is* stored, its `kind` and `payload` carry over unchanged — only
+    `state` moves — and the merged result is re-checked against the same
+    discriminated `Block` union a send validates against, so a `state`
+    outside the stored kind's own vocabulary (`confirmation`'s three
+    outcomes) is refused rather than written and left to break on the next
+    read.
+
     A resolution is terminal (architecture §5): once a stored block's `state`
-    is non-null, a PATCH may change `state` and nothing else, and only to the
-    same value again — a different value is refused with the state that
-    stands, via `ApiException("already_resolved")`, carrying `detail.state`
-    the same way a stale tap does. A message stored with no blocks refuses any
-    PATCH outright, as `ApiException("validation_error")` — there is nothing
-    to compare a new `state` against, and a PATCH that would introduce a block
-    is not a resolution. So is a PATCH whose `kind` or `payload` differs from
-    what is stored, at any position, or whose block count differs.
+    is non-null, a PATCH may change it only to the same value again — a
+    different value is refused with the state that stands, via
+    `ApiException("already_resolved")`, carrying `detail.state` the same way
+    a stale tap does.
 
     Read-compare-write, so the whole thing runs inside its own transaction —
     same `BEGIN IMMEDIATE` discipline as `bot.db.fetch_and_ack` — because a
@@ -160,28 +170,30 @@ def update_message_blocks(
         stored = json.loads(row["blocks"]) if row["blocks"] is not None else []
         if not stored:
             raise ApiException(422, "validation_error", "This message carries no blocks to patch.")
-        if len(stored) != len(blocks) or any(
-            _without_state(current) != _without_state(new)
-            for current, new in zip(stored, blocks, strict=True)
-        ):
+
+        current = stored[0]
+        if current["state"] is not None and state != current["state"]:
+            raise ApiException(
+                422,
+                "already_resolved",
+                "This block has already been resolved.",
+                detail={"state": current["state"]},
+            )
+
+        resolved = {**current, "state": state}
+        try:
+            _BLOCK_ADAPTER.validate_python(resolved)
+        except ValidationError as exc:
             raise ApiException(
                 422,
                 "validation_error",
-                "A PATCH may change a block's `state` and nothing else.",
-            )
-        for current, new in zip(stored, blocks, strict=True):
-            if current["state"] is not None and new["state"] != current["state"]:
-                raise ApiException(
-                    422,
-                    "already_resolved",
-                    "This block has already been resolved.",
-                    detail={"state": current["state"]},
-                )
+                f"`{state}` is not a valid state for a `{current['kind']}` block.",
+            ) from exc
 
         now = utcnow()
         conn.execute(
             "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ?",
-            (json.dumps(blocks), now, message_id),
+            (json.dumps([resolved]), now, message_id),
         )
         return get_message(conn, message_id)
 
