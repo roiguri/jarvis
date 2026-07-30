@@ -105,7 +105,13 @@ class BotSendRequest(BaseModel):
 class BotPatchRequest(BaseModel):
     """Replaces a message's blocks — how the agent resolves a live one (a
     `confirmation` to `confirmed`/`cancelled`/`expired`, a `buttons` `state`).
-    Blocks are validated strict, same as a send."""
+    Blocks are validated strict, same as a send.
+
+    This model cannot enforce the terminal-state rule itself — it has no way
+    to see what is already stored, only what was sent. The guard lives in
+    `messages.db.update_message_blocks`: once a stored block's `state` is
+    non-null, a PATCH may change `state` and nothing else, and only to the
+    same value again."""
 
     model_config = ConfigDict(extra="forbid")
 

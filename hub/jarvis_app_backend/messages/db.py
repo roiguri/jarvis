@@ -1,8 +1,11 @@
 """Queries over the `messages` table.
 
 Schema and connection discipline live in `jarvis_app_backend.db` and
-`schema.sql` — this module only reads and writes rows, against whatever
-connection its caller hands it.
+`schema.sql` — this module mostly reads and writes rows, against whatever
+connection its caller hands it. `update_message_blocks` is the one
+exception: it is the single write path to `blocks`, so it also owns the
+terminal-state invariant and refuses an illegal transition in wire-shaped
+terms (status, code, detail) rather than leaving that to its caller.
 """
 
 from __future__ import annotations
@@ -11,11 +14,13 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 
+from .. import db
 from ..attachments.db import (
     attachment_from_row,
     get_attachments_for_message,
     get_attachments_for_messages,
 )
+from ..errors import ApiException
 from .models import Message
 
 # GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
@@ -109,6 +114,13 @@ def insert_message(
     return row
 
 
+def _without_state(block: dict) -> dict:
+    """`block`, minus `state` — what "the same block" means for the guard
+    below: everything but `state` must match exactly, or there is nothing
+    well-defined for a new `state` to apply to."""
+    return {k: v for k, v in block.items() if k != "state"}
+
+
 def update_message_blocks(
     conn: sqlite3.Connection, message_id: int, blocks: list[dict]
 ) -> sqlite3.Row | None:
@@ -120,13 +132,58 @@ def update_message_blocks(
     (the caller turns that into a 404), never a silent corruption of the wrong
     row. `updated_at` bumps because the content genuinely changed here — unlike
     a delivery stamp, which leaves it alone.
+
+    A resolution is terminal (architecture §5): once a stored block's `state`
+    is non-null, a PATCH may change `state` and nothing else, and only to the
+    same value again — a different value is refused with the state that
+    stands, via `ApiException("already_resolved")`, carrying `detail.state`
+    the same way a stale tap does. A message stored with no blocks refuses any
+    PATCH outright, as `ApiException("validation_error")` — there is nothing
+    to compare a new `state` against, and a PATCH that would introduce a block
+    is not a resolution. So is a PATCH whose `kind` or `payload` differs from
+    what is stored, at any position, or whose block count differs.
+
+    Read-compare-write, so the whole thing runs inside its own transaction —
+    same `BEGIN IMMEDIATE` discipline as `bot.db.fetch_and_ack` — because a
+    bare read in autocommit is the TOCTOU `db.transaction`'s own docstring
+    describes: two near-simultaneous callers could each read the same
+    still-null `state` and each believe their own write legal. `BEGIN
+    IMMEDIATE` takes the write lock before the read, so the second caller's
+    read can only happen after the first has committed or rolled back, and
+    therefore sees whatever the first one left behind.
     """
-    now = utcnow()
-    cur = conn.execute(
-        "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ? AND role = 'assistant'",
-        (json.dumps(blocks), now, message_id),
-    )
-    return get_message(conn, message_id) if cur.rowcount else None
+    with db.transaction(conn):
+        row = get_message(conn, message_id)
+        if row is None or row["role"] != "assistant":
+            return None
+
+        stored = json.loads(row["blocks"]) if row["blocks"] is not None else []
+        if not stored:
+            raise ApiException(422, "validation_error", "This message carries no blocks to patch.")
+        if len(stored) != len(blocks) or any(
+            _without_state(current) != _without_state(new)
+            for current, new in zip(stored, blocks, strict=True)
+        ):
+            raise ApiException(
+                422,
+                "validation_error",
+                "A PATCH may change a block's `state` and nothing else.",
+            )
+        for current, new in zip(stored, blocks, strict=True):
+            if current["state"] is not None and new["state"] != current["state"]:
+                raise ApiException(
+                    422,
+                    "already_resolved",
+                    "This block has already been resolved.",
+                    detail={"state": current["state"]},
+                )
+
+        now = utcnow()
+        conn.execute(
+            "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(blocks), now, message_id),
+        )
+        return get_message(conn, message_id)
 
 
 def get_message_block(conn: sqlite3.Connection, message_id: int) -> dict | None:

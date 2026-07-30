@@ -1,6 +1,6 @@
 """Uniform error responses.
 
-Every non-2xx response is `{"error": {"code", "message", "retry_after_s"?}}`
+Every non-2xx response is `{"error": {"code", "message", "retry_after_s"?, "detail"?}}`
 (architecture §5, Conventions) — the body nested under a single `error` key,
 `retry_after_s` inline rather than a header. Validation failures stay 422s:
 an agent-side typo in a field the hub can validate must raise loudly, not

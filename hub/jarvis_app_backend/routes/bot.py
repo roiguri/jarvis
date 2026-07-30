@@ -233,6 +233,12 @@ async def bot_patch(
     _: None = Depends(require_agent),
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
+    """A guard-violating PATCH (an already-resolved block asked to change, a
+    mismatched block, a message with none) is refused by
+    `update_message_blocks` itself, as an `ApiException` raised from inside
+    `_write` — `run_in_threadpool` propagates it here unchanged, same as a
+    stale tap in `routes/actions.py`, so the only case this handler checks
+    for itself is the plain 404."""
     blocks = [b.model_dump(mode="json") for b in body.blocks]
 
     def _write() -> Message | None:

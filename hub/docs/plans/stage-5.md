@@ -889,6 +889,17 @@ carried.
   other doc cites it, one person already in the file for the other reason), **not because this ruling caused
   it.** A future reader diffing this catch-up against its stated scope should find this bullet rather than
   wonder why an unrelated fix rode along.
+- **The two halves of *resolved is terminal* refuse from different layers, and that is the plan's choice rather
+  than drift.** `A5.4`'s client-facing half checks in `routes/actions.py`, matching every other `ApiException`
+  raise in the repo — they all live in a route or a route-adjacent dependency, and every `db.py` returns rows
+  or `None` for its caller to interpret. `A5.5`'s agent-facing half instead raises from inside
+  `update_message_blocks`, because **the guard and the write must be one atomic read-compare-write** and that
+  function *is* the single write path to the `blocks` column; hoisting the decision to the route would put the
+  compare on one side of the call and the write on the other, which is the TOCTOU the transaction exists to
+  close. The cost is a genuine inconsistency between two code paths of one named invariant, and a `db.py`
+  module that no longer merely reads and writes rows — its docstring is corrected to say so. **Recorded because
+  a future reader will otherwise read it as drift and "fix" it by moving the guard out**, which would quietly
+  reopen the race.
 
 ## Deferrals raised
 

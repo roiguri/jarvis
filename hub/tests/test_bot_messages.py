@@ -6,13 +6,21 @@ delivered) and fires one `message_created` that reaches the client · a bare
 send and an unknown block kind are each a 422 · the surface is agent-only · a
 patch replaces the blocks and fires one `message_updated` · a patch of an
 unknown id, or of a *user* message, is a 404 · a patch with an unknown block
-kind is a 422.
+kind is a 422 · a patch that would change a resolved block to a different
+state is refused, carrying that state in `detail`, and the stored state does
+not move · a patch re-sending the same resolved state is accepted as a no-op
+· a patch whose `kind` or `payload` differs from what is stored is refused ·
+a patch against a message with no blocks is refused.
 
 `attachment_ids` on a bot send — validation, linking, the count cap, and the
 trust boundary — is `test_bot_attachments.py`'s, not this file's.
 """
 
 from __future__ import annotations
+
+import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -353,3 +361,176 @@ async def test_bot_patch_rejects_an_unknown_block_kind(client, agent_headers):
         headers=agent_headers,
     )
     assert r.status_code == 422
+
+
+# ------------------------------------------------------- the terminal-state guard
+
+
+async def _send_and_resolve(client, agent_headers, state: str) -> dict:
+    sent = (
+        await client.post(
+            "/bot/v1/messages",
+            json={"text": "confirm?", "blocks": [CONFIRMATION]},
+            headers=agent_headers,
+        )
+    ).json()
+    r = await client.patch(
+        f"/bot/v1/messages/{sent['id']}",
+        json={"blocks": [{**CONFIRMATION, "state": state}]},
+        headers=agent_headers,
+    )
+    assert r.status_code == 200
+    return sent
+
+
+async def test_a_patch_changing_a_resolved_state_is_refused(client, agent_headers, auth_headers):
+    sent = await _send_and_resolve(client, agent_headers, "confirmed")
+
+    r = await client.patch(
+        f"/bot/v1/messages/{sent['id']}",
+        json={"blocks": [{**CONFIRMATION, "state": "cancelled"}]},
+        headers=agent_headers,
+    )
+    assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "already_resolved"
+    assert error["detail"] == {"state": "confirmed"}
+
+    # the stored state never moved
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    got = next(m for m in hist["items"] if m["id"] == sent["id"])
+    assert got["blocks"][0]["state"] == "confirmed"
+
+
+async def test_a_patch_re_sending_the_same_resolved_state_is_a_no_op(
+    client, agent_headers, published
+):
+    sent = await _send_and_resolve(client, agent_headers, "confirmed")
+    published.clear()
+
+    r = await client.patch(
+        f"/bot/v1/messages/{sent['id']}",
+        json={"blocks": [{**CONFIRMATION, "state": "confirmed"}]},
+        headers=agent_headers,
+    )
+    assert r.status_code == 200
+    assert r.json()["blocks"][0]["state"] == "confirmed"
+    # still accepted, not silently dropped — the ordinary message_updated fires
+    updated = [e for e in published if e["type"] == "message_updated"]
+    assert len(updated) == 1
+
+
+async def test_a_patch_changing_kind_or_payload_is_refused(client, agent_headers):
+    sent = (
+        await client.post(
+            "/bot/v1/messages",
+            json={"text": "confirm?", "blocks": [CONFIRMATION]},
+            headers=agent_headers,
+        )
+    ).json()
+
+    different_body = {
+        "kind": "confirmation",
+        "summary": CONFIRMATION["summary"],
+        "payload": {**CONFIRMATION["payload"], "body": "Actually, delete everything?"},
+    }
+    r = await client.patch(
+        f"/bot/v1/messages/{sent['id']}", json={"blocks": [different_body]}, headers=agent_headers
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation_error"
+
+
+async def test_a_patch_against_a_message_with_no_blocks_is_refused(client, agent_headers):
+    sent = (
+        await client.post("/bot/v1/messages", json={"text": "just text"}, headers=agent_headers)
+    ).json()
+    r = await client.patch(
+        f"/bot/v1/messages/{sent['id']}", json={"blocks": [CONFIRMATION]}, headers=agent_headers
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation_error"
+
+
+def test_concurrent_patches_race_and_only_one_ever_wins(db_path):
+    """A real concurrency test, not a mock of one: two threads, two independent
+    connections to the same file, each racing to resolve the same block to a
+    different outcome.
+
+    A non-transactional guard (a bare read, then a bare write, no lock held
+    across the two) would let both threads read `state = None` before either
+    writes — get_message is patched here to sleep between the read and the
+    write it feeds, which is exactly the window such a guard would have. Both
+    would then pass the check and both would report success, the second
+    silently clobbering the first — precisely the broadcast race this slice
+    closes (architecture §5). Against the real, transactional guard, `BEGIN
+    IMMEDIATE` in the delayed thread already holds the write lock before its
+    sleep, so the other thread's own `BEGIN IMMEDIATE` blocks until the first
+    commits — its read then sees the first thread's committed state and is
+    correctly refused. Confirmed by running this once against a version with
+    `db.transaction` stripped from `update_message_blocks`: both threads
+    reported success and the assertions below failed."""
+    from jarvis_app_backend import db
+    from jarvis_app_backend.messages import db as messages_db
+    from jarvis_app_backend.messages.db import get_message, insert_message
+
+    db.init_db(db_path)
+    setup_conn = db.connect(db_path)
+    row = insert_message(
+        setup_conn,
+        client_msg_id=None,
+        role="assistant",
+        text="confirm?",
+        blocks=[{**CONFIRMATION, "state": None}],
+        meta={"source": "agent"},
+        client_ts=None,
+    )
+    message_id = row["id"]
+    setup_conn.close()
+
+    real_get_message = messages_db.get_message
+    started_slow_read = threading.Event()
+
+    def slow_get_message(conn, mid):
+        result = real_get_message(conn, mid)
+        if mid == message_id and not started_slow_read.is_set():
+            started_slow_read.set()
+            time.sleep(0.3)
+        return result
+
+    results: list[tuple[str, str]] = []
+
+    def _attempt(state: str) -> None:
+        conn = db.connect(db_path)
+        try:
+            messages_db.update_message_blocks(conn, message_id, [{**CONFIRMATION, "state": state}])
+            results.append(("ok", state))
+        except messages_db.ApiException as exc:
+            results.append((exc.code, state))
+        finally:
+            conn.close()
+
+    messages_db.get_message = slow_get_message
+    try:
+        t_slow = threading.Thread(target=_attempt, args=("confirmed",))
+        t_slow.start()
+        started_slow_read.wait(timeout=5)  # let the slow thread take the write lock first
+        t_fast = threading.Thread(target=_attempt, args=("cancelled",))
+        t_fast.start()
+        t_slow.join()
+        t_fast.join()
+    finally:
+        messages_db.get_message = real_get_message
+
+    oks = [r for r in results if r[0] == "ok"]
+    rejected = [r for r in results if r[0] == "already_resolved"]
+    assert len(oks) == 1, results
+    assert len(rejected) == 1, results
+
+    conn = db.connect(db_path)
+    try:
+        final = get_message(conn, message_id)
+    finally:
+        conn.close()
+    stored_state = json.loads(final["blocks"])[0]["state"]
+    assert stored_state == oks[0][1]  # whichever one actually won the lock stands

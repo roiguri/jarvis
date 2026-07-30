@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `319f8a82586b400c`
+`contract_version`: `2e93c21fb145a84c`
 
 ## Endpoints
 
@@ -666,7 +666,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "additionalProperties": false,
-  "description": "Replaces a message's blocks \u2014 how the agent resolves a live one (a\n`confirmation` to `confirmed`/`cancelled`/`expired`, a `buttons` `state`).\nBlocks are validated strict, same as a send.",
+  "description": "Replaces a message's blocks \u2014 how the agent resolves a live one (a\n`confirmation` to `confirmed`/`cancelled`/`expired`, a `buttons` `state`).\nBlocks are validated strict, same as a send.\n\nThis model cannot enforce the terminal-state rule itself \u2014 it has no way\nto see what is already stored, only what was sent. The guard lives in\n`messages.db.update_message_blocks`: once a stored block's `state` is\nnon-null, a PATCH may change `state` and nothing else, and only to the\nsame value again.",
   "properties": {
     "blocks": {
       "items": {
