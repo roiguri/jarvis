@@ -1,6 +1,7 @@
 package com.jarvis.app.data.chat
 
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import kotlinx.serialization.SerialName
@@ -16,10 +17,11 @@ import kotlinx.serialization.Serializable
  * `client_msg_id` — shared one identity and merged into a single row. `protocolJson`
  * (`ignoreUnknownKeys`, `explicitNulls = false`) maps a JSON `null` to Kotlin `null`, so
  * the bug is not expressible here. The open-`kind` leniency the hand-rolled reader
- * existed for now lives at the *block* level, and arrives with the blocks it protects.
+ * existed for now lives at the *block* level, in [Block]'s own serializer — a `kind` this
+ * app cannot render decodes rather than fails, and arrives with the block it protects.
  *
- * Only the fields this app reads are declared; `ignoreUnknownKeys` drops `blocks`,
- * `meta`, `client_ts`, and `updated_at` — none of which is rendered yet.
+ * Only the fields this app reads are declared; `ignoreUnknownKeys` drops `meta`,
+ * `client_ts`, and `updated_at`, none of which is rendered yet.
  */
 @Serializable
 data class MessageDto(
@@ -32,6 +34,7 @@ data class MessageDto(
     // missing key is the same as a null one here.
     @SerialName("delivered_at") val deliveredAt: String? = null,
     val attachments: List<Attachment> = emptyList(),
+    val blocks: List<Block>? = null,
 )
 
 /**
@@ -50,4 +53,5 @@ fun MessageDto.toMessage(): Message = Message(
     clientMsgId = clientMsgId,
     deliveredAt = deliveredAt,
     attachments = attachments,
+    blocks = blocks ?: emptyList(),
 )

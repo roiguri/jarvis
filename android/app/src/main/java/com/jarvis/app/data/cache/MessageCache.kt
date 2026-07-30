@@ -272,13 +272,14 @@ class RoomMessageCache(
 
     override suspend fun applyUpdate(message: Message) = writeLock.withLock {
         // adoptLocked would *skip* a row it already has (it dedupes); an update must change
-        // it. Delivered is monotonic — a message_updated for something else (a block state,
-        // later) leaves the send state where it was rather than dragging ✓✓ back to ✓.
+        // it. Delivered is monotonic — a message_updated carrying only a resolved block state
+        // leaves the send state where it was rather than dragging ✓✓ back to ✓.
         val row = dao.findByServerId(message.id) ?: return@withLock adoptLocked(message)
         dao.update(
             row.copy(
                 text = message.text,
                 attachments = message.attachments,
+                blocks = message.blocks,
                 sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
             ),
         )
@@ -376,6 +377,7 @@ class RoomMessageCache(
                     // done its one job (rendering the queued bubble, resuming an interrupted
                     // upload) and a stale local URI must not outlive it.
                     attachments = message.attachments,
+                    blocks = message.blocks,
                     pendingAttachments = emptyList(),
                 ),
             )
@@ -393,6 +395,7 @@ class RoomMessageCache(
         createdAt = createdAt,
         sendState = deliveredState(),
         attachments = attachments,
+        blocks = blocks,
     )
 
     // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live
