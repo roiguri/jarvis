@@ -262,3 +262,18 @@ class SendMessageRequest(BaseModel):
         if self.blocks and len(self.blocks) > 1:
             raise ValueError("A message may carry at most one interactive block.")
         return self
+
+
+@contract_model
+class ActionRequest(BaseModel):
+    """`POST /v1/actions`'s body — a tap on a live block. `action_id` names
+    one of the block's declared affordances, or, for `confirmation` (which
+    declares none of its own — it has exactly two outcomes), the reserved
+    `"confirm"`/`"cancel"` (architecture §5). No `values` field here: it
+    exists for submitted form data, and nothing reads it until a `form`
+    renderer exists."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: int
+    action_id: str

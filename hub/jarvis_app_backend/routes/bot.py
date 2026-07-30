@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -33,7 +34,14 @@ from ..attachments.models import Attachment
 from ..auth.agent import require_agent
 from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
-from ..bot.models import BotEvent, BotPatchRequest, BotSendRequest, BotUpdate
+from ..bot.models import (
+    ActionUpdate,
+    BotEvent,
+    BotPatchRequest,
+    BotSendRequest,
+    BotUpdate,
+    MessageUpdate,
+)
 from ..commands import Command
 from ..config import load_config
 from ..errors import ApiException
@@ -149,14 +157,23 @@ async def get_updates(
             )
 
         if updates:
-            return [
-                BotUpdate(
-                    update_id=row["id"],
-                    type=row["type"],
-                    message=Message.model_validate_json(row["payload"]),
-                )
-                for row in updates
-            ]
+            result: list[BotUpdate] = []
+            for row in updates:
+                if row["type"] == "message":
+                    result.append(
+                        MessageUpdate(
+                            update_id=row["id"],
+                            type="message",
+                            message=Message.model_validate_json(row["payload"]),
+                        )
+                    )
+                else:
+                    result.append(
+                        ActionUpdate(
+                            update_id=row["id"], type="action", **json.loads(row["payload"])
+                        )
+                    )
+            return result
 
         remaining = deadline - loop.time()
         if remaining <= 0:

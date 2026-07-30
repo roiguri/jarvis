@@ -129,6 +129,27 @@ def update_message_blocks(
     return get_message(conn, message_id) if cur.rowcount else None
 
 
+def get_message_block(conn: sqlite3.Connection, message_id: int) -> dict | None:
+    """The block an assistant message currently carries, as a plain dict —
+    or None if there is no such assistant message, or it carries none.
+
+    Scoped to `role = 'assistant'`, the same restriction `update_message_blocks`
+    already applies: only the agent's own messages carry a block a tap can act
+    on. At most one block per message — the hub enforces this on every send —
+    so returning the first is unambiguous. Read straight off the stored JSON
+    rather than through the strict `Block` union: this caller only reads
+    `kind`, `state` and `payload` generically, whatever kind arrives, and has
+    no need for Pydantic's kind-specific narrowing to do that.
+    """
+    row = conn.execute(
+        "SELECT blocks FROM messages WHERE id = ? AND role = 'assistant'", (message_id,)
+    ).fetchone()
+    if row is None or row["blocks"] is None:
+        return None
+    blocks = json.loads(row["blocks"])
+    return blocks[0] if blocks else None
+
+
 def get_page(
     conn: sqlite3.Connection,
     *,

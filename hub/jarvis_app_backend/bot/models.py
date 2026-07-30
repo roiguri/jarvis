@@ -1,15 +1,21 @@
 """The bot API's wire models.
 
-`BotUpdate` is one item the agent fetches from `GET /bot/v1/updates`. It
-embeds the whole `Message` — the agent needs the content to run a turn, and
-Telegram's `getUpdates` carries the message inline for the same reason. Only
-`type: "message"` exists: the literal lists what the hub actually enqueues, so
-a value nothing produces yet would be a kind the agent could never receive.
+`BotUpdate` is one item the agent fetches from `GET /bot/v1/updates` — a union
+discriminated on `type`, so a new update kind costs a new variant rather than
+widening a bag every existing reader must re-check. `MessageUpdate` embeds the
+whole `Message` — the agent needs the content to run a turn, and Telegram's
+`getUpdates` carries the message inline for the same reason. `ActionUpdate` is
+a tap the hub has already re-validated (`POST /v1/actions`); `block_kind` and
+`callback_id` are stamped from the same current-block-state lookup that did
+that validation, so the agent can route by a typed switch and resolve the
+right pending decision without keeping its own message-to-handle map, which a
+restart would lose.
 
 `update_id` is the offset key (`bot_updates.id`): the agent's next poll at
 `offset = update_id + 1` acks this update and everything below it (architecture
-§5). It is a receipt of receipt, not of processing — the ack means the agent
-*has* the update, never that it finished the turn (§7).
+§5), regardless of which variant it is — the ack protocol does not distinguish
+by `type`. It is a receipt of receipt, not of processing — the ack means the
+agent *has* the update, never that it finished the turn (§7).
 
 `BotSendRequest` / `BotPatchRequest` are the agent's write path. Send composes
 like the client's `SendMessageRequest` — at least one of `text`/`blocks`/
@@ -26,7 +32,7 @@ to compare against (`routes/bot.py`).
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -36,10 +42,26 @@ from ..messages.models import Block, Message, MessageMeta
 
 
 @contract_model
-class BotUpdate(BaseModel):
+class MessageUpdate(BaseModel):
     update_id: int
     type: Literal["message"]
     message: Message
+
+
+@contract_model
+class ActionUpdate(BaseModel):
+    """A tap the hub already validated against the block it names. `callback_id`
+    is `None` when the block that was tapped carries none of its own."""
+
+    update_id: int
+    type: Literal["action"]
+    message_id: int
+    action_id: str
+    block_kind: str
+    callback_id: str | None = None
+
+
+BotUpdate = Annotated[MessageUpdate | ActionUpdate, Field(discriminator="type")]
 
 
 @contract_model

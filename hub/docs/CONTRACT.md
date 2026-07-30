@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `5e384945adb93e0e`
+`contract_version`: `319f8a82586b400c`
 
 ## Endpoints
 
@@ -22,12 +22,90 @@ the mounted routes under `backend/jarvis_app_backend`.
 - `POST /bot/v1/commands` — Declare Commands
 - `POST /bot/v1/events` — Bot Event
 - `POST /bot/v1/messages` — Bot Send
+- `POST /v1/actions` — Post Action
 - `POST /v1/attachments` — Upload Attachment
 - `POST /v1/auth/login` — Login
 - `POST /v1/auth/logout` — Logout
 - `POST /v1/messages` — Send Message
 
 ## Models
+
+### ActionRequest
+
+```json
+{
+  "additionalProperties": false,
+  "description": "`POST /v1/actions`'s body \u2014 a tap on a live block. `action_id` names\none of the block's declared affordances, or, for `confirmation` (which\ndeclares none of its own \u2014 it has exactly two outcomes), the reserved\n`\"confirm\"`/`\"cancel\"` (architecture \u00a75). No `values` field here: it\nexists for submitted form data, and nothing reads it until a `form`\nrenderer exists.",
+  "properties": {
+    "action_id": {
+      "title": "Action Id",
+      "type": "string"
+    },
+    "message_id": {
+      "title": "Message Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "message_id",
+    "action_id"
+  ],
+  "title": "ActionRequest",
+  "type": "object"
+}
+```
+
+### ActionUpdate
+
+```json
+{
+  "description": "A tap the hub already validated against the block it names. `callback_id`\nis `None` when the block that was tapped carries none of its own.",
+  "properties": {
+    "action_id": {
+      "title": "Action Id",
+      "type": "string"
+    },
+    "block_kind": {
+      "title": "Block Kind",
+      "type": "string"
+    },
+    "callback_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Callback Id"
+    },
+    "message_id": {
+      "title": "Message Id",
+      "type": "integer"
+    },
+    "type": {
+      "const": "action",
+      "title": "Type",
+      "type": "string"
+    },
+    "update_id": {
+      "title": "Update Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "update_id",
+    "type",
+    "message_id",
+    "action_id",
+    "block_kind"
+  ],
+  "title": "ActionUpdate",
+  "type": "object"
+}
+```
 
 ### ApiError
 
@@ -1048,615 +1126,6 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "title": "BotSendRequest",
-  "type": "object"
-}
-```
-
-### BotUpdate
-
-```json
-{
-  "$defs": {
-    "Action": {
-      "additionalProperties": false,
-      "description": "A tappable option: `card.actions` and `buttons.options` both use this\nshape, so a card's own buttons and a bare `buttons` block behave the same\nway once tapped.",
-      "properties": {
-        "action_id": {
-          "title": "Action Id",
-          "type": "string"
-        },
-        "label": {
-          "title": "Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "action_id",
-        "label"
-      ],
-      "title": "Action",
-      "type": "object"
-    },
-    "Attachment": {
-      "additionalProperties": false,
-      "description": "One uploaded blob, as it rides `attachments[]` on a `Message` or the\nresponse of `POST /v1/attachments`.",
-      "properties": {
-        "blur_preview": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Blur Preview"
-        },
-        "duration_ms": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Duration Ms"
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Filename"
-        },
-        "height": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Height"
-        },
-        "id": {
-          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "image",
-            "audio",
-            "file"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "mime_type": {
-          "title": "Mime Type",
-          "type": "string"
-        },
-        "size": {
-          "title": "Size",
-          "type": "integer"
-        },
-        "width": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Width"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "mime_type",
-        "size"
-      ],
-      "title": "Attachment",
-      "type": "object"
-    },
-    "ButtonsBlock": {
-      "additionalProperties": false,
-      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
-      "properties": {
-        "kind": {
-          "const": "buttons",
-          "default": "buttons",
-          "title": "Kind",
-          "type": "string"
-        },
-        "payload": {
-          "$ref": "#/$defs/ButtonsPayload"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "State"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        }
-      },
-      "required": [
-        "summary",
-        "payload"
-      ],
-      "title": "ButtonsBlock",
-      "type": "object"
-    },
-    "ButtonsPayload": {
-      "additionalProperties": false,
-      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
-      "properties": {
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Options",
-          "type": "array"
-        }
-      },
-      "required": [
-        "options"
-      ],
-      "title": "ButtonsPayload",
-      "type": "object"
-    },
-    "CardBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "const": "card",
-          "default": "card",
-          "title": "Kind",
-          "type": "string"
-        },
-        "payload": {
-          "$ref": "#/$defs/CardPayload"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "State"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        }
-      },
-      "required": [
-        "summary",
-        "payload"
-      ],
-      "title": "CardBlock",
-      "type": "object"
-    },
-    "CardPayload": {
-      "additionalProperties": false,
-      "properties": {
-        "actions": {
-          "items": {
-            "$ref": "#/$defs/Action"
-          },
-          "title": "Actions",
-          "type": "array"
-        },
-        "body": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Body"
-        },
-        "subtitle": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Subtitle"
-        },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        }
-      },
-      "required": [
-        "title"
-      ],
-      "title": "CardPayload",
-      "type": "object"
-    },
-    "ConfirmationBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "const": "confirmation",
-          "default": "confirmation",
-          "title": "Kind",
-          "type": "string"
-        },
-        "payload": {
-          "$ref": "#/$defs/ConfirmationPayload"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "enum": [
-                "confirmed",
-                "cancelled",
-                "expired"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "State"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        }
-      },
-      "required": [
-        "summary",
-        "payload"
-      ],
-      "title": "ConfirmationBlock",
-      "type": "object"
-    },
-    "ConfirmationPayload": {
-      "additionalProperties": false,
-      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
-      "properties": {
-        "body": {
-          "title": "Body",
-          "type": "string"
-        },
-        "callback_id": {
-          "title": "Callback Id",
-          "type": "string"
-        },
-        "cancel_label": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cancel Label"
-        },
-        "confirm_label": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Confirm Label"
-        },
-        "title": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Title"
-        }
-      },
-      "required": [
-        "callback_id",
-        "body"
-      ],
-      "title": "ConfirmationPayload",
-      "type": "object"
-    },
-    "FormBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "const": "form",
-          "default": "form",
-          "title": "Kind",
-          "type": "string"
-        },
-        "payload": {
-          "$ref": "#/$defs/FormPayload"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "State"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        }
-      },
-      "required": [
-        "summary",
-        "payload"
-      ],
-      "title": "FormBlock",
-      "type": "object"
-    },
-    "FormField": {
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "title": "Field Id",
-          "type": "string"
-        },
-        "label": {
-          "title": "Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "field_id",
-        "label"
-      ],
-      "title": "FormField",
-      "type": "object"
-    },
-    "FormPayload": {
-      "additionalProperties": false,
-      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
-      "properties": {
-        "fields": {
-          "items": {
-            "$ref": "#/$defs/FormField"
-          },
-          "title": "Fields",
-          "type": "array"
-        },
-        "submit_label": {
-          "default": "Submit",
-          "title": "Submit Label",
-          "type": "string"
-        }
-      },
-      "required": [
-        "fields"
-      ],
-      "title": "FormPayload",
-      "type": "object"
-    },
-    "Message": {
-      "description": "The persistent unit; `id` is the sync cursor (architecture \u00a75).",
-      "properties": {
-        "attachments": {
-          "items": {
-            "$ref": "#/$defs/Attachment"
-          },
-          "title": "Attachments",
-          "type": "array"
-        },
-        "blocks": {
-          "anyOf": [
-            {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "buttons": "#/$defs/ButtonsBlock",
-                    "card": "#/$defs/CardBlock",
-                    "confirmation": "#/$defs/ConfirmationBlock",
-                    "form": "#/$defs/FormBlock"
-                  },
-                  "propertyName": "kind"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/CardBlock"
-                  },
-                  {
-                    "$ref": "#/$defs/FormBlock"
-                  },
-                  {
-                    "$ref": "#/$defs/ButtonsBlock"
-                  },
-                  {
-                    "$ref": "#/$defs/ConfirmationBlock"
-                  }
-                ]
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Blocks"
-        },
-        "client_msg_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Client Msg Id"
-        },
-        "client_ts": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Client Ts"
-        },
-        "created_at": {
-          "title": "Created At",
-          "type": "string"
-        },
-        "delivered_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Delivered At"
-        },
-        "id": {
-          "title": "Id",
-          "type": "integer"
-        },
-        "meta": {
-          "$ref": "#/$defs/MessageMeta"
-        },
-        "role": {
-          "enum": [
-            "user",
-            "assistant"
-          ],
-          "title": "Role",
-          "type": "string"
-        },
-        "text": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Text"
-        },
-        "updated_at": {
-          "title": "Updated At",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "client_msg_id",
-        "role",
-        "text",
-        "blocks",
-        "attachments",
-        "meta",
-        "client_ts",
-        "delivered_at",
-        "created_at",
-        "updated_at"
-      ],
-      "title": "Message",
-      "type": "object"
-    },
-    "MessageMeta": {
-      "additionalProperties": false,
-      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
-      "properties": {
-        "source": {
-          "enum": [
-            "user",
-            "agent",
-            "heartbeat",
-            "reminder",
-            "notifier"
-          ],
-          "title": "Source",
-          "type": "string"
-        }
-      },
-      "required": [
-        "source"
-      ],
-      "title": "MessageMeta",
-      "type": "object"
-    }
-  },
-  "properties": {
-    "message": {
-      "$ref": "#/$defs/Message"
-    },
-    "type": {
-      "const": "message",
-      "title": "Type",
-      "type": "string"
-    },
-    "update_id": {
-      "title": "Update Id",
-      "type": "integer"
-    }
-  },
-  "required": [
-    "update_id",
-    "type",
-    "message"
-  ],
-  "title": "BotUpdate",
   "type": "object"
 }
 ```
@@ -2774,6 +2243,615 @@ the mounted routes under `backend/jarvis_app_backend`.
     "source"
   ],
   "title": "MessageMeta",
+  "type": "object"
+}
+```
+
+### MessageUpdate
+
+```json
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "description": "A tappable option: `card.actions` and `buttons.options` both use this\nshape, so a card's own buttons and a bare `buttons` block behave the same\nway once tapped.",
+      "properties": {
+        "action_id": {
+          "title": "Action Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "label"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "One uploaded blob, as it rides `attachments[]` on a `Message` or the\nresponse of `POST /v1/attachments`.",
+      "properties": {
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime_type": {
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mime_type",
+        "size"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
+    "ButtonsBlock": {
+      "additionalProperties": false,
+      "description": "`state` is the selected `action_id` once resolved \u2014 an open string\nrather than an enum, because the values are whatever the author of this\nblock's `options` chose.",
+      "properties": {
+        "kind": {
+          "const": "buttons",
+          "default": "buttons",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ButtonsPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "payload"
+      ],
+      "title": "ButtonsBlock",
+      "type": "object"
+    },
+    "ButtonsPayload": {
+      "additionalProperties": false,
+      "description": "No prose field exists here \u2014 see the module docstring. `options`\nabsorbs what a separate `choice` kind would otherwise do.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ButtonsPayload",
+      "type": "object"
+    },
+    "CardBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CardPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "payload"
+      ],
+      "title": "CardBlock",
+      "type": "object"
+    },
+    "CardPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "CardPayload",
+      "type": "object"
+    },
+    "ConfirmationBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "confirmation",
+          "default": "confirmation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ConfirmationPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "payload"
+      ],
+      "title": "ConfirmationBlock",
+      "type": "object"
+    },
+    "ConfirmationPayload": {
+      "additionalProperties": false,
+      "description": "`body` carries the question this block asks \u2014 required, since nothing\nelse on the block carries it. `title` is optional and renders no row at\nall when absent; it exists for the rarer confirmation whose question\nneeds a heading above detail. The two labels are what vary the button\nwording between one confirmation and another.",
+      "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
+        "callback_id": {
+          "title": "Callback Id",
+          "type": "string"
+        },
+        "cancel_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancel Label"
+        },
+        "confirm_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirm Label"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "callback_id",
+        "body"
+      ],
+      "title": "ConfirmationPayload",
+      "type": "object"
+    },
+    "FormBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "form",
+          "default": "form",
+          "title": "Kind",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FormPayload"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "payload"
+      ],
+      "title": "FormBlock",
+      "type": "object"
+    },
+    "FormField": {
+      "additionalProperties": false,
+      "properties": {
+        "field_id": {
+          "title": "Field Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field_id",
+        "label"
+      ],
+      "title": "FormField",
+      "type": "object"
+    },
+    "FormPayload": {
+      "additionalProperties": false,
+      "description": "`fields` carries a label and an id and nothing else \u2014 there is no field\n*type*, no required flag, no default. That is the whole taxonomy, and it\nstays this small until a renderer forces the question: a type nothing can\ndraw is a promise the system cannot keep.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FormField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "submit_label": {
+          "default": "Submit",
+          "title": "Submit Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "FormPayload",
+      "type": "object"
+    },
+    "Message": {
+      "description": "The persistent unit; `id` is the sync cursor (architecture \u00a75).",
+      "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
+        "blocks": {
+          "anyOf": [
+            {
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "buttons": "#/$defs/ButtonsBlock",
+                    "card": "#/$defs/CardBlock",
+                    "confirmation": "#/$defs/ConfirmationBlock",
+                    "form": "#/$defs/FormBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/CardBlock"
+                  },
+                  {
+                    "$ref": "#/$defs/FormBlock"
+                  },
+                  {
+                    "$ref": "#/$defs/ButtonsBlock"
+                  },
+                  {
+                    "$ref": "#/$defs/ConfirmationBlock"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocks"
+        },
+        "client_msg_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Msg Id"
+        },
+        "client_ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Ts"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "delivered_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delivered At"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "meta": {
+          "$ref": "#/$defs/MessageMeta"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Text"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "client_msg_id",
+        "role",
+        "text",
+        "blocks",
+        "attachments",
+        "meta",
+        "client_ts",
+        "delivered_at",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Message",
+      "type": "object"
+    },
+    "MessageMeta": {
+      "additionalProperties": false,
+      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
+      "properties": {
+        "source": {
+          "enum": [
+            "user",
+            "agent",
+            "heartbeat",
+            "reminder",
+            "notifier"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "MessageMeta",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "message": {
+      "$ref": "#/$defs/Message"
+    },
+    "type": {
+      "const": "message",
+      "title": "Type",
+      "type": "string"
+    },
+    "update_id": {
+      "title": "Update Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "update_id",
+    "type",
+    "message"
+  ],
+  "title": "MessageUpdate",
   "type": "object"
 }
 ```

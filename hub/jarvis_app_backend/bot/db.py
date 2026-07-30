@@ -43,6 +43,35 @@ def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -
     return cur.lastrowid
 
 
+def enqueue_action_update(
+    conn: sqlite3.Connection,
+    *,
+    message_id: int,
+    action_id: str,
+    block_kind: str,
+    callback_id: str | None,
+) -> int:
+    """Queue a validated tap for the agent, returning the new `update_id`.
+
+    Called inside the *same* transaction as the current-block-state lookup
+    that validated the tap (`routes/actions.py`), so `block_kind` and
+    `callback_id` are stamped from that lookup rather than a second, possibly
+    stale read. `fetch_and_ack`'s ack-stamp path filters `type = 'message'`,
+    so an `"action"` row here is acked and deleted like any other update but
+    never mistaken for a message delivery.
+    """
+    payload = json.dumps(
+        {
+            "message_id": message_id,
+            "action_id": action_id,
+            "block_kind": block_kind,
+            "callback_id": callback_id,
+        }
+    )
+    cur = conn.execute("INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("action", payload))
+    return cur.lastrowid
+
+
 def fetch_and_ack(conn: sqlite3.Connection, offset: int) -> tuple[list[Message], list[sqlite3.Row]]:
     """Ack everything below `offset`, then return the batch at or above it.
 
