@@ -16,6 +16,8 @@ woken the moment a concurrent send enqueues.
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 
 import httpx
 import pytest
@@ -25,9 +27,11 @@ from jarvis_app_backend import db
 from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
+from jarvis_app_backend.bot import db as bot_db
 from jarvis_app_backend.bot.db import enqueue_message_update, fetch_and_ack
 from jarvis_app_backend.bot.notifier import UpdateNotifier
 from jarvis_app_backend.messages.db import insert_message
+from jarvis_app_backend.routes.bot import _fetch_and_ack_uncancellable
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
@@ -227,6 +231,63 @@ def test_a_queued_update_survives_a_hub_restart(db_path):
         conn.close()
     assert len(updates) == 1
     assert updates[0]["type"] == "message"
+
+
+# ------------------------------------------------- cancelling a poll mid-fetch
+
+
+async def test_a_cancelled_poll_still_lets_fetch_and_ack_finish_and_ack_once(db_path):
+    """The defect this closes: cancelling the coroutine that awaits
+    `fetch_and_ack` on the threadpool must not let `conn` be handed back to a
+    caller who might close it while the worker thread is still using it.
+    `fetch_and_ack` is patched to still be mid-call when the cancel lands
+    (real work, just slowed down) — a naive `await run_in_threadpool(...)`
+    would let the cancellation propagate immediately regardless, which this
+    test would catch below as `finished` not yet set."""
+    db.init_db(db_path)
+    conn = db.connect(db_path)
+    with db.transaction(conn):
+        row = insert_message(
+            conn,
+            client_msg_id=None,
+            role="user",
+            text="hi",
+            blocks=None,
+            meta={"source": "user"},
+            client_ts=None,
+        )
+        update_id = enqueue_message_update(conn, row)
+
+    real_fetch_and_ack = bot_db.fetch_and_ack
+    finished = threading.Event()
+
+    def slow_fetch_and_ack(conn, offset):
+        time.sleep(0.2)  # still running on the worker thread when we cancel below
+        result = real_fetch_and_ack(conn, offset)
+        finished.set()
+        return result
+
+    bot_db.fetch_and_ack = slow_fetch_and_ack
+    try:
+        loop = asyncio.get_running_loop()
+        task = asyncio.create_task(_fetch_and_ack_uncancellable(conn, update_id + 1, loop))
+        await asyncio.sleep(0.05)  # let the worker thread actually reach the sleep
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        # The cancellation only reached us because the worker was truly done —
+        # not because we stopped waiting on it.
+        assert finished.is_set()
+    finally:
+        bot_db.fetch_and_ack = real_fetch_and_ack
+
+    # And the ack genuinely landed, exactly once: a fresh poll at the same
+    # offset acks nothing further.
+    _, updates = fetch_and_ack(conn, update_id + 1)
+    assert updates == []
+    conn.close()
 
 
 # ------------------------------------------------- the waiter (UpdateNotifier)

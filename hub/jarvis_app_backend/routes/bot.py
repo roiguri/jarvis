@@ -20,6 +20,7 @@ a second copy of it (§4 still applies: nothing here buffers or blocks either).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -63,6 +64,60 @@ def _validate_bot_attachment_ids(conn: sqlite3.Connection, attachment_ids: list[
             )
 
 
+async def _fetch_and_ack_uncancellable(
+    conn: sqlite3.Connection, offset: int, loop: asyncio.AbstractEventLoop
+) -> tuple[list[Message], list[sqlite3.Row]]:
+    """`fetch_and_ack`, dispatched to the threadpool, with a guarantee the
+    worker has actually finished with `conn` before this returns — even if
+    the wait for it is cancelled.
+
+    Cancelling the coroutine awaiting a dispatched threadpool call cancels
+    the `Future` it is suspended on; it does not stop the worker thread or
+    wait for it, and the thread keeps running against `conn` regardless. Let
+    that cancellation propagate immediately and `conn`'s owner (`auth_conn`)
+    can close it while the worker is still mid-statement on it — the defect
+    this exists to close. `done` is set by the worker itself once it is
+    truly finished, success or exception, so it is the one signal that means
+    "the thread is done with `conn`" rather than merely "we stopped waiting
+    on it"; retrying the wait on a repeat cancellation is what makes that
+    guarantee hold regardless of how many times this call is cancelled.
+    """
+    done = asyncio.Event()
+    outcome: dict[str, object] = {}
+
+    def _run() -> None:
+        try:
+            outcome["result"] = bot_db.fetch_and_ack(conn, offset)
+        except BaseException as exc:  # re-raised below, once the loop is safe to resume on
+            outcome["exc"] = exc
+        finally:
+            # Suppressed: if the loop is already closed, this raises instead of
+            # scheduling, and there would be nobody left to set `done` — but
+            # also nobody left waiting on it, since that wait can only happen
+            # on this same loop.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(done.set)
+
+    try:
+        await run_in_threadpool(_run)
+    except asyncio.CancelledError:
+        # No timeout here, deliberately: cancelling again — as a graceful
+        # shutdown's `.cancel()` does, without then waiting — just repeats
+        # this loop rather than giving up, so how long it takes is unbounded,
+        # including by ordinary SQLite write-lock contention. Bailing out
+        # early has no safe form: it would hand `conn` back to `auth_conn`'s
+        # `finally` while the worker is still inside it, which is the crash
+        # this function exists to prevent.
+        while not done.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await done.wait()
+        raise
+
+    if "exc" in outcome:
+        raise outcome["exc"]  # type: ignore[misc]
+    return outcome["result"]  # type: ignore[return-value]
+
+
 @router.get("/updates", response_model=list[BotUpdate])
 async def get_updates(
     request: Request,
@@ -83,7 +138,7 @@ async def get_updates(
 
         # The stamp/delete/select touch SQLite and can wait on the write lock,
         # so they run off the loop — same discipline as every DB handler (§4).
-        newly_stamped, updates = await run_in_threadpool(bot_db.fetch_and_ack, conn, offset)
+        newly_stamped, updates = await _fetch_and_ack_uncancellable(conn, offset, loop)
 
         # Back on the loop, the one place the event hub may be touched: each
         # message this poll acked gets its delivered_at receipt as a
