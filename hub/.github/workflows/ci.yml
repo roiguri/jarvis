@@ -17,6 +17,12 @@ jobs:
   backend:
     name: Backend (lint + pytest)
     runs-on: ubuntu-latest
+    # The suite can hang rather than fail: a SQLite connection contending with
+    # one being closed parks inside sqlite3's C calls, past any busy_timeout.
+    # Without a bound that runs to the 360-minute default, so a hang costs
+    # hours of runner time instead of a red build. The suite finishes in
+    # seconds; this only ever fires on a fault.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -45,6 +51,7 @@ jobs:
   android:
     name: Android (unit tests + debug APK)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
