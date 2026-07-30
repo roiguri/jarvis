@@ -35,16 +35,34 @@ class BlockDecodeTest {
             """
             {"id":20,"role":"assistant","text":"Delete the file?","client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
-             "blocks":[{"kind":"confirmation","state":null,
-                        "payload":{"callback_id":"cb_1","confirm_label":"Delete","cancel_label":"Keep"}}]}
+             "blocks":[{"kind":"confirmation","summary":"Delete the file?","state":null,
+                        "payload":{"callback_id":"cb_1","title":"Careful","body":"Delete the file?",
+                                   "confirm_label":"Delete","cancel_label":"Keep"}}]}
             """.trimIndent(),
         ).toMessage()
 
         val block = msg.blocks.single() as ConfirmationBlock
+        assertEquals("Delete the file?", block.summary)
         assertEquals("cb_1", block.payload.callbackId)
+        assertEquals("Careful", block.payload.title)
+        assertEquals("Delete the file?", block.payload.body)
         assertEquals("Delete", block.payload.confirmLabel)
         assertEquals("Keep", block.payload.cancelLabel)
         assertEquals(null, block.state)
+    }
+
+    @Test
+    fun `a confirmation with no title decodes with title null, not an empty string`() {
+        val msg = decode(
+            """
+            {"id":26,"role":"assistant","text":"Delete the file?","client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "blocks":[{"kind":"confirmation","summary":"Delete the file?","state":null,
+                        "payload":{"callback_id":"cb_3","body":"Delete the file?"}}]}
+            """.trimIndent(),
+        ).toMessage()
+
+        assertEquals(null, (msg.blocks.single() as ConfirmationBlock).payload.title)
     }
 
     @Test
@@ -53,7 +71,8 @@ class BlockDecodeTest {
             """
             {"id":21,"role":"assistant","text":"Delete the file?","client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
-             "blocks":[{"kind":"confirmation","state":"confirmed","payload":{"callback_id":"cb_2"}}]}
+             "blocks":[{"kind":"confirmation","summary":"Delete the file?","state":"confirmed",
+                        "payload":{"callback_id":"cb_2","body":"Delete the file?"}}]}
             """.trimIndent(),
         ).toMessage()
 
@@ -61,19 +80,21 @@ class BlockDecodeTest {
     }
 
     @Test
-    fun `a kind this app does not render survives as an opaque unknown block`() {
+    fun `a kind this app does not render survives as an opaque unknown block, carrying its summary`() {
         // `card` is a real kind the hub validates and produces (fake_agent's own example) —
         // not a typo. This app simply has no renderer for it yet.
         val msg = decode(
             """
             {"id":22,"role":"assistant","text":"Your workout","client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
-             "blocks":[{"kind":"card","state":null,"payload":{"title":"Workout","body":"5x5"}}]}
+             "blocks":[{"kind":"card","summary":"Your workout: 5x5","state":null,
+                        "payload":{"title":"Workout","body":"5x5"}}]}
             """.trimIndent(),
         ).toMessage()
 
         val block = msg.blocks.single() as UnknownBlock
         assertEquals("card", block.kind)
+        assertEquals("Your workout: 5x5", block.summary)
         assertEquals("Workout", block.payload.jsonObject["title"]?.jsonPrimitive?.content)
     }
 
@@ -101,20 +122,21 @@ class BlockDecodeTest {
     }
 
     @Test
-    fun `a malformed confirmation that already carries a real state keeps that state`() {
-        // A `confirmation` missing its `callback_id` still fails to decode as one — but it may
-        // already be resolved, and reporting that as `null` would tell the one lie the base
-        // envelope's staleness test (`state is not None`) can never afford: a resolved block
-        // rendered as if it were still live.
+    fun `a malformed confirmation that already carries a real summary and state keeps both`() {
+        // A `confirmation` missing its `callback_id`/`body` still fails to decode as one — but
+        // it may already carry a real `summary` and be resolved, and dropping either would tell
+        // a lie: a blank chip for a block that has real words, or a resolved block rendered as
+        // if it were still live (`state is not None` as the staleness test).
         val msg = decode(
             """{"id":25,"role":"assistant","text":"weird","client_msg_id":null,
                 "created_at":"2026-07-11T12:00:00Z",
-                "blocks":[{"kind":"confirmation","state":"confirmed","payload":{}}]}
+                "blocks":[{"kind":"confirmation","summary":"Delete the file?","state":"confirmed","payload":{}}]}
             """.trimIndent(),
         ).toMessage()
 
         val block = msg.blocks.single() as UnknownBlock
         assertEquals("confirmation", block.kind)
+        assertEquals("Delete the file?", block.summary)
         assertEquals("confirmed", block.state)
     }
 
@@ -129,7 +151,8 @@ class BlockDecodeTest {
             [
               {"id":30,"role":"assistant","text":"first","client_msg_id":null,
                "created_at":"2026-07-11T12:00:00Z",
-               "blocks":[{"kind":"confirmation","state":null,"payload":{"callback_id":"cb_ok"}}]},
+               "blocks":[{"kind":"confirmation","summary":"Delete the file?","state":null,
+                          "payload":{"callback_id":"cb_ok","body":"Delete the file?"}}]},
               {"id":31,"role":"assistant","text":"second","client_msg_id":null,
                "created_at":"2026-07-11T12:00:00Z",
                "blocks":[{"kind":"confirmation","state":null,"payload":{}}]}
@@ -150,7 +173,7 @@ class BlockDecodeTest {
             """
             {"id":32,"role":"assistant","text":"Your workout","client_msg_id":null,
              "created_at":"2026-07-11T12:00:00Z",
-             "blocks":[{"kind":"card","state":null,"payload":{"title":"Workout"}}]}
+             "blocks":[{"kind":"card","summary":"Your workout","state":null,"payload":{"title":"Workout"}}]}
             """.trimIndent(),
         ).toMessage()
 
@@ -161,7 +184,11 @@ class BlockDecodeTest {
 
     @Test
     fun `a confirmation block round-trips through re-encoding unchanged`() {
-        val original = ConfirmationBlock(ConfirmationPayload("cb_1", "Yes", "No"), state = "confirmed")
+        val original = ConfirmationBlock(
+            ConfirmationPayload("cb_1", body = "Delete the file?", title = "Careful", confirmLabel = "Yes", cancelLabel = "No"),
+            summary = "Delete the file?",
+            state = "confirmed",
+        )
 
         val json = protocolJson.encodeToString(BlockSerializer, original)
         val decoded = protocolJson.decodeFromString(BlockSerializer, json)
@@ -174,6 +201,7 @@ class BlockDecodeTest {
         val original = UnknownBlock(
             kind = "card",
             state = null,
+            summary = "Your workout: 5x5",
             payload = buildJsonObject { put("title", JsonPrimitive("Workout")) },
         )
 

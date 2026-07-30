@@ -47,7 +47,12 @@ class MessageCacheBlockTest {
     fun tearDown() = db.close()
 
     private fun cardBlock(title: String): Block =
-        UnknownBlock(kind = "card", state = null, payload = buildJsonObject { put("title", JsonPrimitive(title)) })
+        UnknownBlock(
+            kind = "card",
+            state = null,
+            summary = title,
+            payload = buildJsonObject { put("title", JsonPrimitive(title)) },
+        )
 
     private fun agentMessage(id: Int, text: String, blocks: List<Block>) = Message(
         id = id,
@@ -59,7 +64,10 @@ class MessageCacheBlockTest {
 
     @Test
     fun `a confirmation block persists through the cache`() = runTest {
-        val confirmation = ConfirmationBlock(ConfirmationPayload("cb_1", "Delete", "Keep"))
+        val confirmation = ConfirmationBlock(
+            ConfirmationPayload("cb_1", body = "Delete the file?", confirmLabel = "Delete", cancelLabel = "Keep"),
+            summary = "Delete the file?",
+        )
         cache.merge(listOf(agentMessage(1, "Delete the file?", listOf(confirmation))))
 
         val row = db.messages().findByServerId(1)
@@ -79,10 +87,17 @@ class MessageCacheBlockTest {
 
     @Test
     fun `a message_updated carrying a resolved state locks the stored block`() = runTest {
-        cache.merge(listOf(agentMessage(3, "Delete the file?", listOf(ConfirmationBlock(ConfirmationPayload("cb_1"))))))
+        val payload = ConfirmationPayload("cb_1", body = "Delete the file?")
+        cache.merge(
+            listOf(agentMessage(3, "Delete the file?", listOf(ConfirmationBlock(payload, summary = "Delete the file?")))),
+        )
 
         cache.applyUpdate(
-            agentMessage(3, "Delete the file?", listOf(ConfirmationBlock(ConfirmationPayload("cb_1"), state = "confirmed"))),
+            agentMessage(
+                3,
+                "Delete the file?",
+                listOf(ConfirmationBlock(payload, summary = "Delete the file?", state = "confirmed")),
+            ),
         )
 
         val row = db.messages().findByServerId(3)
@@ -108,7 +123,11 @@ class MessageCacheBlockTest {
     @Test
     fun `blocks come back after the database is closed and reopened`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val confirmation = ConfirmationBlock(ConfirmationPayload("cb_1", "Delete", "Keep"), state = "confirmed")
+        val confirmation = ConfirmationBlock(
+            ConfirmationPayload("cb_1", body = "Delete the file?", confirmLabel = "Delete", cancelLabel = "Keep"),
+            summary = "Delete the file?",
+            state = "confirmed",
+        )
         val card = cardBlock("Workout")
 
         val firstOpen = ChatDatabase.open(context)

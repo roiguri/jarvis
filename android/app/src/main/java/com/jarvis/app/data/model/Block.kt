@@ -19,7 +19,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 
 /**
- * One interactive element on a message — the base envelope `{kind, state, payload}`
+ * One interactive element on a message — the base envelope `{kind, summary, state, payload}`
  * (architecture §5). [ConfirmationBlock] is the only kind this app decodes structurally;
  * everything else — `card`, `buttons`, `form`, and any kind a future hub adds — decodes into
  * [UnknownBlock] rather than failing. The hub rejects an unrecognised `kind` at the door; the
@@ -29,11 +29,13 @@ import kotlinx.serialization.json.encodeToJsonElement
 @Serializable(with = BlockSerializer::class)
 sealed interface Block {
     val state: String?
+    val summary: String?
 }
 
 @Serializable
 data class ConfirmationBlock(
     val payload: ConfirmationPayload,
+    override val summary: String,
     override val state: String? = null,
     // Never read to decide anything — [BlockSerializer] already committed to this class before
     // decoding it — but it must still be WRITTEN on encode, or a block this app re-encodes (the
@@ -46,13 +48,17 @@ data class ConfirmationBlock(
 ) : Block
 
 /**
- * No prose field here — the question this block asks lives in the message's own `text`
- * (architecture §5), never in the block. The two labels are what varies between one
- * confirmation and another; a `null` label means the renderer's own default wording.
+ * `body` carries the question this block asks — required, since nothing else on the block
+ * carries it. `title` is optional and renders no row at all when absent; it exists for the
+ * rarer confirmation whose question needs a heading above detail. The two labels are what
+ * vary the button wording between one confirmation and another; a `null` label means the
+ * renderer's own default wording.
  */
 @Serializable
 data class ConfirmationPayload(
     @SerialName("callback_id") val callbackId: String,
+    val body: String,
+    val title: String? = null,
     @SerialName("confirm_label") val confirmLabel: String? = null,
     @SerialName("cancel_label") val cancelLabel: String? = null,
 )
@@ -68,6 +74,7 @@ data class ConfirmationPayload(
 data class UnknownBlock(
     val kind: String,
     override val state: String? = null,
+    override val summary: String? = null,
     val payload: JsonElement = JsonNull,
 ) : Block
 
@@ -112,10 +119,14 @@ object BlockSerializer : KSerializer<Block> {
      * `confirmation` missing its `callback_id`, say) may still carry a real, already-resolved
      * `state`, and reporting that as `null` would tell the one lie `state is not None` as a
      * staleness test can never afford: a resolved block rendered as if it were still live.
+     * `summary` is peeked the same way — a block this app has no renderer for is exactly what
+     * lets it fall back to a chip quoting the block's own words instead of a bare announcement
+     * that something is hidden.
      */
     private fun toUnknownBlock(element: JsonElement) = UnknownBlock(
         kind = stringField(element, "kind") ?: "unknown",
         state = stringField(element, "state"),
+        summary = stringField(element, "summary"),
         payload = element,
     )
 
