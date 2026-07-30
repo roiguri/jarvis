@@ -135,7 +135,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 
 **Stages 1–6 are the MVP.** Nothing below ships before everything above.
 
-Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §8).
+Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §10).
 
 ---
 
@@ -260,7 +260,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 
 # ═══ DEFERRED ═══
 
-**Not planned** (architecture §8): these may never be built, and a box here is not a commitment. It exists so the deferred list can be reviewed in one pass alongside the planned work, and so an item that *is* picked up has somewhere to be ticked.
+**Not planned** (architecture §10): these may never be built, and a box here is not a commitment. It exists so the deferred list can be reviewed in one pass alongside the planned work, and so an item that *is* picked up has somewhere to be ticked.
 
 **The reasoning, the trade accepted, and any revisit trigger live in ARCH §10 — one entry per code, mirrored here by code, never by position.** Codes are append-only; a new deferred item gets the next `D<n>` in both places.
 

@@ -146,6 +146,16 @@ block it cannot handle.
 (M1–M4) still renders correctly against a post-A5.1 hub. It does, because it never decodes `blocks` in any
 shape — but that is a check, not a deduction to make under pressure.
 
+**Discharged, and by the type rather than by argument.** `blocks` is not a declared field on `MessageDto`
+(`data/chat/MessageDto.kt:24-35` declares seven fields and no more), and `protocolJson` sets
+`ignoreUnknownKeys = true` (`data/model/ProtocolJson.kt:6-9`) — the single instance every decode site resolves
+to, including both routes into the client, which share one `MessageDto.serializer()`. An undeclared key is
+skipped as a subtree, so the envelope's *shape* cannot reach a typed field: there is no typed field to reach.
+`blocks` never reaches Room either — no column, and `applyUpdate`/`toRow` touch only the declared seven. The
+on-glass check was dropped on that basis, which is reading the guarantee rather than assuming it.
+`MessageDtoTest.kt:44-59` corroborates the mechanism but uses the **pre-A5.1 flat shape**, so it should not be
+cited as covering the new envelope.
+
 ### A5.R — the long-poll's connection race *(a repair, not confirmations work)*
 
 **Goal.** `fetch_and_ack` stops running on a connection another thread may be closing. Coded outside the
