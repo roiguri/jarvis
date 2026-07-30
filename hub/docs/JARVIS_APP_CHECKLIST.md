@@ -252,6 +252,10 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
 - [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts
 
+## Stage 22 — Hub reliability *(post-MVP)*
+
+- [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
+
 ---
 
 # ═══ DEFERRED ═══

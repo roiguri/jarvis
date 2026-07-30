@@ -567,9 +567,8 @@ thread's last trace is *before any pragma runs on that connection*, which rules 
 contention as literally stated. Best-supported read, explicitly **not** confirmed: an opening and a closing
 connection contending inside SQLite's WAL shared-memory bookkeeping, which `busy_timeout` never sees — the only
 clean explanation for a 45s park under a 5000ms timeout. Pinning it needs `strace`/`gdb` into the C library.
-**Needs a code and an owner**, and unlike the segfault this one fits a §9 entry: nobody knows its mechanism yet,
-and finding out is its own piece of work. §9's existing Stage 15–21 bins are all client-surface, so it likely
-wants a new backend/test-infra bin rather than a force-fit.
+Filed as **`P22.1`** in ARCH §9, Stage 22 — Hub reliability, a new backend/test-infra bin rather than a
+force-fit into the client-surface Stage 15–21 bins.
 
 **One claim made here was false, and it is worth knowing which:** that the crash could mask a real failure in
 CI. `.github/workflows/ci.yml:39` is a plain `pytest` step and a segfault exits 139, so the build already goes
