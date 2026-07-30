@@ -108,9 +108,8 @@ the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only
 - [ ] **A5** Actions endpoint
   - [ ] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
   - [ ] **A5.2** `POST /v1/actions` + the action update the agent polls (one commit — see the plan)
-  - [ ] **A5.3** The stale tap — structured error carrying the current state
-  - [ ] **A5.4** `GET /v1/messages/{id}` — M5.4's only consumer
-  - [ ] **A5.5** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
+  - [ ] **A5.3** Resolved is terminal — the stale tap, and a PATCH that may not overwrite an outcome
+  - [ ] **A5.4** `fake_agent` answers a confirmation, and expires an unknown `callback_id`
 - [ ] **M5** Confirmation renderer + action POSTs
   - [ ] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
   - [ ] **M5.2** A confirmation renders, and locks when the agent resolves it — buttons inert
