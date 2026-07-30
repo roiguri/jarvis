@@ -170,6 +170,11 @@ compare against. Enforcing state-only makes the guard well-defined and subsumes 
 otherwise need (matching length, matching `kind` per position) — and it costs nothing, because an agent that
 wants different content sends a message rather than editing one.
 
+**A PATCH against a message carrying no blocks is refused**, which today's wholesale replace would happily
+allow: with nothing stored, *"change only `state`"* has nothing to compare against, and a PATCH that
+*introduces* a block is not resolution. This is the one case the state-only rule newly forbids rather than
+merely narrows, so it is named rather than left to the implementer.
+
 **Same-value PATCH is a no-op, not a violation.** The guard is *reject iff the current state is non-null **and**
 the new state differs from it.* A5.4's `fake_agent` may re-affirm an outcome it already knows defensively, and
 that must not be conflated with an illegal transition.
