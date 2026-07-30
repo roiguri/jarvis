@@ -231,7 +231,13 @@ class MessagesPage(BaseModel):
 @contract_model
 class SendMessageRequest(BaseModel):
     """`POST /v1/messages`'s body. `client_msg_id` is the idempotency key —
-    a replay returns the row it already produced rather than a new one."""
+    a replay returns the row it already produced rather than a new one.
+
+    `blocks` carries at most one entry — every kind is interactive
+    (architecture §5), and `{message_id, action_id}` is only an unambiguous
+    address for a tap when a message carries at most one block. A second
+    block goes out as a second message.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -249,4 +255,10 @@ class SendMessageRequest(BaseModel):
         # rule is "at least one of the three", not "text or blocks".
         if not self.text and not self.blocks and not self.attachment_ids:
             raise ValueError("A message needs text, blocks, or attachments.")
+        return self
+
+    @model_validator(mode="after")
+    def _at_most_one_interactive_block(self) -> SendMessageRequest:
+        if self.blocks and len(self.blocks) > 1:
+            raise ValueError("A message may carry at most one interactive block.")
         return self

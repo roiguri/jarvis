@@ -283,6 +283,31 @@ async def test_confirmation_without_body_is_a_422(client, auth_headers):
     assert r.status_code == 422
 
 
+# ---------------------------------------------------------------- at most one interactive block
+
+
+async def test_two_interactive_blocks_is_a_422(client, auth_headers):
+    """Every kind is interactive (architecture §5) — two different kinds
+    together are still refused, not just two of the same kind."""
+    r = await _send(
+        client,
+        auth_headers,
+        blocks=[
+            {
+                "kind": "buttons",
+                "summary": "Yes or no?",
+                "payload": {"options": [{"action_id": "yes", "label": "Yes"}]},
+            },
+            {
+                "kind": "confirmation",
+                "summary": "Delete this?",
+                "payload": {"callback_id": "c1", "body": "Delete this?"},
+            },
+        ],
+    )
+    assert r.status_code == 422
+
+
 # ---------------------------------------------------------------- strictness at the model
 
 
@@ -323,6 +348,24 @@ def test_the_model_refuses_an_unrecognised_field_inside_a_known_kind():
                     "payload": {"callback_id": "c1", "body": "Delete?", "prompt": "Delete?"},
                 }
             ],
+        )
+
+
+def test_the_model_refuses_two_blocks_of_the_same_kind():
+    """Two `buttons` blocks are refused too — the rule counts blocks, not
+    distinct kinds."""
+    from jarvis_app_backend.messages.models import SendMessageRequest
+
+    one_buttons_block = {
+        "kind": "buttons",
+        "summary": "Yes or no?",
+        "payload": {"options": [{"action_id": "yes", "label": "Yes"}]},
+    }
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            client_msg_id="11111111-1111-4111-8111-111111111111",
+            client_ts="2026-07-15T12:00:00+00:00",
+            blocks=[one_buttons_block, one_buttons_block],
         )
 
 

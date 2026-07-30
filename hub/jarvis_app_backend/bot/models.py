@@ -13,8 +13,9 @@ a value nothing produces yet would be a kind the agent could never receive.
 
 `BotSendRequest` / `BotPatchRequest` are the agent's write path. Send composes
 like the client's `SendMessageRequest` — at least one of `text`/`blocks`/
-`attachment_ids`, blocks validated strict so an agent typo is a loud 422 —
-but carries `meta` and no `client_msg_id` (the agent does not reconcile an
+`attachment_ids`, blocks validated strict so an agent typo is a loud 422, at
+most one block per message so a tap always has an unambiguous address — but
+carries `meta` and no `client_msg_id` (the agent does not reconcile an
 optimistic local row). `attachment_ids` validates and links exactly like the
 client send (`routes/messages.py`): each id must already exist and belong to
 the caller, and the per-message count cap applies the same way — "belongs to
@@ -66,6 +67,15 @@ class BotSendRequest(BaseModel):
     def _requires_a_carrier(self) -> BotSendRequest:
         if not self.text and not self.blocks and not self.attachment_ids:
             raise ValueError("A message needs text, blocks, or attachments.")
+        return self
+
+    @model_validator(mode="after")
+    def _at_most_one_interactive_block(self) -> BotSendRequest:
+        # Every kind is interactive (architecture §5) — {message_id, action_id}
+        # is only an unambiguous address for a tap when a message carries at
+        # most one block.
+        if self.blocks and len(self.blocks) > 1:
+            raise ValueError("A message may carry at most one interactive block.")
         return self
 
 

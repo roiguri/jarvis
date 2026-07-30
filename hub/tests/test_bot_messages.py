@@ -229,6 +229,33 @@ async def test_bot_send_rejects_an_unknown_block_kind(client, agent_headers):
     assert r.status_code == 422
 
 
+async def test_bot_send_rejects_two_interactive_blocks(client, agent_headers):
+    """Every kind is interactive (architecture §5) — a `confirmation` next to
+    a `buttons` block is refused, same as two of the same kind (below)."""
+    buttons = {
+        "kind": "buttons",
+        "summary": "Yes or no?",
+        "payload": {"options": [{"action_id": "yes", "label": "Yes"}]},
+    }
+    r = await client.post(
+        "/bot/v1/messages",
+        json={"blocks": [CONFIRMATION, buttons]},
+        headers=agent_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_bot_send_rejects_two_blocks_of_the_same_kind(client, agent_headers):
+    """The check counts blocks, not distinct kinds — two `confirmation`s are
+    refused too."""
+    r = await client.post(
+        "/bot/v1/messages",
+        json={"blocks": [CONFIRMATION, CONFIRMATION]},
+        headers=agent_headers,
+    )
+    assert r.status_code == 422
+
+
 async def test_bot_send_requires_the_agent_token(client, auth_headers):
     assert (await client.post("/bot/v1/messages", json={"text": "x"})).status_code == 401
     # a device token is not an agent token

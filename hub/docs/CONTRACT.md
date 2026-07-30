@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `51b68da7bf10adc1`
+`contract_version`: `5e384945adb93e0e`
 
 ## Endpoints
 
@@ -3724,7 +3724,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "additionalProperties": false,
-  "description": "`POST /v1/messages`'s body. `client_msg_id` is the idempotency key \u2014\na replay returns the row it already produced rather than a new one.",
+  "description": "`POST /v1/messages`'s body. `client_msg_id` is the idempotency key \u2014\na replay returns the row it already produced rather than a new one.\n\n`blocks` carries at most one entry \u2014 every kind is interactive\n(architecture \u00a75), and `{message_id, action_id}` is only an unambiguous\naddress for a tap when a message carries at most one block. A second\nblock goes out as a second message.",
   "properties": {
     "attachment_ids": {
       "items": {
