@@ -30,7 +30,7 @@ Every way of accepting a command — a popover-row **tap** and the single-match 
 end) into the composer and closes the menu. It **never sends**. The reason is the contract:
 `Command` is `{name, description}` only, so the app cannot know which commands take an argument
 — a uniform insert is the only honest behaviour. Do not add a second insert path, and do not
-special-case auto-send for a subset. If command arguments ship (checklist Stage 9), whether a
+special-case auto-send for a subset. If command arguments ship (**P18.1**), whether a
 no-argument command should send on selection is the decision that reopens **here**.
 
 ## The ghost is display-only, and single-match only

@@ -292,7 +292,7 @@ worse than no strip. Concretely that forbids:
   too-narrow row crowds rather than drawing off-canvas (Compose clips without complaining).
 
 Sensitivity is honest but poor — the mapping is linear against the platform's full range and ordinary
-speech occupies under 3% of it. Improving it is planned (ARCH §9, Stage 14), bounded by the same
+speech occupies under 3% of it. Improving it is planned (**P14.8**, ARCH §9), bounded by the same
 rule: more sensitivity must not become a gain that makes silence look like speech.
 
 Amplitude is sampled off the main thread and discarded as it ages, so the strip is a short rolling
