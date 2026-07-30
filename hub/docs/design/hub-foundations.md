@@ -48,14 +48,16 @@ refused (the cap is the hub's protection, not a rule the caller broke).
 
 ## The contract
 
-**Strict in, lenient out — two separate adapters over the same block kinds, never unified.** Inbound
-(`POST /v1/messages`) an unrecognised block `kind` is a **422**: agent bugs surface loudly rather than
-degrading to plain text, which is the one place they get caught. On the read side an unrecognised kind
-decodes to a placeholder, so a block written by a newer agent than this hub knows does not sink the
-whole message an older client is rendering. Unify them and you lose one or the other: either typos get
-swallowed, or one new kind blanks an old client's message.
+**The hub is strict both ways; leniency is the client's job alone.** Inbound (`POST /v1/messages` and
+`POST /bot/v1/messages`) an unrecognised block `kind` is a **422**: agent bugs surface loudly rather than
+degrading to plain text, which is the one place they get caught. There is no lenient read path hub-side —
+`A5.1` deleted the placeholder-decode apparatus this line used to describe, because it was unreachable: a
+block that fails the strict inbound gate never reaches a reader that could fall back on the way out.
+Leniency belongs to the client, the only side that can actually meet a version skew — a kind it cannot
+render is replaced by its own chip, so one new kind cannot blank an old client's whole message
+(architecture §5).
 
-**Affordance blocks carry no prose — structurally, not by rule.** `buttons` and `confirmation` have no
+**Affordance-only blocks carry no prose — structurally, not by rule.** `buttons` and `confirmation` have no
 `title`/`prompt`/`body` field and set `extra="forbid"`, so a question has exactly one home (the
 message's `text`) and *cannot* be asked twice. This is a schema making a bad state unrepresentable
 rather than a convention the agent is trusted to follow. Add a prose field "for convenience" and the
@@ -117,6 +119,14 @@ exist, and the client will read them for the ✓✓ receipt, but the thing that 
 the agent's ack off `/bot/v1/updates` — the bot API, which A1 does not build. The ack means
 *received, not processed* (architecture §5), and the reasoning for that lives with the bot API when it
 lands. A1 established the shape; it did not wire the producer.
+
+**`confirmation`'s own `title`/`body` are ruled on but not yet in the schema.** `ConfirmationPayload`
+today carries only `callback_id`, `confirm_label`, `cancel_label` — the affordance-only rule above still
+holds for it exactly as written, and the code backs that up (`messages/models.py`). `title` (optional,
+conditional row) and `body` (required) land at **`A5.1a`**, per the ruling that a block's payload must
+contain everything needed to render it (architecture §5). Once they ship, the rule above narrows to
+`buttons` alone — this line is the marker to update it against, so the doc does not go on asserting the
+old shape after the schema has moved.
 
 **Five tables are deliberately absent.** `bot_updates` (A2), `attachments` (A3), `push_registrations`
 (A4), `apps` (A6), `messages_fts` (M6) each arrive with the phase that reads them — a table nothing

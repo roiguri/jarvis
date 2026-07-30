@@ -111,7 +111,10 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
 - [x] **A5.R** The long-poll's connection race — a repair, outside the confirmations arc
 - [x] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
-- [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass*
+- [x] **Slice 0.2** Doc reconciliation, round two — the payload-contains-everything ruling landed across ARCH/IMPL/APP_CHANNEL_PLAN/`hub-foundations.md`; `D45` deleted (its reasoning moved to ARCH §5, beside `ConfirmationPayload.title`), `D46`'s stale `text` premise repointed at `body`
+- [ ] **A5.1a** Catch the block envelope up to the ruling — `summary`, confirmation `title`/`body`
+- [ ] **M5.1a** Catch the client decode up to the same ruling
+- [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
 - [ ] **A5.2** At most one interactive block per message
 - [ ] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan)
 - [ ] **A5.4** The stale tap — structured error carrying the current state
@@ -308,7 +311,6 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
 - [ ] **D43** An upload whose send is refused is never cleaned up hub-side — **`routes/attachments.py` names an orphan sweep that does not exist**; correct that comment whenever this is picked up
 - [ ] **D44** Failed messages stay pinned to the bottom — accepted, not a defect
-- [ ] **D45** A `title` on the `confirmation` block
 - [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
 
 ---
