@@ -64,7 +64,7 @@ Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with
 
 The **client** reads the same field, but not yet — that comparison lands at A7, when the app becomes something you no longer rebuild by reflex.
 
-**Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. No version field on either. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone.
+**Contract note — the taxonomy.** `text` carries markdown with no `format` field. Block kinds are **`card` / `form` / `buttons` / `confirmation`**; the hub rejects unknown kinds rather than degrading them, so a typo is a 422 and not a silently plain message. No version field on either. Everything presentational is markdown; bytes are attachments. `fake_agent` doubles as the executable example set, which is why the taxonomy lands here rather than at a client milestone. *(The four kinds share one `{kind, state, payload}` envelope, restructured onto a base at A5 when the first consumer of a generic `state` arrives — architecture §5. The taxonomy is the same; only its expression changed.)*
 
 **Contract note — composition.** `text`, `attachments` and `blocks` are each optional; **at least one must be present** — validate it. **`attachments` joins the models at A3**, with the table and the upload endpoints: a hub that cannot store an attachment cannot check an `attachment_id` against anything, so carrying the field here would mean shipping one whose only possible behaviour is refusal. The rule is written now and gains its third branch then. `confirmation` and `buttons` carry **no prose fields**, so a question has exactly one place to live (`text`) and cannot be asked twice; `card` and `form` keep their own content. Render order is a client choice, not contract (architecture §5). `fake_agent`'s confirmation example is the executable spec Track B will copy, so it must model this.
 
@@ -153,9 +153,17 @@ Multipart upload, disk store, size cap and mime allowlist enforced server-side. 
 
 ### A5 — Actions
 
-`POST /v1/actions` → enqueue `bot_updates{type:"action"}`. The hub re-validates the action against the *current* block state: expired or stale → error envelope + the current state, so the app can re-render. The same lookup stamps `block_kind` on the bot update.
+`POST /v1/actions {message_id, action_id}` → enqueue `bot_updates{type:"action"}`. The hub re-validates the action against the *current* block state: already-resolved → error envelope + the current state, so the app can re-render. The same lookup stamps `block_kind` and the block's `callback_id` on the bot update.
 
-*Verify:* tap-equivalent curl against a live confirmation block → agent (or fake agent) sees an action update carrying `block_kind`; a second tap on the now-resolved block → structured stale error with current state.
+**The block envelope is restructured here, ahead of the endpoint** — all four kinds onto one `{kind, state, payload}` base with `payload` discriminated on `kind` (architecture §5). Both consumers are written against it: this endpoint's re-validation, which becomes kind-agnostic (`state is not None` is a staleness test valid for every kind), and M5's client decoder. `card.image` and the now-callerless lenient read adapter go in the same edit — a decision about what a payload *is* cannot leave a field nothing reads inside it.
+
+**Two checks, and only one is generic.** Staleness comes off the base. Whether the tap names a real affordance is per-kind: the reserved `confirm`/`cancel` for `confirmation`, declared ids in the payload for the others. **`values` is not on the request** — it exists for submitted form data, which nothing reads until the `form` renderer (architecture §9, Stage 21).
+
+**Resolution is terminal, enforced on both doors** (architecture §5). A tap on a resolved block is refused; a PATCH that would change an already-set `state` is refused, and a PATCH may change nothing but `state`. The guard is read-compare-write and belongs **inside a transaction** — `update_message_blocks` is a blind `UPDATE` today, and a read added in autocommit is the TOCTOU `db.transaction()`'s own docstring exists to describe.
+
+**Also here: at most one interactive block per message**, validated inbound on both send paths. It is what makes `{message_id, action_id}` an unambiguous address, so no per-block id is invented.
+
+*Verify:* tap-equivalent curl against a live confirmation block → agent (or fake agent) sees an action update carrying `block_kind` and `callback_id`; a second tap on the now-resolved block → structured stale error with current state; a PATCH re-resolving a settled block → refused, and the state stands; a send carrying two interactive blocks → 422.
 
 ### A6 — Apps registry + query relay
 
@@ -271,7 +279,7 @@ Room as source of truth + Paging 3. WorkManager outbox. okhttp-eventsource SSE, 
 
 ### M2.5 — Rich text + bidi
 
-The markdown renderer, built once as **the component every later milestone calls** — not a branch inside a text widget. M3's captions, M4's media captions, M5's card bodies and form labels, and M6's search snippets all route through it, which is why it lands before them rather than inside M5.
+The markdown renderer, built once as **the component every later milestone calls** — not a branch inside a text widget. M3's captions, M4's media captions, M5's confirmation prose (and the card bodies and form labels of Stage 21, when those renderers arrive), and M6's search snippets all route through it, which is why it lands before them rather than inside M5.
 
 Markdown: bold/italic/strikethrough, inline code, fenced code blocks (language hint + copy affordance), lists, headings, blockquotes, links (scheme-allowlisted), GFM tables. Bidi: per-paragraph direction via first-strong-character, code always LTR, table cells per-cell — `MessageDirection.kt` from the existing app already does this and is kept.
 
@@ -325,25 +333,26 @@ None of it touches the wire. All of it is visible to the user, and §7b applies:
 
 *Verify:* on device, both directions, every kind. **Inbound:** an image renders inline at its wire dimensions with its blur standing in until the bytes land, and opens fullscreen; several images render as a grid and page in the viewer; a voice note shows it is *not here yet*, downloads on an explicit tap, and plays with a seekable bar; a document arrives as a chip and opens through `ACTION_VIEW` under its **real filename**, not its id. **Outbound:** photos, a camera capture and documents send through the `+` tray with per-item progress; holding the mic records and releasing sends, sliding left cancels, and the note plays back instantly with the network off — proof it was never re-fetched. **On the selection:** Copy is *refused* on a media-only selection rather than putting an empty string down; Share carries the streams and the text together; Save writes each kind to its own collection and is offered only for a selection it can fully honour. **On a failed send:** retry sits on the bubble and works; discard sits where the retry habit lands and asks first. **And the one that is not on glass:** a cold launch of the debug build reaching the chat screen emits **no StrictMode violation at all** — the phase's own quality bar, and the thing a slice-by-slice pass cannot confirm because it only appears once everything is assembled.
 
-### M5 — Widgets
-Blocks renderer (`card` / `form` / `buttons` / `confirmation` — every block's prose routes through M2.5's renderer), action POSTs (online-only: network failure → retry state, widget stays tappable; forms keep local drafts until submitted), `message_updated` re-render (this is what drives `buttons`/`confirmation` to selected-and-locked), unknown kind → a quiet **"Update the app to see this"** chip in the block's place, with the rest of the message still rendering.
+### M5 — Confirmations
+**The `confirmation` renderer and the action POST — one block kind, end to end.** Blocks reach the client (decode, persist, survive process death), a confirmation renders, a tap POSTs, and the agent's resolution locks it. Action POSTs are online-only: no outbox, network failure → a retry state, the widget stays tappable (architecture §4's deliberate asymmetry with queued messages, and the one pattern the old app wrote that survives — refuse and never touch the network). `message_updated` is what drives the block to resolved-and-locked, and because the state lives in the message row it survives a restart for free.
 
-Blocks slot into the message container below `text` and `attachments` (architecture §5) — the same container M2 and M4 built.
+**`card`, `form` and `buttons` are not rendered here** (architecture §8). The hub accepts and validates all four kinds, so they round-trip and reach the phone; the client draws the honest *this app does not show that yet* chip in their place, with the rest of the message still rendering. Their renderers are Stage 21. **That is what finally makes the chip testable against a real producer** — `fake_agent` already sends a `card` — where a chip guarding only genuinely-unknown kinds could never be exercised at all, the hub rejecting those by design.
 
-**Tap behaviours:** card action → POST · form → inline edit, then submit · buttons / confirmation → POST, then render selected-and-locked.
+**The chip carries two different messages, and that is a §7b requirement rather than copy** — a kind newer than the APK can honestly be fixed by updating; a kind this app deliberately does not draw cannot. Architecture §5 holds the rule.
 
-**Open — decide here: two holes in the block contract.**
+**Blocks slot into the message container** alongside `text` and `attachments` — the same container M2 and M4 built. But **the client composes `text` and the confirmation into one surface** rather than stacking a paragraph above loose buttons: the question is the block's body, the buttons attach to it. Free, because render order is not contract (architecture §5), and it is what makes the binding between question and buttons explicit rather than positional. Three cases it has to answer: no `text` (buttons alone — legal); `text` + attachments + a block; and a long-press selection, which still acts on whole messages so Copy/Share are unaffected, but whose tint now covers a container.
 
-- **`form` has no field taxonomy.** What is a field? Text, number, date, choice, toggle? Validation, required-ness, defaults? The block exists in the contract with "labelled fields + submit" and nothing more. The renderer is what forces the answer, so it is answered here rather than guessed at now.
-- **`confirmation` has no destructive flag — and neither does a `card` action.** Should *"Delete Severance with files (1.2 TB)?"* render like *"Shall I book the table?"* — same buttons, same colour, same weight? The whole "this action is dangerous" concept is currently absent, and its absence was never decided; it fell out of the taxonomy narrowing.
+**Three render states, not two.** `POST /v1/actions` can only answer *accepted* — the outcome arrives later, over SSE, after a round trip through the agent — so the block goes **live → awaiting → locked**. The awaiting state is never persisted (on restart the truthful render is the hub's state), and its timeout must not offer a retry: the tap is durable in `bot_updates` and will be delivered whenever the agent returns, so a re-tap sends a second action.
 
-  **Prior art, worth starting from rather than reinventing:** the previous app carried `destructive` as a field on *both* a card's `Action` and on the confirmation payload — and defaulted it to **`True`**, i.e. *assume dangerous unless told otherwise*. That default is an argument, not just a value: it says the failure of forgetting the flag should be an over-warning, never an under-warning. Decide with the renderer in hand, and decide the whole `confirmation` field set at the same time — this is the moment that block is actually designed.
+**A resolution the app never saw must still be reconciled.** `GET /v1/messages?since_id=` selects on `id`, and a resolution bumps `updated_at` only — so a confirmation answered while the phone was offline sits below the reconnect cursor and is never refetched, leaving a live-looking button forever. On reconnect and cold start the client re-reads the messages it holds that carry an unresolved block. This needs no new endpoint (`before_id` composes to fetch one message, per §5's own precedent), and it covers a missed expiry PATCH by the same route.
 
-**Starts from — 100% fresh as code, but not as design.** The interaction route was never mounted, and confirmations used a dedicated bidirectional protocol with no PATCH-shaped analogue, so nothing ports. Two patterns re-aim, though: the old *"unsupported message"* fallback is exactly this milestone's unknown-block chip, moved from message level to block level; and the composer's offline pre-flight — refuse to send, never touch the network — is **dropped on the message path** (which now queues) and **kept verbatim on the action path**, which is precisely the asymmetry architecture §4 argues for.
+**Both contract holes this milestone used to own are closed, and neither is answered here.** The **`form` field taxonomy** moves with the renderer that forces it (Stage 21, `P21.3`) — inventing a taxonomy for a producer that does not exist is a schema nothing reads. The **destructive-styling signal** is decided *no*, with its reasoning and revisit trigger in architecture §10 (`D46`).
 
-For the two open decisions above, there is considered prior art rather than a blank page: the old app had a complete, tested form-field taxonomy (text / number / select / toggle / date / time, with required, placeholder, options and default), built against a real "log a workout set" example. Read it before inventing one blind.
+**Starts from — 100% fresh as code.** The interaction route was never mounted, and confirmations used a dedicated bidirectional protocol with no PATCH-shaped analogue, so nothing ports. Two patterns re-aim: the old *"unsupported message"* fallback is this milestone's chip, moved from message level to block level; and the composer's offline pre-flight is dropped on the message path (which now queues) and kept verbatim on the action path.
 
-**Through MVP, only `confirmation` taps reach a real handler.** B2 routes `confirmation` below the LLM; every other kind falls through to the synthesized turn that **B4** builds — and B4 is **post-MVP** (Stage 8). So `card`, `form` and `buttons` taps are demoed against `fake_agent` (which answers them) until B4 lands. That *is* the bar: the Telegram agent produces no rich cards, so above the line `confirmation` is the only kind a real agent sends, and the only one that needs a live handler. M5 still ships the whole renderer in MVP — the taxonomy is fixed and `fake_agent` is its executable producer — so when B4 arrives it adds the *producer* (the workout card, and the generic widget-action fall-through) with no new client work.
+**`confirmation` is the only kind a real agent sends, which is why it is the only one rendered.** B2 routes it below the LLM, like a Telegram inline-button callback. Every other kind would fall through to the synthesized turn **B4** builds, and B4 is post-MVP (Stage 8) — so a renderer for those kinds would have had `fake_agent` as its only producer for the whole of MVP. When B4 arrives it brings the producer and `P21.1` the renderer, together.
+
+*Verify:* on device, against `fake_agent`. A confirmation arrives and reads as one thing — question and buttons, not a paragraph and a strip. Tapping Confirm shows it waiting, then locked, and it is still locked after force-stopping the app. With the network off the tap is refused rather than queued. Resolving one by curl while the phone is in airplane mode leaves it locked on reconnect, untapped. A second tap on a settled block re-renders it rather than hanging. A `card` shows the chip with its `text` intact above it. And a confirmation whose `callback_id` the agent has forgotten locks as expired on the first tap instead of doing nothing.
 
 ### M-push (after A4) — *last MVP milestone*
 FCM data-message → sync → local notification, with the body built client-side per architecture §5 (*Text*) — M2.5's renderer already owns the markdown-to-plain-text strip. Tapping it opens the chat at the bottom, not at the message: deep links are deferred (architecture §10).
@@ -430,11 +439,11 @@ Three things ride on it. An agent that stops polling while it thinks cannot see 
 | Heartbeat/reminders on phone | A1–A2 (+A4 background) | B3 |
 | Voice → agent understands (Gemini native; agent echoes transcription) | A3 + M4 | **B1.6** |
 | First confirmation on phone | A5 + M5 | B2 |
-| First workout card | A5 + M5 | B4 |
+| First workout card | A5 + **P21.1** *(the card renderer — post-MVP; M5 renders `confirmation` only)* | B4 |
 | Streaming chips | A2 + M7 | B5 |
 | Apps section | A6 + M8 | B6 |
 
-**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2 → **M3.1** → M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3.2/M4/**B1.6** → B2+A5+M5 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → B4 → M9 → M10 → M11 → M12.
+**Build order:** **Stage 0** → A1 → **B0** → A2 → M1–M2 → **M3.1** → M2.5 (against `fake_agent`) → **B1** → B1.5 → B3 → A3/M3.2/M4/**B1.6** → B2+A5+M5 → A4/M-push → **A7** **← MVP** → B5+M7 → M6 → A6/B6/M8 → B4+**P21.1** → M9 → M10 → M11 → M12.
 
 The ordering principle: get the hub's two APIs up first, let Android build against the fake agent, then swap in the real agent as early as B1 so every later phase is exercised end-to-end.
 

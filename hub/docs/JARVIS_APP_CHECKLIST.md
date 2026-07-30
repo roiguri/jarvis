@@ -98,7 +98,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M4.fix-image-tail-side** The tail corner, made one rule instead of one cell's accident. **Device-found, then widened by the user to every message surface that has a container.** The treatment is 18dp everywhere except one smaller ~6dp corner nearest the sender: **bottom-start when inbound (left-aligned), bottom-end when outbound (right-aligned)**. Today only the image surfaces carry a tail at all, and they carry the wrong one — `IMAGE_CELL_SHAPE` (`ImageAttachmentCell.kt`) and `GRID_OUTER_SHAPE` (`ImageAttachmentGrid.kt`) each pin `bottomStart = 6.dp` and consult nothing, so **an image you sent wears the received side's tail**. The rest have no tail at all: `AUDIO_CELL_SHAPE` (`AudioPlayerCell.kt`) is a uniform `RoundedCornerShape(18.dp)` on both sides, and the **user's own text bubble** (`ChatComponents.kt`) is the same uniform 18dp pill. **Jarvis's prose is the one surface that cannot take a tail and must not grow one** — it renders as flat text with no container, which is why the tail is a property of *having a bubble*, not of being a message. **The plumbing already exists** — `isOutbound` reaches the attachment composables, threaded for the surface fill by `M4.fix-attachment-colours`; the text bubble already branches on `isUser`. So the shape learns what the fill already knows rather than carrying new state. **Check the whole family:** the **queued bubble**'s image in `PendingAttachmentCell` — an already-sent message not yet reconciled with the hub, rendering local picks under an upload ring, *not* a composer staging state, which exists for documents only — is always outbound and must not be left behind; the grid's *tiles* are square-cornered by design so only the outer shape carries the tail; and the fullscreen viewer has no bubble at all. **The document chip is deliberately excluded** (decided with the user, after being offered the alternative): `FileChipCard` runs a uniform 16dp radius against the bubbles' 18dp and pairs an icon with a label, so it already reads as its own furniture rather than a member of this family — giving it a tail would either scale the corner to a second radius scheme or drag the chip onto the bubbles' scheme, and neither buys anything the chip's own shape does not already say. **Recorded because the rule now has an exception**, and an exception nobody wrote down is indistinguishable from an oversight at the next review. **Five surfaces resolving the same corner independently is exactly how the fills drifted apart** before they were unified — one shared helper, not five conditionals. **Landed as `messageBubbleShape(isOutbound)` in `ui.chat`, deliberately *not* beside `attachmentSurfaceFor`:** the fill is genuinely attachment-scoped (the text pill never calls it), but the shape never was — it is a message-bubble concept the attachment cells share, and an attachment cell depending on the general message layer is the right direction, where `ChatComponents` reaching down into the attachments package was not. **The queued voice note needed no patch of its own** — `PendingAudioAttachmentCell` reuses the real `AudioPlayerCell`, so it inherits the tail. Verified on glass by the user across both directions of image, gallery, voice note and text pill **A mirrored corner is a right-to-left question:** `bottomStart`/`bottomEnd` already flip with layout direction, which is the behaviour wanted, so the fix must express the tail as start-vs-end and never as left-vs-right — Hebrew is a first-class case in this app. **No automated coverage is possible** (no Compose harness in this repo), so it is one on-glass pass over a sent image, a received image, a sent gallery and a received gallery
 - [x] **B1.6** Media inbound *(Track B)*
 
-## Stage 5 — Widgets & confirmations
+## Stage 5 — Confirmations
 
 Sliced on `phase/confirmations` — the slices are [docs/plans/stage-5.md](plans/stage-5.md), which goes when
 the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only, ratified by Slice 0** —
@@ -107,7 +107,7 @@ the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only
 **A5 and M5 interleave here**, as Stage 4 did — position is build order above the line (why this order: the
 plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 
-- [ ] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
+- [x] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
 - [ ] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
 - [ ] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
 - [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass*
@@ -149,7 +149,7 @@ Below the line the stages are **bins, not a sequence** — each collects the wor
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` *(Track B)*
 - [ ] **M8** Apps section + first app views
-- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar)
+- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
@@ -242,6 +242,15 @@ Reasoning for all three: ARCH §9, Stage 19.
 
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
 
+## Stage 21 — Blocks & widgets *(post-MVP)*
+
+Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
+unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the wire but does not draw.
+
+- [ ] **P21.1** The `card` renderer — pairs with **B4**, the producer that would first send one *(Track B, Stage 8)*
+- [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
+- [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts
+
 ---
 
 # ═══ DEFERRED ═══
@@ -294,6 +303,8 @@ Reasoning for all three: ARCH §9, Stage 19.
 - [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
 - [ ] **D43** An upload whose send is refused is never cleaned up hub-side — **`routes/attachments.py` names an orphan sweep that does not exist**; correct that comment whenever this is picked up
 - [ ] **D44** Failed messages stay pinned to the bottom — accepted, not a defect
+- [ ] **D45** A `title` on the `confirmation` block
+- [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
 
 ---
 
