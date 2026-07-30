@@ -116,25 +116,31 @@ guarantee the type system can make into code that has to be right.
 **Carries the redundant-code sweep, because it is the same act rather than a tidy-up afterwards.**
 `card.image` cannot survive a decision about what `card`'s payload *is* — nothing produces it, nothing renders
 it, and its meaning was never settled (SALVAGE calls it an attachment id; the model says `str`). And
-`LenientBlockAdapter` (`messages/models.py:171`) has no production caller — `messages/db.py:203` says so in its
-own docstring — while this slice rewrites the lenient union it belongs to. Removing them here means touching
-`messages/models.py` once for one concern instead of twice.
+And **the hub's whole lenient-read apparatus goes** — `LenientBlockAdapter`, the `LenientBlock` union,
+`UnknownBlock`, and the tag helpers behind them, plus the two tests that are their only callers. Verified
+callerless in production, and *unreachable* rather than merely unused: the hub rejects an unrecognised `kind`
+at the front gate (§5), so nothing unrecognised ever reaches a reader that could fall back. `messages/db.py:203`
+already admits this in its own docstring. **Leniency is the client's job** (§5: *"the hub is strict… the client
+is lenient"*), and M5.1 is where it lands, in the one place a block the reader cannot handle actually arrives.
+Removing all of it here means touching `messages/models.py` once for one concern instead of twice.
 
 **`form`'s payload will be restructured again** when its field taxonomy is decided, since that taxonomy is
 deliberately not settled here. Expected, and free under §7c — worth knowing so it is not read as churn.
 
-**Files.** `messages/models.py` (the four models → base + payloads; `UnknownBlock` now keeps its base fields
-and holds `payload` as raw JSON, where today it discards everything but `kind`) · `bot/models.py` ·
-`docs/CONTRACT.md` (regenerated, never hand-edited) · `scripts/fake_agent.py` (its `CONFIRM_BLOCK` and
-`CARD_BLOCK` move to the new shape — which is what makes this slice exercisable end to end rather than a
-type-level edit).
+**Files.** `messages/models.py` (the four models → base + payloads, and the lenient apparatus deleted) ·
+`bot/models.py` · `tests/test_messages.py` (the two lenient-adapter tests go with it) · `docs/CONTRACT.md`
+(regenerated, never hand-edited) · `scripts/fake_agent.py` (its `CONFIRM_BLOCK` and `CARD_BLOCK` move to the
+new shape — which is what makes this slice exercisable end to end rather than a type-level edit).
 
 **Free here:** `messages.blocks` is a JSON column, so the shape change costs no DDL; §7c means the database
 is deleted rather than migrated.
 
 **Done-when.** `pytest backend/tests/test_messages.py backend/tests/test_bot_messages.py backend/tests/test_fake_agent.py`
 **Observable.** A confirmation and a card round-trip through `POST /bot/v1/messages` → `GET /v1/messages` in
-the new shape; an unknown kind survives a read with its payload intact.
+the new shape, and an unrecognised `kind` is still refused at the door with a 422. **Not here: an unknown kind
+surviving a read** — an earlier draft of this slice asked for that *and* for the apparatus that provides it to
+be deleted, which cannot both hold. It is **M5.1's**, on the client, which is the only side that ever meets a
+block it cannot handle.
 
 **Expected before M5.1 lands, and worth stating rather than assuming on the day:** the already-shipped app
 (M1–M4) still renders correctly against a post-A5.1 hub. It does, because it never decodes `blocks` in any
