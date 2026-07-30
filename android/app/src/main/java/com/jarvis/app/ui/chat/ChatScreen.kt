@@ -1321,6 +1321,7 @@ fun ChatScreen(
                                     onTap = { toggleSelection(row.message.localId) },
                                     attachments = row.message.attachments,
                                     pendingAttachments = row.message.pendingAttachments,
+                                    blocks = row.message.blocks,
                                     baseUrl = baseUrl,
                                     onImageTap = { images, startIndex ->
                                         galleryTarget = GalleryTarget(images, startIndex)

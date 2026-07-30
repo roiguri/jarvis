@@ -54,11 +54,14 @@ import com.jarvis.app.R
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.Block
+import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
+import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
@@ -204,6 +207,12 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * progress on), which is why [PendingAttachmentSlot] is told that state alongside the picks.
  * Ignored once [attachments] is non-empty: the hub's own echo always wins, and by then
  * `MessageCache.adopt` has already emptied [pendingAttachments] anyway.
+ *
+ * [blocks] renders after [attachments], each element on its own — never composed into one
+ * surface with `text` or the attachments above it, since a block's own payload already carries
+ * everything it needs to draw (architecture §5). The only kind this app has a renderer for is a
+ * confirmation ([ConfirmationBlock]); every other kind decodes to an opaque block with no
+ * renderer yet and draws nothing here.
  */
 @Composable
 fun MessageRow(
@@ -226,6 +235,7 @@ fun MessageRow(
     onTap: (() -> Unit)? = null,
     attachments: List<Attachment> = emptyList(),
     pendingAttachments: List<PendingAttachment> = emptyList(),
+    blocks: List<Block> = emptyList(),
     baseUrl: String? = null,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
 ) {
@@ -333,6 +343,21 @@ fun MessageRow(
                     messageFailed = failed,
                     modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
                 )
+            }
+
+            // Each block draws as its own element, stacked after everything above — never bound
+            // into the bubble or an attachment cell. `hasPrecedingContent` tracks whether
+            // anything has already drawn in this row so far, including an earlier block, so a gap
+            // opens before every element but the row's very first.
+            var hasPrecedingContent = text.isNotBlank() || attachments.isNotEmpty() || pendingAttachments.isNotEmpty()
+            blocks.forEach { block ->
+                if (block is ConfirmationBlock) {
+                    ConfirmationBlockCard(
+                        block = block,
+                        modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
+                    )
+                    hasPrecedingContent = true
+                }
             }
         }
 

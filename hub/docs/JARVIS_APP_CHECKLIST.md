@@ -114,7 +114,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **Slice 0.2** Doc reconciliation, round two — the payload-contains-everything ruling landed across ARCH/IMPL/APP_CHANNEL_PLAN/`hub-foundations.md`; `D45` deleted (its reasoning moved to ARCH §5, beside `ConfirmationPayload.title`), `D46`'s stale `text` premise repointed at `body`
 - [x] **A5.1a** Catch the block envelope up to the ruling — `summary`, confirmation `title`/`body`
 - [x] **M5.1a** Catch the client decode up to the same ruling
-- [ ] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
+- [x] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
 - [ ] **A5.2** At most one interactive block per message
 - [ ] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan)
 - [ ] **A5.4** The stale tap — structured error carrying the current state
