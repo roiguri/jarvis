@@ -24,11 +24,15 @@ own — the question lives in the block's `payload.body`, not any
 channel-native widget. A tap on it comes back as its own update kind (`type:
 "action"`), not a message, and resolves by PATCHing the block's `state`
 rather than sending a reply. A dict kept for the run's lifetime is this
-process's only memory of which `callback_id`s are pending and how each was
-answered; losing that memory (a restart) looks identical to a `callback_id`
-this process never issued, and both get the same honest answer — the
-decision is gone, so the block locks as `expired` rather than a tap having
-no effect at all.
+process's only memory of which `callback_id`s are pending, each entry's
+`message_id` and send time, and how each was answered; losing that memory (a
+restart) looks identical to a `callback_id` this process never issued, and
+both get the same honest answer — the decision is gone, so the block locks
+as `expired` rather than a tap having no effect at all. The same memory also
+sweeps itself: an entry untapped past `--confirm-ttl` seconds is PATCHed
+`expired` on a timer, not only on restart, since a real agent's confirmation
+store is the only thing that ever writes `expired` and the hub holds no
+clock over a block.
 
 It is dev tooling, not shipped with the hub, so it needs the backend's dev
 extras (which carry `httpx`): `pip install -e ./backend[dev]`.
@@ -46,6 +50,7 @@ import contextlib
 import os
 import signal
 import sys
+import time
 
 import httpx
 
@@ -58,6 +63,12 @@ POLL_TIMEOUT_S = 25.0
 # How long to wait after a failed poll before retrying, so a persistent error
 # does not spin. A module attribute for the same reason as the timeout above.
 POLL_ERROR_BACKOFF_S = 1.0
+
+# How often the sweep re-checks the confirmations store for anything past its
+# TTL. A module attribute for the same reason as the poll settings above — short
+# enough that a live demo's expiry shows up promptly, independent of the TTL
+# itself, which is the CLI's to set.
+CONFIRM_SWEEP_INTERVAL_S = 1.0
 
 # `seed N` emits this many messages so a thread runs several pages deep on demand.
 # The default is past the hub's 50-row page, so a bare `seed` already spans pages;
@@ -109,6 +120,17 @@ CONFIRM_BLOCK = {
     "summary": "Delete all your reminders?",
     "payload": {"callback_id": "demo-confirm-1", "body": "Delete all your reminders?"},
 }
+
+
+def _confirm_block(callback_id: str) -> dict:
+    """`CONFIRM_BLOCK`, stamped with `callback_id` in place of its literal one.
+
+    Two confirmations outstanding at once must never share a handle — `confirmations`
+    (and the hub's own PATCH guard) key on `callback_id` alone, so a repeated one
+    collapses two live decisions into one entry, and the second tap re-affirms the
+    first's outcome instead of deriving its own."""
+    return {**CONFIRM_BLOCK, "payload": {**CONFIRM_BLOCK["payload"], "callback_id": callback_id}}
+
 
 # ---------------------------------------------------------------- attachment fixtures
 #
@@ -533,9 +555,10 @@ async def _get_updates(client: httpx.AsyncClient, offset: int) -> list[dict]:
     return r.json()
 
 
-async def _bot_send(client: httpx.AsyncClient, body: dict) -> None:
+async def _bot_send(client: httpx.AsyncClient, body: dict) -> dict:
     r = await client.post("/bot/v1/messages", json=body)
     r.raise_for_status()
+    return r.json()
 
 
 async def _bot_patch(client: httpx.AsyncClient, message_id: int, state: str) -> None:
@@ -666,7 +689,7 @@ async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
-    confirmations: dict[str, str | None],
+    confirmations: dict[str, dict],
 ) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
@@ -706,6 +729,7 @@ async def _run_turn(
     if think_delay:
         await asyncio.sleep(think_delay)
 
+    callback_id = None
     if "card" in lowered:
         body = {"text": "Here's one for tonight:", "blocks": [CARD_BLOCK]}
     elif "confirm" in lowered:
@@ -715,11 +739,12 @@ async def _run_turn(
         # notification-body fallback onto the block's `summary`, since there
         # is no `text` for it to prefer.
         #
-        # Registered as pending before it is even sent: a tap can only race
-        # ahead of this line if the hub notifies the poll loop faster than
-        # this coroutine resumes, which does not happen on one event loop.
-        confirmations[CONFIRM_BLOCK["payload"]["callback_id"]] = None
-        body = {"blocks": [CONFIRM_BLOCK]}
+        # A fresh `callback_id` per send, derived from the very update that
+        # triggered it — already unique per the hub's own numbering, so two
+        # confirmations sent for two different messages are never the same
+        # `confirmations` entry (see `_confirm_block`).
+        callback_id = f"demo-confirm-{update['update_id']}"
+        body = {"blocks": [_confirm_block(callback_id)]}
     elif "markdown" in lowered:
         body = {"text": MARKDOWN_TORTURE}
     elif "depth" in lowered:
@@ -727,11 +752,22 @@ async def _run_turn(
     else:
         body = {"text": f"You said: {text}" if text else "You said nothing at all."}
 
-    await _bot_send(client, body)
+    sent = await _bot_send(client, body)
+    if callback_id is not None:
+        # Registered only now, off the send's own response — a sweep has no tap to
+        # read `message_id` from, unlike `_resolve_action`, so the entry has to carry
+        # it. Still race-free against a tap: nothing dequeues and answers the
+        # resulting action update until this turn returns, the same one-consumer
+        # guarantee the module docstring gives the poll loop.
+        confirmations[callback_id] = {
+            "message_id": sent["id"],
+            "sent_at": time.monotonic(),
+            "state": None,
+        }
 
 
 async def _resolve_action(
-    client: httpx.AsyncClient, update: dict, confirmations: dict[str, str | None]
+    client: httpx.AsyncClient, update: dict, confirmations: dict[str, dict]
 ) -> None:
     """Answer a tap on a live block by PATCHing its `state` alone — the wire
     body carries nothing else, so there is no block content to send back
@@ -740,29 +776,42 @@ async def _resolve_action(
     Only `confirmation` resolves here — this fixture never sends any other
     interactive kind, so there is nothing yet to switch to for `card` or
     `buttons`. `confirmations` maps a `callback_id` this process itself
-    handed out to its outcome once resolved, or `None` while still pending.
-    A `callback_id` missing from it entirely is indistinguishable from one
-    this process forgot (a restart) — both mean the pending decision is
-    gone, so both answer `expired`. A `callback_id` already resolved
-    re-affirms the same outcome rather than deriving a fresh one from this
-    tap, so a second tap on a decided confirmation cannot flip it — that
-    distinction is the one the hub's own PATCH guard exists to enforce, and
-    conflating it here would just send it a PATCH doomed to trip that guard
-    on every tap after the first.
+    handed out to an entry carrying `message_id`, `sent_at` (for the sweep —
+    unused by a tap, which gets `message_id` off the action update instead),
+    and `state`, `None` while still pending. A `callback_id` missing from it
+    entirely is indistinguishable from one this process forgot (a restart) —
+    both mean the pending decision is gone, so both answer `expired`. A
+    `callback_id` already resolved re-affirms the same outcome rather than
+    deriving a fresh one from this tap, so a second tap on a decided
+    confirmation cannot flip it — that distinction is the one the hub's own
+    PATCH guard exists to enforce, and conflating it here would just send it
+    a PATCH doomed to trip that guard on every tap after the first.
+
+    A tap can itself lose a race — to the sweep, or to another tap — so the
+    store is written only once the PATCH for `state` has actually gone
+    through, the same discipline the sweep applies to its own writes. Writing
+    it first would leave the store claiming an outcome the hub refused: this
+    PATCH can be rejected exactly as the sweep's can, and the exception still
+    propagates to the caller (`_consume_loop` logs it and moves on) rather
+    than being swallowed here — only the store write is deferred, not the
+    error.
     """
     if update["block_kind"] != "confirmation":
         return
 
     callback_id = update["callback_id"]
-    if callback_id not in confirmations:
+    entry = confirmations.get(callback_id)
+    if entry is None:
         state = "expired"
-    elif confirmations[callback_id] is not None:
-        state = confirmations[callback_id]
+    elif entry["state"] is not None:
+        state = entry["state"]
     else:
         state = "confirmed" if update["action_id"] == "confirm" else "cancelled"
-        confirmations[callback_id] = state
 
     await _bot_patch(client, update["message_id"], state)
+
+    if entry is not None:
+        entry["state"] = state
 
 
 async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asyncio.Event) -> None:
@@ -789,7 +838,7 @@ async def _consume_loop(
     client: httpx.AsyncClient,
     queue: asyncio.Queue,
     think_delay: float,
-    confirmations: dict[str, str | None],
+    confirmations: dict[str, dict],
 ) -> None:
     while True:
         update = await queue.get()
@@ -804,18 +853,72 @@ async def _consume_loop(
             queue.task_done()
 
 
-async def run(client: httpx.AsyncClient, *, think_delay: float, stop: asyncio.Event) -> None:
-    """Declare commands, then poll and answer until `stop` is set.
+async def _sweep_confirmations(
+    client: httpx.AsyncClient, confirmations: dict[str, dict], ttl_s: float
+) -> None:
+    """PATCH every pending entry past `ttl_s` to `expired` — the sweep ARCH §5
+    attributes to the agent's own confirmation store, since the hub holds no
+    clock over a block and nothing else ever writes `expired` short of a
+    restart forgetting the handle outright.
+
+    A sweep can lose a race to a tap: `_resolve_action` may resolve the same
+    block first, and the hub makes a resolved `state` terminal, so this PATCH
+    then lands on an already-decided block and the hub answers 422. That is
+    the correct outcome (`APP_CHANNEL_PLAN` B2) — not an error to surface,
+    log, or retry — so it is swallowed, and the entry is left exactly as
+    `_resolve_action` already set it rather than overwritten with `expired`;
+    `entry["state"]` is only ever set here after a PATCH that actually
+    succeeded.
+    """
+    now = time.monotonic()
+    for entry in confirmations.values():
+        if entry["state"] is not None or now - entry["sent_at"] < ttl_s:
+            continue
+        try:
+            await _bot_patch(client, entry["message_id"], "expired")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 422:
+                print(f"fake_agent: sweep PATCH failed: {exc}", file=sys.stderr)
+            continue
+        entry["state"] = "expired"
+
+
+async def _sweep_loop(
+    client: httpx.AsyncClient, confirmations: dict[str, dict], ttl_s: float
+) -> None:
+    while True:
+        await asyncio.sleep(CONFIRM_SWEEP_INTERVAL_S)
+        try:
+            await _sweep_confirmations(client, confirmations, ttl_s)
+        except Exception as exc:
+            # A dropped connection or any other failure mid-sweep must not silently
+            # kill this task — every confirmation still in the store would then never
+            # expire, with the whole process still up and answering polls. Log and
+            # retry on the next tick, the same shape `_fetch_loop` uses for its own
+            # poll: the interval above is already the backoff, so a failure costs one
+            # tick, not the rest of the process. (CancelledError is a BaseException,
+            # so a real shutdown still unwinds cleanly.)
+            print(f"fake_agent: sweep failed, retrying: {exc}", file=sys.stderr)
+
+
+async def run(
+    client: httpx.AsyncClient, *, think_delay: float, confirm_ttl_s: float, stop: asyncio.Event
+) -> None:
+    """Declare commands, then poll, answer, and sweep until `stop` is set.
 
     On stop it drains: the fetcher is cancelled (stop fetching, drop any hanging
     poll — nothing is lost, since anything fetched is already on the queue), the
-    consumer finishes what is queued, and only then does this return.
+    consumer finishes what is queued, and only then does this return. The sweeper
+    carries nothing that must be drained — it only ever PATCHes an entry already
+    sitting in the store — so it is cancelled alongside the consumer rather than
+    awaited for a final pass.
     """
     await _declare_commands(client)
     queue: asyncio.Queue = asyncio.Queue()
-    confirmations: dict[str, str | None] = {}
+    confirmations: dict[str, dict] = {}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, stop))
     consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, confirmations))
+    sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
 
@@ -826,6 +929,9 @@ async def run(client: httpx.AsyncClient, *, think_delay: float, stop: asyncio.Ev
     consumer.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await consumer
+    sweeper.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await sweeper
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -840,6 +946,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=float(os.environ.get("FAKE_AGENT_THINK_DELAY", "0.3")),
         help="seconds each turn spends 'thinking'; raise it for a slow-turn demo",
     )
+    parser.add_argument(
+        "--confirm-ttl",
+        type=float,
+        default=float(os.environ.get("FAKE_AGENT_CONFIRM_TTL", "300")),
+        help="seconds an untapped confirmation stays live before the sweep expires it",
+    )
     return parser.parse_args(argv)
 
 
@@ -851,8 +963,11 @@ async def _main_async(args: argparse.Namespace) -> None:
 
     headers = {"Authorization": f"Bearer {args.token}"}
     async with httpx.AsyncClient(base_url=args.base_url, headers=headers, timeout=None) as client:
-        print(f"fake_agent: polling {args.base_url} (think-delay {args.think_delay}s)")
-        await run(client, think_delay=args.think_delay, stop=stop)
+        print(
+            f"fake_agent: polling {args.base_url} "
+            f"(think-delay {args.think_delay}s, confirm-ttl {args.confirm_ttl}s)"
+        )
+        await run(client, think_delay=args.think_delay, confirm_ttl_s=args.confirm_ttl, stop=stop)
     print("fake_agent: drained and stopped")
 
 

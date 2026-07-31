@@ -683,6 +683,38 @@ loses `_without_state`, keeps the guard) · `scripts/fake_agent.py` (stops recon
 different state is refused; the same state is a no-op. `fake_agent` expires an unknown `callback_id` without
 knowing anything about the block.
 
+### A5.8 — `fake_agent`'s store sweeps on its own TTL
+
+**Goal.** An untapped confirmation expires by itself, on a timer, the way ARCH §5 already says an agent's
+store does — so the fixture demonstrates the whole expiry rule rather than half of it.
+
+**Added after a device session, and the gap is real rather than tidy-minded.** `A5.6` built a store keyed by
+`callback_id` and the reactive half of expiry: a tap naming a handle the store never issued is answered
+`expired`. But ARCH §5 attributes more than that to the agent — *"the only thing that ever writes `expired` is
+the agent, whose confirmation store sweeps on its own TTL"* — and nothing in the fixture sweeps. `fake_agent`
+is the executable spec `B2` copies, so a fixture modelling only the tap-driven half is one `B2` can be written
+wrong from.
+
+**The store has to grow to carry it, which is the substance of this slice.** Tap-driven resolution gets
+`message_id` from the action update for free, so `A5.6`'s `dict[callback_id, state | None]` never needed one.
+A sweep PATCHes a block **with no tap to source it from**, so the entry must hold `message_id` and the time it
+was sent. That is why this is not a loop over the existing dict.
+
+**A sweep and a tap can race, and the loser is refused by design.** `A5.5` makes a resolved `state` terminal,
+so a sweep firing just after a tap resolved the same block gets a 422. `APP_CHANNEL_PLAN` B2 states the rule
+this must follow: *"That is the correct outcome, not an error to surface, log loudly, or retry."* The sweep
+swallows the refusal. **This is the first executable demonstration of that requirement** — worth more than the
+sweep itself, because it is the half of `B2` a reader is most likely to implement as a retry loop.
+
+**The TTL is a flag, not a constant** — the fixture's existing `--think-delay` sets the precedent, and a demo
+that cannot show expiry inside a minute cannot show it at all.
+
+**Files.** `scripts/fake_agent.py` (plus its tests).
+
+**Done-when.** `pytest backend/tests/test_fake_agent.py`
+**Observable.** Send a confirmation, tap nothing, wait out the TTL: the block locks as `expired` on the phone
+with no interaction. Resolve one inside the TTL and it is never swept.
+
 ### M5.3 — the tap
 
 **Goal.** The phase's point: tap Confirm on the phone, the agent resolves, the block locks.
