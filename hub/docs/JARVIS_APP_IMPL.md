@@ -370,9 +370,9 @@ Four things ship with it, and nothing more:
 
 *Verify:* background the app, have `fake_agent` send → notification appears with the message text, **including with the app swiped away and its process not running**; foreground the chat, send again → no notification, message arrives live; swipe a notification away → the message is still unread on next open.
 
-### Stage 6.5 — Error surfaces *(after M-push)*
+### Stage 6.5 — Found on glass *(after M-push)*
 
-Both items were found on glass during Stage 5. They are scheduled here rather than fixed in place because the app grows its **last** error surface at M-push — a failed sync behind a notification — and deciding the family's rules against a partial set is how the inconsistency was created in the first place.
+Device findings from Stage 5 that were not that phase's to fix. The error items are scheduled here rather than fixed in place because the app grows its **last** error surface at M-push — a failed sync behind a notification — and deciding the family's rules against a partial set is how the inconsistency was created in the first place.
 
 **E1 — the hub-reachability banner outlives the condition.** It reports an outage after the stream has reattached and a catch-up has already landed, so the user is told the hub is unreachable while the phone is visibly syncing. Observed directly: the banner still read *"Couldn't reach the hub"* after `GET /v1/events` and a `since_id` catch-up had both succeeded. **Honest UX (§7b) cuts both ways** — a surface that under-reports a failure and one that keeps reporting a failure that is over are the same defect wearing opposite signs.
 
@@ -382,7 +382,9 @@ That disagreement is not cosmetic, and M5.3 is the proof: its failure strip orig
 
 **Decide the rules before touching any of them.** The deliverable is the shared rule, not four separate tidyings; E1 is then either a consequence of it or a bug the rule leaves standing, and either answer is informative.
 
-*Verify:* on-glass, per surface — a failure appears, the condition clears, and the surface agrees with reality without being tapped.
+**E3 — the `/` command menu renders every command, with no scroll and no subset.** It is correct at the demo agent's six and unbounded as the real agent's list grows: nothing caps the height, nothing scrolls, and nothing narrows the set beyond the prefix already typed. **Not yet a live defect, and that is why it is recorded rather than fixed on sight** — the failure arrives with the command count, not with a code change, so it will present as the menu quietly eating the screen one command at a time. **The decision it forces is what the menu is for**: a scrollable list of everything, or a ranked subset with the full list somewhere else. That is the same question `D30`'s browsable `+` sheet exists to answer, so the two should be decided together rather than each inventing an answer. **Verify with a producer that has enough commands to overflow** — the demo agent's six cannot show the bug, so this needs a fixture grown for it.
+
+*Verify:* on-glass, per surface — a failure appears, the condition clears, and the surface agrees with reality without being tapped. For E3, a command list long enough to overflow the screen stays usable.
 
 ---
 
