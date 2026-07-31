@@ -855,20 +855,34 @@ a rectangle. The pill looks identical to before at rest.
 #### M5.fix-state-jumps — kill the layout jumps between confirmation states
 
 **Goal.** The card no longer jumps when it moves between renders (live → awaiting → timed-out → locked, and
-the error strip appearing/disappearing). **De-jank only** (decided with the user) — no bespoke motion.
+the error strip appearing/disappearing). **De-jank only, height smoothing only — model A, decided with the
+user.** No content cross-fade (`AnimatedContent`) and no bespoke motion.
 
-**The fix.** `animateContentSize()` on the card's inner column for the height change, `AnimatedContent`
-(cross-fade) for the `when(renderState)` row swap, and `AnimatedVisibility` for the `ActionErrorStrip` that
-sits outside the card. **§7b holds through the motion:** a cross-fade must never make the *awaiting* row read
-as tappable, nor the locked footer invite a re-tap mid-transition — the seven states carry honesty the
-animation cannot blur.
+**The fix.** A single `animateContentSize()` on the card's inner column, so the container's height interpolates
+once between two real render states while the `when(renderState)` content swaps **atomically** inside it. The
+`ActionErrorStrip` outside the card fades/expands in via `AnimatedVisibility` rather than popping.
+
+**The one hard requirement, and the trap it names** *(the user's constraint)*. A live→resolved transition
+(both directions of null-state → locked, e.g. a resolution arriving over SSE while this device never tapped)
+**must animate straight to the final height** — never *buttons vanish → card shrinks to the bare question →
+footer mounts → card grows*. That two-step collapse-then-grow is what happens if the buttons and the footer
+get **independent** enter/exit animations (per-child `AnimatedVisibility`), each resizing the container in
+turn. So: **do not stage the children independently.** One `animateContentSize` on the container plus an
+atomic swap of the `when` branches gives a single monotonic height move, because `animateContentSize`
+interpolates between the *measured* sizes of consecutive compositions — the live row's height and the locked
+footer's height — with no intermediate empty state. The builder must confirm no frame renders the card with
+neither the row nor the footer present.
+
+**§7b holds:** height-only means there is no mid-fade instant where the awaiting row could read as tappable —
+which is part of why A was chosen over a cross-fade.
 
 **Files.** `ConfirmationBlockCard.kt`.
 
 **Done-when.** No Compose harness; the pure `confirmationRenderState` mapping is unchanged, so its existing
 test still passes. The motion is on glass.
-**Observable.** Tapping a button, and a resolution arriving over SSE, animate the card's content rather than
-snapping to the new height.
+**Observable.** A resolution arriving over SSE animates the card's height **once, straight to the resolved
+height** — no collapse-then-grow. Tapping a button (live → awaiting → locked) likewise animates smoothly, and
+the error strip eases in rather than popping.
 
 ## Decisions taken
 
