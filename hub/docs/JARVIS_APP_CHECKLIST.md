@@ -100,12 +100,11 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 ## Stage 5 — Confirmations
 
-Sliced on `phase/confirmations` — the slices are [docs/plans/stage-5.md](plans/stage-5.md), which goes when
-the phase merges. What each means: IMPL. **Scope narrowed to `confirmation` only, ratified by Slice 0** —
-`card` / `form` / `buttons` render the unknown-block chip and their renderers move below the line.
-
-**A5 and M5 interleave here**, as Stage 4 did — position is build order above the line (why this order: the
-plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
+The hub's action endpoint and block envelope, and the Android confirmation renderer — end to end against
+`fake_agent`. Invariants in [docs/design/blocks.md](design/blocks.md); what each item means: IMPL §A5/§M5.
+**Scope narrowed to `confirmation` only, ratified by Slice 0** — `card` / `form` / `buttons` round-trip but
+render the unknown-block chip until their renderers land (Stage 21). `A5` and `M5` interleaved as build order,
+as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLAN.md`, not gated by this close.
 
 - [x] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
 - [x] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
