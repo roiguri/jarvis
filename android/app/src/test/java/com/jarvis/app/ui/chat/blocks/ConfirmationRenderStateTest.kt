@@ -58,6 +58,14 @@ class ConfirmationRenderStateTest {
     }
 
     @Test
+    fun `a committed tap renders committed, naming which button was tapped`() {
+        assertEquals(
+            ConfirmationRenderState.Committed("confirm"),
+            confirmationRenderState(state = null, localTap = ConfirmationTapState.Committed("confirm")),
+        )
+    }
+
+    @Test
     fun `an awaiting tap renders awaiting, naming which button was tapped`() {
         assertEquals(
             ConfirmationRenderState.Awaiting("confirm"),
@@ -106,6 +114,16 @@ class ConfirmationRenderStateTest {
         assertEquals(
             ConfirmationRenderState.Locked(ConfirmationOutcome.CANCELLED),
             confirmationRenderState(state = "cancelled", localTap = ConfirmationTapState.Awaiting("confirm")),
+        )
+    }
+
+    @Test
+    fun `the block's own server state also wins over a still-committed local tap`() {
+        // A fast, below-LLM resolve can land before the grace window even promotes Committed to
+        // Awaiting — this is what keeps that race from ever reading as anything but Locked.
+        assertEquals(
+            ConfirmationRenderState.Locked(ConfirmationOutcome.CONFIRMED),
+            confirmationRenderState(state = "confirmed", localTap = ConfirmationTapState.Committed("confirm")),
         )
     }
 }

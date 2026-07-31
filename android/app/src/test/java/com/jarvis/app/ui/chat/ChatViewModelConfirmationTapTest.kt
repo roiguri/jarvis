@@ -135,20 +135,73 @@ class ChatViewModelConfirmationTapTest {
     }
 
     @Test
-    fun `posts message_id and action_id, then reads awaiting while nothing has answered`() = runTest {
+    fun `posts message_id and action_id, then commits before the grace window promotes it`() = runTest {
         vm.tapConfirmation(messageId = 42, actionId = "confirm")
-        // runCurrent(), not advanceUntilIdle(): a success schedules its own 45s timeout job
-        // (startAwaitingTimeout), and advanceUntilIdle() would run virtual time all the way
-        // through it before this ever gets to assert — the same reasoning ChatViewModelTest's
-        // own voice tests already give `runCurrent()` over a still-running tick loop.
+        // runCurrent(), not advanceUntilIdle(): a success schedules its own grace job
+        // (startAwaitingGrace), which schedules its own 45s timeout job in turn once it fires —
+        // advanceUntilIdle() would run virtual time all the way through both before this ever
+        // gets to assert, the same reasoning ChatViewModelTest's own voice tests already give
+        // `runCurrent()` over a still-running tick loop.
         runCurrent()
 
         assertEquals(listOf(Triple(42, "confirm", "tok")), actionsApi.requests)
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[42])
+        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[42])
     }
 
     @Test
-    fun `a second tap on an already-awaiting block never posts again`() = runTest {
+    fun `the grace window elapsing with nothing else answering promotes to Awaiting`() = runTest {
+        vm.tapConfirmation(messageId = 51, actionId = "confirm")
+        runCurrent()
+        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[51])
+
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[51])
+    }
+
+    @Test
+    fun `a second tap during the committed grace window fires no second action`() = runTest {
+        vm.tapConfirmation(messageId = 52, actionId = "confirm")
+        runCurrent()
+        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[52])
+
+        vm.tapConfirmation(messageId = 52, actionId = "cancel")
+        runCurrent()
+
+        assertEquals(1, actionsApi.requests.size)
+    }
+
+    @Test
+    fun `a second tap once the grace has promoted to Awaiting fires no second action`() = runTest {
+        vm.tapConfirmation(messageId = 54, actionId = "confirm")
+        runCurrent()
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[54])
+
+        vm.tapConfirmation(messageId = 54, actionId = "cancel")
+        runCurrent()
+
+        assertEquals(1, actionsApi.requests.size)
+    }
+
+    @Test
+    fun `the awaiting timeout still fires 45s after promotion, not 45s after the original tap`() = runTest {
+        vm.tapConfirmation(messageId = 53, actionId = "confirm")
+        runCurrent()
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[53])
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+
+        assertEquals(ConfirmationTapState.TimedOut, vm.confirmationTaps.value[53])
+    }
+
+    @Test
+    fun `a second tap on an already-committed block never posts again`() = runTest {
         vm.tapConfirmation(messageId = 1, actionId = "confirm")
         runCurrent()
 
@@ -156,18 +209,6 @@ class ChatViewModelConfirmationTapTest {
         runCurrent()
 
         assertEquals(1, actionsApi.requests.size)
-    }
-
-    @Test
-    fun `awaiting times out to TimedOut with nothing else answering it`() = runTest {
-        vm.tapConfirmation(messageId = 1, actionId = "confirm")
-        runCurrent()
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[1])
-
-        advanceTimeBy(60_000L)
-        runCurrent()
-
-        assertEquals(ConfirmationTapState.TimedOut, vm.confirmationTaps.value[1])
     }
 
     @Test
@@ -264,7 +305,7 @@ class ChatViewModelConfirmationTapTest {
         assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[5])
 
         // runCurrent(), not advanceUntilIdle(): this retry succeeds (the fake's queue is empty by
-        // now) and schedules its own 45s timeout — same reasoning as the awaiting test above.
+        // now) and schedules its own grace job — same reasoning as the commit test above.
         vm.tapConfirmation(messageId = 5, actionId = "confirm")
         runCurrent()
 
@@ -272,7 +313,7 @@ class ChatViewModelConfirmationTapTest {
         // any more), so "the same action_id" is checked against what the fake actually saw on
         // the wire, both times, rather than against the render state.
         assertEquals(listOf("confirm", "confirm"), actionsApi.requests.map { it.second })
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[5])
+        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[5])
     }
 
     @Test
@@ -288,7 +329,7 @@ class ChatViewModelConfirmationTapTest {
         // Same reasoning as the Failed retry test above — checked against the wire, not the
         // (now action-less) render state.
         assertEquals(listOf("cancel", "cancel"), actionsApi.requests.map { it.second })
-        assertEquals(ConfirmationTapState.Awaiting("cancel"), vm.confirmationTaps.value[6])
+        assertEquals(ConfirmationTapState.Committed("cancel"), vm.confirmationTaps.value[6])
     }
 
     // ---- the anti-double-dispatch guard ----

@@ -73,7 +73,14 @@ enum class ConfirmationOutcome { CONFIRMED, CANCELLED, EXPIRED }
  * [confirmationRenderState] prefers it unconditionally, and this stops being consulted.
  */
 sealed interface ConfirmationTapState {
-    /** The `POST` landed (`202`) — waiting for `message_updated` to say what the agent decided. */
+    /** The `POST` landed (`202`) — the buttons commit right away, but the grace window a
+     * below-LLM resolve routinely beats has not yet elapsed, so this is not yet drawn as
+     * [Awaiting]. Promotes to [Awaiting] only if the grace passes with nothing back
+     * ([com.jarvis.app.ui.chat.ChatViewModel]'s own delayed-promotion job). */
+    data class Committed(val tappedActionId: String) : ConfirmationTapState
+
+    /** The grace window passed with no answer — waiting for `message_updated` to say what the
+     * agent decided. */
     data class Awaiting(val tappedActionId: String) : ConfirmationTapState
 
     /** [Awaiting] sat unanswered past the timeout. Distinct from [Failed]: the tap already
@@ -109,6 +116,12 @@ sealed interface ConfirmationRenderState {
     /** Nothing has been decided yet — both buttons draw live. */
     data object Live : ConfirmationRenderState
 
+    /** The tap just committed — the buttons draw one last time, inert, [tappedActionId]
+     * emphasized, at the same height as [Live]'s row. Never a tappable target: this exists so a
+     * fast, below-LLM resolve goes straight to [Locked] without ever passing through [Awaiting]'s
+     * dots. */
+    data class Committed(val tappedActionId: String) : ConfirmationRenderState
+
     /** A tap is in flight, awaiting the agent's answer; [tappedActionId] is which button. */
     data class Awaiting(val tappedActionId: String) : ConfirmationRenderState
 
@@ -143,6 +156,7 @@ fun confirmationRenderState(state: String?, localTap: ConfirmationTapState? = nu
     if (state != null) return ConfirmationRenderState.Locked(confirmationOutcomeFor(state))
     return when (localTap) {
         null -> ConfirmationRenderState.Live
+        is ConfirmationTapState.Committed -> ConfirmationRenderState.Committed(localTap.tappedActionId)
         is ConfirmationTapState.Awaiting -> ConfirmationRenderState.Awaiting(localTap.tappedActionId)
         ConfirmationTapState.TimedOut -> ConfirmationRenderState.TimedOut
         ConfirmationTapState.Failed -> ConfirmationRenderState.Failed
@@ -188,6 +202,11 @@ private val BUTTON_PADDING_VERTICAL = 9.dp
 private val LABEL_CHIP_CORNER_RADIUS = 8.dp
 private val LABEL_CHIP_PADDING_HORIZONTAL = 8.dp
 private val LABEL_CHIP_PADDING_VERTICAL = 3.dp
+
+/** [committedAlpha]'s own dim — the untapped pill in [ConfirmationRenderState.Committed], never
+ * low enough to read as disabled-and-forgotten (the tapped pill beside it is still full opacity,
+ * the actual signal), just enough to say neither is live any more. */
+private const val COMMITTED_UNCHOSEN_ALPHA = 0.45f
 
 /** Shared by the card's own height smoothing and the error strip's fade/expand, so a state change
  * that touches both moves at one visible speed rather than two. Short and subtle on purpose — this
@@ -252,7 +271,10 @@ private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel
  * button at all), and [ConfirmationRenderState.Failed]/[ConfirmationRenderState.OfflineRefused]
  * (H7/H6 — both keep the live buttons, since nothing was ever accepted, and draw a message-only
  * [ActionErrorStrip] below the card rather than inside it — see that composable's own doc for why
- * neither carries a retry of its own, reversing what the mock draws for H7).
+ * neither carries a retry of its own, reversing what the mock draws for H7). One render past the
+ * mock's own seven: [ConfirmationRenderState.Committed] — the same button row as `live`, inert,
+ * the untapped pill dimmed — found on glass once a below-LLM resolve made [Awaiting]'s dots flash
+ * for milliseconds; not in the mock because the mock never had to answer for a resolve this fast.
  *
  * **Five colours have no exact theme token yet and reuse the nearest existing one instead of a
  * fresh hex** — deliberate, while the mock is still moving, not an oversight (`Color.kt`).
@@ -329,6 +351,12 @@ fun ConfirmationBlockCard(
                     cancelLabel = cancelLabel,
                     onTap = onTap,
                 )
+                is ConfirmationRenderState.Committed -> ConfirmationActionButtons(
+                    confirmLabel = confirmLabel,
+                    cancelLabel = cancelLabel,
+                    onTap = null,
+                    committedActionId = renderState.tappedActionId,
+                )
                 is ConfirmationRenderState.Awaiting -> ConfirmationAwaitingRow(
                     tappedLabel = labelForActionId(renderState.tappedActionId, confirmLabel, cancelLabel),
                 )
@@ -384,16 +412,19 @@ fun ConfirmationBlockCard(
  * draws them in, "the safe option" nearest the reading direction's start. Shared by [live][ConfirmationRenderState.Live]
  * and the two pre-resolution failures, [failed][ConfirmationRenderState.Failed] and
  * [offlineRefused][ConfirmationRenderState.OfflineRefused] — all three keep the buttons live and
- * tappable, since in none of them has anything been accepted yet (architecture §4). Only
- * [awaiting][ConfirmationRenderState.Awaiting] and [timedOut][ConfirmationRenderState.TimedOut]
- * draw something else entirely in this row's place — see [ConfirmationAwaitingRow]/
- * [ConfirmationTimedOutRow].
+ * tappable, since in none of them has anything been accepted yet (architecture §4). Also draws
+ * [committed][ConfirmationRenderState.Committed]'s own inert echo of this same row — [onTap] null
+ * and [committedActionId] set dims the pill that was not chosen, at the identical size, so commit
+ * never moves the card's height. Only [awaiting][ConfirmationRenderState.Awaiting] and
+ * [timedOut][ConfirmationRenderState.TimedOut] draw something else entirely in this row's place —
+ * see [ConfirmationAwaitingRow]/[ConfirmationTimedOutRow].
  */
 @Composable
 private fun ConfirmationActionButtons(
     confirmLabel: String,
     cancelLabel: String,
     onTap: ((actionId: String) -> Unit)?,
+    committedActionId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -407,6 +438,7 @@ private fun ConfirmationActionButtons(
             contentColor = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             onClick = onTap?.let { tap -> { tap("cancel") } },
+            modifier = Modifier.alpha(committedAlpha(committedActionId, "cancel")),
         )
         ConfirmationPill(
             text = confirmLabel,
@@ -414,9 +446,18 @@ private fun ConfirmationActionButtons(
             contentColor = MaterialTheme.colorScheme.onError,
             fontWeight = FontWeight.Bold,
             onClick = onTap?.let { tap -> { tap("confirm") } },
+            modifier = Modifier.alpha(committedAlpha(committedActionId, "confirm")),
         )
     }
 }
+
+/** [ConfirmationActionButtons]' own commit cue — the pill matching [committedActionId] stays at
+ * full opacity, the other dims to [COMMITTED_UNCHOSEN_ALPHA]. `1f` whenever [committedActionId]
+ * is null (every render but [ConfirmationRenderState.Committed]), so this is a no-op everywhere
+ * else. Alpha only, never a size change — [Live]'s and [Committed]'s rows must measure identical,
+ * or the card's own single height animation would have two states to move between instead of one. */
+private fun committedAlpha(committedActionId: String?, thisActionId: String): Float =
+    if (committedActionId != null && committedActionId != thisActionId) COMMITTED_UNCHOSEN_ALPHA else 1f
 
 /**
  * One pill button. Its tap box is still sized to the app's ≥48dp touch floor on both axes around

@@ -884,6 +884,47 @@ test still passes. The motion is on glass.
 height** — no collapse-then-grow. Tapping a button (live → awaiting → locked) likewise animates smoothly, and
 the error strip eases in rather than popping.
 
+#### M5.fix-awaiting-flash — only show "waiting" when there is a real wait
+
+**Goal.** On the tap path, stop the "waiting for Jarvis" dots-row flashing for milliseconds. Found on glass:
+a `confirmation` resolves fast — **B2 answers it below the LLM, no turn** — so `live → awaiting → locked`
+fires as two height animations a few ms apart, and the second interrupts the first mid-tween. The dots convey
+nothing when the answer is instant. **This is a production case, not a local artifact:** the below-LLM resolve
+is quick over the real network too. Decided with the user — the "delay-and-skip" model (B of three options).
+
+**The behaviour.**
+- On tap the buttons **commit immediately** — non-interactive, no second action possible, and **no layout
+  change** (the row stays the same height). A subtle committed cue is welcome but minimal; its exact look is
+  on-glass, the user judges it.
+- The dots-row appears **only if the answer has not arrived within a grace window (~250ms)** of the tap being
+  accepted. A fast resolution goes straight `committed → locked` — one height animation, dots never shown.
+- A genuinely slow resolution (agent busy, poor network) shows the dots as designed, then locks.
+
+**Where it lives, and the pattern to follow.** `ChatViewModel`, not just the card. Today `tapConfirmation`
+sets `ConfirmationTapState.Awaiting` the instant the `202` lands (`ChatViewModel.kt`), and that is what draws
+the dots. The fix delays *setting Awaiting*: on `202`, render the committed state and start a **cancellable
+delayed job** (~250ms) that promotes to `Awaiting` only if still unresolved — the exact shape of the existing
+`startAwaitingTimeout`. `block.state` already wins unconditionally once `message_updated` lands
+(`confirmationRenderState`), so a resolution during the grace needs nothing special: it renders `Locked` and
+the pending promotion is moot (cancel the job). The awaiting **timeout** must start when Awaiting actually
+begins, after the grace — not at tap.
+
+**§7b — the committed buttons must not lie.** They look present but are inert, so the guard against a second
+action must cover the committed state too (extend `tapConfirmation`'s existing double-tap guards, which today
+key on `Awaiting`/in-flight). And a committed button that still looked freely live would invite a tap it will
+drop — the minimal committed cue exists to answer that, not for decoration.
+
+**Files.** `ChatViewModel.kt` (the tap-state timing, a committed state, the delayed promotion + guard) ·
+`ConfirmationBlockCard.kt` (a committed render of the button row — inert, same height) · and the pure
+`confirmationRenderState`/state models the two share.
+
+**Done-when.** The pure `confirmationRenderState` mapping gains the committed case and is covered in
+`ConfirmationRenderStateTest`; the ViewModel's delayed-promotion + double-tap-guard logic is unit-tested where
+the existing tap tests live (the timing is testable with a virtual scheduler, the pattern `startAwaitingTimeout`
+already uses). The *feel* — no flash on a fast tap, dots on a slow one — is on glass.
+**Observable.** Tap Confirm against the live hub: the card goes **straight to locked with no dots flash**.
+Force a slow answer (raise the agent's think-delay, or throttle) and the dots-row appears as before, then locks.
+
 ## Decisions taken
 
 - **`destructive` is dropped, not deferred with intent** *(with the user)*. The question lives in `text`,

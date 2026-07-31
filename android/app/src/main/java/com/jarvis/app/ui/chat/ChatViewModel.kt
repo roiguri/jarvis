@@ -209,6 +209,13 @@ class ChatViewModel internal constructor(
     private val confirmationTapsFlow = MutableStateFlow<Map<Int, ConfirmationTapState>>(emptyMap())
     val confirmationTaps: StateFlow<Map<Int, ConfirmationTapState>> = confirmationTapsFlow.asStateFlow()
 
+    /** [startAwaitingGrace]'s own per-message job, cancelled the same defensive way
+     * [confirmationTimeoutJobs] is — nothing in this file re-enters [tapConfirmation] while a
+     * block is [ConfirmationTapState.Committed] or [ConfirmationTapState.Awaiting] (the card draws
+     * no tappable target through either), but a second race over the same map entry is what this
+     * guards against regardless. */
+    private val confirmationGraceJobs = mutableMapOf<Int, Job>()
+
     /** [startAwaitingTimeout]'s own per-message job, so a second tap (a retry after
      * [ConfirmationTapState.Failed]/[ConfirmationTapState.OfflineRefused]) cancels a still-pending
      * timeout from an earlier attempt on the same block rather than leaving two races over the
@@ -232,10 +239,11 @@ class ChatViewModel internal constructor(
      * `{message_id, action_id}` is unambiguous because at most one interactive block may ride one
      * message (architecture §5) — [actionId] is the reserved `"confirm"`/`"cancel"`.
      *
-     * A no-op while this same block already has a tap [ConfirmationTapState.Awaiting] an answer,
-     * or while a call for it is already in [confirmationTapInFlightFlow] — the button already
-     * reads non-live once the former is set, but a stale recomposition or a double-tap landing
-     * before either does must still not send a second action for one decision.
+     * A no-op while this same block already reads [ConfirmationTapState.Committed] or
+     * [ConfirmationTapState.Awaiting], or while a call for it is already in
+     * [confirmationTapInFlightFlow] — the card draws no tappable button through either of the
+     * former two, but a stale recomposition or a double-tap landing before any of the three does
+     * must still not send a second action for one decision.
      *
      * **Wrapped end to end, because a tap is the one action in this file with no safety net.**
      * A message send is queued (`Outbox`, WorkManager) — an interrupted coroutine still has a job
@@ -251,7 +259,8 @@ class ChatViewModel internal constructor(
      * clears [confirmationTapInFlightFlow] on every one of those paths, cancellation included.
      */
     fun tapConfirmation(messageId: Int, actionId: String) {
-        if (confirmationTapsFlow.value[messageId] is ConfirmationTapState.Awaiting) return
+        val current = confirmationTapsFlow.value[messageId]
+        if (current is ConfirmationTapState.Committed || current is ConfirmationTapState.Awaiting) return
         if (messageId in confirmationTapInFlightFlow.value) return
         confirmationTapInFlightFlow.update { it + messageId }
         viewModelScope.launch {
@@ -259,8 +268,8 @@ class ChatViewModel internal constructor(
                 val active = session.currentSession() ?: return@launch
                 when (val outcome = actionsApi.post(active.connection.baseUrl, active.token, messageId, actionId)) {
                     is NetworkOutcome.Success -> {
-                        confirmationTapsFlow.update { it + (messageId to ConfirmationTapState.Awaiting(actionId)) }
-                        startAwaitingTimeout(messageId)
+                        confirmationTapsFlow.update { it + (messageId to ConfirmationTapState.Committed(actionId)) }
+                        startAwaitingGrace(messageId, actionId)
                     }
                     is NetworkOutcome.HttpFailure -> {
                         // `already_resolved`'s own `detail` carries the state this block actually
@@ -300,8 +309,32 @@ class ChatViewModel internal constructor(
     }
 
     /**
+     * [ConfirmationTapState.Committed]'s own patience before drawing [ConfirmationTapState.Awaiting]'s
+     * dots — a below-LLM resolve (B2 answers under the LLM, no agent turn) routinely beats
+     * [CONFIRMATION_AWAITING_GRACE_MS], and the dots have nothing to say about an answer that has
+     * already arrived. A no-op if this block has moved off [ConfirmationTapState.Committed] by the
+     * time it fires — nothing in this file moves it anywhere else on its own, so in practice this
+     * only guards a second [tapConfirmation] call reaching here first, the same defensive shape
+     * [startAwaitingTimeout] itself already has over [ConfirmationTapState.Awaiting]. A resolution
+     * arriving during the grace needs no check of its own: [confirmationRenderState] already
+     * prefers the block's own `state` unconditionally, so promoting to `Awaiting` on top of one is
+     * moot for the render even though nothing here observes it happening.
+     */
+    private fun startAwaitingGrace(messageId: Int, actionId: String) {
+        confirmationGraceJobs[messageId]?.cancel()
+        confirmationGraceJobs[messageId] = viewModelScope.launch {
+            delay(CONFIRMATION_AWAITING_GRACE_MS)
+            if (confirmationTapsFlow.value[messageId] is ConfirmationTapState.Committed) {
+                confirmationTapsFlow.update { it + (messageId to ConfirmationTapState.Awaiting(actionId)) }
+                startAwaitingTimeout(messageId)
+            }
+        }
+    }
+
+    /**
      * [ConfirmationTapState.Awaiting]'s own patience for `message_updated` to answer a tap this
-     * device already POSTed. Comfortably past the hub's own long-poll to the agent (`GET
+     * device already POSTed, counted from when [startAwaitingGrace] actually draws the dots, not
+     * from the tap itself. Comfortably past the hub's own long-poll to the agent (`GET
      * /bot/v1/updates?timeout=25`, architecture §5) so an ordinary reply — one long-poll cycle
      * plus the agent's own turn — is never cut off mid-answer; past it,
      * [ConfirmationTapState.TimedOut] says Jarvis has not answered rather than spinning forever.
@@ -959,6 +992,11 @@ private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAtta
  * since `:` is not a safe filename character on every receiving app's storage. */
 private val VOICE_NOTE_NAME_TIME_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss", Locale.US)
+
+/** [ChatViewModel.startAwaitingGrace]'s own patience — see that function's KDoc for the
+ * below-LLM-resolve reasoning. Short enough that a genuine wait still reads as "waiting" almost
+ * immediately, long enough that the ordinary fast path never gets to draw the dots at all. */
+private const val CONFIRMATION_AWAITING_GRACE_MS = 250L
 
 /** [ChatViewModel.startAwaitingTimeout]'s own patience — see that function's KDoc for the
  * reasoning against the hub's long-poll window. */
