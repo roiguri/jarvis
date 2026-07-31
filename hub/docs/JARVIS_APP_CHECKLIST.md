@@ -134,6 +134,13 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [ ] **M-push** FCM tickle → sync → local notification
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy)*
 
+## Stage 6.5 — Error surfaces *(MVP)*
+
+Found on glass during Stage 5, scheduled after push so they land against the full set of error surfaces rather than a partial one. What each means: [IMPL](JARVIS_APP_IMPL.md).
+
+- [ ] **E1** The hub-reachability banner outlives the condition — it persists after the stream has reattached and a catch-up has landed, so it reports an outage that is already over
+- [ ] **E2** Reconsider inline error surfaces as one family — the composer's hub banner, sign-in's error banner, the confirmation failure strips, the attachment retry overlay. **Decide the shared rules before touching any of them**: what persists versus auto-clears, what owns a retry versus defers to a live control, where the surface sits relative to the thing that failed
+
 ---
 
 # ═══ MVP LINE ═══

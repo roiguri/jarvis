@@ -370,6 +370,20 @@ Four things ship with it, and nothing more:
 
 *Verify:* background the app, have `fake_agent` send → notification appears with the message text, **including with the app swiped away and its process not running**; foreground the chat, send again → no notification, message arrives live; swipe a notification away → the message is still unread on next open.
 
+### Stage 6.5 — Error surfaces *(after M-push)*
+
+Both items were found on glass during Stage 5. They are scheduled here rather than fixed in place because the app grows its **last** error surface at M-push — a failed sync behind a notification — and deciding the family's rules against a partial set is how the inconsistency was created in the first place.
+
+**E1 — the hub-reachability banner outlives the condition.** It reports an outage after the stream has reattached and a catch-up has already landed, so the user is told the hub is unreachable while the phone is visibly syncing. Observed directly: the banner still read *"Couldn't reach the hub"* after `GET /v1/events` and a `since_id` catch-up had both succeeded. **Honest UX (§7b) cuts both ways** — a surface that under-reports a failure and one that keeps reporting a failure that is over are the same defect wearing opposite signs.
+
+**E2 — the inline error surfaces are four independent designs.** The composer's hub banner, sign-in's error banner, the confirmation failure strips, and the attachment retry overlay each grew inside the slice that needed them, and they now disagree on the three things that matter: **what persists versus auto-clears**, **what owns a retry versus defers to a live control**, and **where the surface sits relative to the thing that failed**.
+
+That disagreement is not cosmetic, and M5.3 is the proof: its failure strip originally owned a Retry that replayed a stored choice while the block's own buttons stayed live — pressing Cancel sent Confirm. The fix was to strip the action entirely and let the live control be the retry. **Whether that rule generalises is exactly what E2 has to decide**, and it cannot be decided one surface at a time.
+
+**Decide the rules before touching any of them.** The deliverable is the shared rule, not four separate tidyings; E1 is then either a consequence of it or a bug the rule leaves standing, and either answer is informative.
+
+*Verify:* on-glass, per surface — a failure appears, the condition clears, and the surface agrees with reality without being tapped.
+
 ---
 
 **— MVP line —** Everything above ships before anything below. See architecture §8.
