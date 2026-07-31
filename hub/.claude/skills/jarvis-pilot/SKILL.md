@@ -32,7 +32,7 @@ Some phases stand up infrastructure — a server, a backup, a deploy path (A-dep
 ## Run a slice
 
 ```
-jarvis-build   (new code)   or   jarvis-import   (code from the old app)
+jarvis-build                writes the slice — code + tests
 jarvis-review               blind — one pass over the diff and the spec, never the builder's reasoning; ends in a land / hold verdict
 → summarise → the user reviews the diff and verifies → he approves → you commit
 ```
@@ -73,7 +73,7 @@ jarvis-review               blind — one pass over the diff and the spec, never
 
 1. Run the phase's **Verify** step from IMPL. Paste the output — but the *Prove it* split still holds: where the Verify is on-glass judgment (a UI phase's "no jank", "holds position", "doesn't yank"), it is the **user's** to run, not yours. Hand it to him; don't reach for `adb`.
 2. **jarvis-gate** over the whole branch.
-3. If the phase completed a coherent subsystem, write `docs/design/<subsystem>.md` — **invariants, not code.** *"The offset is a receipt, not a processing ack, and here is what breaks if you change that"* survives a refactor; a walkthrough of the code does not.
+3. If the phase completed a coherent subsystem, capture its **invariants, not code** — *"the offset is a receipt, not a processing ack, and here is what breaks if you change that"* survives a refactor; a walkthrough of the code does not. Two rules on *where and how general*: **scope the invariants to the subsystem's architecture, general over the feature that happened to build it** — a phase that ships `confirmation` writes the *blocks-and-actions* invariants, not a `confirmations.md`; the one live kind is an example inside the general doc, never its subject. And **first look for an existing design doc that already owns that subsystem and extend it** — a new `docs/design/<subsystem>.md` is for a subsystem none of them cover, not the default. Small per-feature files are the thing to avoid: one general doc per subsystem is the shape.
 4. Tick the phase. Delete `docs/plans/<phase>.md` — the commits are the record.
 5. Merge to `main` with `--no-ff`, so the phase stays legible as one thing. Delete the branch.
 6. **Retro.** Any answer that is not "nothing" becomes a doc or skill edit, in its own commit, before the next phase opens:

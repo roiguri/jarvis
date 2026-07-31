@@ -1,6 +1,6 @@
 ---
 name: jarvis-build
-description: Build one slice of new code for jarvis-app, with its tests. Use when the slice writes code; for a slice that ports code from the old app, use jarvis-import.
+description: Build one slice of new code for jarvis-app, with its tests. Use when the slice writes code.
 ---
 
 # Build
