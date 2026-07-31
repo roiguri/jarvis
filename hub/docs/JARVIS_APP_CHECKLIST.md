@@ -133,7 +133,7 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
 
 ## Stage 6 — Push
 
-- [~] **A4** `PushSender` + Firebase project setup — hub-side push; the device round-trip + cross-surface glass are M-push's
+- [x] **A4** `PushSender` + Firebase project setup — hub-side push; invariants in [docs/design/push.md](design/push.md). Device round-trip + cross-surface glass are M-push's
   - [x] **A4.0** Doc fix — §A4's soft-delete cleanup claim (the cascade never fires on logout/revoke; skip-at-send instead)
   - [x] **A4.1** `push_registrations` + `POST /v1/push/register` — device-authed upsert; the first load-bearing `foreign_keys=ON` cascade test
   - [x] **A4.2** The `PushSender` seam — `NoopSender`/`RecordingSender`, selected by config
