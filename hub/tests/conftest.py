@@ -30,6 +30,7 @@ def _reset_process_state():
     from jarvis_app_backend.bot.notifier import UpdateNotifier
     from jarvis_app_backend.commands import CommandRegistry
     from jarvis_app_backend.events import EventHub
+    from jarvis_app_backend.push.sender import NoopSender
 
     app.state.rate_limiter = RateLimiter()
     app.state.ip_rate_limiter = RateLimiter(max_failures=MAX_IP_FAILURES)
@@ -44,6 +45,9 @@ def _reset_process_state():
     # And an empty menu, so one test's declared commands do not show up in
     # another's `GET /v1/commands`.
     app.state.command_registry = CommandRegistry()
+    # And a fresh no-op sender, so a `RecordingSender` a previous test swapped
+    # in cannot leak its recorded calls into this one.
+    app.state.push_sender = NoopSender()
     yield
 
 

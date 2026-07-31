@@ -38,6 +38,15 @@ def test_agent_token_round_trips_from_yaml(tmp_path):
     assert load_config(config_file).agent_token == "a-placed-token"
 
 
+def test_push_backend_defaults_to_noop():
+    assert Config().push_backend == "noop"
+
+
+def test_push_backend_rejects_a_backend_that_does_not_exist_yet():
+    with pytest.raises(ValidationError):
+        Config(push_backend="fcm")
+
+
 def test_db_path_is_derived_from_storage_dir():
     cfg = Config(storage_dir="/tmp/somewhere")
     assert cfg.db_path == cfg.storage_dir / "jarvis.sqlite"

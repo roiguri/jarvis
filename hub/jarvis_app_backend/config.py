@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -67,6 +68,11 @@ class Config(BaseModel):
     attachment_max_bytes: int = DEFAULT_ATTACHMENT_MAX_BYTES
     attachment_mime_allowlist: tuple[str, ...] = DEFAULT_ATTACHMENT_MIME_ALLOWLIST
     attachment_count_cap: int = DEFAULT_ATTACHMENT_COUNT_CAP
+
+    # Which `PushSender` backend `build_push_sender` selects at startup.
+    # Only the two network-free backends exist yet — widening this to the
+    # real senders is a one-line change (architecture §7c) once they do.
+    push_backend: Literal["noop", "recording"] = "noop"
 
     @field_validator("public_base_url")
     @classmethod

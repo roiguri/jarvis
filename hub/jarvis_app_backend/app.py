@@ -9,6 +9,7 @@ server is made of.
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -22,7 +23,10 @@ from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
+from .push.sender import NoopSender, build_push_sender
 from .routes import actions, attachments, auth, bot, commands, events, health, messages, push
+
+_log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -33,6 +37,10 @@ async def _lifespan(app: FastAPI):
     config = load_config()
     db.init_db(config.db_path)
     config.attachments_dir.mkdir(parents=True, exist_ok=True)
+    # Overrides the `NoopSender` default `create_app` set below, now that a
+    # config exists to read `push_backend` off.
+    app.state.push_sender = build_push_sender(config)
+    _log.info("push backend: %s", config.push_backend)
     yield
 
 
@@ -70,6 +78,10 @@ def create_app() -> FastAPI:
     # And one command menu: what the agent declares on `/bot/v1/commands` is what
     # the client reads on `/v1/commands` — the same in-memory registry.
     app.state.command_registry = CommandRegistry()
+    # A safe default so an `ASGITransport`-based test — which never runs the
+    # lifespan above — still has a sender to read; `_lifespan` overrides it
+    # with whatever `config.push_backend` names once one exists.
+    app.state.push_sender = NoopSender()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
