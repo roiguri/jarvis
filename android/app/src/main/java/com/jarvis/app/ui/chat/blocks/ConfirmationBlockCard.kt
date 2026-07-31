@@ -7,9 +7,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -382,7 +386,11 @@ private fun ConfirmationActionButtons(
 /**
  * One pill button. Its tap box is still sized to the app's ≥48dp touch floor on both axes around
  * the smaller visual pill, the same "small visual, larger box" shape this app's own retry badge
- * and jump button already use elsewhere in this package.
+ * and jump button already use elsewhere in this package. The two boxes also split the ripple from
+ * the hit-testing: the outer box owns [onClick] and the touch floor but draws no indication of its
+ * own, while the inner box — clipped to the pill's own stadium — carries the ripple via a shared
+ * [MutableInteractionSource], so the press feedback stops at the visible pill's edge instead of
+ * filling the taller touch box around it.
  */
 @Composable
 private fun ConfirmationPill(
@@ -393,15 +401,28 @@ private fun ConfirmationPill(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = BUTTON_MIN_TOUCH_WIDTH, minHeight = BUTTON_MIN_TOUCH_HEIGHT)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(percent = 50))
+                .indication(interactionSource, indication)
                 .background(background)
                 .padding(horizontal = BUTTON_PADDING_HORIZONTAL, vertical = BUTTON_PADDING_VERTICAL),
         ) {

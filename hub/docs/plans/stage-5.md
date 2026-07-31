@@ -822,6 +822,54 @@ an archive that stays readable.
 carried.
 **Observable.** Nothing.
 
+### Device-found refinements *(on glass, after the slices; each clears before the phase merges)*
+
+Surfaced when the user ran the built confirmation on a device. Each is its own small slice on this branch, the
+same convention M4's device-found fixes followed.
+
+#### M5.fix-pill-ripple — the confirm/cancel ripple matches the pill, not the box behind it
+
+**Goal.** The press ripple on a confirmation button follows the pill's stadium shape. **The pill's own look
+does not change** (decided with the user) — only the touch feedback.
+
+**The defect.** `ConfirmationPill` (`ConfirmationBlockCard.kt`) puts `.clickable` on the outer 48dp
+`defaultMinSize` box and clips the stadium on an *inner* box, so the ripple paints a 48dp rectangle behind a
+rounded pill. This is the square-ripple-on-a-rounded-target bug M4 already hit and named
+(`M4.fix-attachment-colours`: *"clip the touch target, never shrink it"*).
+
+**The fix, and its one real constraint.** Clip the indication to the pill's shape **before** `.clickable`, the
+`CircularAttachmentAffordance`/`JumpToNewestButton` pattern adapted from a circle to a stadium. The ≥48dp
+touch target is a standing quality bar and **must not shrink** — so if the visible pill is shorter than 48dp
+on either axis, the ripple matches the pill while the extra hit area beyond it carries none (the same
+target≠visual split `M4.fix-staged-chip-design` used). If the pill already meets 48dp, one clipped clickable
+box at the pill's own size is the whole fix.
+
+**Files.** `ConfirmationBlockCard.kt` (only `ConfirmationPill`). Watch whether the existing shared affordance
+fits or whether a stadium wants its own tiny wrapper — do not force a circle helper onto a pill.
+
+**Done-when.** No Compose harness, so the covered part is whatever pure helper falls out (likely none); the
+ripple shape is on glass.
+**Observable.** Press-and-hold a confirm or cancel button: the ripple is a stadium that matches the pill, not
+a rectangle. The pill looks identical to before at rest.
+
+#### M5.fix-state-jumps — kill the layout jumps between confirmation states
+
+**Goal.** The card no longer jumps when it moves between renders (live → awaiting → timed-out → locked, and
+the error strip appearing/disappearing). **De-jank only** (decided with the user) — no bespoke motion.
+
+**The fix.** `animateContentSize()` on the card's inner column for the height change, `AnimatedContent`
+(cross-fade) for the `when(renderState)` row swap, and `AnimatedVisibility` for the `ActionErrorStrip` that
+sits outside the card. **§7b holds through the motion:** a cross-fade must never make the *awaiting* row read
+as tappable, nor the locked footer invite a re-tap mid-transition — the seven states carry honesty the
+animation cannot blur.
+
+**Files.** `ConfirmationBlockCard.kt`.
+
+**Done-when.** No Compose harness; the pure `confirmationRenderState` mapping is unchanged, so its existing
+test still passes. The motion is on glass.
+**Observable.** Tapping a button, and a resolution arriving over SSE, animate the card's content rather than
+snapping to the new height.
+
 ## Decisions taken
 
 - **`destructive` is dropped, not deferred with intent** *(with the user)*. The question lives in `text`,
