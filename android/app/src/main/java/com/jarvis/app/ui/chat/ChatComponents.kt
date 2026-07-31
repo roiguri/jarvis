@@ -62,6 +62,7 @@ import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
+import com.jarvis.app.ui.chat.blocks.ConfirmationTapState
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
@@ -212,7 +213,10 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
  * surface with `text` or the attachments above it, since a block's own payload already carries
  * everything it needs to draw (architecture §5). The only kind this app has a renderer for is a
  * confirmation ([ConfirmationBlock]); every other kind decodes to an opaque block with no
- * renderer yet and draws nothing here.
+ * renderer yet and draws nothing here. [confirmationTapState]/[onConfirmationTap] carry a
+ * confirmation's tap through to [ConfirmationBlockCard] — both are already scoped to *this*
+ * row's own block by the caller, since at most one interactive block may ride one message
+ * (architecture §5), so this row never needs to key either by anything of its own.
  */
 @Composable
 fun MessageRow(
@@ -238,6 +242,8 @@ fun MessageRow(
     blocks: List<Block> = emptyList(),
     baseUrl: String? = null,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
+    confirmationTapState: ConfirmationTapState? = null,
+    onConfirmationTap: ((actionId: String) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -354,6 +360,8 @@ fun MessageRow(
                 if (block is ConfirmationBlock) {
                     ConfirmationBlockCard(
                         block = block,
+                        tapState = confirmationTapState,
+                        onTap = onConfirmationTap,
                         modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
                     )
                     hasPrecedingContent = true

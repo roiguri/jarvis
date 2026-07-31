@@ -185,6 +185,7 @@ fun JarvisNavHost(
                     container.outbox,
                     container.eventStream,
                     container.commandsCache,
+                    container.actionsApi,
                 ),
             )
             ChatScreen(

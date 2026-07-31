@@ -2,13 +2,20 @@ package com.jarvis.app.data.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
-/** The uniform error body the hub returns for every non-2xx JSON response. */
+/**
+ * The uniform error body the hub returns for every non-2xx JSON response. [detail] is a
+ * code-specific payload (architecture §5, Conventions) — optional, and read by a caller only for
+ * the `code` it names; today's one reader is `already_resolved`'s `{"state": …}`, which is what
+ * lets a stale action tap lock to the block's real outcome without a refetch.
+ */
 @Serializable
 data class ApiError(
     val code: String,
     val message: String,
     @SerialName("retry_after_s") val retryAfterSeconds: Int? = null,
+    val detail: JsonObject? = null,
 )
 
 /** The envelope every non-2xx response nests [ApiError] inside: `{"error": {...}}`. */
