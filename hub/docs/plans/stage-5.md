@@ -770,14 +770,21 @@ without a tap.
 rejects genuinely unknown kinds by design (§5), so without confirmation-only scope this chip could never
 have been exercised end to end.
 
-**Two causes, two messages — and this is a §7b requirement, not copy polish.** ARCH §5 designed the chip for
-**version skew** only: *"a phone cannot update in the same instant as the server"*, explicitly not a
-compatibility hedge. Under this phase's scope a `card` is not skew — the hub accepts it, and **no** version of
-the app renders it, by choice, indefinitely. So *"Update the app to see this"* would state something updating
-will not achieve, which §7b forbids outright. The client can tell the two apart because it knows which kinds
-exist but have no renderer: a **hub-known, deliberately unrendered** kind says the app does not show that kind
-yet; a **genuinely unrecognised** kind keeps the skew wording. Slice 0 settles both strings; this slice builds
-them.
+**One neutral line, not two cause-specific ones** *(decided with the user on glass, reversing this section's
+earlier plan)*. The reasoning that produced the split still holds and is recorded in ARCH §5: *"update the app
+to see this"* is true of version skew and a lie about a kind no version will ever render, so no single message
+may offer an update. **What the split missed is that skew cannot happen yet.** The hub rejects an unrecognised
+`kind` at the door, so every block reaching a phone carries a kind the hub knows — version skew requires a
+deploy that adds a kind an installed APK predates, which has not occurred. Every unknown block on the device
+today is the deliberately-unrendered case.
+
+**Built, it read as the redundancy it was.** The chip's own label already says the block cannot be shown; a
+cause line for the only reachable cause then restates it, because there is no action to offer — *"Can't show
+this yet"* above *"This app does not show that yet."* The two-line shape only earns itself when the second
+line is an action, which is true of skew alone. So the chip carries one line, honest for both causes because
+it promises nothing, and **the cause machinery goes with it** — the enum, the kind-set and the selection
+function are a branch, a duplicated taxonomy and a second string serving a case that cannot occur (§7c makes
+reinstating them one branch and one string on the day a deploy adds a kind).
 
 **The summary is the message's text, and the chip is left alone** *(decided with the user)*. An earlier
 reading had the chip quoting `summary` inside itself — *"[Signal Lost] — this app doesn't show cards yet"*.
