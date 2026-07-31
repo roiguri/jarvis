@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -67,6 +68,23 @@ class Config(BaseModel):
     attachment_max_bytes: int = DEFAULT_ATTACHMENT_MAX_BYTES
     attachment_mime_allowlist: tuple[str, ...] = DEFAULT_ATTACHMENT_MIME_ALLOWLIST
     attachment_count_cap: int = DEFAULT_ATTACHMENT_COUNT_CAP
+
+    # Which `PushSender` backend `build_push_sender` selects at startup.
+    # `fcm` is the one real, network-touching backend. `ntfy` stays out of
+    # this Literal until it has a sender behind it (architecture §10, D48)
+    # — adding it later is the same one-line widening (§7c) that added `fcm`.
+    push_backend: Literal["noop", "recording", "fcm"] = "noop"
+
+    # The two settings `build_push_sender` reads when `push_backend` is
+    # "fcm": a Google Cloud project id, and the path to a service-account
+    # credential JSON. Unlike `agent_token`, the secret itself never enters
+    # config.yaml (gitignored) or this repo at all — only a path to it, so
+    # the credential file can live anywhere on the box (e.g. outside the
+    # checkout entirely). Both are unset by default; `build_push_sender`
+    # raises rather than silently falling back if `push_backend` names `fcm`
+    # with either missing.
+    fcm_project_id: str | None = None
+    fcm_credentials_path: Path | None = None
 
     @field_validator("public_base_url")
     @classmethod

@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `f605f1ced7bdb356`
+`contract_version`: `6eb7ba35976281eb`
 
 ## Endpoints
 
@@ -27,6 +27,7 @@ the mounted routes under `backend/jarvis_app_backend`.
 - `POST /v1/auth/login` — Login
 - `POST /v1/auth/logout` — Logout
 - `POST /v1/messages` — Send Message
+- `POST /v1/push/register` — Register Push
 
 ## Models
 
@@ -3102,6 +3103,32 @@ the mounted routes under `backend/jarvis_app_backend`.
     "has_more"
   ],
   "title": "MessagesPage",
+  "type": "object"
+}
+```
+
+### PushRegisterRequest
+
+```json
+{
+  "additionalProperties": false,
+  "description": "`POST /v1/push/register`'s body. The device is never named on the\nwire \u2014 it comes from the caller's own bearer token, so a device may only\nregister itself.",
+  "properties": {
+    "platform": {
+      "const": "android",
+      "title": "Platform",
+      "type": "string"
+    },
+    "token_or_topic": {
+      "title": "Token Or Topic",
+      "type": "string"
+    }
+  },
+  "required": [
+    "platform",
+    "token_or_topic"
+  ],
+  "title": "PushRegisterRequest",
   "type": "object"
 }
 ```
