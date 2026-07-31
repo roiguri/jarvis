@@ -57,11 +57,14 @@ Leniency belongs to the client, the only side that can actually meet a version s
 render is replaced by its own chip, so one new kind cannot blank an old client's whole message
 (architecture §5).
 
-**Affordance-only blocks carry no prose — structurally, not by rule.** `buttons` and `confirmation` have no
-`title`/`prompt`/`body` field and set `extra="forbid"`, so a question has exactly one home (the
-message's `text`) and *cannot* be asked twice. This is a schema making a bad state unrepresentable
-rather than a convention the agent is trusted to follow. Add a prose field "for convenience" and the
-question can render twice, which is precisely what the shape forbids.
+**`buttons` alone is affordance-only — structurally, not by rule.** `buttons` has no
+`title`/`prompt`/`body` field and sets `extra="forbid"`, so its question has exactly one home (the
+message's `text`) and *cannot* be asked twice — a schema making a bad state unrepresentable rather than
+a convention the agent is trusted to follow. `card`, `form` and `confirmation` carry their own prose in
+the payload (a `confirmation`'s question is a required `body`, with an optional `title` above it), so
+there is nothing for `text` to duplicate. What every block can be reduced to *wherever the block itself
+cannot be shown* — an old client's chip, a notification, a search snippet — is the required `summary`
+on the envelope, not prose in `text` (architecture §5; invariants in [blocks.md](blocks.md)).
 
 **At least one of `text` / `blocks` must be present**, and empty string / empty list count as absent.
 `attachments` is not in the contract yet — a hub with nowhere to store bytes could only refuse an
@@ -119,14 +122,6 @@ exist, and the client will read them for the ✓✓ receipt, but the thing that 
 the agent's ack off `/bot/v1/updates` — the bot API, which A1 does not build. The ack means
 *received, not processed* (architecture §5), and the reasoning for that lives with the bot API when it
 lands. A1 established the shape; it did not wire the producer.
-
-**`confirmation`'s own `title`/`body` are ruled on but not yet in the schema.** `ConfirmationPayload`
-today carries only `callback_id`, `confirm_label`, `cancel_label` — the affordance-only rule above still
-holds for it exactly as written, and the code backs that up (`messages/models.py`). `title` (optional,
-conditional row) and `body` (required) land at **`A5.1a`**, per the ruling that a block's payload must
-contain everything needed to render it (architecture §5). Once they ship, the rule above narrows to
-`buttons` alone — this line is the marker to update it against, so the doc does not go on asserting the
-old shape after the schema has moved.
 
 **Five tables are deliberately absent.** `bot_updates` (A2), `attachments` (A3), `push_registrations`
 (A4), `apps` (A6), `messages_fts` (M6) each arrive with the phase that reads them — a table nothing
