@@ -46,7 +46,7 @@ class JsonHttp(
         }
     }
 
-    /** For endpoints with no response body (sign-out): any 2xx is success. */
+    /** For endpoints with no response body (sign-out, the actions POST): any 2xx is success. */
     suspend fun execute(request: Request): NetworkOutcome<Unit> =
         call(request) { NetworkOutcome.Success(Unit) }
 

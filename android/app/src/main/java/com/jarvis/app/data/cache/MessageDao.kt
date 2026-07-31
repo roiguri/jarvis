@@ -67,6 +67,19 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE serverId IS NOT NULL ORDER BY serverId ASC LIMIT 1")
     suspend fun oldestSynced(): CachedMessage?
 
+    /**
+     * Synced rows whose [CachedMessage.blocks] column isn't the empty-list encoding —
+     * [MessageCache.unresolvedBlockMessageIds]'s own candidates. Whether a block inside is
+     * actually still live (`state == null`) isn't a question SQL can answer: `blocks` rides as an
+     * opaque JSON blob ([BlockListConverter]), so this stays a structural filter and the decode-
+     * then-check happens once, in Kotlin, at the one caller that needs it. Ordered by [CachedMessage.serverId]
+     * like every other multi-row read in this DAO ([all], [pagingSource]) — nothing here relies on
+     * the order, but a caller iterating the result should not have to discover from a query-planner
+     * change that it was never guaranteed.
+     */
+    @Query("SELECT * FROM messages WHERE serverId IS NOT NULL AND blocks != '[]' ORDER BY serverId ASC")
+    suspend fun withBlocks(): List<CachedMessage>
+
     // ------------------------------------------------------------------ lookups
 
     @Query("SELECT * FROM messages WHERE serverId = :serverId LIMIT 1")

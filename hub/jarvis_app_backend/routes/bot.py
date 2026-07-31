@@ -20,6 +20,8 @@ a second copy of it (§4 still applies: nothing here buffers or blocks either).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -32,7 +34,14 @@ from ..attachments.models import Attachment
 from ..auth.agent import require_agent
 from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
-from ..bot.models import BotEvent, BotPatchRequest, BotSendRequest, BotUpdate
+from ..bot.models import (
+    ActionUpdate,
+    BotEvent,
+    BotPatchRequest,
+    BotSendRequest,
+    BotUpdate,
+    MessageUpdate,
+)
 from ..commands import Command
 from ..config import load_config
 from ..errors import ApiException
@@ -63,6 +72,60 @@ def _validate_bot_attachment_ids(conn: sqlite3.Connection, attachment_ids: list[
             )
 
 
+async def _fetch_and_ack_uncancellable(
+    conn: sqlite3.Connection, offset: int, loop: asyncio.AbstractEventLoop
+) -> tuple[list[Message], list[sqlite3.Row]]:
+    """`fetch_and_ack`, dispatched to the threadpool, with a guarantee the
+    worker has actually finished with `conn` before this returns — even if
+    the wait for it is cancelled.
+
+    Cancelling the coroutine awaiting a dispatched threadpool call cancels
+    the `Future` it is suspended on; it does not stop the worker thread or
+    wait for it, and the thread keeps running against `conn` regardless. Let
+    that cancellation propagate immediately and `conn`'s owner (`auth_conn`)
+    can close it while the worker is still mid-statement on it — the defect
+    this exists to close. `done` is set by the worker itself once it is
+    truly finished, success or exception, so it is the one signal that means
+    "the thread is done with `conn`" rather than merely "we stopped waiting
+    on it"; retrying the wait on a repeat cancellation is what makes that
+    guarantee hold regardless of how many times this call is cancelled.
+    """
+    done = asyncio.Event()
+    outcome: dict[str, object] = {}
+
+    def _run() -> None:
+        try:
+            outcome["result"] = bot_db.fetch_and_ack(conn, offset)
+        except BaseException as exc:  # re-raised below, once the loop is safe to resume on
+            outcome["exc"] = exc
+        finally:
+            # Suppressed: if the loop is already closed, this raises instead of
+            # scheduling, and there would be nobody left to set `done` — but
+            # also nobody left waiting on it, since that wait can only happen
+            # on this same loop.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(done.set)
+
+    try:
+        await run_in_threadpool(_run)
+    except asyncio.CancelledError:
+        # No timeout here, deliberately: cancelling again — as a graceful
+        # shutdown's `.cancel()` does, without then waiting — just repeats
+        # this loop rather than giving up, so how long it takes is unbounded,
+        # including by ordinary SQLite write-lock contention. Bailing out
+        # early has no safe form: it would hand `conn` back to `auth_conn`'s
+        # `finally` while the worker is still inside it, which is the crash
+        # this function exists to prevent.
+        while not done.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await done.wait()
+        raise
+
+    if "exc" in outcome:
+        raise outcome["exc"]  # type: ignore[misc]
+    return outcome["result"]  # type: ignore[return-value]
+
+
 @router.get("/updates", response_model=list[BotUpdate])
 async def get_updates(
     request: Request,
@@ -83,7 +146,7 @@ async def get_updates(
 
         # The stamp/delete/select touch SQLite and can wait on the write lock,
         # so they run off the loop — same discipline as every DB handler (§4).
-        newly_stamped, updates = await run_in_threadpool(bot_db.fetch_and_ack, conn, offset)
+        newly_stamped, updates = await _fetch_and_ack_uncancellable(conn, offset, loop)
 
         # Back on the loop, the one place the event hub may be touched: each
         # message this poll acked gets its delivered_at receipt as a
@@ -94,14 +157,23 @@ async def get_updates(
             )
 
         if updates:
-            return [
-                BotUpdate(
-                    update_id=row["id"],
-                    type=row["type"],
-                    message=Message.model_validate_json(row["payload"]),
-                )
-                for row in updates
-            ]
+            result: list[BotUpdate] = []
+            for row in updates:
+                if row["type"] == "message":
+                    result.append(
+                        MessageUpdate(
+                            update_id=row["id"],
+                            type="message",
+                            message=Message.model_validate_json(row["payload"]),
+                        )
+                    )
+                else:
+                    result.append(
+                        ActionUpdate(
+                            update_id=row["id"], type="action", **json.loads(row["payload"])
+                        )
+                    )
+            return result
 
         remaining = deadline - loop.time()
         if remaining <= 0:
@@ -161,10 +233,15 @@ async def bot_patch(
     _: None = Depends(require_agent),
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> Message:
-    blocks = [b.model_dump(mode="json") for b in body.blocks]
+    """A guard-violating PATCH (an already-resolved block asked to change, an
+    out-of-vocabulary `state`, a message with none) is refused by
+    `update_message_blocks` itself, as an `ApiException` raised from inside
+    `_write` — `run_in_threadpool` propagates it here unchanged, same as a
+    stale tap in `routes/actions.py`, so the only case this handler checks
+    for itself is the plain 404."""
 
     def _write() -> Message | None:
-        row = update_message_blocks(conn, message_id, blocks)
+        row = update_message_blocks(conn, message_id, body.state)
         return message_from_row(conn, row) if row is not None else None
 
     message = await run_in_threadpool(_write)

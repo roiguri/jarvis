@@ -689,6 +689,9 @@ fun ChatScreen(
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
+    // Keyed by serverId — the confirmation tap this row's own block is mid-flight on, timed out
+    // on, or failed to send, per `ChatViewModel.tapConfirmation`'s own doc.
+    val confirmationTaps by viewModel.confirmationTaps.collectAsState()
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
@@ -1321,9 +1324,17 @@ fun ChatScreen(
                                     onTap = { toggleSelection(row.message.localId) },
                                     attachments = row.message.attachments,
                                     pendingAttachments = row.message.pendingAttachments,
+                                    blocks = row.message.blocks,
                                     baseUrl = baseUrl,
                                     onImageTap = { images, startIndex ->
                                         galleryTarget = GalleryTarget(images, startIndex)
+                                    },
+                                    // Both null for an unsynced (serverId-less) row — a block only
+                                    // ever arrives on a message the hub has already seen, so a
+                                    // still-QUEUED row never has one to tap.
+                                    confirmationTapState = row.message.serverId?.let { confirmationTaps[it] },
+                                    onConfirmationTap = row.message.serverId?.let { messageId ->
+                                        { actionId: String -> viewModel.tapConfirmation(messageId, actionId) }
                                     },
                                     modifier = itemModifier,
                                 )

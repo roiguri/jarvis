@@ -6,7 +6,16 @@ message round-trips to an echoed assistant reply · a keyword sends the demo
 the demo image/voice/file bundle · and — the reason the poll loop is two
 tasks — in slow-turn mode the message is **acked (`delivered_at`) before the
 reply exists**, because the fetcher's re-poll acks while the consumer is still
-thinking.
+thinking. Also: a tap on a live confirmation resolves it to `confirmed` or
+`cancelled` via PATCH and a `message_updated` reaches the stream · a tap
+naming a `callback_id` this process never issued locks the block as
+`expired` · a `callback_id` already resolved re-affirms that same outcome
+rather than being conflated with an unknown one · two confirmations
+outstanding at once carry different `callback_id`s and resolve independently
+· an untapped confirmation is swept to `expired` on its own once its TTL
+passes, one resolved inside the TTL is never swept, and a sweep that loses a
+race to a tap has its PATCH refused without raising or overwriting the
+tap's outcome.
 """
 
 from __future__ import annotations
@@ -103,9 +112,15 @@ async def agent_client() -> httpx.AsyncClient:
 
 
 @contextlib.asynccontextmanager
-async def _running(agent_client, think_delay=0.0):
+async def _running(agent_client, think_delay=0.0, confirm_ttl_s=60.0):
+    # `confirm_ttl_s` defaults well past any test's runtime, so the sweep never
+    # fires unless a test asks for a short one.
     stop = asyncio.Event()
-    task = asyncio.create_task(fake_agent.run(agent_client, think_delay=think_delay, stop=stop))
+    task = asyncio.create_task(
+        fake_agent.run(
+            agent_client, think_delay=think_delay, confirm_ttl_s=confirm_ttl_s, stop=stop
+        )
+    )
     await asyncio.sleep(0.15)  # declare commands, reach the first poll
     try:
         yield
@@ -256,9 +271,14 @@ async def test_the_confirm_keyword_sends_a_confirmation_block(agent_client, devi
         reply = await _wait_for(device_client, _assistant)
     block = reply["blocks"][0]
     assert block["kind"] == "confirmation"
-    assert block["callback_id"] == "demo-confirm-1"
-    # the question lives in the message text, never in the block (contract rule)
-    assert reply["text"] and block.get("state") is None
+    assert block["payload"]["callback_id"]  # fresh per send, not a fixed literal
+    # this fixture sends no message `text` of its own — the question lives in
+    # the block's own `payload.body`; `summary` is the block's plain-text
+    # fallback for wherever the block itself cannot be shown
+    assert reply["text"] is None
+    assert block["summary"] == fake_agent.CONFIRM_BLOCK["summary"]
+    assert block["payload"]["body"] == fake_agent.CONFIRM_BLOCK["payload"]["body"]
+    assert block.get("state") is None
 
 
 async def test_slow_turn_acks_the_message_before_the_reply_exists(agent_client, device_client):
@@ -336,3 +356,302 @@ async def test_a_non_seed_message_still_echoes_once(agent_client, device_client)
     replies = [m for m in items if m["role"] == "assistant"]
     assert len(replies) == 1
     assert replies[0]["text"] == "You said: hello jarvis"
+
+
+# ------------------------------------------------------------- confirmations
+
+
+def _resolved(message_id):
+    def pred(items):
+        m = next((m for m in items if m["id"] == message_id), None)
+        if m is not None and m["blocks"][0]["state"] is not None:
+            return m
+        return None
+
+    return pred
+
+
+async def test_a_confirm_tap_resolves_the_block_via_patch(agent_client, device_client, monkeypatch):
+    published: list[dict] = []
+    monkeypatch.setattr(app.state.event_hub, "publish", published.append)
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        message_id = reply["id"]
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": message_id, "action_id": "confirm"}
+        )
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
+    block = resolved["blocks"][0]
+    assert block["state"] == "confirmed"
+    # The PATCH changed only `state` — everything else is still the block
+    # `fake_agent` actually sent (the served payload also carries the
+    # optional fields' defaults, absent from the literal), except
+    # `callback_id`, which `fake_agent` mints fresh per send rather than
+    # reusing the literal's.
+    assert block["kind"] == fake_agent.CONFIRM_BLOCK["kind"]
+    assert block["summary"] == fake_agent.CONFIRM_BLOCK["summary"]
+    assert block["payload"]["callback_id"]
+    assert block["payload"]["body"] == fake_agent.CONFIRM_BLOCK["payload"]["body"]
+
+    updates = [
+        e for e in published if e.get("type") == "message_updated" and e.get("id") == message_id
+    ]
+    assert updates, "expected a message_updated event for the resolved block"
+
+
+async def test_the_reserved_cancel_action_resolves_to_cancelled(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        message_id = reply["id"]
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": message_id, "action_id": "cancel"}
+        )
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
+    assert resolved["blocks"][0]["state"] == "cancelled"
+
+
+async def test_a_tap_naming_a_callback_id_it_never_issued_locks_as_expired(
+    agent_client, device_client
+):
+    """A confirmation `fake_agent` never sent — the stand-in for one an
+    earlier, now-forgotten process sent before a restart. Its `callback_id`
+    is missing from this run's store entirely, which this process cannot
+    tell apart from a restart having forgotten it — both get the same
+    answer."""
+    orphan = {
+        **fake_agent.CONFIRM_BLOCK,
+        "payload": {**fake_agent.CONFIRM_BLOCK["payload"], "callback_id": "never-issued"},
+    }
+    async with _running(agent_client):
+        sent = (await agent_client.post("/bot/v1/messages", json={"blocks": [orphan]})).json()
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": sent["id"], "action_id": "confirm"}
+        )
+        resolved = await _wait_for(device_client, _resolved(sent["id"]))
+
+    assert resolved["blocks"][0]["state"] == "expired"
+    assert resolved["blocks"][0]["payload"]["callback_id"] == "never-issued"
+
+
+async def test_an_already_resolved_callback_reaffirms_rather_than_expiring(
+    agent_client, device_client
+):
+    """A second tap on an already-resolved `callback_id` re-affirms the
+    stored outcome rather than deriving a fresh one from the new tap — the
+    second tap here names `"cancel"`, so an implementation that re-derived
+    instead of reading the store would produce `"cancelled"` and this would
+    catch it."""
+    sent = (
+        await agent_client.post("/bot/v1/messages", json={"blocks": [fake_agent.CONFIRM_BLOCK]})
+    ).json()
+    callback_id = fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
+
+    def _update(action_id: str) -> dict:
+        return {
+            "update_id": 0,
+            "type": "action",
+            "message_id": sent["id"],
+            "action_id": action_id,
+            "block_kind": "confirmation",
+            "callback_id": callback_id,
+        }
+
+    confirmations = {callback_id: {"message_id": sent["id"], "sent_at": 0.0, "state": None}}
+
+    await fake_agent._resolve_action(agent_client, _update("confirm"), confirmations)
+    assert confirmations[callback_id]["state"] == "confirmed"
+
+    # Tapped again, naming the opposite outcome: the callback is now
+    # known-and-resolved, not unknown, so this must re-affirm "confirmed"
+    # rather than deriving "cancelled" from this tap's own `action_id`.
+    await fake_agent._resolve_action(agent_client, _update("cancel"), confirmations)
+    assert confirmations[callback_id]["state"] == "confirmed"
+
+    items = (await device_client.get("/v1/messages")).json()["items"]
+    resolved = next(m for m in items if m["id"] == sent["id"])
+    assert resolved["blocks"][0]["state"] == "confirmed"
+
+
+def _confirmation_messages(items):
+    return [
+        m
+        for m in items
+        if m["role"] == "assistant" and m.get("blocks") and m["blocks"][0]["kind"] == "confirmation"
+    ]
+
+
+async def test_two_live_confirmations_resolve_independently(agent_client, device_client):
+    """The defect a shared literal `callback_id` used to cause: two live
+    confirmations collapsed into one `confirmations` entry, so the first tap to
+    arrive decided both, regardless of which block it named. Two confirmations
+    outstanding at once, resolved with opposite actions, must each land on its
+    own outcome."""
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages",
+            json={
+                **USER_MSG,
+                "client_msg_id": "22222222-2222-2222-2222-222222222222",
+                "text": "confirm the delete",
+            },
+        )
+        await device_client.post(
+            "/v1/messages",
+            json={
+                **USER_MSG,
+                "client_msg_id": "33333333-3333-3333-3333-333333333333",
+                "text": "confirm the delete",
+            },
+        )
+        first, second = await _wait_for(
+            device_client,
+            lambda items: (
+                _confirmation_messages(items) if len(_confirmation_messages(items)) >= 2 else None
+            ),
+        )
+        assert (
+            first["blocks"][0]["payload"]["callback_id"]
+            != second["blocks"][0]["payload"]["callback_id"]
+        )
+
+        await device_client.post(
+            "/v1/actions", json={"message_id": first["id"], "action_id": "confirm"}
+        )
+        await device_client.post(
+            "/v1/actions", json={"message_id": second["id"], "action_id": "cancel"}
+        )
+
+        resolved_first = await _wait_for(device_client, _resolved(first["id"]))
+        resolved_second = await _wait_for(device_client, _resolved(second["id"]))
+
+    assert resolved_first["blocks"][0]["state"] == "confirmed"
+    assert resolved_second["blocks"][0]["state"] == "cancelled"
+
+
+# ------------------------------------------------------- the confirmation sweep
+
+
+async def test_an_untapped_confirmation_expires_once_the_ttl_passes(
+    agent_client, device_client, monkeypatch
+):
+    """Nothing taps the block; the sweep — not a restart — is what has to
+    lock it as `expired`, on its own timer. `confirm_ttl_s` and the sweep's
+    check interval are both cut to a fraction of a second so this pins the
+    behavior without a real wait anywhere near the CLI's own default."""
+    monkeypatch.setattr(fake_agent, "CONFIRM_SWEEP_INTERVAL_S", 0.05)
+    async with _running(agent_client, confirm_ttl_s=0.1):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        resolved = await _wait_for(device_client, _resolved(reply["id"]), timeout=2.0)
+    assert resolved["blocks"][0]["state"] == "expired"
+
+
+async def test_a_resolved_confirmation_is_never_swept(agent_client, monkeypatch):
+    """Pins the sweep's own skip check (`entry["state"] is not None`) directly,
+    rather than going through a real hub message: the hub's independent
+    terminal-state guard would refuse the same PATCH regardless of whether
+    the sweep skipped it first, so a version of this test that only checks
+    the outcome on the hub passes even with that check deleted — it would be
+    pinning the hub's guarantee (which has its own tests), not the sweep's. A
+    call-counter on `_bot_patch` discriminates the two: if the sweep ever
+    attempts a PATCH for an already-resolved entry, this fails whether or not
+    the hub would go on to refuse it."""
+    calls = []
+
+    async def spy(client, message_id, state):
+        calls.append((message_id, state))
+
+    monkeypatch.setattr(fake_agent, "_bot_patch", spy)
+
+    confirmations = {"cb-1": {"message_id": 1, "sent_at": 0.0, "state": "confirmed"}}
+    await fake_agent._sweep_confirmations(agent_client, confirmations, ttl_s=0.0)
+
+    assert calls == []  # the sweep never even attempted a PATCH
+    assert confirmations["cb-1"]["state"] == "confirmed"
+
+
+async def test_a_sweep_that_loses_a_race_to_a_tap_swallows_the_refusal(agent_client, device_client):
+    """The sweep and a tap can race for the same block — the hub makes a
+    resolved `state` terminal, so the loser's PATCH is refused with a 422.
+    Modelled directly, without timing: the block is already resolved on the
+    hub — as if a tap's PATCH had just won the race — while the store's own
+    entry still reads pending, exactly the gap between the sweep deciding to
+    PATCH and that PATCH landing. The sweep's refused PATCH must not raise,
+    must not retry, and must leave the entry as it found it rather than
+    overwrite it with `expired` (`APP_CHANNEL_PLAN` B2)."""
+    sent = (
+        await agent_client.post("/bot/v1/messages", json={"blocks": [fake_agent.CONFIRM_BLOCK]})
+    ).json()
+    await agent_client.patch(f"/bot/v1/messages/{sent['id']}", json={"state": "confirmed"})
+
+    callback_id = fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
+    confirmations = {callback_id: {"message_id": sent["id"], "sent_at": 0.0, "state": None}}
+
+    await fake_agent._sweep_confirmations(agent_client, confirmations, ttl_s=0.0)  # must not raise
+
+    assert confirmations[callback_id]["state"] is None  # not clobbered with "expired"
+    items = (await device_client.get("/v1/messages")).json()["items"]
+    resolved = next(m for m in items if m["id"] == sent["id"])
+    assert resolved["blocks"][0]["state"] == "confirmed"  # the hub's real outcome, untouched
+
+
+async def test_a_tap_that_loses_a_race_to_the_sweep_does_not_corrupt_the_store(agent_client):
+    """The mirror of the sweep's own discipline: `_resolve_action` must not write a
+    decision into the store before knowing the PATCH that decision rode in on
+    actually landed. Modelled directly: the block is already expired on the hub —
+    as if the sweep had just won — while the tap's own store entry still reads
+    pending. The tap's now-refused PATCH still raises (`_consume_loop` logs it and
+    moves on, unchanged by this), but the store must be left exactly as it was,
+    not stamped with an outcome the hub never accepted."""
+    sent = (
+        await agent_client.post("/bot/v1/messages", json={"blocks": [fake_agent.CONFIRM_BLOCK]})
+    ).json()
+    await agent_client.patch(f"/bot/v1/messages/{sent['id']}", json={"state": "expired"})
+
+    callback_id = fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
+    confirmations = {callback_id: {"message_id": sent["id"], "sent_at": 0.0, "state": None}}
+    update = {
+        "update_id": 0,
+        "type": "action",
+        "message_id": sent["id"],
+        "action_id": "confirm",
+        "block_kind": "confirmation",
+        "callback_id": callback_id,
+    }
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await fake_agent._resolve_action(agent_client, update, confirmations)
+
+    assert confirmations[callback_id]["state"] is None  # not stamped "confirmed"
+
+
+async def test_a_transient_sweep_error_does_not_kill_the_sweep_loop(
+    agent_client, device_client, monkeypatch
+):
+    """One failed sweep tick logs and retries rather than silently killing the
+    sweeper — which would otherwise leave every confirmation in the store live
+    forever, with the rest of the process still up and answering polls."""
+    monkeypatch.setattr(fake_agent, "CONFIRM_SWEEP_INTERVAL_S", 0.05)
+    real_patch = fake_agent._bot_patch
+    calls = {"n": 0}
+
+    async def flaky(client, message_id, state):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ConnectError("boom")
+        return await real_patch(client, message_id, state)
+
+    monkeypatch.setattr(fake_agent, "_bot_patch", flaky)
+    async with _running(agent_client, confirm_ttl_s=0.1):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "confirm the delete"})
+        reply = await _wait_for(device_client, _assistant)
+        resolved = await _wait_for(device_client, _resolved(reply["id"]), timeout=2.0)
+    assert calls["n"] >= 2  # it retried past the first failure
+    assert resolved["blocks"][0]["state"] == "expired"

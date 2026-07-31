@@ -8,6 +8,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
@@ -162,6 +163,11 @@ class ChatViewModelTest {
             throw NotImplementedError("not exercised: no test here loads the slash menu")
     }
 
+    private class FakeActionsApi : ActionsApi {
+        override suspend fun post(baseUrl: String, token: String, messageId: Int, actionId: String): NetworkOutcome<Unit> =
+            throw NotImplementedError("not exercised: no test here taps a confirmation")
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -200,7 +206,7 @@ class ChatViewModelTest {
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         val commandsCache = CommandsCache(FakeCommandsApi())
         vm = ChatViewModel(
-            cache, history, session, Outbox(workManager), eventStream, commandsCache,
+            cache, history, session, Outbox(workManager), eventStream, commandsCache, FakeActionsApi(),
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing

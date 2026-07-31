@@ -3,6 +3,8 @@ package com.jarvis.app
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
+import com.jarvis.app.data.actions.ActionsApi
+import com.jarvis.app.data.actions.ActionsApiImpl
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.audio.AudioPlaybackController
@@ -75,6 +77,7 @@ class AppContainer(context: Context) {
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
+    val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
 
     /** Reads a picked attachment's bytes for the upload side of sending — shared with
      * [blurPreviewEncoder], which reads through the same source rather than a second one. */

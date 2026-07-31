@@ -1,6 +1,7 @@
 package com.jarvis.app.data.network
 
 import com.jarvis.app.data.model.protocolJson
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,5 +43,23 @@ class ApiErrorEnvelopeTest {
         val error = protocolJson.decodeFromString(ApiErrorEnvelope.serializer(), json).error
 
         assertEquals("internal_error", error.code)
+    }
+
+    @Test
+    fun `already_resolved's own detail carries the settled state`() {
+        val json = """{"error":{"code":"already_resolved","message":"This block has already been resolved.","detail":{"state":"confirmed"}}}"""
+
+        val error = protocolJson.decodeFromString(ApiErrorEnvelope.serializer(), json).error
+
+        assertEquals("confirmed", error.detail?.get("state")?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `detail is absent for a code with nothing to add`() {
+        val json = """{"error":{"code":"validation_error","message":"Unknown action."}}"""
+
+        val error = protocolJson.decodeFromString(ApiErrorEnvelope.serializer(), json).error
+
+        assertNull(error.detail)
     }
 }

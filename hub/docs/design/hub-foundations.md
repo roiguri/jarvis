@@ -48,18 +48,23 @@ refused (the cap is the hub's protection, not a rule the caller broke).
 
 ## The contract
 
-**Strict in, lenient out — two separate adapters over the same block kinds, never unified.** Inbound
-(`POST /v1/messages`) an unrecognised block `kind` is a **422**: agent bugs surface loudly rather than
-degrading to plain text, which is the one place they get caught. On the read side an unrecognised kind
-decodes to a placeholder, so a block written by a newer agent than this hub knows does not sink the
-whole message an older client is rendering. Unify them and you lose one or the other: either typos get
-swallowed, or one new kind blanks an old client's message.
+**The hub is strict both ways; leniency is the client's job alone.** Inbound (`POST /v1/messages` and
+`POST /bot/v1/messages`) an unrecognised block `kind` is a **422**: agent bugs surface loudly rather than
+degrading to plain text, which is the one place they get caught. There is no lenient read path hub-side —
+`A5.1` deleted the placeholder-decode apparatus this line used to describe, because it was unreachable: a
+block that fails the strict inbound gate never reaches a reader that could fall back on the way out.
+Leniency belongs to the client, the only side that can actually meet a version skew — a kind it cannot
+render is replaced by its own chip, so one new kind cannot blank an old client's whole message
+(architecture §5).
 
-**Affordance blocks carry no prose — structurally, not by rule.** `buttons` and `confirmation` have no
-`title`/`prompt`/`body` field and set `extra="forbid"`, so a question has exactly one home (the
-message's `text`) and *cannot* be asked twice. This is a schema making a bad state unrepresentable
-rather than a convention the agent is trusted to follow. Add a prose field "for convenience" and the
-question can render twice, which is precisely what the shape forbids.
+**`buttons` alone is affordance-only — structurally, not by rule.** `buttons` has no
+`title`/`prompt`/`body` field and sets `extra="forbid"`, so its question has exactly one home (the
+message's `text`) and *cannot* be asked twice — a schema making a bad state unrepresentable rather than
+a convention the agent is trusted to follow. `card`, `form` and `confirmation` carry their own prose in
+the payload (a `confirmation`'s question is a required `body`, with an optional `title` above it), so
+there is nothing for `text` to duplicate. What every block can be reduced to *wherever the block itself
+cannot be shown* — an old client's chip, a notification, a search snippet — is the required `summary`
+on the envelope, not prose in `text` (architecture §5; invariants in [blocks.md](blocks.md)).
 
 **At least one of `text` / `blocks` must be present**, and empty string / empty list count as absent.
 `attachments` is not in the contract yet — a hub with nowhere to store bytes could only refuse an

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -29,8 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.atan2
 
 enum class BannerTone { Error, Warning }
 
@@ -122,42 +122,52 @@ fun InlineBanner(
 }
 
 /**
- * The retry mark, drawn rather than typed: an almost-closed circle with an
- * arrowhead. Geometry is centred on the canvas, so it sits dead centre in the
- * badge regardless of what fonts are installed.
+ * The retry mark, drawn rather than typed: an almost-closed ring with an open (stroked, not
+ * filled) chevron for its arrowhead. Geometry is the design system's own — `Jarvis Chat - Content
+ * Types.dc.html`, "Confirmation lifecycle" H7's retry control, `viewBox 0 0 24 24`:
+ * `M20 12a8 8 0 1 1-2.4-5.7` for the ring, `polyline points="20,4 20,7 17,7"` for the arrowhead —
+ * carried over verbatim rather than re-approximated, and reviewed on-glass against the previous
+ * hand-drawn version. The scale factor inside maps that 24×24 space onto this `Canvas`'s own
+ * fixed 13dp, so the same geometry is what every caller draws — none of them override the size.
+ *
+ * The confirmation strip's own failure state prompted this redraw, but does not call this
+ * function — that strip draws its own `OfflineGlyph`/`WarningGlyph` (`ActionErrorStrip.kt`) and
+ * never carried a retry action to begin with. The four **actual** callers, all sharing this one
+ * geometry: `SignInScreen.kt`'s sign-in error banner, `ChatScreen.kt`'s hub-reachability banner
+ * (both through `InlineBanner`'s own `icon` slot), `ChatComponents.kt`'s message-send retry badge
+ * (26dp circle), and `AttachmentRetryOverlay.kt`'s attachment retry overlay — checked, none crowds
+ * the mark at 13dp. Whoever touches this next changes all four, not just the one they're looking at.
  */
 @Composable
 fun RetryGlyph(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(11.dp)) {
-        val stroke = 1.7.dp.toPx()
-        val radius = (size.minDimension - stroke) / 2f - 0.5f
-        val cx = size.width / 2f
-        val cy = size.height / 2f
+    Canvas(modifier = modifier.size(13.dp)) {
+        val scale = size.width / 24f
+        val stroke = 2.6.dp.toPx()
+        val center = Offset(12f * scale, 12f * scale)
+        val radius = 8f * scale
 
-        // Leave a gap at the top-right for the arrowhead to occupy.
+        // The arc's own endpoint, relative to its start (20,12): SVG's `a8 8 0 1 1-2.4-5.7`.
+        // large-arc-flag=1 and sweep-flag=1 both hold, which is exactly a clockwise sweep from
+        // this canvas's own angle 0 (3 o'clock, matching the arc's start point) out past 180°
+        // to wherever that endpoint actually falls — computed, not hand-rounded, so the gap the
+        // arrowhead sits in is exactly where the path says it is.
+        val endAngleDeg = Math.toDegrees(atan2(-5.7, 5.6)).toFloat()
+        val sweep = if (endAngleDeg <= 0f) 360f + endAngleDeg else endAngleDeg
         drawArc(
             color = tint,
-            startAngle = -35f,
-            sweepAngle = 300f,
+            startAngle = 0f,
+            sweepAngle = sweep,
             useCenter = false,
-            topLeft = Offset(cx - radius, cy - radius),
+            topLeft = center - Offset(radius, radius),
             size = Size(radius * 2, radius * 2),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
-        // Arrowhead at the arc's start, pointing back along the sweep.
-        val angle = Math.toRadians(-35.0)
-        val tipX = cx + radius * cos(angle).toFloat()
-        val tipY = cy + radius * sin(angle).toFloat()
-        val head = 2.6.dp.toPx()
-        drawPath(
-            path = Path().apply {
-                moveTo(tipX + head * 0.75f, tipY - head * 0.15f)
-                lineTo(tipX - head * 0.55f, tipY - head * 0.85f)
-                lineTo(tipX - head * 0.25f, tipY + head * 0.85f)
-                close()
-            },
-            color = tint,
-        )
+        val arrow = Path().apply {
+            moveTo(20f * scale, 4f * scale)
+            lineTo(20f * scale, 7f * scale)
+            lineTo(17f * scale, 7f * scale)
+        }
+        drawPath(arrow, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

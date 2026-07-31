@@ -33,12 +33,19 @@ data class Message(
      */
     val deliveredAt: String? = null,
     /**
-     * Rendered below [text], above `blocks` (architecture §5 — render order is layout, not
+     * Rendered below [text], above [blocks] (architecture §5 — render order is layout, not
      * contract). On an outbound message this is the hub's own echo — the real ids it minted
      * for whatever this app uploaded ahead of the send — never the local picks queued before
      * that; see `CachedMessage.pendingAttachments` for those.
      */
     val attachments: List<Attachment> = emptyList(),
+    /**
+     * The message's interactive elements, decoded through [Block]'s own serializer — which is
+     * where this app's leniency toward a `kind` it cannot render actually lives (§5's stated
+     * asymmetry: the hub is strict, the client is not). Empty rather than absent on a message
+     * that carries none.
+     */
+    val blocks: List<Block> = emptyList(),
 )
 
 enum class Role { USER, ASSISTANT }

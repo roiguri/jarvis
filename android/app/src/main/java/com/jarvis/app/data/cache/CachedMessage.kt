@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.PendingAttachment
 
 /**
@@ -51,6 +52,15 @@ data class CachedMessage(
      * table would be machinery with nothing to join against yet.
      */
     val attachments: List<Attachment> = emptyList(),
+    /**
+     * Stored as a JSON blob via [BlockListConverter], the same reason [attachments] is: no
+     * Room column type for a list, and one caller of this column. Rides the row rather than a
+     * child table for the same reason — no query joins against it yet, only [MessageDao]'s
+     * whole-row reads and writes. What decoded a `kind` this app cannot render into an opaque
+     * block on the way in ([Block]'s own serializer) is what hands it back unchanged here;
+     * this column adds no leniency of its own.
+     */
+    val blocks: List<Block> = emptyList(),
     /**
      * The local picks a still-unsent user message carries — what the queued bubble renders
      * before the hub has minted real ids, and what the outbox re-reads to resume an upload a

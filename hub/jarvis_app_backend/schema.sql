@@ -54,8 +54,9 @@ CREATE TABLE IF NOT EXISTS messages (
 -- never reused), same discipline as messages.id. There is no `acked` column:
 -- a poll at offset=N acks everything below N by DELETING it, so the offset is
 -- the entire ack state and the durable receipt lives on messages.delivered_at.
--- type is only "message" — the one kind the hub enqueues today; payload is the
--- frozen message the agent reads to run its turn.
+-- type is "message" (the frozen message a client send produced, for the agent
+-- to run a turn against) or "action" (a validated tap, carrying the block's
+-- kind and callback_id so the agent can route and resolve it).
 CREATE TABLE IF NOT EXISTS bot_updates (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,
   type     TEXT NOT NULL,

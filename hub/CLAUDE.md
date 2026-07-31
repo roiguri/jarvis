@@ -10,9 +10,8 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 | `docs/JARVIS_APP_IMPL.md` | The *how* — every phase: what it builds, what it **starts from**, how it is **verified** | The build spec |
 | `docs/JARVIS_APP_CHECKLIST.md` | Progress and ordering **only** | The one place progress is recorded |
 | `docs/APP_CHANNEL_PLAN.md` | Track B — the agent-side adapter, which lives in the **`jarvis-agent`** repo | Track B's spec |
-| `docs/SALVAGE.md` | Which files of the old app survive, and why — the deltas (§1), the no-delta zones (§2), and the **per-phase import sheet** (§4) | Scaffolding — deleted after the last import (M5) |
 
-**The old app is at `../jarvis_app`.** An archive: read it, never edit it. About a third survives; the rest was built for an architecture we deliberately inverted.
+**The old app is gone — this repo is the source of truth.** It was an archive read during the phases that imported from it, the last of which was M5; each phase's own *Starts from* in `JARVIS_APP_IMPL.md` carries what it took and why, and the few decisions that leaned on it for prior art (ARCH §10 `D18`, `D46`, and `P21.3`'s field taxonomy) were rewritten to state that prior art outright rather than cite a file. **So a pointer to it is not a broken link to chase — it is a claim to disbelieve.** Nothing outside this repo is authoritative, and anything describing the old app is history, not a place to look.
 
 **`docs/CONTRACT.md` is generated from the Pydantic models. Never hand-edit it.**
 

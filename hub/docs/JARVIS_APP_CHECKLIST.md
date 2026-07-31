@@ -98,10 +98,37 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **M4.fix-image-tail-side** The tail corner, made one rule instead of one cell's accident. **Device-found, then widened by the user to every message surface that has a container.** The treatment is 18dp everywhere except one smaller ~6dp corner nearest the sender: **bottom-start when inbound (left-aligned), bottom-end when outbound (right-aligned)**. Today only the image surfaces carry a tail at all, and they carry the wrong one — `IMAGE_CELL_SHAPE` (`ImageAttachmentCell.kt`) and `GRID_OUTER_SHAPE` (`ImageAttachmentGrid.kt`) each pin `bottomStart = 6.dp` and consult nothing, so **an image you sent wears the received side's tail**. The rest have no tail at all: `AUDIO_CELL_SHAPE` (`AudioPlayerCell.kt`) is a uniform `RoundedCornerShape(18.dp)` on both sides, and the **user's own text bubble** (`ChatComponents.kt`) is the same uniform 18dp pill. **Jarvis's prose is the one surface that cannot take a tail and must not grow one** — it renders as flat text with no container, which is why the tail is a property of *having a bubble*, not of being a message. **The plumbing already exists** — `isOutbound` reaches the attachment composables, threaded for the surface fill by `M4.fix-attachment-colours`; the text bubble already branches on `isUser`. So the shape learns what the fill already knows rather than carrying new state. **Check the whole family:** the **queued bubble**'s image in `PendingAttachmentCell` — an already-sent message not yet reconciled with the hub, rendering local picks under an upload ring, *not* a composer staging state, which exists for documents only — is always outbound and must not be left behind; the grid's *tiles* are square-cornered by design so only the outer shape carries the tail; and the fullscreen viewer has no bubble at all. **The document chip is deliberately excluded** (decided with the user, after being offered the alternative): `FileChipCard` runs a uniform 16dp radius against the bubbles' 18dp and pairs an icon with a label, so it already reads as its own furniture rather than a member of this family — giving it a tail would either scale the corner to a second radius scheme or drag the chip onto the bubbles' scheme, and neither buys anything the chip's own shape does not already say. **Recorded because the rule now has an exception**, and an exception nobody wrote down is indistinguishable from an oversight at the next review. **Five surfaces resolving the same corner independently is exactly how the fills drifted apart** before they were unified — one shared helper, not five conditionals. **Landed as `messageBubbleShape(isOutbound)` in `ui.chat`, deliberately *not* beside `attachmentSurfaceFor`:** the fill is genuinely attachment-scoped (the text pill never calls it), but the shape never was — it is a message-bubble concept the attachment cells share, and an attachment cell depending on the general message layer is the right direction, where `ChatComponents` reaching down into the attachments package was not. **The queued voice note needed no patch of its own** — `PendingAudioAttachmentCell` reuses the real `AudioPlayerCell`, so it inherits the tail. Verified on glass by the user across both directions of image, gallery, voice note and text pill **A mirrored corner is a right-to-left question:** `bottomStart`/`bottomEnd` already flip with layout direction, which is the behaviour wanted, so the fix must express the tail as start-vs-end and never as left-vs-right — Hebrew is a first-class case in this app. **No automated coverage is possible** (no Compose harness in this repo), so it is one on-glass pass over a sent image, a received image, a sent gallery and a received gallery
 - [x] **B1.6** Media inbound *(Track B)*
 
-## Stage 5 — Widgets & confirmations
+## Stage 5 — Confirmations
 
-- [ ] **A5** Actions endpoint
-- [ ] **M5** Blocks renderer + action POSTs
+The hub's action endpoint and block envelope, and the Android confirmation renderer — end to end against
+`fake_agent`. Invariants in [docs/design/blocks.md](design/blocks.md); what each item means: IMPL §A5/§M5.
+**Scope narrowed to `confirmation` only, ratified by Slice 0** — `card` / `form` / `buttons` round-trip but
+render the unknown-block chip until their renderers land (Stage 21). `A5` and `M5` interleaved as build order,
+as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLAN.md`, not gated by this close.
+
+- [x] **Slice 0** Doc reconciliation — confirmation-only scope; IMPL §M5's two open items closed
+- [x] **A5.1** The block envelope — one base across all kinds, payload discriminated on `kind`
+- [x] **A5.R** The long-poll's connection race — a repair, outside the confirmations arc
+- [x] **M5.1** Blocks reach the client and survive a restart — scaffold, nothing on glass
+- [x] **Slice 0.2** Doc reconciliation, round two — the payload-contains-everything ruling landed across ARCH/IMPL/APP_CHANNEL_PLAN and `hub-foundations.md`'s leniency claim; its stale confirmation-prose passage was *missed* here and finished at the phase gate. `D45` deleted (its reasoning moved to ARCH §5, beside `ConfirmationPayload.title`), `D46`'s stale `text` premise repointed at `body`
+- [x] **A5.1a** Catch the block envelope up to the ruling — `summary`, confirmation `title`/`body`
+- [x] **M5.1a** Catch the client decode up to the same ruling
+- [x] **M5.2** A confirmation renders, and locks on a curl'd PATCH — buttons inert. *First glass; blocked on the `awaiting`/`locked` design*
+- [x] **A5.2** At most one interactive block per message — validated inbound on both send paths; 422. Every kind is interactive (§5), so it is a length check, not a kind filter
+- [x] **A5.3** `POST /v1/actions` + the action update the agent polls (one commit — see the plan) — `BotUpdate` is now a union discriminated on `type`; `MessageUpdate` is the old model renamed, so the ✓✓ wire shape is unchanged. The tap returns `202` and carries no outcome: the answer comes back over SSE
+- [x] **A5.4** The stale tap — structured error carrying the current state, in the envelope's existing `detail`. No new error shape; the client locks to the returned outcome without a refetch
+- [x] **A5.5** The PATCH guard — a resolved state cannot be overwritten. State-only, read-compare-write inside a transaction; a message with no blocks refuses any PATCH
+- [x] **A5.6** `fake_agent` answers a confirmation, and expires an unknown `callback_id` — *never seen* and *already resolved* are separate branches; only the first expires, the second re-affirms the stored outcome. Building it surfaced that a real agent cannot construct a legal resolution PATCH at all, which A5.7 fixes
+- [x] **A5.7** Resolution carries `state` alone — `BotPatchRequest` becomes `{state}`; the guard keeps terminality and its transaction, loses the content comparison. Added mid-phase: A5.5's shape was unimplementable by any real agent. The merge is revalidated against the `Block` union, since the body no longer carries a `kind` and a bad `state` would otherwise commit and break every later read
+- [x] **A5.8** `fake_agent`'s store sweeps on its own TTL — an untapped confirmation expires by itself, and a sweep that loses a race to a tap accepts the refusal. Device-found: A5.6 modelled only the tap-driven half of expiry. Also fixes A5.6's shared `callback_id`, which made two live confirmations one store entry
+- [x] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued. Seven renders per the design; `awaiting` never persisted; a timeout offers no retry (the tap is durable) while a failed POST keeps the live buttons. **Neither failure strip owns a retry action** — one that replayed a stored choice sent Confirm when Cancel was pressed, found on glass, so the buttons are the retry
+- [x] **M5.4** Reconciling a resolution the app never saw — on SSE (re)connect and cold start, refetch the cached messages carrying an unresolved block via `before_id=id+1&limit=1`; no new endpoint. Covers a missed expiry PATCH by the same route
+- [x] **M5.5** The unknown-block chip, with `fake_agent`'s `card` as its producer — the block's `summary` renders as the message's own text, and the chip below says one thing once. The per-cause second line was built and cut on glass: version skew is unreachable while the hub rejects unknown kinds at the door, so the cause enum, the kinds set and their tests went with it
+- [x] **M5.6** Delete `docs/SALVAGE.md` — every citation resolved first: `CLAUDE.md`'s routing row and archive sentence, `JARVIS_APP_IMPL.md`'s file-life paragraph, ARCH §10 D18 (which now carries the evidence it used to cite rather than pointing at it), and `jarvis-plan`/`jarvis-amend`'s conditional mentions. `jarvis-import` is **deleted** — its whole premise was the sheet, and no phase after M5 imports anything, so its trigger can never fire again
+- **Device-found refinements** (on glass, after the slices; each its own small slice, must clear before the phase merges)
+  - [x] **M5.fix-pill-ripple** The confirm/cancel press ripple matches the pill's stadium shape, not the 48dp box behind it — the square-ripple-on-a-rounded-target bug again (M4's precedent: clip the target, never shrink it). Visual unchanged; only the ripple. Split hit-box from ripple: outer 48dp box keeps the tap with `indication = null`, inner stadium-clipped box carries the ripple through a shared `MutableInteractionSource`. Verified on glass
+  - [x] **M5.fix-state-jumps** Kill the layout jumps between confirmation renders — one container-level `animateContentSize` on the card's inner column (height only, no content cross-fade) so a live→resolved change moves straight to the final height rather than collapse-then-grow; error strip fades/expands via `AnimatedVisibility` with its last content retained for the exit. §7b held (no mid-fade tappable row). Verified on glass on the direct untapped-resolution path
+  - [x] **M5.fix-awaiting-flash** Only show the "waiting for Jarvis" dots when there is a real wait — a confirmation resolves fast (B2 answers below the LLM), so `live → awaiting → locked` flashed the dots for ms and stuttered. On tap the buttons commit inert (unchosen dimmed, no layout change, no second action); the dots appear only if unresolved past a ~250ms grace, so a fast answer goes straight to locked. Lives in `ChatViewModel` (delayed promotion, mirroring `startAwaitingTimeout`). **Partial** — a resolution just past the grace still flashes briefly (P17.7, deferred). Verified on glass
 - [ ] **B2** Confirmations *(Track B)*
 
 ## Stage 6 — Push
@@ -110,13 +137,21 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 - [ ] **M-push** FCM tickle → sync → local notification
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy)*
 
+## Stage 6.5 — Found on glass *(MVP)*
+
+Device findings from Stage 5 that are not that phase's to fix, scheduled after push so the error work lands against the full set of surfaces rather than a partial one. `E<n>` is this bin's identity, append-only like every code below the line. What each means: [IMPL](JARVIS_APP_IMPL.md).
+
+- [ ] **E1** The hub-reachability banner outlives the condition — it persists after the stream has reattached and a catch-up has landed, so it reports an outage that is already over
+- [ ] **E2** Reconsider inline error surfaces as one family — the composer's hub banner, sign-in's error banner, the confirmation failure strips, the attachment retry overlay. **Decide the shared rules before touching any of them**: what persists versus auto-clears, what owns a retry versus defers to a live control, where the surface sits relative to the thing that failed
+- [ ] **E3** The `/` command menu renders every command with no scroll and no subset — fine at the demo agent's six, unbounded as the real agent's list grows
+
 ---
 
 # ═══ MVP LINE ═══
 
 **Stages 1–6 are the MVP.** Nothing below ships before everything above.
 
-Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §8).
+Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §10).
 
 ---
 
@@ -131,7 +166,7 @@ Below the line the stages are **bins, not a sequence** — each collects the wor
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` *(Track B)*
 - [ ] **M8** Apps section + first app views
-- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar)
+- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance *(post-MVP)*
 
@@ -196,7 +231,7 @@ Reasoning for all three: ARCH §9, Stage 16.
 
 ## Stage 17 — Chat surface & motion *(post-MVP)*
 
-Reasoning for all six: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
+Reasoning for all seven: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
 
 - [ ] **P17.1** First-open read behaviour on a fresh box
 - [ ] **P17.2** Divider recompute trigger — should foregrounding re-snapshot it?
@@ -204,6 +239,7 @@ Reasoning for all six: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to ta
 - [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong
 - [ ] **P17.5** New-message arrival motion
 - [ ] **P17.6** Deep fast-fling scroll flicker — root-caused; the fix is Paging placeholders ON, a rework rather than a tweak
+- [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
 
 ## Stage 18 — Composer & commands *(post-MVP)*
 
@@ -224,11 +260,24 @@ Reasoning for all three: ARCH §9, Stage 19.
 
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
 
+## Stage 21 — Blocks & widgets *(post-MVP)*
+
+Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
+unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the wire but does not draw.
+
+- [ ] **P21.1** The `card` renderer — pairs with **B4**, the producer that would first send one *(Track B, Stage 8)*
+- [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
+- [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts
+
+## Stage 22 — Hub reliability *(post-MVP)*
+
+- [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
+
 ---
 
 # ═══ DEFERRED ═══
 
-**Not planned** (architecture §8): these may never be built, and a box here is not a commitment. It exists so the deferred list can be reviewed in one pass alongside the planned work, and so an item that *is* picked up has somewhere to be ticked.
+**Not planned** (architecture §10): these may never be built, and a box here is not a commitment. It exists so the deferred list can be reviewed in one pass alongside the planned work, and so an item that *is* picked up has somewhere to be ticked.
 
 **The reasoning, the trade accepted, and any revisit trigger live in ARCH §10 — one entry per code, mirrored here by code, never by position.** Codes are append-only; a new deferred item gets the next `D<n>` in both places.
 
@@ -276,6 +325,8 @@ Reasoning for all three: ARCH §9, Stage 19.
 - [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
 - [ ] **D43** An upload whose send is refused is never cleaned up hub-side — **`routes/attachments.py` names an orphan sweep that does not exist**; correct that comment whenever this is picked up
 - [ ] **D44** Failed messages stay pinned to the bottom — accepted, not a defect
+- [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
+- [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
 
 ---
 

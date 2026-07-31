@@ -1,8 +1,11 @@
 """Queries over the `messages` table.
 
 Schema and connection discipline live in `jarvis_app_backend.db` and
-`schema.sql` — this module only reads and writes rows, against whatever
-connection its caller hands it.
+`schema.sql` — this module mostly reads and writes rows, against whatever
+connection its caller hands it. `update_message_blocks` is the one
+exception: it is the single write path to `blocks`, so it also owns the
+terminal-state invariant and refuses an illegal transition in wire-shaped
+terms (status, code, detail) rather than leaving that to its caller.
 """
 
 from __future__ import annotations
@@ -11,12 +14,22 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 
+from pydantic import TypeAdapter, ValidationError
+
+from .. import db
 from ..attachments.db import (
     attachment_from_row,
     get_attachments_for_message,
     get_attachments_for_messages,
 )
-from .models import Message
+from ..errors import ApiException
+from .models import Block, Message
+
+# Re-validates a stored block plus its new `state` on the way back in
+# (below) — the same discriminated union a send already validates against,
+# reused rather than a second, hand-written table of which kind allows which
+# `state` values.
+_BLOCK_ADAPTER = TypeAdapter(Block)
 
 # GET /v1/messages?limit= caps a bulk catch-up at 200. Over-limit is capped
 # silently rather than rejected: the cap is the store's business, and a
@@ -110,23 +123,100 @@ def insert_message(
 
 
 def update_message_blocks(
-    conn: sqlite3.Connection, message_id: int, blocks: list[dict]
+    conn: sqlite3.Connection, message_id: int, state: str
 ) -> sqlite3.Row | None:
-    """Replace an assistant message's blocks, returning the updated row — or
-    None if there is no such assistant message to update.
+    """Resolve an assistant message's one block by setting its `state`,
+    returning the updated row — or None if there is no such assistant
+    message to update.
 
     Scoped to `role = 'assistant'`: the agent resolves the blocks it authored,
     and a user message has none to mutate, so a patch aimed at one is a miss
     (the caller turns that into a 404), never a silent corruption of the wrong
     row. `updated_at` bumps because the content genuinely changed here — unlike
     a delivery stamp, which leaves it alone.
+
+    The caller supplies `state` alone (architecture §5) — there is no block
+    to compare it against, because a body that cannot express content has
+    nothing to compare. A message stored with no blocks still refuses the
+    PATCH outright, as `ApiException("validation_error")`: with nothing
+    stored, there is no block for `state` to apply to either way. Where a
+    block *is* stored, its `kind` and `payload` carry over unchanged — only
+    `state` moves — and the merged result is re-checked against the same
+    discriminated `Block` union a send validates against, so a `state`
+    outside the stored kind's own vocabulary (`confirmation`'s three
+    outcomes) is refused rather than written and left to break on the next
+    read.
+
+    A resolution is terminal (architecture §5): once a stored block's `state`
+    is non-null, a PATCH may change it only to the same value again — a
+    different value is refused with the state that stands, via
+    `ApiException("already_resolved")`, carrying `detail.state` the same way
+    a stale tap does.
+
+    Read-compare-write, so the whole thing runs inside its own transaction —
+    same `BEGIN IMMEDIATE` discipline as `bot.db.fetch_and_ack` — because a
+    bare read in autocommit is the TOCTOU `db.transaction`'s own docstring
+    describes: two near-simultaneous callers could each read the same
+    still-null `state` and each believe their own write legal. `BEGIN
+    IMMEDIATE` takes the write lock before the read, so the second caller's
+    read can only happen after the first has committed or rolled back, and
+    therefore sees whatever the first one left behind.
     """
-    now = utcnow()
-    cur = conn.execute(
-        "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ? AND role = 'assistant'",
-        (json.dumps(blocks), now, message_id),
-    )
-    return get_message(conn, message_id) if cur.rowcount else None
+    with db.transaction(conn):
+        row = get_message(conn, message_id)
+        if row is None or row["role"] != "assistant":
+            return None
+
+        stored = json.loads(row["blocks"]) if row["blocks"] is not None else []
+        if not stored:
+            raise ApiException(422, "validation_error", "This message carries no blocks to patch.")
+
+        current = stored[0]
+        if current["state"] is not None and state != current["state"]:
+            raise ApiException(
+                422,
+                "already_resolved",
+                "This block has already been resolved.",
+                detail={"state": current["state"]},
+            )
+
+        resolved = {**current, "state": state}
+        try:
+            _BLOCK_ADAPTER.validate_python(resolved)
+        except ValidationError as exc:
+            raise ApiException(
+                422,
+                "validation_error",
+                f"`{state}` is not a valid state for a `{current['kind']}` block.",
+            ) from exc
+
+        now = utcnow()
+        conn.execute(
+            "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ?",
+            (json.dumps([resolved]), now, message_id),
+        )
+        return get_message(conn, message_id)
+
+
+def get_message_block(conn: sqlite3.Connection, message_id: int) -> dict | None:
+    """The block an assistant message currently carries, as a plain dict —
+    or None if there is no such assistant message, or it carries none.
+
+    Scoped to `role = 'assistant'`, the same restriction `update_message_blocks`
+    already applies: only the agent's own messages carry a block a tap can act
+    on. At most one block per message — the hub enforces this on every send —
+    so returning the first is unambiguous. Read straight off the stored JSON
+    rather than through the strict `Block` union: this caller only reads
+    `kind`, `state` and `payload` generically, whatever kind arrives, and has
+    no need for Pydantic's kind-specific narrowing to do that.
+    """
+    row = conn.execute(
+        "SELECT blocks FROM messages WHERE id = ? AND role = 'assistant'", (message_id,)
+    ).fetchone()
+    if row is None or row["blocks"] is None:
+        return None
+    blocks = json.loads(row["blocks"])
+    return blocks[0] if blocks else None
 
 
 def get_page(
@@ -196,13 +286,11 @@ def get_page(
 
 def _build_message(row: sqlite3.Row, attachment_rows: list[sqlite3.Row]) -> Message:
     """Assemble the wire envelope from a message row and its (already
-    fetched) attachment rows. Blocks decode against the strict `Block` union:
-    every row this function is handed today was itself validated on the way
-    in, by the same strict path (`SendMessageRequest`), so there is nothing
-    here yet for the lenient reader to catch. That reader
-    (`LenientBlockAdapter`) exists for the read paths still to come — a
-    history fetch or a bot-authored message — where a row may hold a `kind`
-    newer than this hub's models."""
+    fetched) attachment rows. Blocks decode against the strict `Block` union,
+    and that is safe rather than optimistic: every row reaching here was
+    validated on the way in by that same strict path, so a stored block cannot
+    carry a `kind` or a field these models do not know. Reading leniently would
+    guard a state the write path makes unreachable."""
     return Message(
         id=row["id"],
         client_msg_id=row["client_msg_id"],
