@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,14 +50,13 @@ private val DASH_OFF = 5.dp
  * at the door, so every `kind` a phone ever sees is one the hub already knows), and a line that
  * cannot offer an update has nothing to say beyond "can't show this."
  *
- * **Two colours reuse an existing near-miss token rather than a fresh hex, both already the
- * nearest thing this app has to "a deliberate, unstyled gap":** the mock's own fill (`#F0EBE0`)
- * and dashed line (`rgba(28,24,21,.22)`) map onto `emptyStateSurface` and `borderGhost` on
- * [com.jarvis.app.ui.theme.LocalJarvisColors] — the same pairing
- * [com.jarvis.app.ui.menu.AppsEmptyState] already uses for its own dashed placeholder. The
- * border is the looser of the two matches: `borderGhost` sits lighter than the mock's own
- * weight. The label text (`#6E655A`) reuses `textSecondary` (`#8A8072`) — the same substitution
- * [ConfirmationBlockCard] already makes for the same mock hex.
+ * **The fill matches [ConfirmationBlockCard]'s own `MaterialTheme.colorScheme.surface`** — an
+ * unrenderable block sits in the thread on the same surface as the block it stands in for,
+ * rather than a surface of its own. What still marks it as a gap rather than a real card is the
+ * dashed border, on `borderGhost` from [com.jarvis.app.ui.theme.LocalJarvisColors] — the same
+ * near-miss token [com.jarvis.app.ui.menu.AppsEmptyState] already uses for its own dashed
+ * placeholder — together with the muted label. The label text (`#6E655A`) reuses `textSecondary`
+ * (`#8A8072`) — the same substitution [ConfirmationBlockCard] already makes for the same mock hex.
  */
 @Composable
 fun UnknownBlockChip(modifier: Modifier = Modifier) {
@@ -65,7 +65,7 @@ fun UnknownBlockChip(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .clip(CHIP_SHAPE)
-            .background(colors.emptyStateSurface)
+            .background(MaterialTheme.colorScheme.surface)
             .dashedChipBorder(colors.borderGhost, CHIP_SHAPE),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CHIP_ROW_GAP),
