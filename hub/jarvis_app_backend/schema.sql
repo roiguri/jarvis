@@ -97,3 +97,19 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_attachments_message_id ON attachments (message_id, position);
+
+-- device_id is the PK, not a surrogate id: a device holds exactly one
+-- registration, so a second `register` for the same device is a token
+-- rotation, not a second row — the caller's own `ON CONFLICT(device_id) DO
+-- UPDATE` is what makes that an upsert instead of a UNIQUE violation.
+-- References devices(device_id) ON DELETE CASCADE so a registration never
+-- outlives the device it would be tickling; a *soft*-deleted (revoked)
+-- device leaves its row in place on purpose — that cleanup is a filter at
+-- send time, not a table this cascade ever touches.
+CREATE TABLE IF NOT EXISTS push_registrations (
+  device_id  TEXT PRIMARY KEY REFERENCES devices(device_id) ON DELETE CASCADE,
+  platform   TEXT NOT NULL,
+  token      TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

@@ -39,6 +39,7 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         "messages",
         "bot_updates",
         "attachments",
+        "push_registrations",
     }
 
 

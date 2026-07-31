@@ -22,7 +22,7 @@ from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
-from .routes import actions, attachments, auth, bot, commands, events, health, messages
+from .routes import actions, attachments, auth, bot, commands, events, health, messages, push
 
 
 @asynccontextmanager
@@ -77,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(actions.router, prefix="/v1", tags=["actions"])
     app.include_router(events.router, prefix="/v1", tags=["events"])
     app.include_router(commands.router, prefix="/v1", tags=["commands"])
+    app.include_router(push.router, prefix="/v1", tags=["push"])
     app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])
     return app
 
