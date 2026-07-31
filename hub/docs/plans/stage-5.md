@@ -779,13 +779,19 @@ exist but have no renderer: a **hub-known, deliberately unrendered** kind says t
 yet; a **genuinely unrecognised** kind keeps the skew wording. Slice 0 settles both strings; this slice builds
 them.
 
-**The chip gained a producer of its own content, after Slice 0 settled the two strings — worth a second
-pass, not a rewrite.** `M5.1a`'s `UnknownBlock.summary` means the chip is no longer only one of two generic
-sentences: it can quote the block's own `summary` alongside whichever of the two causes applies — *"[Signal
-Lost] — this app doesn't show cards yet"* rather than only *"this app doesn't show cards yet."* Slice 0's two
-strings stay right as the *cause* wording; this slice composes them with `summary` rather than treating them
-as the chip's entire content. Small, and worth deciding once here rather than improvising the combined
-wording mid-build.
+**The summary is the message's text, and the chip is left alone** *(decided with the user)*. An earlier
+reading had the chip quoting `summary` inside itself — *"[Signal Lost] — this app doesn't show cards yet"*.
+That is reversed: `M5.1a`'s `summary` renders as the message's own text element, above the chip, and the chip
+keeps exactly the shape the design draws. It costs no new component — text and blocks already render as
+independent stacked elements (see *Decisions taken*), so an unrenderable block simply contributes its plain-text
+representation to the slot that already exists for prose. Slice 0's two strings stay the chip's entire content,
+as the *cause* wording, unchanged.
+
+**No conditional on `summary`'s presence** *(the user's call, and the reasoning generalises)*. It is required
+on every kind (§5), so a fallback render for its absence would design for a state the contract forbids. The
+client's `UnknownBlock.summary` is nullable as an artifact of lenient decoding, not because absence is a real
+case — and a branch nothing can reach is the same defect as a field nothing reads. A block arriving without one
+is a producer bug, and the hub's `extra="forbid"` validation is where that gets caught.
 
 **Files.** `ui/chat/blocks/`.
 
