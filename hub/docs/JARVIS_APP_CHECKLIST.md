@@ -321,6 +321,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D43** An upload whose send is refused is never cleaned up hub-side — **`routes/attachments.py` names an orphan sweep that does not exist**; correct that comment whenever this is picked up
 - [ ] **D44** Failed messages stay pinned to the bottom — accepted, not a defect
 - [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
+- [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
 
 ---
 
