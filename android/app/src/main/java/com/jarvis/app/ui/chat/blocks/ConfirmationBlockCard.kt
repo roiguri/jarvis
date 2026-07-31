@@ -1,11 +1,17 @@
 package com.jarvis.app.ui.chat.blocks
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -27,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -180,6 +189,12 @@ private val LABEL_CHIP_CORNER_RADIUS = 8.dp
 private val LABEL_CHIP_PADDING_HORIZONTAL = 8.dp
 private val LABEL_CHIP_PADDING_VERTICAL = 3.dp
 
+/** Shared by the card's own height smoothing and the error strip's fade/expand, so a state change
+ * that touches both moves at one visible speed rather than two. Short and subtle on purpose — this
+ * plays on every render change a confirmation makes, not a one-off transition worth calling
+ * attention to. */
+private const val STATE_TRANSITION_DURATION_MS = 180
+
 /** [ConfirmationAwaitingRow]/[ConfirmationTimedOutRow]'s own row gap between the glyph (dots or
  * clock) and the words beside it — narrower than [BUTTON_GAP], matching the design's own
  * `gap:9px` on both H1 and H2, distinct from the locked footer's `gap:8px`. */
@@ -288,6 +303,14 @@ fun ConfirmationBlockCard(
                 .clip(CARD_SHAPE)
                 .background(MaterialTheme.colorScheme.surface)
                 .border(CARD_BORDER_WIDTH, colors.borderCard, CARD_SHAPE)
+                // The only motion this card gets: one container-level height interpolation between
+                // whatever two consecutive `when(renderState)` branches below measure to. The
+                // `when` swap itself stays atomic (a plain branch return, not per-child
+                // AnimatedVisibility) so there is never a frame with neither the old content nor
+                // the new — animating each state row in and out independently would let a
+                // live→locked jump pass through an empty in-between frame, shrinking the card to
+                // the bare question before the footer mounts, instead of moving once.
+                .animateContentSize(animationSpec = tween(STATE_TRANSITION_DURATION_MS))
                 .padding(horizontal = CARD_PADDING_HORIZONTAL, vertical = CARD_PADDING_VERTICAL),
         ) {
             block.payload.title?.let { title ->
@@ -329,18 +352,30 @@ fun ConfirmationBlockCard(
                 )
             }
         }
-        when (renderState) {
-            is ConfirmationRenderState.Failed -> ActionErrorStrip(
-                kind = ActionErrorKind.FAILED,
-                message = "Couldn't send - try again later",
-                modifier = Modifier.widthIn(max = CARD_MAX_WIDTH).padding(top = 8.dp),
-            )
-            is ConfirmationRenderState.OfflineRefused -> ActionErrorStrip(
-                kind = ActionErrorKind.OFFLINE,
-                message = "Can't send while offline - nothing was queued",
-                modifier = Modifier.widthIn(max = CARD_MAX_WIDTH).padding(top = 8.dp),
-            )
-            else -> Unit
+        val errorStrip = when (renderState) {
+            is ConfirmationRenderState.Failed ->
+                ActionErrorKind.FAILED to "Couldn't send - try again later"
+            is ConfirmationRenderState.OfflineRefused ->
+                ActionErrorKind.OFFLINE to "Can't send while offline - nothing was queued"
+            else -> null
+        }
+        // Held past the render that produced it so the exit animation below still has a kind and
+        // message to draw while it fades/collapses out — `errorStrip` itself goes null the instant
+        // renderState moves on, before that animation finishes.
+        var lastErrorStrip by remember { mutableStateOf(errorStrip) }
+        if (errorStrip != null) lastErrorStrip = errorStrip
+        AnimatedVisibility(
+            visible = errorStrip != null,
+            enter = fadeIn(tween(STATE_TRANSITION_DURATION_MS)) + expandVertically(tween(STATE_TRANSITION_DURATION_MS)),
+            exit = fadeOut(tween(STATE_TRANSITION_DURATION_MS)) + shrinkVertically(tween(STATE_TRANSITION_DURATION_MS)),
+        ) {
+            lastErrorStrip?.let { (kind, message) ->
+                ActionErrorStrip(
+                    kind = kind,
+                    message = message,
+                    modifier = Modifier.widthIn(max = CARD_MAX_WIDTH).padding(top = 8.dp),
+                )
+            }
         }
     }
 }
