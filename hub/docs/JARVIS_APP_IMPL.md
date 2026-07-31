@@ -13,7 +13,7 @@ docs/CONTRACT.md  the wire contract — generated from the Pydantic models, neve
 scripts/fake_agent.py   stand-in bot, so Android never waits on Track B
 ```
 
-**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survives the architecture change and the rest does not. `SALVAGE.md` holds the file-level verdicts and the per-phase import sheet. It is scaffolding: it lives until the **last import lands** (M5), then it is deleted — which is why every phase's provenance below carries the *substance* rather than a citation. What each phase records here is the part worth keeping once that file is gone: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo is kept as an archive, so a *"read first"* pointer stays live.
+**Every phase says what it starts from.** A previous app was built and largely works; roughly a third of it survived the architecture change and the rest did not. `SALVAGE.md` held the file-level verdicts and the per-phase import sheet while imports were in flight; it was scaffolding, and it was deleted once the **last import landed** (M5) — every phase's provenance below already carried the *substance* rather than a citation to it, which is what made the deletion free: **what it imports, what it adapts and why, what is genuinely new, and what to read before rewriting.** The old repo stays as an archive, so a *"read first"* pointer stays live even with the sheet gone.
 
 The bias throughout is **import late**. A file arrives in the phase that consumes it, not in a staging area — because a large import nothing can run is how salvaged code rots into a new design unnoticed.
 

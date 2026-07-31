@@ -125,7 +125,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued. Seven renders per the design; `awaiting` never persisted; a timeout offers no retry (the tap is durable) while a failed POST keeps the live buttons. **Neither failure strip owns a retry action** — one that replayed a stored choice sent Confirm when Cancel was pressed, found on glass, so the buttons are the retry
 - [x] **M5.4** Reconciling a resolution the app never saw — on SSE (re)connect and cold start, refetch the cached messages carrying an unresolved block via `before_id=id+1&limit=1`; no new endpoint. Covers a missed expiry PATCH by the same route
 - [x] **M5.5** The unknown-block chip, with `fake_agent`'s `card` as its producer — the block's `summary` renders as the message's own text, and the chip below says one thing once. The per-cause second line was built and cut on glass: version skew is unreachable while the hub rejects unknown kinds at the door, so the cause enum, the kinds set and their tests went with it
-- [ ] **M5.6** Delete `docs/SALVAGE.md` — sized by what it orphans, not a `rm`
+- [x] **M5.6** Delete `docs/SALVAGE.md` — every citation resolved first: `CLAUDE.md`'s routing row and archive sentence, `JARVIS_APP_IMPL.md`'s file-life paragraph, ARCH §10 D18 (which now carries the evidence it used to cite rather than pointing at it), and `jarvis-plan`/`jarvis-amend`'s conditional mentions. `jarvis-import` is **deleted** — its whole premise was the sheet, and no phase after M5 imports anything, so its trigger can never fire again
 - [ ] **B2** Confirmations *(Track B)*
 
 ## Stage 6 — Push

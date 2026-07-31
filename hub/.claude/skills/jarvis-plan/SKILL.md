@@ -9,7 +9,7 @@ Turn one phase of `docs/JARVIS_APP_IMPL.md` into slices the user can approve. Yo
 
 ## Read
 
-The phase in IMPL — what it builds, what it **starts from**, how it is **verified** — and the architecture sections it cites. If the phase imports, also `docs/SALVAGE.md`: **§4 is the per-phase import sheet**, and §1's deltas are the vetoes behind it.
+The phase in IMPL — what it builds, what it **starts from**, how it is **verified** — and the architecture sections it cites. IMPL's *Starts from* for each phase already carries what it imports, what it adapts and why, and what to read before rewriting; no phase past M5 imports anything, since the last one landed there.
 
 **Two docs describing the same phase differently is a finding, not a puzzle.** IMPL is the build spec and wins (`CLAUDE.md`). Make fixing the stale doc **slice zero**, ahead of any code — a doc that reads like an instruction sheet and isn't true is how this project last went wrong.
 

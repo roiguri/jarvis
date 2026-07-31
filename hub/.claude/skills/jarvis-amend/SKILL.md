@@ -28,7 +28,7 @@ Work outward from the change and check each:
 - **Track B** (`docs/APP_CHANNEL_PLAN.md`). The agent adapter lives in a different repo and cannot see this one. If the change reaches the wire, it reaches Track B.
 - **Locked decisions** (§4) and **accepted risks** (§7). If the amendment contradicts one, that is not an obstacle to route around — **it is the decision to reopen**, and the user makes it.
 - **Ordering.** Does it depend on a phase that comes later? Does a later phase now depend on it? The build order in IMPL and the checklist both have to hear about it.
-- **The salvage** (`docs/SALVAGE.md`). A new step may have prior art in the old app — or may be vetoed by a delta.
+- **The old app** (`../jarvis_app`, an archive). A new step may have prior art there — check the phase's own *Starts from* in IMPL first; no phase past M5 imports anything, since the last one landed there.
 
 ## Report
 
