@@ -113,6 +113,38 @@ class MessageCacheBlockTest {
         assertEquals(emptyList<Block>(), row?.blocks)
     }
 
+    @Test
+    fun `unresolvedBlockMessageIds names a live confirmation, never a resolved one`() = runTest {
+        val live = ConfirmationBlock(ConfirmationPayload("cb_1", body = "Delete the file?"), summary = "Delete the file?")
+        val resolved = ConfirmationBlock(
+            ConfirmationPayload("cb_2", body = "Send it?"),
+            summary = "Send it?",
+            state = "confirmed",
+        )
+        cache.merge(
+            listOf(
+                agentMessage(5, "Delete the file?", listOf(live)),
+                agentMessage(6, "Send it?", listOf(resolved)),
+            ),
+        )
+
+        assertEquals(listOf(5), cache.unresolvedBlockMessageIds())
+    }
+
+    @Test
+    fun `a message with no block at all is not a candidate`() = runTest {
+        cache.merge(listOf(agentMessage(7, "plain text", emptyList())))
+
+        assertEquals(emptyList<Int>(), cache.unresolvedBlockMessageIds())
+    }
+
+    @Test
+    fun `a kind this app does not render still counts as unresolved while its state is null`() = runTest {
+        cache.merge(listOf(agentMessage(8, "Your workout", listOf(cardBlock("Workout")))))
+
+        assertEquals(listOf(8), cache.unresolvedBlockMessageIds())
+    }
+
     /**
      * The gap [MessageCacheTest]'s in-memory fixture cannot see, same reasoning as
      * [ChatDatabaseMigrationTest]: a real file, closed and reopened as a *different* Room

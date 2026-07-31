@@ -31,10 +31,12 @@ import java.util.concurrent.TimeUnit
  *
  * **Reconnection is ours, not the library's.** `ErrorStrategy.alwaysThrow` makes a fault
  * surface as a thrown exception instead of an internal resume, and each (re)connect FIRST
- * catches the cache up with `since_id`, THEN attaches — architecture's refetch-then-attach,
- * never a mid-stream resume. It has to be this way: the hub's event fan-out is ephemeral, so
- * a persistent event published while we were disconnected is simply gone, and only the
- * `since_id` refetch recovers it.
+ * catches the cache up with `since_id`, THEN reconciles any block still drawn live, THEN
+ * attaches — architecture's refetch-then-attach, never a mid-stream resume. It has to be this
+ * way: the hub's event fan-out is ephemeral, so a persistent event published while we were
+ * disconnected is simply gone, and only a refetch recovers it. `since_id` recovers a *new*
+ * message; [reconcileUnresolvedBlocks] recovers a resolution to one we already hold, which
+ * `since_id` alone can never surface (see that function's own doc).
  */
 class EventStream(
     private val cache: MessageCache,
@@ -65,6 +67,7 @@ class EventStream(
             val active = session.currentSession() ?: return
             try {
                 catchUp(active.connection.baseUrl, active.token)
+                reconcileUnresolvedBlocks(active.connection.baseUrl, active.token)
                 _caughtUp.value = true
                 listen(active.connection.baseUrl, active.token)
             } catch (e: CancellationException) {
@@ -94,6 +97,31 @@ class EventStream(
             cache.merge(page.messages)
             if (!page.hasMore) return
             since = page.messages.last().id
+        }
+    }
+
+    /**
+     * A resolution the app never saw must still be reconciled: it draws live only because the
+     * device was not listening when it settled, and the hub already refuses a stale tap against
+     * it — so the fix is honesty, not correctness (architecture §5's terminal-state rule).
+     * `since_id` cannot find these on its own — a PATCH bumps `updated_at`, never `id` — so this
+     * asks the cache which messages it already holds still show a live block, and refetches
+     * exactly those by id. `internal` for the same reason [catchUp] is — testable without a
+     * socket.
+     *
+     * Best-effort per id, like [catchUp]'s own gap-fill: one failed refetch is left exactly as it
+     * was rather than aborting the rest, and the next reconnect's pass tries again.
+     */
+    internal suspend fun reconcileUnresolvedBlocks(baseUrl: String, token: String) {
+        for (id in cache.unresolvedBlockMessageIds()) {
+            // `before_id=<id + 1>&limit=1` returns exactly this one row off the existing history
+            // endpoint (architecture §5's own precedent for composing two calls rather than
+            // adding a dedicated one) — there is no other way to name a single message by id.
+            val page = when (val outcome = history.page(baseUrl, token, beforeId = id + 1, limit = 1)) {
+                is NetworkOutcome.Success -> outcome.body
+                else -> continue
+            }
+            page.messages.firstOrNull { it.id == id }?.let { cache.applyUpdate(it) }
         }
     }
 

@@ -123,7 +123,7 @@ plan). `A5` and `M5` remain the phase codes; the slices below are the commits.
 - [x] **A5.7** Resolution carries `state` alone — `BotPatchRequest` becomes `{state}`; the guard keeps terminality and its transaction, loses the content comparison. Added mid-phase: A5.5's shape was unimplementable by any real agent. The merge is revalidated against the `Block` union, since the body no longer carries a `kind` and a bad `state` would otherwise commit and break every later read
 - [x] **A5.8** `fake_agent`'s store sweeps on its own TTL — an untapped confirmation expires by itself, and a sweep that loses a race to a tap accepts the refusal. Device-found: A5.6 modelled only the tap-driven half of expiry. Also fixes A5.6's shared `callback_id`, which made two live confirmations one store entry
 - [x] **M5.3** The tap — live → awaiting → locked, offline refused rather than queued. Seven renders per the design; `awaiting` never persisted; a timeout offers no retry (the tap is durable) while a failed POST keeps the live buttons. **Neither failure strip owns a retry action** — one that replayed a stored choice sent Confirm when Cancel was pressed, found on glass, so the buttons are the retry
-- [ ] **M5.4** Reconciling a resolution the app never saw
+- [x] **M5.4** Reconciling a resolution the app never saw — on SSE (re)connect and cold start, refetch the cached messages carrying an unresolved block via `before_id=id+1&limit=1`; no new endpoint. Covers a missed expiry PATCH by the same route
 - [ ] **M5.5** The unknown-block chip, with `fake_agent`'s `card` as its producer
 - [ ] **M5.6** Delete `docs/SALVAGE.md` — sized by what it orphans, not a `rm`
 - [ ] **B2** Confirmations *(Track B)*

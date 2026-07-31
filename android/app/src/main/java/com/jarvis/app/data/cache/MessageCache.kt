@@ -34,6 +34,14 @@ interface MessageCache {
     /** The `before_id=` cursor: the oldest message we hold that the hub knows about. */
     suspend fun backCursor(): Int?
 
+    /**
+     * Server ids of cached messages whose one interactive block (at most one per message,
+     * architecture §5) is still `state: null`. A resolution PATCHes only `state` and bumps
+     * `updated_at`, never `id` — so `since_id` catch-up can never surface it again once the row
+     * that carries it has already synced down. Normally empty, or a singleton.
+     */
+    suspend fun unresolvedBlockMessageIds(): List<Int>
+
     suspend fun stageOutgoing(
         clientMsgId: String,
         text: String,
@@ -179,6 +187,15 @@ class RoomMessageCache(
     override suspend fun syncAnchor(): Int? = dao.newestSynced()?.serverId
 
     override suspend fun backCursor(): Int? = dao.oldestSynced()?.serverId
+
+    // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
+    // readers. `mapNotNull` rather than `map { it.serverId!! }`: the DAO's own WHERE already
+    // restricts to rows that have one, but this reads honestly against the column's own nullable
+    // type rather than asserting past it.
+    override suspend fun unresolvedBlockMessageIds(): List<Int> =
+        dao.withBlocks()
+            .filter { row -> row.blocks.any { it.state == null } }
+            .mapNotNull { it.serverId }
 
     // ------------------------------------------------------------------ sending
 
