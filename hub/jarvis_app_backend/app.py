@@ -82,6 +82,11 @@ def create_app() -> FastAPI:
     # lifespan above — still has a sender to read; `_lifespan` overrides it
     # with whatever `config.push_backend` names once one exists.
     app.state.push_sender = NoopSender()
+    # A fire-and-forget push notify holds no other reference once its
+    # scheduling coroutine returns, so this is what keeps it alive until it
+    # finishes — `asyncio` itself only holds a weak one on a bare
+    # `create_task` result. Emptied of each task by its own done-callback.
+    app.state.push_tasks = set()
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])

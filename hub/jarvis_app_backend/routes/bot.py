@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import sqlite3
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -47,9 +48,21 @@ from ..config import load_config
 from ..errors import ApiException
 from ..messages.db import insert_message, message_from_row, update_message_blocks
 from ..messages.models import Message
+from ..push.notify import notify_new_message
 from .attachments import download_attachment_core, upload_attachment_core
 
 router = APIRouter()
+_log = logging.getLogger(__name__)
+
+
+def _forget_push_task(app, task: asyncio.Task[None]) -> None:
+    """`app.state.push_tasks` is the only strong reference keeping a
+    scheduled notify alive; drop it here, once the task is actually done,
+    and surface anything it raised — an exception on a task nobody ever
+    awaits is otherwise dropped in silence rather than raised anywhere."""
+    app.state.push_tasks.discard(task)
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        _log.error("push: notify task failed", exc_info=exc)
 
 
 def _validate_bot_attachment_ids(conn: sqlite3.Connection, attachment_ids: list[str]) -> None:
@@ -222,6 +235,14 @@ async def bot_send(
     request.app.state.event_hub.publish(
         {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
     )
+    # Scheduled, never awaited: the agent's POST must return the moment its
+    # own write is durable, not wait on a push send that may be slow or down.
+    # `notify_new_message` already declines a `role: "user"` message on its
+    # own, so this call site does not need to re-check — this is the only
+    # send path that produces a `role: "assistant"` message.
+    task = asyncio.create_task(notify_new_message(request.app, message))
+    request.app.state.push_tasks.add(task)
+    task.add_done_callback(lambda t: _forget_push_task(request.app, t))
     return message
 
 

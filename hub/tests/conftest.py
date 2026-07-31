@@ -48,6 +48,9 @@ def _reset_process_state():
     # And a fresh no-op sender, so a `RecordingSender` a previous test swapped
     # in cannot leak its recorded calls into this one.
     app.state.push_sender = NoopSender()
+    # And an empty task set, so a fire-and-forget push notify still pending
+    # from a previous test cannot be mistaken for one this test scheduled.
+    app.state.push_tasks = set()
     yield
 
 

@@ -8,11 +8,38 @@ connection its caller hands it.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 
 def utcnow() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+@dataclass(frozen=True)
+class ActiveRegistration:
+    """One device's push token, already filtered to devices that are still
+    live — everything the send path needs and nothing it doesn't."""
+
+    device_id: str
+    token: str
+
+
+def get_active_registrations(conn: sqlite3.Connection) -> list[ActiveRegistration]:
+    """Every registration whose device has not been revoked.
+
+    A revoked device is a soft-delete (`devices.revoked_at`), so its
+    registration row survives the `ON DELETE CASCADE` that only fires on a
+    hard delete — this join is the filter that keeps a signed-out phone from
+    being tickled anyway (`schema.sql`'s comment on `push_registrations`
+    explains why the cascade alone can't cover it)."""
+    rows = conn.execute(
+        "SELECT push_registrations.device_id AS device_id, push_registrations.token AS token "
+        "FROM push_registrations "
+        "JOIN devices ON devices.device_id = push_registrations.device_id "
+        "WHERE devices.revoked_at IS NULL"
+    ).fetchall()
+    return [ActiveRegistration(device_id=row["device_id"], token=row["token"]) for row in rows]
 
 
 def upsert_registration(
