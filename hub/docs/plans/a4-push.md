@@ -74,7 +74,7 @@ sqlite3 backend/storage/jarvis.sqlite "SELECT count(*), token FROM push_registra
 
 **Files.**
 - `backend/jarvis_app_backend/push/sender.py` — `PushResult` enum (`OK` / `UNREGISTERED` / `ERROR`), `PushSender` protocol (`async def send(token, data, *, high_priority) -> PushResult`), `NoopSender`, `RecordingSender` (appends `(token, data)` to an in-memory list + logs; returns `OK`).
-- `backend/jarvis_app_backend/config.py` — `push_backend: Literal["noop","recording"] = "noop"`. The Literal is **widened** to add `"fcm"`/`"ntfy"` in slice 4, when those senders exist — listing them here would map `build_push_sender` to unbuilt classes and let config validate a backend with nothing behind it (§7c makes the later widening free).
+- `backend/jarvis_app_backend/config.py` — `push_backend: Literal["noop","recording"] = "noop"`. The Literal is **widened** to add `"fcm"` in slice 4, when that sender exists — listing it here would map `build_push_sender` to an unbuilt class and let config validate a backend with nothing behind it (§7c makes the later widening free). (`ntfy` is deferred, `D48`.)
 - `backend/jarvis_app_backend/app.py` — build `app.state.push_sender` from config at startup (near `event_hub`).
 - `backend/tests/test_push_sender.py`, `backend/tests/test_config.py` (extend).
 
@@ -131,25 +131,27 @@ curl -s -X POST $HUB/bot/v1/messages -H "Authorization: Bearer $AGENT_TOKEN" \
 
 ---
 
-## Slice 4 — FcmSender (hand-rolled v1) + NtfySender + prune-on-UNREGISTERED
+## Slice 4 — FcmSender (hand-rolled v1) + prune-on-UNREGISTERED
 
-**Goal.** The real senders exist and are unit-proven against a mocked transport: `FcmSender` builds a data-only, high-priority v1 message and reads the service-account token off the loop; a `UNREGISTERED` response prunes the dead row; `NtfySender` posts to a topic. No live network in the tests.
+**NtfySender is deferred (`D48`, decided with the user)** — nothing selects it, so it would ship a class nothing instantiates and `ntfy_*` config nothing reads; the `PushSender` seam keeps it a drop-in for the day a provider swap is wanted. So this slice is the FCM path alone.
+
+**Goal.** The real sender exists and is unit-proven against a mocked transport: `FcmSender` builds a data-only, high-priority v1 message and reads the service-account token off the loop; a `UNREGISTERED` response prunes the dead row. No live network in the tests.
 
 **Files.**
-- `backend/jarvis_app_backend/push/sender.py` — `FcmSender`, `NtfySender`.
+- `backend/jarvis_app_backend/push/sender.py` — `FcmSender`.
 - `backend/jarvis_app_backend/push/fcm_auth.py` — service-account credential load + access-token cache/refresh; the refresh (`google-auth`, synchronous) wrapped in `run_in_threadpool`.
 - `backend/jarvis_app_backend/push/notify.py` — on `PushResult.UNREGISTERED`, delete that registration (`delete_registration`, threadpooled). This is the only pruning path; it also caps table growth for real tokens that die.
-- `backend/jarvis_app_backend/config.py` — **widen `push_backend` to `Literal["noop","recording","fcm","ntfy"]`** (the two new backends now exist), and add `fcm_project_id`, `fcm_credentials_path` (secret; gitignored, like `agent_token`), `ntfy_base_url` / `ntfy_topic` / `ntfy_token`. Also widen `PushResult` to add `UNREGISTERED` / `ERROR` (their producer — `FcmSender` — and consumer — the notify layer's prune — both land here).
+- `backend/jarvis_app_backend/push/db.py` — `delete_registration(conn, device_id)`.
+- `backend/jarvis_app_backend/config.py` — **widen `push_backend` to `Literal["noop","recording","fcm"]`** (fcm now exists; ntfy stays out, `D48`), and add `fcm_project_id`, `fcm_credentials_path` (secret; gitignored, like `agent_token`). Also widen `PushResult` to add `UNREGISTERED` / `ERROR` (their producer — `FcmSender` — and consumer — the notify layer's prune — both land here).
 - `backend/pyproject.toml` — **promote `httpx` to a runtime dependency**; add `google-auth`.
-- `backend/tests/test_fcm_sender.py`, `backend/tests/test_ntfy_sender.py`, `backend/tests/test_push_notify.py` (extend: prune-on-unregistered via a stub sender).
+- `backend/tests/test_fcm_sender.py`, `backend/tests/test_push_notify.py` (extend: prune-on-unregistered via a stub sender).
 
-**Design notes for the builder.** The v1 body is `{"message":{"token":..., "data":{"type":"sync"}, "android":{"priority":"high"}}}` with **no `notification` key** — that is what "data-only" *is*; a `notification` key would let the OS auto-display it (ARCH §6b). Map FCM's `error.status`: `"UNREGISTERED"`/404 → `PushResult.UNREGISTERED`, other → `ERROR`, 200 → `OK`. Never call `.refresh()` bare on the loop — even the first, cold-start refresh must be threadpooled. `NtfySender` is a plain authenticated POST over the same `httpx` (no SDK).
+**Design notes for the builder.** The v1 body is `{"message":{"token":..., "data":{"type":"sync"}, "android":{"priority":"high"}}}` with **no `notification` key** — that is what "data-only" *is*; a `notification` key would let the OS auto-display it (ARCH §6b). Map FCM's `error.status`: `"UNREGISTERED"`/404 → `PushResult.UNREGISTERED`, other → `ERROR`, 200 → `OK`. Never call `.refresh()` bare on the loop — even the first, cold-start refresh must be threadpooled.
 
-**Done-when.** `pytest backend/tests/test_fcm_sender.py backend/tests/test_ntfy_sender.py backend/tests/test_push_notify.py`
+**Done-when.** `pytest backend/tests/test_fcm_sender.py backend/tests/test_push_notify.py`
 - FcmSender POSTs the exact data-only/high-priority body to `.../v1/projects/<id>/messages:send` (asserted via `httpx.MockTransport`);
 - a mocked `UNREGISTERED` → `PushResult.UNREGISTERED` **and** the notify layer deletes that row;
-- token refresh goes through the threadpool (asserted, not run on the loop);
-- NtfySender POSTs to the topic URL with auth.
+- token refresh goes through the threadpool (asserted, not run on the loop).
 
 **Observable.** Unit-level only — no real network yet. The live proof is slice 5. Say so.
 
@@ -194,13 +196,13 @@ A4 cannot prove these — they need a device on the receiving end:
 ## Live sections (append as the phase runs)
 
 **Decisions taken (candidates for a doc edit at retro):**
-- Signed-out-phone cleanup = **skip-at-send** on `revoked_at`, not cascade (revoke is a soft-delete). Sender selection + FCM/ntfy creds live in `Config` (like `agent_token`), not raw env — the project has no env-selection pattern. `PushSender.send` returns a `PushResult` so the notify layer, not the sender, owns row pruning (keeps the sender pure).
+- Signed-out-phone cleanup = **skip-at-send** on `revoked_at`, not cascade (revoke is a soft-delete). Sender selection + FCM creds live in `Config` (like `agent_token`), not raw env — the project has no env-selection pattern. `PushSender.send` returns a `PushResult` so the notify layer, not the sender, owns row pruning (keeps the sender pure).
 
 - Slice 1's `get_active_registrations` was **not** stubbed ahead of its reader (an earlier draft of this plan's slice-1 line called for it). A helper nothing calls is dead code; it lands in slice 3 with the fire hook that reads it. Build + blind review both landed slice 1 without it.
 - Slice 2's `push_backend` Literal ships as `["noop","recording"]`, not the four-value list an earlier draft of the slice-2 line named — the same "don't carry what nothing backs" call: `fcm`/`ntfy` have no sender until slice 4, so the Literal widens then (§7c). Likewise `PushResult` ships as `OK` only; `UNREGISTERED`/`ERROR` arrive in slice 4 with their producer (`FcmSender`) and consumer (the prune) — flagged by the slice-2 blind review, consistent with the slice-1 precedent above.
 
 **Deferrals raised (→ receiving phase's doc before the slice lands):**
-- (none yet)
+- `NtfySender` → deferred as `D48` (ARCH §10 + checklist), decided with the user. IMPL §A4 amended to drop it from the built set. Nothing selects it; the `PushSender` seam keeps it a drop-in. Removed from slice 4, which is now the FCM path alone.
 
 ## Phase close (not slices — the pilot's, at close)
 

@@ -137,7 +137,7 @@ Multipart upload, disk store, size cap and mime allowlist enforced server-side. 
 
 ### A4 — Push
 
-`PushSender` interface with `NoopSender` / `FcmSender` (data-only) / `NtfySender`, selected by env.
+`PushSender` interface with `NoopSender` / `FcmSender` (data-only), selected by config. **`NtfySender` is deferred (`D48`)** — the interface keeps ntfy a swap-in (§4, "ntfy swap-in possible"), but `push_backend` is `fcm` (or `noop`) and never `ntfy`, so building the sender now would ship a class nothing instantiates and `ntfy_*` config fields nothing reads; it lands the day a provider swap is actually wanted, with a real reader.
 
 **Firebase setup is part of this phase, not an assumption behind it.** Create the project, register the Android app, put `google-services.json` in the client, and get a service-account credential onto the hub LXC. It is an afternoon with an **external dependency** (a Google console, not a shell), so it is named here rather than discovered at M-push with the client already waiting on it. `NoopSender` is what keeps everything else unblocked meanwhile.
 
