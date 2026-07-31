@@ -37,7 +37,7 @@ Each slice carries a **Manual** you can run yourself. `$HUB` = the local dev hub
 
 **Files.**
 - `backend/jarvis_app_backend/schema.sql` — `push_registrations(device_id PK → devices ON DELETE CASCADE, platform, token, created_at, updated_at)`. One row per device; re-register **upserts** (`ON CONFLICT(device_id) DO UPDATE`).
-- `backend/jarvis_app_backend/push/__init__.py`, `push/models.py` (`PushRegisterRequest {platform, token_or_topic}` — a contract model), `push/db.py` (`upsert_registration`, and `get_active_registrations` stubbed for slice 3).
+- `backend/jarvis_app_backend/push/__init__.py`, `push/models.py` (`PushRegisterRequest {platform, token_or_topic}` — a contract model), `push/db.py` (`upsert_registration` **only** — the read helper lands in slice 3, where the fire hook first reads registrations; a stub now would be dead code, CLAUDE.md).
 - `backend/jarvis_app_backend/routes/push.py` — `POST /v1/push/register`, `Depends(require_device)`, upsert for `ctx.device_id`, `204`.
 - `backend/jarvis_app_backend/app.py` — mount the router.
 - `scripts/export_contract.py` / `docs/CONTRACT.md` — regenerated (never hand-edited).
@@ -195,6 +195,8 @@ A4 cannot prove these — they need a device on the receiving end:
 
 **Decisions taken (candidates for a doc edit at retro):**
 - Signed-out-phone cleanup = **skip-at-send** on `revoked_at`, not cascade (revoke is a soft-delete). Sender selection + FCM/ntfy creds live in `Config` (like `agent_token`), not raw env — the project has no env-selection pattern. `PushSender.send` returns a `PushResult` so the notify layer, not the sender, owns row pruning (keeps the sender pure).
+
+- Slice 1's `get_active_registrations` was **not** stubbed ahead of its reader (an earlier draft of this plan's slice-1 line called for it). A helper nothing calls is dead code; it lands in slice 3 with the fire hook that reads it. Build + blind review both landed slice 1 without it.
 
 **Deferrals raised (→ receiving phase's doc before the slice lands):**
 - (none yet)
