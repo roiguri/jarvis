@@ -43,8 +43,20 @@ def test_push_backend_defaults_to_noop():
 
 
 def test_push_backend_rejects_a_backend_that_does_not_exist_yet():
+    # `ntfy` is deferred (D48): no sender exists behind it, so `Config`
+    # must not accept it either.
     with pytest.raises(ValidationError):
-        Config(push_backend="fcm")
+        Config(push_backend="ntfy")
+
+
+def test_push_backend_accepts_fcm():
+    assert Config(push_backend="fcm").push_backend == "fcm"
+
+
+def test_fcm_project_id_and_credentials_path_default_to_none():
+    cfg = Config()
+    assert cfg.fcm_project_id is None
+    assert cfg.fcm_credentials_path is None
 
 
 def test_db_path_is_derived_from_storage_dir():

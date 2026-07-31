@@ -57,3 +57,13 @@ def upsert_registration(
         "platform = excluded.platform, token = excluded.token, updated_at = excluded.updated_at",
         (device_id, platform, token, now, now),
     )
+
+
+def delete_registration(conn: sqlite3.Connection, device_id: str) -> None:
+    """Prune a registration whose token FCM reports as dead
+    (`PushResult.UNREGISTERED`) — the one place a row leaves this table
+    outside a hard delete of its user or device, which the `ON DELETE
+    CASCADE` off `devices` already covers. A revoked-but-not-deleted device
+    is handled separately, by `get_active_registrations`'s filter, not by
+    deleting its row here."""
+    conn.execute("DELETE FROM push_registrations WHERE device_id = ?", (device_id,))

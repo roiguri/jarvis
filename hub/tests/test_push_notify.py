@@ -6,10 +6,11 @@ Pins: an agent message tickles every active registration exactly once, with
 `{"type": "sync"}` and `high_priority=True` · a `role: "user"` message
 tickles nothing, even with active registrations sitting there · a revoked
 device's registration is skipped · no active registrations is not an error
-· a sender that raises leaves the caller none the wiser (best-effort) · a
-real `POST /bot/v1/messages` schedules and completes exactly one tickle per
-active registration · a real `POST /v1/messages` (the user's own send)
-schedules none at all.
+· a sender that raises leaves the caller none the wiser (best-effort) ·
+a send that comes back `UNREGISTERED` prunes that registration, while `OK`
+and `ERROR` leave it in place · a real `POST /bot/v1/messages` schedules and
+completes exactly one tickle per active registration · a real `POST
+/v1/messages` (the user's own send) schedules none at all.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from jarvis_app_backend.auth import passwords
 from jarvis_app_backend.messages.models import Message
 from jarvis_app_backend.push.db import upsert_registration
 from jarvis_app_backend.push.notify import notify_new_message
-from jarvis_app_backend.push.sender import RecordingSender
+from jarvis_app_backend.push.sender import PushResult, RecordingSender
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
@@ -155,6 +156,75 @@ async def test_a_sender_that_raises_does_not_propagate(db_path):
     # Best-effort: a failing send must never surface as anything but a late
     # push, so this must return normally rather than raise.
     await notify_new_message(_FakeApp(_ExplodingSender()), _agent_message())
+
+
+# ------------------------------------------------------- prune-on-unregistered
+
+
+class _StubSender:
+    """Returns whatever `PushResult` the test hands it per token, deterministic
+    and network-free — driving the prune path without a real `FcmSender`."""
+
+    def __init__(self, results: dict[str, PushResult]) -> None:
+        self._results = results
+        self.calls: list[str] = []
+
+    async def send(self, token, data, *, high_priority):
+        self.calls.append(token)
+        return self._results[token]
+
+
+async def test_unregistered_prunes_the_registration(db_path):
+    conn = db.connect(db_path)
+    auth_db.create_user(conn, "testuser", passwords.hash_password(PASSWORD))
+    device_id = _register(conn, "testuser", "phone-dead", "tok-dead")
+    conn.close()
+
+    sender = _StubSender({"tok-dead": PushResult.UNREGISTERED})
+    await notify_new_message(_FakeApp(sender), _agent_message())
+
+    conn = db.connect(db_path)
+    row = conn.execute(
+        "SELECT * FROM push_registrations WHERE device_id = ?", (device_id,)
+    ).fetchone()
+    conn.close()
+    assert row is None
+
+
+async def test_ok_does_not_prune_the_registration(db_path):
+    conn = db.connect(db_path)
+    auth_db.create_user(conn, "testuser", passwords.hash_password(PASSWORD))
+    device_id = _register(conn, "testuser", "phone-live", "tok-live")
+    conn.close()
+
+    sender = _StubSender({"tok-live": PushResult.OK})
+    await notify_new_message(_FakeApp(sender), _agent_message())
+
+    conn = db.connect(db_path)
+    row = conn.execute(
+        "SELECT * FROM push_registrations WHERE device_id = ?", (device_id,)
+    ).fetchone()
+    conn.close()
+    assert row is not None
+
+
+async def test_error_does_not_prune_the_registration(db_path):
+    """`ERROR` may be transient (a bad response, a timeout) — only
+    `UNREGISTERED` is FCM actually saying the token is dead."""
+    conn = db.connect(db_path)
+    auth_db.create_user(conn, "testuser", passwords.hash_password(PASSWORD))
+    device_id = _register(conn, "testuser", "phone-flaky", "tok-flaky")
+    conn.close()
+
+    sender = _StubSender({"tok-flaky": PushResult.ERROR})
+    await notify_new_message(_FakeApp(sender), _agent_message())
+
+    conn = db.connect(db_path)
+    row = conn.execute(
+        "SELECT * FROM push_registrations WHERE device_id = ?", (device_id,)
+    ).fetchone()
+    conn.close()
+    assert row is not None
 
 
 # ----------------------------------------------------- route-level, end to end

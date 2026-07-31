@@ -1,16 +1,21 @@
-"""`PushSender` and its two network-free backends.
+"""`PushSender` and its backends: what each one returns, what
+`RecordingSender` remembers, and what `build_push_sender` selects.
 
-No message fires a push yet (that is slice 3's `notify` layer) — this only
-pins the seam itself: what each backend returns, what `RecordingSender`
-remembers, and what `build_push_sender` selects.
+`FcmSender`'s own request/response behaviour is pinned in
+`test_fcm_sender.py`; what belongs here is only the selection and wiring
+`build_push_sender` does — including refusing to build one without the
+config an operator has to supply.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
 from jarvis_app_backend.config import Config
 from jarvis_app_backend.push.sender import (
+    FcmSender,
     NoopSender,
     PushResult,
     RecordingSender,
@@ -60,3 +65,35 @@ def test_build_push_sender_rejects_an_unknown_backend_bypassing_config():
 
     with pytest.raises(ValueError):
         build_push_sender(_FakeConfig())
+
+
+def test_build_push_sender_rejects_fcm_without_project_id_or_credentials():
+    """Named here so the failure is a loud, immediate startup error rather
+    than a push that silently never goes out on the first message sent."""
+    with pytest.raises(ValueError):
+        build_push_sender(Config(push_backend="fcm"))
+
+
+def test_build_push_sender_selects_fcm_when_configured(monkeypatch):
+    """The credential load itself belongs to `fcm_auth` (and is pinned in
+    `test_fcm_sender.py`) — this only pins that `build_push_sender` reaches
+    for it and wires the result into an `FcmSender`, without touching a real
+    service-account file."""
+
+    async def _fake_token_provider() -> str:
+        return "unused"
+
+    monkeypatch.setattr(
+        "jarvis_app_backend.push.sender.build_token_provider",
+        lambda credentials_path: _fake_token_provider,
+    )
+
+    sender = build_push_sender(
+        Config(
+            push_backend="fcm",
+            fcm_project_id="test-project",
+            fcm_credentials_path=Path("unused-in-this-test.json"),
+        )
+    )
+
+    assert isinstance(sender, FcmSender)
