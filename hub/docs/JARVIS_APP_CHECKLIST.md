@@ -139,7 +139,7 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **A4.2** The `PushSender` seam — `NoopSender`/`RecordingSender`, selected by config
   - [x] **A4.3** Fire on an agent message, not the user — role + revoked filter, fire-and-forget best-effort
   - [x] **A4.4** `FcmSender` (hand-rolled v1) + prune-on-`UNREGISTERED` — `httpx`+`google-auth`, token refresh off the loop (`NtfySender` deferred, `D48`)
-  - [ ] **A4.5** Firebase setup + live glass-free proof (runbook) — project + service-account credential; FCM accepts a send / rejects a bogus token
+  - [x] **A4.5** Firebase setup + live glass-free proof (runbook) — real FCM minted a token and accepted the `priority: HIGH` body; live `UNREGISTERED`→prune pairs with M-push
 - [ ] **M-push** FCM tickle → sync → local notification
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy)*
 

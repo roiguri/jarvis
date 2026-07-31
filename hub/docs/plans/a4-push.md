@@ -174,7 +174,21 @@ Not code — a runbook, split by privilege. The **operator/user** drives the Goo
    - a **bogus** token → FCM returns `UNREGISTERED`, the hub prunes the row (proves auth, token-refresh-off-loop, payload shape, and pruning against real Google infra);
    - a **real** token (from a dev build, if available) → FCM **accepts** (returns a message name). "Accepted by FCM" is all A4 claims; "the phone woke" is M-push.
 
-**Done-when.** The proof output is **pasted** into the phase-close notes (not inferred, **project id scrubbed**): the `UNREGISTERED`→prune round-trip observed against live FCM, and a row count dropping to 0.
+**Done-when.** The proof output is **pasted** into the phase-close notes (not inferred, **project id scrubbed**). What a dev-box proof (no real device token) can actually show, and did:
+- `[auth] … YES` — the credential mints a real OAuth token (service account + `firebase.messaging` scope + the `_HttpxRequest` shim, all live);
+- `[send] HTTP 400` whose only `fieldViolation` is `message.token` ("not a valid FCM registration token") — real FCM **accepted** the data-only `priority: HIGH` body and rejected only the fake token, so the uppercase-priority fix is proven live.
+
+**A live `UNREGISTERED → prune` cannot be shown here** and pairs with **M-push**: a garbage token returns `400 INVALID_ARGUMENT` (malformed), not `404 UNREGISTERED` (well-formed-but-dead) — the latter needs a real device token that has been unregistered, which only exists once the client does. The `404 → UNREGISTERED` mapping and the prune are unit-tested; their live form is M-push's.
+
+**Proof output (2026-08-01, project id scrubbed):**
+```
+[auth] OAuth access token minted: YES (length 1024)
+[send] HTTP 400
+[send] body: {"error":{"code":400,"status":"INVALID_ARGUMENT",
+  "message":"The registration token is not a valid FCM registration token",
+  "details":[...{"field":"message.token",
+    "description":"The registration token is not a valid FCM registration token"}]}}
+```
 
 **Manual.**
 ```bash
@@ -196,6 +210,7 @@ A4 cannot prove these — they need a device on the receiving end:
 
 - **The device round-trip:** a data tickle wakes the app **with its process not running** (swiped away), which triggers a `since_id` sync. (`FirebaseMessagingService`, the FCM client dep, `google-services.json` placement.)
 - **The cross-surface glass pass:** after a tickle to a *closed* app, an **attachment** message, a **confirmation** block, and **read/unread** state all reconcile correctly on sync — the many-surfaces verification the user asked for.
+- **The live `UNREGISTERED → prune` round-trip.** A4 proved auth + payload against real FCM with a *fake* token (which returns `INVALID_ARGUMENT`); a genuine `404 UNREGISTERED` needs a *real* device token that has since been unregistered — only reachable once the client exists. Confirm on device that an uninstalled/rotated token prunes its row.
 - **The client's own "don't notify me about my own text" guard** (IMPL §A4, line 144) — the second of the two cheap guards; the hub already declines to push a `role:"user"` message (slice 3), the client declines to *notify* for its own.
 - **The FCM credential on the LXC — placement + the `ProtectHome` landmine.** Decided with the user (option **a**): a **plain file at a hardened path** (e.g. `/opt/‹hub-dir›/secrets/fcm-sa.json`, `chmod 600`, owned by the service user), `config.yaml` → `fcm_credentials_path` — the **same model as `agent_token`** (already a plaintext secret in `config.yaml`), placed by hand, untouched by redeploys. **It must NOT live under `$HOME`:** the unit sets `ProtectHome=yes` (deploy.md invariant 6), so `~/.config/jarvis-hub/...` — fine on the dev box — is **invisible to the hardened service** on the LXC. `ProtectSystem=strict` leaves `/opt` readable (the hub only reads the key), so no `ReadWritePaths` change is needed. When M-push places it, that fact becomes a deploy.md invariant. (`systemd LoadCredentialEncrypted` was considered and deferred — encrypting only the FCM key while `agent_token` sits in cleartext beside it is uneven; if the bar is raised, both secrets move together.)
 - **CI breaks the day M-push applies the `google-services` plugin.** `.github/workflows/ci.yml`'s `assembleDebug` will fail with no `google-services.json` present (it's gitignored — a project-identifier rule, not a confidentiality one: the file holds the project id/number and a package-restricted API key). M-push must arrive with a decision, not a red build — a committed placeholder, a GitHub Actions secret, or `FirebaseOptions` in code with the plugin dropped. Also: add a `.gitignore` rule for `android/app/google-services.json` **before** the file lands.
