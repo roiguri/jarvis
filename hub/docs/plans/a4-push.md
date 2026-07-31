@@ -159,17 +159,22 @@ curl -s -X POST $HUB/bot/v1/messages -H "Authorization: Bearer $AGENT_TOKEN" \
 
 ## Slice 5 — Firebase setup + live FcmSender proof (runbook)
 
-Not code — a runbook, split by privilege. The **operator/user** drives the Google console and the credential (external dependency + a host change + a secret); the **pilot** writes the exact steps and runs the read-only proof.
+Not code — a runbook, split by privilege. The **operator/user** drives the Google console and the credential (external dependency + a host change + a secret); the **pilot** writes the exact steps and runs the read-only proof. **The user completed the console half ahead of slice 4** (steps 1-2 below) — recorded here so the runbook matches what exists.
+
+**Console facts (done by the user):**
+- The app id is **`com.jarvis.app`**, with a `.debug` `applicationIdSuffix` → **`com.jarvis.app.debug`**. **No username** — the earlier `com.‹username›.jarvis` placeholder was simply wrong, not a redaction. **Both** package ids are registered as separate Android apps in one Firebase project, so the single `google-services.json` carries both client entries — the `com.google.gms.google-services` plugin M-push adds hard-fails on a variant id absent from that file.
+- Google Analytics **off** (FCM doesn't need it; it would attach a client dep to carry forever). FCM **v1 API** enabled.
+- `fcm_project_id` = the project **slug** (not the display name, not the numeric number) — it goes straight into `.../v1/projects/<project_id>/messages:send`. **A real project id is a host-class identifier: config-only, never in git, and scrubbed from any proof output.**
 
 **Steps.**
-1. **[user]** Create the Firebase project; register the Android app (package `com.‹username›.jarvis`); download `google-services.json` — **held for M-push** to place in the client, not committed.
-2. **[user]** Create a service-account key (Firebase Admin → generate private key). This JSON is a **secret**: never committed, never pasted into the repo or a commit message.
-3. **[operator]** Place the service-account JSON on the hub (dev box for the proof; the LXC for real), path recorded in `config.yaml` (gitignored) as `fcm_credentials_path`; set `fcm_project_id`, `push_backend: fcm`.
+1. **[user] — done.** Project created; `com.jarvis.app` + `com.jarvis.app.debug` registered; `google-services.json` downloaded once (merged, both entries) — **held for M-push**, not committed.
+2. **[user] — done.** A **minimal-privilege** service account (`jarvis-hub-fcm`, role **Firebase Cloud Messaging API Admin** only — not the default `firebase-adminsdk-…`, which is far broader), its JSON key generated. A **secret**: never committed, never pasted into the repo or a commit message. (Slice 4's auth requests scope `.../auth/firebase.messaging`, which that role satisfies.)
+3. **[operator]** Place the service-account JSON **outside the repo** — `~/.config/jarvis-hub/fcm-service-account.json`, `chmod 600`, **not** under `backend/storage/` (that dir is "throwaway, rebuilt on start"). Point `config.yaml` (gitignored) at it via `fcm_credentials_path`; set `fcm_project_id` and `push_backend: fcm`.
 4. **[pilot]** Live glass-free proof — no phone required:
    - a **bogus** token → FCM returns `UNREGISTERED`, the hub prunes the row (proves auth, token-refresh-off-loop, payload shape, and pruning against real Google infra);
    - a **real** token (from a dev build, if available) → FCM **accepts** (returns a message name). "Accepted by FCM" is all A4 claims; "the phone woke" is M-push.
 
-**Done-when.** The proof output is **pasted** into the phase-close notes (not inferred): the `UNREGISTERED`→prune round-trip observed against live FCM, and a row count dropping to 0.
+**Done-when.** The proof output is **pasted** into the phase-close notes (not inferred, **project id scrubbed**): the `UNREGISTERED`→prune round-trip observed against live FCM, and a row count dropping to 0.
 
 **Manual.**
 ```bash
@@ -192,6 +197,7 @@ A4 cannot prove these — they need a device on the receiving end:
 - **The device round-trip:** a data tickle wakes the app **with its process not running** (swiped away), which triggers a `since_id` sync. (`FirebaseMessagingService`, the FCM client dep, `google-services.json` placement.)
 - **The cross-surface glass pass:** after a tickle to a *closed* app, an **attachment** message, a **confirmation** block, and **read/unread** state all reconcile correctly on sync — the many-surfaces verification the user asked for.
 - **The client's own "don't notify me about my own text" guard** (IMPL §A4, line 144) — the second of the two cheap guards; the hub already declines to push a `role:"user"` message (slice 3), the client declines to *notify* for its own.
+- **CI breaks the day M-push applies the `google-services` plugin.** `.github/workflows/ci.yml`'s `assembleDebug` will fail with no `google-services.json` present (it's gitignored — a project-identifier rule, not a confidentiality one: the file holds the project id/number and a package-restricted API key). M-push must arrive with a decision, not a red build — a committed placeholder, a GitHub Actions secret, or `FirebaseOptions` in code with the plugin dropped. Also: add a `.gitignore` rule for `android/app/google-services.json` **before** the file lands.
 
 ## Live sections (append as the phase runs)
 
@@ -203,6 +209,7 @@ A4 cannot prove these — they need a device on the receiving end:
 
 **Deferrals raised (→ receiving phase's doc before the slice lands):**
 - `NtfySender` → deferred as `D48` (ARCH §10 + checklist), decided with the user. IMPL §A4 amended to drop it from the built set. Nothing selects it; the `PushSender` seam keeps it a drop-in. Removed from slice 4, which is now the FCM path alone.
+- **CI break → M-push** (see *Handed to M-push*): the `google-services` plugin needs a `google-services.json` that CI won't have. Reaches M-push's own doc/plan before that slice lands; recorded here so it isn't discovered as a red build.
 
 ## Phase close (not slices — the pilot's, at close)
 
