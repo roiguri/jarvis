@@ -75,20 +75,24 @@ The phase close re-confirms the IMPL Verify; it never first-proves anything.
 
 ## Slice 1 — Firebase + Gradle scaffold, CI green
 
-- **Goal.** Firebase is wired into the build and a stub `FirebaseMessagingService` is
-  registered, with CI still green — no notification behaviour yet.
+- **Goal.** Firebase is wired into the build — plugin, deps, CI — and the app still builds
+  green. **Build wiring only, no notification behaviour.** The `FirebaseMessagingService` +
+  its `<service>` registration move to **slice 2** (where the service first has a job,
+  `onNewToken`); the `POST_NOTIFICATIONS` permission moves to **slice 4** (with the runtime
+  ask). Declaring either here is code nothing exercises for three slices.
 - **Operator / external (Google console, the user's):** register **both** app variants
   (`com.jarvis.app` and the `.debug` suffix) in the existing Firebase project (A4.5 created the
   project + the LXC service-account credential), download the merged `google-services.json`.
   Pilot writes the exact console steps; the user runs them.
-- **Starts from.** Greenfield: no plugin, dep, config, manifest service, or gitignore line
-  (map). `A4.5` gave us the project and the hub credential.
-- **Files.** `android/settings.gradle.kts`, `android/build.gradle.kts`,
-  `android/app/build.gradle.kts`, `android/gradle/libs.versions.toml`,
-  `android/app/src/main/AndroidManifest.xml` (the `<service>` + `POST_NOTIFICATIONS` uses-perm),
-  `.gitignore` (**the ignore line before the file lands**), a stub `messaging/JarvisMessagingService.kt`.
-- **Done-when.** `./gradlew :app:assembleDebug` builds with Firebase applied under the chosen
-  CI approach (the open decision above).
+- **Starts from.** Greenfield: no plugin, dep, config, or gitignore line (map). `A4.5` gave us
+  the project and the hub credential.
+- **Files.** `android/build.gradle.kts`, `android/app/build.gradle.kts`,
+  `android/gradle/libs.versions.toml`, `.github/workflows/ci.yml` (materialise
+  `google-services.json` from the `GOOGLE_SERVICES_JSON` secret), `.gitignore` (**the ignore
+  line before the file lands**). No manifest, no service, no permission.
+- **Done-when.** `./gradlew :app:assembleDebug` **and** `testDebugUnitTest` green with the
+  plugin applied and the local `google-services.json` present; CI green on push once the secret
+  is set.
 - **Observable.** None — scaffold. Say so.
 
 ## Slice 2 — Register the FCM token
@@ -225,6 +229,23 @@ phase, and merges `--no-ff`. It first-proves nothing.
 - **Decisions taken** no doc answered → retro candidates.
 - **Deferrals raised** and their receiving phase (a deferral reaches the receiving doc *before*
   the slice lands).
+
+### Hub-side FCM must be live for a tickle to send (flagged by the user)
+
+`google-services.json` (slice 1) is only the **receiving** half. For a tickle to fire, the
+**sending hub** must run `push_backend: fcm` with the FCM **service-account credential** — a
+different secret (the OAuth-minting key, not the client config). That credential already exists
+from **A4.5** (on the LXC, live-proved) under the documented model: not under `$HOME`, a
+`/opt`·`/etc` path `ProtectSystem=strict` allows, `chmod 600`, its *path* in gitignored
+`config.yaml` (`fcm_credentials_path`) — an IMPL §M-push carry and a deploy.md invariant. No new
+hub secret to create; two touch-points remain:
+
+- **Local dev hub — by slice 3's verification.** The uvicorn hub the test phone points at needs
+  `push_backend: fcm` + the credential locally, or it sends nothing to the device. Part of
+  slice 3's device drill.
+- **Production LXC — phase close.** Confirm the deployed hub runs `FcmSender` (not
+  `NoopSender`) with the credential live, and redeploy the current backend. Operator step — the
+  user runs the exact commands the pilot writes.
 
 ### Slice 0 (doc reconciliation)
 

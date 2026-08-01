@@ -28,6 +28,11 @@ robolectric = "4.16.1"
 # built-in-Kotlin support; there is no "2.4.x" of KSP, and looking for one finds
 # nothing and wrongly suggests Room is unusable here.
 ksp = "2.3.10"
+# Confirmed current on Google's Maven (dl.google.com) 2026-08-01: google-services
+# 4.5.0, firebase-bom 34.17.0 — the plugin resolves the config file, the BoM pins
+# every Firebase artifact's version so only it needs bumping.
+googleServices = "4.5.0"
+firebaseBom = "34.17.0"
 # The only off-the-shelf piece of the markdown renderer — we own the AST walk and the
 # styling; this just hands us the parsed Document. gfm-tables and gfm-strikethrough
 # are separate artifacts from the core module, both pinned to the same release.
@@ -76,6 +81,9 @@ commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmar
 commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+# Version-managed by the BoM platform import above — no version here.
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 # Test-only. TestListenableWorkerBuilder drives a worker's doWork() and
 # WorkManagerTestInitHelper lets the outbox enqueue against a real WorkManager — the only
 # way to prove the KEEP/REPLACE dispatch and the worker's Result mapping, which are the
@@ -90,3 +98,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
