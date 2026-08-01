@@ -225,3 +225,16 @@ phase, and merges `--no-ff`. It first-proves nothing.
 - **Decisions taken** no doc answered → retro candidates.
 - **Deferrals raised** and their receiving phase (a deferral reaches the receiving doc *before*
   the slice lands).
+
+### Slice 0 (doc reconciliation)
+
+- **Deferrals routed:** `MessagingStyle` migration + confirmation shade action-buttons → **M10**
+  (IMPL §M10, ARCH §9 Stage 10, CHECKLIST Stage 10 — all three). Hide-previews /
+  `VISIBILITY_PRIVATE` was already ARCH §10 `D23`.
+- **Design §I's MediaStyle voice-note player** is already homed at **P14.2** (Stage 14 post-MVP,
+  "Background audio playback with a notification", ARCH §9:380) — the plan's "→ §10 if not
+  already there" resolved to *already-tracked*; no new §10 entry. The design's "§10" wording is
+  the author's shorthand; the repo's live classification (P14.2, below the line) stands.
+- **Retro / slice-6 candidate:** ARCH §5 (`:132`) still says a `confirmation`'s notification
+  "reads `summary`", contradicting §5's own `:147` (`Jarvis needs your confirmation`). Stale,
+  pre-existing, out of slice 0's scope — resolve when M-push.6 settles the block-body.
