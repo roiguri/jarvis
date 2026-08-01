@@ -13,7 +13,7 @@ import com.jarvis.app.MainActivity
 import com.jarvis.app.R
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.ui.chat.attachments.attachmentUrl
-import com.jarvis.app.ui.richtext.markdownToSpanned
+import com.jarvis.app.ui.richtext.markdownToPlainText
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Notifier"
@@ -87,10 +87,7 @@ class Notifier(
         if (!shouldPostNotification(chatForeground())) return
         ensureChannel()
 
-        // Kept as CharSequence, never re-assigned to a String — [setContentText] (collapsed) and
-        // the style below (expanded) both read this same reference, so a StyleSpan markdownToSpanned
-        // attached survives into both views rather than one silently losing it to a stringified copy.
-        val body: CharSequence = if (content.markdown) markdownToSpanned(content.body) else content.body
+        val body = if (content.markdown) markdownToPlainText(content.body) else content.body
         val bitmap = fetchBigPicture(message)
 
         val contentIntent = PendingIntent.getActivity(

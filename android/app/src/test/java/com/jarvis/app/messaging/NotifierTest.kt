@@ -4,9 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.text.Spanned
-import android.text.style.StyleSpan
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
@@ -27,9 +25,10 @@ import org.robolectric.annotation.Config
  * [Notifier] — the notification a synced assistant message becomes: [MESSAGES_CHANNEL_ID],
  * created idempotently; [NotificationBody.forMessage]'s title/body wired through
  * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping with a summary notification
- * carrying the current count; suppressed entirely while the chat is foreground. The synth/span
- * content itself is [NotificationBody]'s and [com.jarvis.app.ui.richtext.markdownToSpanned]'s
- * own job — pinned here only enough to confirm [Notifier] actually wires them in.
+ * carrying the current count; suppressed entirely while the chat is foreground. The synth/plain-
+ * text content itself is [NotificationBody]'s and
+ * [com.jarvis.app.ui.richtext.markdownToPlainText]'s own job — pinned here only enough to
+ * confirm [Notifier] actually wires them in.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -77,19 +76,16 @@ class NotifierTest {
     }
 
     @Test
-    fun `a text message's emphasis survives as a real span in both the collapsed and expanded body, not just stripped syntax`() = runTest {
+    fun `a text message's markdown emphasis is stripped to plain text in both the collapsed and expanded body`() = runTest {
         notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
 
         val extras = shadowOf(manager).getNotification(42).extras
         val collapsed = extras.getCharSequence(Notification.EXTRA_TEXT)
         val expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-        assertTrue("collapsed body must be a Spanned, not a plain String", collapsed is Spanned)
-        assertTrue("expanded body must be a Spanned, not a plain String", expanded is Spanned)
-        for (body in listOf(collapsed as Spanned, expanded as Spanned)) {
-            val spans = body.getSpans(0, body.length, StyleSpan::class.java)
-            assertEquals(1, spans.size)
-            assertEquals(Typeface.BOLD, spans[0].style)
-        }
+        assertEquals("bold plan", collapsed.toString())
+        assertEquals("bold plan", expanded.toString())
+        assertFalse("collapsed body must not carry a span — the target device does not render one", collapsed is Spanned)
+        assertFalse("expanded body must not carry a span — the target device does not render one", expanded is Spanned)
     }
 
     @Test

@@ -365,7 +365,7 @@ FCM data-message → sync → local notification, with the notification built cl
 
 **A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `card`/`buttons`/`form` block's own type name, or, for a `confirmation`, the fixed `Jarvis needs your confirmation`, naming what kind of decision this is before its own question (the body) is read — and omit it otherwise, letting the body sit on the header line.
 
-**The body.** When `text` is present it renders under `BigTextStyle`/`BigPictureStyle` via a markdown→`Spanned` reduction that keeps bold, italic, and line breaks — a link degrades to its label text (never tappable there) and block markdown (headings, bullets, code fences, tables, blockquotes) flattens, since a notification has no form for any of them regardless. When `text` is absent, the body is synthesised — precedence **text → attachments → block**:
+**The body.** When `text` is present it renders under `BigTextStyle`/`BigPictureStyle` stripped to plain text (`markdownToPlainText`) — a link degrades to its label text (never tappable there) and block markdown (headings, bullets, code fences, tables, blockquotes) flattens, since a notification has no form for any of them regardless. A markdown→`Spanned` reduction (`StyleSpan` over bold/italic) was built and tried instead (M-push.8) — **device-confirmed that Android does not render it in the notification body**, so it was reverted; recorded as `D49` (architecture §10), not a revisit candidate. When `text` is absent, the body is synthesised — precedence **text → attachments → block**:
 
 | Message carries | Title | Body |
 |---|---|---|

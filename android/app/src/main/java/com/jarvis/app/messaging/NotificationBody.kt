@@ -7,10 +7,11 @@ import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.UnknownBlock
 
 /**
- * One notification's title/body, before either is turned into a [android.text.Spanned] or an
- * icon — the whole precedence decision lives here so [Notifier] only has to build what this
- * says. [markdown] tells [Notifier] whether [body] is the message's own prose (runs through the
- * emphasis reduction) or one of this file's own literal labels, which carry no syntax to reduce.
+ * One notification's title/body, before either becomes the [android.app.Notification.Builder]
+ * fields or an icon — the whole precedence decision lives here so [Notifier] only has to build
+ * what this says. [markdown] tells [Notifier] whether [body] is the message's own prose (runs
+ * through [com.jarvis.app.ui.richtext.markdownToPlainText]) or one of this file's own literal
+ * labels, which carry no syntax to strip.
  */
 internal data class NotificationContent(val title: String?, val body: String, val markdown: Boolean)
 

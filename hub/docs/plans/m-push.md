@@ -212,25 +212,19 @@ this replaces the old invisible-sync / standalone-permission / notification spli
   post-vs-suppress decision fn by foreground state.
 - **Observable.** Nothing buzzes while chat is open; opening the chat clears the shade. **Glass.**
 
-## Slice 8 — Notification emphasis (bold / italic)
+## Slice 8 — Notification emphasis (bold / italic) — **dropped**
 
-Added mid-phase from the slice-3 glass exploration. 3A ships the body as plain text; this renders
-the emphasis a notification *can* carry.
+Added mid-phase from the slice-3 glass exploration. 3A ships the body as plain text; this was
+meant to render the emphasis a notification *can* carry.
 
-- **Goal.** The body renders **bold** and *italic* and keeps line breaks, via Android's
-  notification `Spanned` support — rather than stripping all markdown. Scope is exactly that: a
-  notification cannot make a link tappable, and headings/bullets/code/tables/blockquotes have no
-  notification form and flatten no matter what, so bold + italic + line breaks is the whole set.
-- **Starts from.** M2.5 parses markdown to a Compose `AnnotatedString` for the app; this needs a
-  parallel `android.text.Spannable` (`StyleSpan`) path for the notification, distinct from
-  `markdownToPlainText`. **Reverses ARCH §5 / IMPL §M-push's "stripped to plain text"** — reconcile
-  the doc in this slice (decided with the user; the plain body shipped in 3A).
-- **Files.** `messaging/Notifier.kt` (+ a markdown→`Spanned` helper), a unit test over the span
-  output; `ARCH §5` + `IMPL §M-push` (the reconciliation).
-- **Done-when.** a test asserts a `**bold**`/`_italic_` message yields the right spans with the
-  syntax dropped, a link degrades to its label, block syntax flattens, and line breaks survive.
-- **Observable.** On glass, an agent message with emphasis shows bold/italic in the shade.
-- **Polish, not a dependency** — ordering relative to 4–7 is free.
+**Built, then reverted.** The `markdownToSpanned` reduction (`StyleSpan` over bold/italic runs,
+`ui/richtext/SpannedText.kt`) was implemented and wired into `Notifier`. **Device-confirmed:
+Android does not render a `StyleSpan` in the notification body on the target device** — the
+emphasis never showed, collapsed or expanded. An `Html.fromHtml` path would yield the same
+non-rendering `Spanned`, so there is no viable alternative left to try. `SpannedText.kt` and its
+test were deleted; `Notifier` reverted to `markdownToPlainText` (the 3A behaviour). ARCH §5 and
+IMPL §M-push reconciled back to "stripped to plain text"; the finding is recorded as `D49`
+(architecture §10, "tried and dropped", not a revisit candidate).
 
 ## Phase close (not a slice)
 
@@ -287,10 +281,13 @@ hub secret to create; two touch-points remain:
 
 - **Notification body stays plain for MVP** (shipped in 3A). A notification can only render
   bold/italic/line-breaks anyway — links are not tappable there, block markdown flattens — so
-  rendering just the emphasis is the whole opportunity. Tracked as **M-push.8**, reversing §5's
-  plain-text call (decided with the user). **Built at slice 8** — `markdownToSpanned`
-  (`ui/richtext/SpannedText.kt`) reduces to `android.text.Spanned` via `StyleSpan`; ARCH §5 and
-  IMPL §M-push both reconciled to the emphasis-rendering body.
+  rendering just the emphasis was the whole opportunity. Tracked as **M-push.8**, which would have
+  reversed §5's plain-text call. **Built at slice 8, then reverted** — `markdownToSpanned`
+  (`ui/richtext/SpannedText.kt`) reduced to `android.text.Spanned` via `StyleSpan`, but
+  device-confirmed the target device does not render a `StyleSpan` in the notification body; no
+  alternative implementation (`Html.fromHtml` yields the same non-rendering `Spanned`) exists.
+  Slice 8 is **dropped**, ARCH §5 and IMPL §M-push stay at the plain-text body, and the finding is
+  recorded as `D49` (architecture §10).
 - **Foreground already suppresses without slice 7's code:** with the chat open, live SSE delivers
   the message and advances the sync anchor, so the tickle's `syncOnce` finds nothing new and posts
   nothing. Slice 7 still earns its place for the cases SSE doesn't cover (app foreground but not on

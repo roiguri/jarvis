@@ -149,7 +149,6 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [~] **M-push.5** BigPictureStyle image preview — best-effort bitmap. Code + tests done; device/glass pass pending
   - [~] **M-push.6** Grouping — InboxStyle "5 new messages". Code + tests done; device/glass pass pending
   - [~] **M-push.7** In-app suppression — no OS notification while chat foregrounded. Code + tests done; device/glass pass pending
-  - [~] **M-push.8** Notification emphasis — render **bold**/*italic* (+ keep line breaks) in the body via spans instead of full-strip; only these render in a notification (links not tappable, block markdown flattens). Reverses §5's plain-text call (decided with the user; plain shipped in 3A). Code + tests done; device/glass pass pending
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
 ## Stage 6.5 — Found on glass *(MVP)*
@@ -343,6 +342,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
 - [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
 - [ ] **D48** `NtfySender` — the ntfy PushSender backend, not built; the interface keeps ntfy a drop-in for the day a provider swap is actually wanted
+- [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
 
 ---
 

@@ -2,12 +2,10 @@ package com.jarvis.app.ui.richtext
 
 /**
  * How a [Run] carrying [InlineStyle.Link] becomes plain text — the one thing that differs
- * between a caller wanting the link's own label alone ([markdownToPlainText]'s own default, and
- * [SpannedText.kt]'s notification-body reduction, which reads a link run the same way) and a
- * Copy/Share export (`joinForExport` in `ui/chat/MessageAction.kt`). Every other run — code,
- * emphasis, a rejected link's already-resolved parenthetical — reads the same regardless: parse
- * time has already stripped its markup, so nothing downstream of it needs to know which reader
- * is asking.
+ * between the notification body ([markdownToPlainText]'s own default) and a Copy/Share export
+ * (`joinForExport` in `ui/chat/MessageAction.kt`). Every other run — code, emphasis, a rejected
+ * link's already-resolved parenthetical — reads the same regardless: parse time has already
+ * stripped its markup, so nothing downstream of it needs to know which reader is asking.
  */
 internal fun interface LinkPlainText {
     fun of(run: Run): String
