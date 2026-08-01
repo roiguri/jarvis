@@ -295,7 +295,21 @@ hub secret to create; two touch-points remain:
   the message and advances the sync anchor, so the tickle's `syncOnce` finds nothing new and posts
   nothing. Slice 7 still earns its place for the cases SSE doesn't cover (app foreground but not on
   chat, SSE down) — noted so 7 isn't mistaken for redundant.
-- **Hub push logging is silent — decision pending.** `backend/jarvis_app_backend/app.py` has no
-  `logging.basicConfig()`, so `push/notify.py`'s "tickled N device(s)" info line never reaches
-  `hub.log` (the notification appearing was the proof instead). A one-line fix; decide whether to
-  add it before later slices lean on hub logs for push debugging, or leave it.
+- **Hub push logging is silent — FIXED** (commit `4a6f477`). `app.py` now `basicConfig(INFO)` +
+  pins `httpx`/`google-auth`/`urllib3` to WARNING, so `push/notify.py`'s "tickled N, pruned M"
+  line reaches `hub.log`. It made the prune drill legible.
+
+### Review of 4–8 (fixes + one deferral)
+
+- **Fixed:** suppression post-vs-cancel race (re-check chat-foreground immediately before
+  `manager.notify()`, closing the window where a chat foregrounding during an image's ≤5s fetch
+  let the late post survive `cancelAll()`); the plan-narrating comments; the `ChatScreen` SSE-open
+  overclaim; a KDoc link.
+- **Deferred (formalise as a §10 `Dnn` at phase close): group-summary count stale after a
+  *partial* swipe-dismiss.** `minSdk = 29` already auto-dismisses the `InboxStyle` summary when the
+  *last* child is swiped (the leaked-forever case is covered); the residual gap — dismiss 1 of N
+  children → "N new messages" stale until the next message or the chat opens (self-healing) —
+  needs a new `BroadcastReceiver` for a `setDeleteIntent` recompute, disproportionate for MVP.
+- **Pre-existing comment-rule violations to sweep at the gate** (predate this phase's touch):
+  `AppContainer.kt:61` ("grows one binding at a time as slices land"), `ChatScreen.kt:1171`
+  ("form factors are a later phase").

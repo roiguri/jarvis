@@ -55,19 +55,20 @@ internal object NotificationBody {
 
     /**
      * [ConfirmationBlock] is the one kind this app decodes structurally, so it gets the fixed
-     * copy the design settled on: [payload.title] as the title (absent renders no title at all,
-     * same as every other message), [CONFIRMATION_BODY] always as the body — never `summary`,
+     * copy the design settled on: [com.jarvis.app.data.model.ConfirmationPayload.title] as the
+     * title (absent renders no title at all, same as every other message),
+     * [CONFIRMATION_BODY] always as the body — never `summary`,
      * which stays truthful for every OTHER kind but would leak the confirmation's own question
      * onto the lock screen before the user has unlocked it to read it deliberately.
      *
      * Everything else this app has no renderer for — `card`/`buttons`/`form`, and any kind a
-     * future hub adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read.
-     * The honest MVP answer settled at this slice: the block's own type as a readable title
-     * (`kind` capitalised — "Card", "Buttons", "Form", or whatever a later kind is named) and its
-     * `summary` as the body, falling back to a generic line only when `summary` itself is blank
-     * (the contract requires it, but a block that failed to decode at all still degrades here
-     * with [UnknownBlock.summary] `null` — [com.jarvis.app.data.model.BlockSerializer]'s own
-     * leniency, honoured rather than crashing on).
+     * future hub adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read:
+     * neither the card, the buttons, nor the form is structurally decoded, so the block's own
+     * type is the one readable title available (`kind` capitalised — "Card", "Buttons", "Form",
+     * or whatever a later kind is named) and its `summary` is the body, falling back to a generic
+     * line only when `summary` itself is blank (the contract requires it, but a block that failed
+     * to decode at all still degrades here with [UnknownBlock.summary] `null` —
+     * [com.jarvis.app.data.model.BlockSerializer]'s own leniency, honoured rather than crashing on).
      */
     private fun blockBody(block: Block?): Pair<String?, String>? = when (block) {
         null -> null

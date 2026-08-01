@@ -113,7 +113,7 @@ class NotifierTest {
         assertNotNull(shadowOf(manager).getNotification(2))
     }
 
-    // --- BigPictureStyle (slice 5) ---
+    // --- BigPictureStyle ---
 
     @Test
     fun `an image message whose bitmap fetch succeeds attaches a BigPictureStyle picture`() = runTest {
@@ -146,7 +146,7 @@ class NotifierTest {
         assertNotNull(shadowOf(manager).getNotification(13))
     }
 
-    // --- Grouping (slice 6) ---
+    // --- Grouping ---
 
     @Test
     fun `every child notification shares the same group key`() = runTest {
@@ -171,7 +171,7 @@ class NotifierTest {
         assertEquals(listOf("three", "two"), lines)
     }
 
-    // --- Suppression (slice 7) ---
+    // --- Suppression ---
 
     @Test
     fun `nothing posts while the chat is foreground, no channel forced into existence`() = runTest {
@@ -179,6 +179,28 @@ class NotifierTest {
 
         assertNull(shadowOf(manager).getNotification(20))
         assertNull(manager.getNotificationChannel(MESSAGES_CHANNEL_ID))
+    }
+
+    @Test
+    fun `the chat foregrounding during the image fetch drops the post instead of letting it land after`() = runTest {
+        // The chat is background when notify() starts (the early check passes), but foregrounds
+        // partway through fetchBigPicture's own await — the same window a real cancelAll() can
+        // fire in. Flipping chatForeground from inside the fetch call stands in for that race.
+        var foreground = false
+        val notifier = Notifier(
+            context = context,
+            imageFetcher = AttachmentImageFetcher {
+                foreground = true
+                null
+            },
+            baseUrlProvider = { "https://hub.example" },
+            chatForeground = { foreground },
+        )
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+
+        notifier.notify(assistantMessage(id = 30, attachments = listOf(image)))
+
+        assertNull(shadowOf(manager).getNotification(30))
     }
 
     @Test

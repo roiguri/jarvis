@@ -74,9 +74,12 @@ class Notifier(
 
     /**
      * Suspends only for [fetchBigPicture]'s own best-effort image fetch — everything else here
-     * is synchronous. [chatForeground] is read after [NotificationBody.forMessage] rather than
-     * before it so a suppressed post still costs nothing beyond that one precedence check: no
-     * channel forced into existence, no fetch started, for a message the shade will never show.
+     * is synchronous. [chatForeground] is checked twice, not once: first read after
+     * [NotificationBody.forMessage] rather than before it, so a suppressed post still costs
+     * nothing beyond that one precedence check — no channel forced into existence, no fetch
+     * started, for a message the shade will never show; then re-read immediately before the
+     * final [manager]`.notify` call, since the chat can foreground during the fetch's own await
+     * and only the second check catches that.
      */
     suspend fun notify(message: Message) {
         val content = NotificationBody.forMessage(message) ?: return
@@ -110,6 +113,13 @@ class Notifier(
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setGroup(MESSAGES_GROUP_KEY)
         content.title?.let { builder.setContentTitle(it) }
+
+        // Re-checked here, not just at the top: [fetchBigPicture] can await up to
+        // [BIG_PICTURE_FETCH_TIMEOUT_MS], and the chat can foreground during that wait. If it
+        // does, its own cancelAll() has already fired by the time this line runs — checking only
+        // once, before the fetch, would let this post land afterward and outlive the clear it was
+        // supposed to lose to.
+        if (!shouldPostNotification(chatForeground())) return
 
         // The message's own hub id, so a repost of the same message updates the same shade
         // entry instead of doubling it — the same identity [MessageCache] itself dedupes on.
