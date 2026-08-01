@@ -77,12 +77,13 @@ jobs:
 
       # google-services.json is gitignored (project id/number + a package-restricted
       # key, CLAUDE.md) — the plugin's config phase needs it present for every
-      # gradle step below, so it must land before the first one.
+      # gradle step below, so it must land before the first one. The secret holds
+      # the file's raw JSON; printf writes it verbatim (no % interpretation).
       - name: Write google-services.json
         working-directory: android
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
       - name: Unit tests
         working-directory: android
