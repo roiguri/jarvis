@@ -151,7 +151,7 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [ ] **M-push.7** BigPictureStyle image preview — best-effort bitmap
   - [ ] **M-push.8** Grouping — InboxStyle "5 new messages"
   - [ ] **M-push.9** In-app suppression — no OS notification while chat foregrounded
-- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy)*
+- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
 ## Stage 6.5 — Found on glass *(MVP)*
 
