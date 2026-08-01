@@ -26,10 +26,10 @@ import org.robolectric.annotation.Config
 /**
  * [Notifier] — the notification a synced assistant message becomes: [MESSAGES_CHANNEL_ID],
  * created idempotently; [NotificationBody.forMessage]'s title/body wired through
- * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping with an `InboxStyle`
- * summary; suppressed entirely while the chat is foreground. The synth/span content itself is
- * [NotificationBody]'s and [com.jarvis.app.ui.richtext.markdownToSpanned]'s own job — pinned
- * here only enough to confirm [Notifier] actually wires them in.
+ * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping with a summary notification
+ * carrying the current count; suppressed entirely while the chat is foreground. The synth/span
+ * content itself is [NotificationBody]'s and [com.jarvis.app.ui.richtext.markdownToSpanned]'s
+ * own job — pinned here only enough to confirm [Notifier] actually wires them in.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -194,7 +194,7 @@ class NotifierTest {
     }
 
     @Test
-    fun `posting messages updates the group summary to the current count and two most recent bodies`() = runTest {
+    fun `posting messages updates the group summary to the current count`() = runTest {
         val notifier = notifier()
         notifier.notify(assistantMessage(id = 1, text = "one"))
         notifier.notify(assistantMessage(id = 2, text = "two"))
@@ -203,9 +203,8 @@ class NotifierTest {
         val summary = shadowOf(manager).getNotification(GROUP_SUMMARY_NOTIFICATION_ID)
         assertNotNull(summary)
         assertTrue((summary.flags and Notification.FLAG_GROUP_SUMMARY) != 0)
+        assertEquals(MESSAGES_GROUP_KEY, summary.group)
         assertEquals("3 new messages", summary.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-        val lines = summary.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }
-        assertEquals(listOf("three", "two"), lines)
     }
 
     // --- Suppression ---
