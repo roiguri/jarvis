@@ -31,7 +31,9 @@ import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
 import com.jarvis.app.data.push.DataStoreNotifiedCursorStore
+import com.jarvis.app.data.push.DataStoreNotificationPermissionStore
 import com.jarvis.app.data.push.NotifiedCursorStore
+import com.jarvis.app.data.push.NotificationPermissionStore
 import com.jarvis.app.data.push.PushApi
 import com.jarvis.app.data.push.PushApiImpl
 import com.jarvis.app.data.push.PushTokenRegistrar
@@ -89,6 +91,9 @@ class AppContainer(context: Context) {
     /** How far a closed-app tickle's own notifications have gotten — see the interface doc for
      * why this outlives one sync (a process restart between two tickles is the normal case). */
     val notifiedCursorStore: NotifiedCursorStore by lazy { DataStoreNotifiedCursorStore(appContext) }
+
+    /** The once-per-install `POST_NOTIFICATIONS` ask's own flag — see the interface doc. */
+    val notificationPermissionStore: NotificationPermissionStore by lazy { DataStoreNotificationPermissionStore(appContext) }
 
     /** Reads a picked attachment's bytes for the upload side of sending — shared with
      * [blurPreviewEncoder], which reads through the same source rather than a second one. */
