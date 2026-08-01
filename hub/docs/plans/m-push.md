@@ -1,0 +1,227 @@
+# M-push — slice plan
+
+FCM data-tickle → background sync → local notification. The **last MVP milestone**. The
+authority for *look and copy* is the design brief `Jarvis Notifications.dc.html` (claude.ai
+design project "Jarvis Android app design brief"); the build spec is `IMPL §M-push`; the
+hub-side invariants it stands on are `docs/design/push.md`. Where the design and `IMPL §M-push`
+disagree, the design wins on rendering and **slice zero reconciles the doc** (`CLAUDE.md`).
+
+## Scope, as ruled with the user
+
+- **Plain notification, not MessagingStyle** (design DECISION): `BigTextStyle` expand,
+  `BigPictureStyle` for an image, `InboxStyle` for the group summary. MessagingStyle is
+  where inline reply lands later (M10) — strings survive that move, assembly does not.
+- **Confirmation shade action-buttons → DEFERRED to M10.** A confirmation still *renders*
+  (its subject as the title, `Jarvis needs your confirmation` as the body) and tap-opens the
+  chat; it carries **no** answer buttons. The BroadcastReceiver + `POST /v1/actions`-from-the-shade
+  ride with M10's inline-reply work.
+- **`BigPictureStyle` image preview → IN.** Best-effort bitmap; degrades to the body line.
+- Four things `IMPL §M-push` already names ship too: `POST_NOTIFICATIONS` (after sign-in),
+  one `messages` channel, grouping, in-app suppression. Notifications **never write read
+  state** (§6c); tap opens the chat **at the bottom** (deep links deferred, D8);
+  `VISIBILITY_PUBLIC` on the lock screen (hide-previews deferred, §10).
+
+## Two icons, per the model confirmed with the user
+
+The status-bar/header **small icon** is a flat alpha silhouette Android tints one colour, so
+it cannot be the detailed mark — it is a **silhouette traced from the Jarvis mark's head**
+(produced via claude design, glass-approved before it lands). The **large icon** is the
+**full-colour mark** (the launcher asset), where detail is allowed. Accent `#5B7893` tints the
+small icon + app label only.
+
+## Decisions
+
+- **`google-services.json` and CI** (slice 1) — **settled: GitHub Actions secret.** The file is
+  gitignored (project id/number + a package-restricted key — a project-identifier rule); CI
+  writes it from a secret so `assembleDebug` is green and it never enters git. Still
+  **plan-and-ask before applying** the mechanics (`CLAUDE.md`, it touches CI + a secret).
+- **`POST_NOTIFICATIONS` placement** (slice 4) — **settled: ask once per install**, when a
+  signed-in user first reaches Chat un-asked, covering both sign-in paths.
+- **Block-bearing notifications** — **open, deferred to slice 6.** `card`/`buttons`/`form` are
+  `UnknownBlock` until Stage 21 (only a `summary`), so the honest MVP body is that `summary`
+  (as the unknown-block chip does, M5.5) rather than the design's per-kind strings — but the
+  final call is taken with the user **at slice 6**, and slice 0 does **not** pre-rule it.
+
+## Verification is per-slice, not deferred
+
+Every build slice ends with its **own** device/glass pass before it is committed — the pilot
+loop, not a drill saved for the end. The checks the design and IMPL name are distributed to the
+slice that builds each one (closed-app sync → slice 3; the synth bodies across kinds → slice 6;
+grouping → slice 8; suppression → slice 9). The one genuinely late-only round-trip,
+`UNREGISTERED → prune`, attaches to **slice 2**, the first point a real token exists to kill.
+The phase close re-confirms the IMPL Verify; it never first-proves anything.
+
+---
+
+## Slice 0 — Doc reconciliation
+
+- **Goal.** `IMPL §M-push` catches up to the design: plain-notification styles, the two-icon
+  model, the title rule, the synth-body table, group summary **"5 new messages"** (design F,
+  reversing IMPL's "Jarvis · 5 messages"), `VISIBILITY_PUBLIC`, BigPicture in, confirmation
+  shade-actions out (→ M10). **The `card`/`buttons`/`form` block-body question is left open for
+  slice 6** — not reconciled here.
+- **Starts from.** `IMPL §M-push`, `ARCH §5 (Text)`, `docs/design/push.md`, the design brief.
+- **Load-bearing → route through `/jarvis-amend` + a blind reviewer.** The synth strings live
+  in `ARCH §5`, which the confirmation work and Track B lean on; the deferrals touch `ARCH §10`
+  and **M10's** scope. Enumerate collisions before editing (`jarvis-plan`).
+- **Deferrals land in their receiving docs this slice** (before any code): confirmation
+  shade-actions → M10 (IMPL + checklist); hide-previews / `VISIBILITY_PRIVATE` and the
+  post-MVP MediaStyle voice player (design §I) → `ARCH §10` if not already there.
+- **Files.** `docs/JARVIS_APP_IMPL.md`, `docs/JARVIS_APP_ARCHITECTURE.md`,
+  `docs/JARVIS_APP_CHECKLIST.md`, possibly `docs/design/push.md`.
+- **Done-when.** `grep` shows no surviving "Jarvis · 5 messages", no "four things ... nothing
+  more" contradicting the shipped scope, and every deferral present in its receiving doc.
+- **Observable.** Nothing on glass — a doc slice.
+
+## Slice 1 — Firebase + Gradle scaffold, CI green
+
+- **Goal.** Firebase is wired into the build and a stub `FirebaseMessagingService` is
+  registered, with CI still green — no notification behaviour yet.
+- **Operator / external (Google console, the user's):** register **both** app variants
+  (`com.jarvis.app` and the `.debug` suffix) in the existing Firebase project (A4.5 created the
+  project + the LXC service-account credential), download the merged `google-services.json`.
+  Pilot writes the exact console steps; the user runs them.
+- **Starts from.** Greenfield: no plugin, dep, config, manifest service, or gitignore line
+  (map). `A4.5` gave us the project and the hub credential.
+- **Files.** `android/settings.gradle.kts`, `android/build.gradle.kts`,
+  `android/app/build.gradle.kts`, `android/gradle/libs.versions.toml`,
+  `android/app/src/main/AndroidManifest.xml` (the `<service>` + `POST_NOTIFICATIONS` uses-perm),
+  `.gitignore` (**the ignore line before the file lands**), a stub `messaging/JarvisMessagingService.kt`.
+- **Done-when.** `./gradlew :app:assembleDebug` builds with Firebase applied under the chosen
+  CI approach (the open decision above).
+- **Observable.** None — scaffold. Say so.
+
+## Slice 2 — Register the FCM token
+
+- **Goal.** The device's FCM token reaches the hub: `onNewToken` and a register-on-start/after-
+  sign-in both `POST /v1/push/register`.
+- **Starts from.** No client push code. Contract `POST /v1/push/register`
+  `{platform:"android", token_or_topic}`, bearer-authed, no response body
+  (`docs/CONTRACT.md:3110`). Mirror `ActionsApiImpl` (`http.execute` → `NetworkOutcome<Unit>`).
+  Deps reached via `(applicationContext as JarvisApplication).container`.
+- **Files.** `data/push/PushApi.kt` (+ impl), `messaging/JarvisMessagingService.kt`
+  (`onNewToken`), the register-on-sign-in hook near `JarvisNavHost` Success, `AppContainer.kt`.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*PushApi*"` — asserts the request
+  shape (path, `platform` const, token in body, bearer header).
+- **Observable.** A `push_registrations` row appears on the hub after sign-in (checked on the
+  hub). **Verified here too — `UNREGISTERED → prune`** (carried from A4.5, reachable the moment a
+  real token exists): register on a device, kill the token (uninstall / rotate), `fake_agent`
+  sends an agent message → the hub's send returns `404 UNREGISTERED` and prunes the row.
+
+## Slice 3 — Tickle → one-shot background sync
+
+- **Goal.** A data tickle (`{"type":"sync"}`) with the app **closed** runs a UI-independent
+  catch-up that lands new messages in the cache — no notification yet.
+- **Starts from.** `EventStream.catchUp` + `reconcileUnresolvedBlocks` are correct but
+  foreground-only (map). Expose a `syncOnce()` (catch-up + unresolved-block reconcile) that
+  needs only `sessionRepository`/`messageCache`/`historyApi`, callable from the service. Respect
+  the single-thread/loop rules; run off the main thread.
+- **Files.** `data/events/EventStream.kt` (or a thin `PushSync` wrapper),
+  `messaging/JarvisMessagingService.kt` (`onMessageReceived` → `syncOnce`), `AppContainer.kt`.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*PushSync*"` — the sync entry pulls
+  a `since_id` page and merges, with `HistoryApi` stubbed; refuses to touch the main thread.
+- **Observable.** Background the app (process killed), `fake_agent` sends → on next open the
+  message is already present; logcat shows the sync fired on the tickle. §6b's core.
+
+## Slice 4 — Ask for `POST_NOTIFICATIONS`
+
+- **Goal.** After a signed-in user first reaches Chat, request the runtime notification
+  permission (Android 13+), honest denied path — covering **both** sign-in routes (per the open
+  decision).
+- **Starts from.** Permission pattern to mirror: `cameraPermissionLauncher` /
+  `recordAudioPermissionLauncher` in `ChatScreen.kt` (two-piece: pure result fn + Compose
+  launcher). Hook near `JarvisNavHost` Success (fresh sign-in) **and** the already-paired
+  `onContinueToLanding` path.
+- **Files.** `AndroidManifest.xml` (perm declared in slice 1), `ui/navigation/JarvisNavHost.kt`
+  or a small `ui/.../NotificationPermission.kt`, a pure `onNotificationPermissionResult`.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*NotificationPermission*"` — the
+  pure decision fn (granted/denied/already-asked).
+- **Observable.** A first-run permission dialog after sign-in; declining leaves the app usable.
+
+## Slice 5 — The first notification: a plain text message
+
+- **Goal.** A tickle-synced assistant text message posts a local notification: `messages`
+  channel, small silhouette icon + full-mark large icon + `#5B7893` tint, **no title**, body =
+  `markdownToPlainText(text)`, `BigTextStyle`, tap → Chat at bottom, `VISIBILITY_PUBLIC`.
+- **Icon first, glass-approved:** produce the Jarvis-head **silhouette** (claude design) →
+  user approves on glass → add it as a `VectorDrawable` (`res/drawable/ic_notification.xml`,
+  white-on-transparent) + the **full mark** as the large-icon bitmap. The notification code is
+  judged only after the icon is approved.
+- **Starts from.** `markdownToPlainText` / `DISPLAY_TEXT_ONLY` (`PlainText.kt:37`) is ready. New
+  message detection rides on slice 3's sync (assistant role, not already notified).
+- **Files.** `messaging/Notifier.kt` (channel + build + post), the drawable + bitmap assets,
+  the sync→notify wiring, `AndroidManifest.xml` if a launch intent is needed.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*"` (Robolectric) —
+  channel created; a text message yields no title and the plain-text body.
+- **Observable.** Background app, `fake_agent` text → notification with the plain body; tap
+  opens the chat at the bottom. **UI slice → glass checklist + user pass before commit.**
+
+## Slice 6 — Synthesised bodies + titles
+
+- **Decide first, with the user:** the `card`/`buttons`/`form` block-body question left open
+  from slice 0 — the design's per-kind strings need the Stage 21 structural decode we don't
+  have, so the honest MVP body is the block `summary` (M5.5's precedent). Settle this before the
+  builder writes the payload table; reconcile the doc in the same slice.
+- **Goal.** A text-less message gets the design's body/title: `📷 Photo` · `🎤 Voice message` ·
+  `📎 {filename}` (fallback `📎 Attachment`) · `📷 N photos` (n≥2, `📷 Photo` stays n=1);
+  `confirmation` → title = subject, body = `Jarvis needs your confirmation`;
+  `card`/`buttons`/`form` → body per the decision above. Precedence text → attachments → block.
+- **Starts from.** `Message.text.isBlank()` = no text; `Attachment.kind`/`filename`;
+  `ConfirmationBlock.payload.title`; every `Block.summary` present (map).
+- **Files.** `messaging/NotificationBody.kt` (pure), wired into `Notifier`.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*NotificationBody*"` — a
+  table-driven test over every payload row in design §D.
+- **Observable.** Photo / voice / file / several-images / confirmation each read the right body.
+  **Glass checklist across kinds.**
+
+## Slice 7 — `BigPictureStyle` image preview
+
+- **Goal.** An image message best-effort fetches its bitmap and previews it on expansion;
+  absent bytes fall back to the `📷 Photo` line, nothing broken.
+- **Starts from.** Coil + the attachment cache already fetch/serve image bytes; reuse, do not
+  re-invent. Off the main thread; never blocks the notification post.
+- **Files.** `messaging/Notifier.kt`, an image-fetch helper.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*BigPicture*"` — present
+  vs absent bitmap with the loader stubbed.
+- **Observable.** Image message → expanded notification shows the picture; un-downloaded → line
+  only. **Glass.**
+
+## Slice 8 — Grouping
+
+- **Goal.** One group key per conversation so Jarvis never stacks past one card; `InboxStyle`
+  summary = **"5 new messages"** with the two most recent bodies; children individually
+  dismissible; dismissing marks nothing read.
+- **Starts from.** `NotificationManager` / `setGroup` platform APIs; the notifier from slice 5.
+- **Files.** `messaging/Notifier.kt`.
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*Group*"` — summary text +
+  group key for N messages.
+- **Observable.** Several messages collapse to one "5 new messages" card. **Glass.**
+
+## Slice 9 — In-app suppression
+
+- **Goal.** No OS notification while the chat is foregrounded; foregrounding cancels any already
+  posted. SSE already delivered it — buzzing the screen you are reading is noise.
+- **Starts from.** Chat foreground is known via the same lifecycle that drives
+  `EventStream.beginSession` (map). Cancel via `NotificationManager` on foreground.
+- **Files.** `messaging/Notifier.kt` (suppress-at-post), the chat lifecycle hook (cancel).
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Suppress*"` — the
+  post-vs-suppress decision fn by foreground state.
+- **Observable.** Nothing buzzes while chat is open; opening the chat clears the shade. **Glass.**
+
+## Phase close (not a slice)
+
+Every check the IMPL Verify names has already been proven on the slice that built it — closed-
+app tickle→sync (3), across-kinds bodies (6), grouping (8), suppression (9),
+`UNREGISTERED→prune` (2), and "dismiss leaves it unread" (§6c, glass-checked from slice 5 on).
+The close **re-confirms the Verify end-to-end on one build**, then runs `jarvis-gate` over the
+branch, writes/extends the push subsystem's design doc with any new client-side invariants
+(`docs/design/push.md` is hub-scoped — the client half may want its own section), ticks the
+phase, and merges `--no-ff`. It first-proves nothing.
+
+---
+
+## Notes kept live (append as the phase runs)
+
+- **Decisions taken** no doc answered → retro candidates.
+- **Deferrals raised** and their receiving phase (a deferral reaches the receiving doc *before*
+  the slice lands).
