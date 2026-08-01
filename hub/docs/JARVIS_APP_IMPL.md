@@ -363,7 +363,7 @@ FCM data-message → sync → local notification, with the notification built cl
 
 **Two icons.** The status-bar/header **small icon** is a flat monochrome silhouette — Android tints it one colour, so the detailed mark cannot survive there — traced from the Jarvis mark's head. The **large icon** is the full-colour mark (the launcher asset), where detail is allowed. The accent (`Accent`, `#5B7893`, the existing token in `ui/theme/Color.kt`) tints the small icon and the app label only.
 
-**A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `confirmation`'s own optional `title` (architecture §5), a `card`/`buttons`/`form` block's own type name — and omit it otherwise, letting the body sit on the header line.
+**A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `card`/`buttons`/`form` block's own type name, or, for a `confirmation`, the fixed `Jarvis needs your confirmation`, naming what kind of decision this is before its own question (the body) is read — and omit it otherwise, letting the body sit on the header line.
 
 **The body.** When `text` is present it renders under `BigTextStyle`/`BigPictureStyle` via a markdown→`Spanned` reduction that keeps bold, italic, and line breaks — a link degrades to its label text (never tappable there) and block markdown (headings, bullets, code fences, tables, blockquotes) flattens, since a notification has no form for any of them regardless. When `text` is absent, the body is synthesised — precedence **text → attachments → block**:
 
@@ -374,10 +374,10 @@ FCM data-message → sync → local notification, with the notification built cl
 | a voice-note attachment | — | `🎤 Voice message` |
 | a file attachment, named | — | `📎 {filename}` |
 | a file attachment, unnamed | — | `📎 Attachment` |
-| a `confirmation` block | its own `payload.title`, when present | `Jarvis needs your confirmation` |
+| a `confirmation` block | `Jarvis needs your confirmation` | its own `payload.body` — the question itself (falling back to `summary` if `body` is ever blank) |
 | a `card` / `buttons` / `form` block | the block's own type, capitalised (`"Card"`/`"Buttons"`/`"Form"`) | the block's own `summary` (M5.5's unknown-block precedent), falling back to a generic line only when `summary` itself is blank |
 
-Settled at this slice, closing the question slice 0 left open: `card`/`buttons`/`form` decode as `UnknownBlock` (Stage 21 has not shipped a structural decode for them yet), so `summary` is the only prose this app can read off them — the same honest-MVP answer the unknown-block chip already gives (M5.5). `confirmation` is the one kind decoded structurally, and it keeps its own fixed copy rather than `summary` — a confirmation's `summary` mirrors its `payload.body` (the question itself), and surfacing that on the lock screen ahead of the user unlocking to read it deliberately is not this app's call to make silently.
+Settled at this slice, closing the question slice 0 left open: `card`/`buttons`/`form` decode as `UnknownBlock` (Stage 21 has not shipped a structural decode for them yet), so `summary` is the only prose this app can read off them — the same honest-MVP answer the unknown-block chip already gives (M5.5). `confirmation` is the one kind decoded structurally, and its notification reads its own structured fields directly rather than a synthesised label: the fixed title names what kind of decision this is, and the body is `payload.body` itself — reversing an earlier call to withhold the question behind a fixed body, made before the notification's own `VISIBILITY_PUBLIC` stance existed to weigh it against. Every other kind's full body already reaches the lock screen; withholding just this one question was the silent exception, not the safer default.
 
 A `confirmation` notification renders and tap-opens the chat like any other — it carries **no answer buttons** in MVP. The `BroadcastReceiver` + `POST /v1/actions`-from-the-shade path that would add them is deferred to **M10** (below), alongside the `MessagingStyle` move.
 

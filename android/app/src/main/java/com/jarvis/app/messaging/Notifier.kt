@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.util.Log
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
@@ -86,6 +87,9 @@ class Notifier(
         if (!shouldPostNotification(chatForeground())) return
         ensureChannel()
 
+        // Kept as CharSequence, never re-assigned to a String — [setContentText] (collapsed) and
+        // the style below (expanded) both read this same reference, so a StyleSpan markdownToSpanned
+        // attached survives into both views rather than one silently losing it to a stringified copy.
         val body: CharSequence = if (content.markdown) markdownToSpanned(content.body) else content.body
         val bitmap = fetchBigPicture(message)
 
@@ -98,7 +102,10 @@ class Notifier(
         )
 
         val style = if (bitmap != null) {
-            Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body)
+            // The large icon set below is what shows collapsed; clearing it here (rather than
+            // repeating it) keeps the expanded view to just the one enlarged picture, not the
+            // same thumbnail twice.
+            Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body).bigLargeIcon(null as Icon?)
         } else {
             Notification.BigTextStyle().bigText(body)
         }
@@ -112,6 +119,10 @@ class Notifier(
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setGroup(MESSAGES_GROUP_KEY)
+        // Only when there is a bitmap: the launcher icon already sits in every notification's own
+        // header, so a large icon repeating it here would be the same redundant mark 3A dropped —
+        // an image is the one case with something besides that mark worth showing collapsed.
+        if (bitmap != null) builder.setLargeIcon(bitmap)
         content.title?.let { builder.setContentTitle(it) }
 
         // Re-checked here, not just at the top: [fetchBigPicture] can await up to

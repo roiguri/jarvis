@@ -77,13 +77,19 @@ class NotifierTest {
     }
 
     @Test
-    fun `a text message's emphasis survives as a real span, not just stripped syntax`() = runTest {
+    fun `a text message's emphasis survives as a real span in both the collapsed and expanded body, not just stripped syntax`() = runTest {
         notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
 
-        val body = shadowOf(manager).getNotification(42).extras.getCharSequence(Notification.EXTRA_TEXT) as Spanned
-        val spans = body.getSpans(0, body.length, StyleSpan::class.java)
-        assertEquals(1, spans.size)
-        assertEquals(Typeface.BOLD, spans[0].style)
+        val extras = shadowOf(manager).getNotification(42).extras
+        val collapsed = extras.getCharSequence(Notification.EXTRA_TEXT)
+        val expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        assertTrue("collapsed body must be a Spanned, not a plain String", collapsed is Spanned)
+        assertTrue("expanded body must be a Spanned, not a plain String", expanded is Spanned)
+        for (body in listOf(collapsed as Spanned, expanded as Spanned)) {
+            val spans = body.getSpans(0, body.length, StyleSpan::class.java)
+            assertEquals(1, spans.size)
+            assertEquals(Typeface.BOLD, spans[0].style)
+        }
     }
 
     @Test
@@ -144,6 +150,37 @@ class NotifierTest {
 
         assertFalse(fetchCalled)
         assertNotNull(shadowOf(manager).getNotification(13))
+    }
+
+    // --- Large icon (collapsed indicator for a captioned/plain image) ---
+
+    @Test
+    fun `an image message whose bitmap fetch succeeds sets the large icon to that same bitmap`() = runTest {
+        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        notifier(imageFetcher = AttachmentImageFetcher { bitmap })
+            .notify(assistantMessage(id = 14, text = "**caption**", attachments = listOf(image)))
+
+        val notification = shadowOf(manager).getNotification(14)
+        assertNotNull(notification.getLargeIcon())
+    }
+
+    @Test
+    fun `an image message whose bitmap fetch fails posts with no large icon, same as today`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        notifier(imageFetcher = AttachmentImageFetcher { null })
+            .notify(assistantMessage(id = 15, attachments = listOf(image)))
+
+        val notification = shadowOf(manager).getNotification(15)
+        assertNull(notification.getLargeIcon())
+    }
+
+    @Test
+    fun `a plain text message never gets a large icon — no image, no redundant robot mark`() = runTest {
+        notifier().notify(assistantMessage(id = 16, text = "hello"))
+
+        val notification = shadowOf(manager).getNotification(16)
+        assertNull(notification.getLargeIcon())
     }
 
     // --- Grouping ---

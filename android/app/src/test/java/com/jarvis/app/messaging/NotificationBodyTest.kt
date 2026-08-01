@@ -100,23 +100,33 @@ class NotificationBodyTest {
     // --- Blocks, no text, no attachments ---
 
     @Test
-    fun `a confirmation block with a title synthesises that title and the fixed body`() {
+    fun `a confirmation block posts the fixed title and its own payload body as the question`() {
         val block = ConfirmationBlock(
             payload = ConfirmationPayload(callbackId = "cb1", body = "Delete the file?", title = "Delete Severance?"),
             summary = "Delete the file?",
         )
         val content = NotificationBody.forMessage(message(blocks = listOf(block)))
-        assertEquals(NotificationContent(title = "Delete Severance?", body = "Jarvis needs your confirmation", markdown = false), content)
+        assertEquals(NotificationContent(title = "Jarvis needs your confirmation", body = "Delete the file?", markdown = false), content)
     }
 
     @Test
-    fun `a confirmation block with no title posts no title, only the fixed body`() {
+    fun `a confirmation block with no payload title still posts the fixed title, unaffected`() {
         val block = ConfirmationBlock(
             payload = ConfirmationPayload(callbackId = "cb1", body = "Delete the file?", title = null),
             summary = "Delete the file?",
         )
         val content = NotificationBody.forMessage(message(blocks = listOf(block)))
-        assertEquals(NotificationContent(title = null, body = "Jarvis needs your confirmation", markdown = false), content)
+        assertEquals(NotificationContent(title = "Jarvis needs your confirmation", body = "Delete the file?", markdown = false), content)
+    }
+
+    @Test
+    fun `a confirmation block with a blank payload body falls back to summary`() {
+        val block = ConfirmationBlock(
+            payload = ConfirmationPayload(callbackId = "cb1", body = "   ", title = null),
+            summary = "Delete the file?",
+        )
+        val content = NotificationBody.forMessage(message(blocks = listOf(block)))
+        assertEquals(NotificationContent(title = "Jarvis needs your confirmation", body = "Delete the file?", markdown = false), content)
     }
 
     @Test

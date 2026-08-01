@@ -14,7 +14,7 @@ import com.jarvis.app.data.model.UnknownBlock
  */
 internal data class NotificationContent(val title: String?, val body: String, val markdown: Boolean)
 
-private const val CONFIRMATION_BODY = "Jarvis needs your confirmation"
+private const val CONFIRMATION_TITLE = "Jarvis needs your confirmation"
 private const val UNKNOWN_BLOCK_SUMMARY_FALLBACK = "Jarvis sent an update"
 private const val ATTACHMENT_FILENAME_FALLBACK = "Attachment"
 
@@ -54,12 +54,14 @@ internal object NotificationBody {
     }
 
     /**
-     * [ConfirmationBlock] is the one kind this app decodes structurally, so it gets the fixed
-     * copy the design settled on: [com.jarvis.app.data.model.ConfirmationPayload.title] as the
-     * title (absent renders no title at all, same as every other message),
-     * [CONFIRMATION_BODY] always as the body — never `summary`,
-     * which stays truthful for every OTHER kind but would leak the confirmation's own question
-     * onto the lock screen before the user has unlocked it to read it deliberately.
+     * [ConfirmationBlock] is the one kind this app decodes structurally, so it reads its own
+     * structured fields: [CONFIRMATION_TITLE] always as the title, naming what kind of decision
+     * this is, and [com.jarvis.app.data.model.ConfirmationPayload.body] — the question itself —
+     * as the body, the same field the in-app card renders. Reading the question here is no
+     * longer a choice this file makes alone: the notification is already `VISIBILITY_PUBLIC`,
+     * so every other kind's full body already reaches the lock screen — withholding just this
+     * one behind a fixed line was the exception, not the default. Falls back to `summary` only
+     * if `body` itself is ever blank, same shape as the unknown-block fallback below.
      *
      * Everything else this app has no renderer for — `card`/`buttons`/`form`, and any kind a
      * future hub adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read:
@@ -72,7 +74,10 @@ internal object NotificationBody {
      */
     private fun blockBody(block: Block?): Pair<String?, String>? = when (block) {
         null -> null
-        is ConfirmationBlock -> block.payload.title to CONFIRMATION_BODY
+        is ConfirmationBlock -> {
+            val body = block.payload.body.takeIf { it.isNotBlank() } ?: block.summary
+            CONFIRMATION_TITLE to body
+        }
         is UnknownBlock -> {
             val title = block.kind.replaceFirstChar { it.uppercaseChar() }
             val body = block.summary?.takeIf { it.isNotBlank() } ?: UNKNOWN_BLOCK_SUMMARY_FALLBACK
