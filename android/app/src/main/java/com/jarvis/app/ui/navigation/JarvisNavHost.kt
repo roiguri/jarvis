@@ -188,6 +188,15 @@ fun JarvisNavHost(
                     container.actionsApi,
                 ),
             )
+
+            // Every path into a signed-in session lands here — fresh sign-in, an
+            // already-paired device, and a cold start straight into Chat alike — so this
+            // is the one place that needs to know a session exists, instead of hooking
+            // each of those paths separately.
+            LaunchedEffect(Unit) {
+                container.pushTokenRegistrar.registerCurrentToken()
+            }
+
             ChatScreen(
                 viewModel = vm,
                 onOpenMenu = { navController.navigate(Menu) },

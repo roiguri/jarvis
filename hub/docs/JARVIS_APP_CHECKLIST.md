@@ -143,8 +143,8 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
 - [~] **M-push** FCM tickle → sync → local notification — plain notification (design brief `Jarvis Notifications`); slice plan in [docs/plans/m-push.md](plans/m-push.md). Confirmation shade-actions deferred to M10
   - [x] **M-push.0** Doc reconciliation — §M-push ← the design (styles · two-icon model · synth table · "5 new messages" · `VISIBILITY_PUBLIC` · BigPicture in · shade-actions → M10)
   - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .4)
-  - [ ] **M-push.2** Register the FCM token — `POST /v1/push/register`; `UNREGISTERED→prune` proven live
-  - [ ] **M-push.3** Tickle → one-shot background sync — closed-app tickle syncs the cache
+  - [x] **M-push.2** Register the FCM token — `POST /v1/push/register`, device row confirmed live (204). `UNREGISTERED→prune` carried to .3 (needs a dead token → re-onboard)
+  - [ ] **M-push.3** Tickle → one-shot background sync — closed-app tickle syncs the cache; carries `UNREGISTERED→prune` from .2
   - [ ] **M-push.4** Ask `POST_NOTIFICATIONS` — once per install, both sign-in paths
   - [ ] **M-push.5** First notification (plain text) — channel · silhouette + mark icons · BigText · tap→chat · `VISIBILITY_PUBLIC`
   - [ ] **M-push.6** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here

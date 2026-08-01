@@ -47,6 +47,17 @@
             </intent-filter>
         </activity>
 
+        <!-- onMessageReceived is left un-overridden (a no-op via the base class): this
+             service only reacts to onNewToken, so a rotated token reaches the hub even
+             with the app closed, and no message payload is read here. -->
+        <service
+            android:name=".messaging.JarvisMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
              before JarvisApplication (its Configuration.Provider) has built the container
              the send worker's factory needs. -->

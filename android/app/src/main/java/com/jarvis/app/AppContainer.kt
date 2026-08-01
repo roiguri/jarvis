@@ -30,6 +30,9 @@ import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
+import com.jarvis.app.data.push.PushApi
+import com.jarvis.app.data.push.PushApiImpl
+import com.jarvis.app.data.push.PushTokenRegistrar
 import com.jarvis.app.data.network.AndroidConnectivity
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.data.network.AttachmentImageLoaderFactory
@@ -78,6 +81,8 @@ class AppContainer(context: Context) {
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
+    val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
+    val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }
 
     /** Reads a picked attachment's bytes for the upload side of sending — shared with
      * [blurPreviewEncoder], which reads through the same source rather than a second one. */

@@ -48,8 +48,10 @@ Every build slice ends with its **own** device/glass pass before it is committed
 loop, not a drill saved for the end. The checks the design and IMPL name are distributed to the
 slice that builds each one (closed-app sync → slice 3; the synth bodies across kinds → slice 6;
 grouping → slice 8; suppression → slice 9). The one genuinely late-only round-trip,
-`UNREGISTERED → prune`, attaches to **slice 2**, the first point a real token exists to kill.
-The phase close re-confirms the IMPL Verify; it never first-proves anything.
+`UNREGISTERED → prune`, rides with **slice 3** — slice 2 proves the token *registers*, but
+killing a real token to prove the prune costs a re-onboard, so it batches with slice 3's device
+pass rather than forcing one at slice 2. The phase close re-confirms the IMPL Verify; it never
+first-proves anything.
 
 ---
 
@@ -107,10 +109,11 @@ The phase close re-confirms the IMPL Verify; it never first-proves anything.
   (`onNewToken`), the register-on-sign-in hook near `JarvisNavHost` Success, `AppContainer.kt`.
 - **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*PushApi*"` — asserts the request
   shape (path, `platform` const, token in body, bearer header).
-- **Observable.** A `push_registrations` row appears on the hub after sign-in (checked on the
-  hub). **Verified here too — `UNREGISTERED → prune`** (carried from A4.5, reachable the moment a
-  real token exists): register on a device, kill the token (uninstall / rotate), `fake_agent`
-  sends an agent message → the hub's send returns `404 UNREGISTERED` and prunes the row.
+- **Observable.** A `push_registrations` row appears on the hub after sign-in. **Verified on
+  device (M-push.2):** the app POSTs `204` and the row lands (1 `android` row confirmed in the
+  hub DB). **The `UNREGISTERED → prune` half is carried to slice 3** — it needs a *dead* token
+  (uninstall / clear-data → re-onboard), so it rides with slice 3's device pass rather than
+  forcing a re-onboard here.
 
 ## Slice 3 — Tickle → one-shot background sync
 
@@ -126,6 +129,9 @@ The phase close re-confirms the IMPL Verify; it never first-proves anything.
   a `since_id` page and merges, with `HistoryApi` stubbed; refuses to touch the main thread.
 - **Observable.** Background the app (process killed), `fake_agent` sends → on next open the
   message is already present; logcat shows the sync fired on the tickle. §6b's core.
+  **Plus the carried `UNREGISTERED → prune` (from .2):** kill this device's token (uninstall /
+  clear-data), `fake_agent` sends an agent message → the hub's FCM send returns `UNREGISTERED`
+  and prunes the `push_registrations` row (0 rows after) → then re-onboard for the rest.
 
 ## Slice 4 — Ask for `POST_NOTIFICATIONS`
 
@@ -216,7 +222,7 @@ The phase close re-confirms the IMPL Verify; it never first-proves anything.
 
 Every check the IMPL Verify names has already been proven on the slice that built it — closed-
 app tickle→sync (3), across-kinds bodies (6), grouping (8), suppression (9),
-`UNREGISTERED→prune` (2), and "dismiss leaves it unread" (§6c, glass-checked from slice 5 on).
+`UNREGISTERED→prune` (3), and "dismiss leaves it unread" (§6c, glass-checked from slice 5 on).
 The close **re-confirms the Verify end-to-end on one build**, then runs `jarvis-gate` over the
 branch, writes/extends the push subsystem's design doc with any new client-side invariants
 (`docs/design/push.md` is hub-scoped — the client half may want its own section), ticks the
