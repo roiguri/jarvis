@@ -35,19 +35,20 @@ small icon + app label only.
   gitignored (project id/number + a package-restricted key — a project-identifier rule); CI
   writes it from a secret so `assembleDebug` is green and it never enters git. Still
   **plan-and-ask before applying** the mechanics (`CLAUDE.md`, it touches CI + a secret).
-- **`POST_NOTIFICATIONS` placement** (slice 4) — **settled: ask once per install**, when a
+- **`POST_NOTIFICATIONS` placement** (slice 3) — **settled: ask once per install**, when a
   signed-in user first reaches Chat un-asked, covering both sign-in paths.
-- **Block-bearing notifications** — **open, deferred to slice 6.** `card`/`buttons`/`form` are
+- **Block-bearing notifications** — **open, deferred to slice 4.** `card`/`buttons`/`form` are
   `UnknownBlock` until Stage 21 (only a `summary`), so the honest MVP body is that `summary`
   (as the unknown-block chip does, M5.5) rather than the design's per-kind strings — but the
-  final call is taken with the user **at slice 6**, and slice 0 does **not** pre-rule it.
+  final call is taken with the user **at slice 4**, and slice 0 does **not** pre-rule it.
 
 ## Verification is per-slice, not deferred
 
 Every build slice ends with its **own** device/glass pass before it is committed — the pilot
 loop, not a drill saved for the end. The checks the design and IMPL name are distributed to the
-slice that builds each one (closed-app sync → slice 3; the synth bodies across kinds → slice 6;
-grouping → slice 8; suppression → slice 9). The one genuinely late-only round-trip,
+slice that builds each one (closed-app sync + first notification → slice 3; the synth bodies
+across kinds → slice 4; grouping → slice 6; suppression → slice 7). The one genuinely late-only
+round-trip,
 `UNREGISTERED → prune`, rides with **slice 3** — slice 2 proves the token *registers*, but
 killing a real token to prove the prune costs a re-onboard, so it batches with slice 3's device
 pass rather than forcing one at slice 2. The phase close re-confirms the IMPL Verify; it never
@@ -61,7 +62,7 @@ first-proves anything.
   model, the title rule, the synth-body table, group summary **"5 new messages"** (design F,
   reversing IMPL's "Jarvis · 5 messages"), `VISIBILITY_PUBLIC`, BigPicture in, confirmation
   shade-actions out (→ M10). **The `card`/`buttons`/`form` block-body question is left open for
-  slice 6** — not reconciled here.
+  slice 4** — not reconciled here.
 - **Starts from.** `IMPL §M-push`, `ARCH §5 (Text)`, `docs/design/push.md`, the design brief.
 - **Load-bearing → route through `/jarvis-amend` + a blind reviewer.** The synth strings live
   in `ARCH §5`, which the confirmation work and Track B lean on; the deferrals touch `ARCH §10`
@@ -80,8 +81,8 @@ first-proves anything.
 - **Goal.** Firebase is wired into the build — plugin, deps, CI — and the app still builds
   green. **Build wiring only, no notification behaviour.** The `FirebaseMessagingService` +
   its `<service>` registration move to **slice 2** (where the service first has a job,
-  `onNewToken`); the `POST_NOTIFICATIONS` permission moves to **slice 4** (with the runtime
-  ask). Declaring either here is code nothing exercises for three slices.
+  `onNewToken`); the `POST_NOTIFICATIONS` permission moves to **slice 3** (the spine, with the
+  runtime ask). Declaring either here is code nothing exercises for three slices.
 - **Operator / external (Google console, the user's):** register **both** app variants
   (`com.jarvis.app` and the `.debug` suffix) in the existing Firebase project (A4.5 created the
   project + the LXC service-account credential), download the merged `google-services.json`.
@@ -115,58 +116,51 @@ first-proves anything.
   (uninstall / clear-data → re-onboard), so it rides with slice 3's device pass rather than
   forcing a re-onboard here.
 
-## Slice 3 — Tickle → one-shot background sync
+## Slice 3 — Closed-app tickle → sync → a plain notification *(the spine)*
 
-- **Goal.** A data tickle (`{"type":"sync"}`) with the app **closed** runs a UI-independent
-  catch-up that lands new messages in the cache — no notification yet.
-- **Starts from.** `EventStream.catchUp` + `reconcileUnresolvedBlocks` are correct but
-  foreground-only (map). Expose a `syncOnce()` (catch-up + unresolved-block reconcile) that
-  needs only `sessionRepository`/`messageCache`/`historyApi`, callable from the service. Respect
-  the single-thread/loop rules; run off the main thread.
+The phase's whole reason for being, in one vertical slice: a message arriving while the app is
+closed **visibly notifies you**. The notification appearing is itself the proof the sync ran, so
+this replaces the old invisible-sync / standalone-permission / notification split (former slices
+3–5) with one glass-verifiable unit. Carries the `UNREGISTERED → prune`.
+
+- **Goal.** An FCM data tickle (`{"type":"sync"}`) with the app **closed** runs a UI-independent
+  catch-up, and each newly-synced **assistant** message posts a plain-text notification —
+  `messages` channel, small silhouette icon + full-mark large icon + `#5B7893` tint, **no
+  title**, body = `markdownToPlainText(text)`, `BigTextStyle`, tap → Chat at bottom,
+  `VISIBILITY_PUBLIC`. `POST_NOTIFICATIONS` is asked once per install (both sign-in routes),
+  honest denied path.
+- **Starts from.** `EventStream.catchUp` + `reconcileUnresolvedBlocks` are foreground-only
+  (map) — expose a `syncOnce()` needing only `sessionRepository`/`messageCache`/`historyApi`,
+  off the main thread, respecting the single-loop rules. `markdownToPlainText` /
+  `DISPLAY_TEXT_ONLY` (`PlainText.kt:37`) is ready for the body. Permission pattern to mirror:
+  `cameraPermissionLauncher` / `recordAudioPermissionLauncher` in `ChatScreen.kt`.
+- **Icon first, glass-approved:** produce the Jarvis-head **silhouette** (claude design) → user
+  approves on glass → add as a `VectorDrawable` (`res/drawable/ic_notification.xml`,
+  white-on-transparent) + the **full mark** as the large-icon bitmap. Notification code is judged
+  only after the icon is approved.
+- **The two subtle things** a reviewer must hold: the **UI-independent `syncOnce`** (threading,
+  no ViewModel) and the **which-to-notify** rule (assistant role, not already notified). The rest
+  — permission flow, channel, icons, notification-building — is mechanical. If the review headful
+  overloads, split the build into two commits under this one slice (sync+notify, then
+  permission); the verifiable unit stays "tickle → notification".
 - **Files.** `data/events/EventStream.kt` (or a thin `PushSync` wrapper),
-  `messaging/JarvisMessagingService.kt` (`onMessageReceived` → `syncOnce`), `AppContainer.kt`.
-- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*PushSync*"` — the sync entry pulls
-  a `since_id` page and merges, with `HistoryApi` stubbed; refuses to touch the main thread.
-- **Observable.** Background the app (process killed), `fake_agent` sends → on next open the
-  message is already present; logcat shows the sync fired on the tickle. §6b's core.
-  **Plus the carried `UNREGISTERED → prune` (from .2):** kill this device's token (uninstall /
+  `messaging/JarvisMessagingService.kt` (`onMessageReceived` → `syncOnce`),
+  `messaging/Notifier.kt` (channel + build + post), the drawable + bitmap assets,
+  `ui/navigation/JarvisNavHost.kt` (the permission ask), `AndroidManifest.xml`
+  (`POST_NOTIFICATIONS`, launch intent), `AppContainer.kt`.
+- **Done-when.** `--tests "*PushSync*"` (sync entry pulls a `since_id` page + merges, `HistoryApi`
+  stubbed, refuses the main thread), `--tests "*Notifier*"` (Robolectric: channel created; a text
+  message → no title, plain-text body), `--tests "*NotificationPermission*"` (the pure
+  grant/denied/already-asked fn).
+- **Observable — glass, end to end.** Grant the permission; close the app (process killed);
+  `fake_agent` sends a text → **a notification appears** with the plain body; tap → chat at the
+  bottom. Deny the permission → no notification (honest). **UI slice → glass checklist + user
+  pass before commit.**
+- **Plus the carried `UNREGISTERED → prune` (from .2):** kill this device's token (uninstall /
   clear-data), `fake_agent` sends an agent message → the hub's FCM send returns `UNREGISTERED`
   and prunes the `push_registrations` row (0 rows after) → then re-onboard for the rest.
 
-## Slice 4 — Ask for `POST_NOTIFICATIONS`
-
-- **Goal.** After a signed-in user first reaches Chat, request the runtime notification
-  permission (Android 13+), honest denied path — covering **both** sign-in routes (per the open
-  decision).
-- **Starts from.** Permission pattern to mirror: `cameraPermissionLauncher` /
-  `recordAudioPermissionLauncher` in `ChatScreen.kt` (two-piece: pure result fn + Compose
-  launcher). Hook near `JarvisNavHost` Success (fresh sign-in) **and** the already-paired
-  `onContinueToLanding` path.
-- **Files.** `AndroidManifest.xml` (perm declared in slice 1), `ui/navigation/JarvisNavHost.kt`
-  or a small `ui/.../NotificationPermission.kt`, a pure `onNotificationPermissionResult`.
-- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*NotificationPermission*"` — the
-  pure decision fn (granted/denied/already-asked).
-- **Observable.** A first-run permission dialog after sign-in; declining leaves the app usable.
-
-## Slice 5 — The first notification: a plain text message
-
-- **Goal.** A tickle-synced assistant text message posts a local notification: `messages`
-  channel, small silhouette icon + full-mark large icon + `#5B7893` tint, **no title**, body =
-  `markdownToPlainText(text)`, `BigTextStyle`, tap → Chat at bottom, `VISIBILITY_PUBLIC`.
-- **Icon first, glass-approved:** produce the Jarvis-head **silhouette** (claude design) →
-  user approves on glass → add it as a `VectorDrawable` (`res/drawable/ic_notification.xml`,
-  white-on-transparent) + the **full mark** as the large-icon bitmap. The notification code is
-  judged only after the icon is approved.
-- **Starts from.** `markdownToPlainText` / `DISPLAY_TEXT_ONLY` (`PlainText.kt:37`) is ready. New
-  message detection rides on slice 3's sync (assistant role, not already notified).
-- **Files.** `messaging/Notifier.kt` (channel + build + post), the drawable + bitmap assets,
-  the sync→notify wiring, `AndroidManifest.xml` if a launch intent is needed.
-- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*"` (Robolectric) —
-  channel created; a text message yields no title and the plain-text body.
-- **Observable.** Background app, `fake_agent` text → notification with the plain body; tap
-  opens the chat at the bottom. **UI slice → glass checklist + user pass before commit.**
-
-## Slice 6 — Synthesised bodies + titles
+## Slice 4 — Synthesised bodies + titles
 
 - **Decide first, with the user:** the `card`/`buttons`/`form` block-body question left open
   from slice 0 — the design's per-kind strings need the Stage 21 structural decode we don't
@@ -184,7 +178,7 @@ first-proves anything.
 - **Observable.** Photo / voice / file / several-images / confirmation each read the right body.
   **Glass checklist across kinds.**
 
-## Slice 7 — `BigPictureStyle` image preview
+## Slice 5 — `BigPictureStyle` image preview
 
 - **Goal.** An image message best-effort fetches its bitmap and previews it on expansion;
   absent bytes fall back to the `📷 Photo` line, nothing broken.
@@ -196,18 +190,18 @@ first-proves anything.
 - **Observable.** Image message → expanded notification shows the picture; un-downloaded → line
   only. **Glass.**
 
-## Slice 8 — Grouping
+## Slice 6 — Grouping
 
 - **Goal.** One group key per conversation so Jarvis never stacks past one card; `InboxStyle`
   summary = **"5 new messages"** with the two most recent bodies; children individually
   dismissible; dismissing marks nothing read.
-- **Starts from.** `NotificationManager` / `setGroup` platform APIs; the notifier from slice 5.
+- **Starts from.** `NotificationManager` / `setGroup` platform APIs; the notifier from slice 3.
 - **Files.** `messaging/Notifier.kt`.
 - **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*Group*"` — summary text +
   group key for N messages.
 - **Observable.** Several messages collapse to one "5 new messages" card. **Glass.**
 
-## Slice 9 — In-app suppression
+## Slice 7 — In-app suppression
 
 - **Goal.** No OS notification while the chat is foregrounded; foregrounding cancels any already
   posted. SSE already delivered it — buzzing the screen you are reading is noise.
@@ -221,8 +215,8 @@ first-proves anything.
 ## Phase close (not a slice)
 
 Every check the IMPL Verify names has already been proven on the slice that built it — closed-
-app tickle→sync (3), across-kinds bodies (6), grouping (8), suppression (9),
-`UNREGISTERED→prune` (3), and "dismiss leaves it unread" (§6c, glass-checked from slice 5 on).
+app tickle→sync + notification (3), across-kinds bodies (4), grouping (6), suppression (7),
+`UNREGISTERED→prune` (3), and "dismiss leaves it unread" (§6c, glass-checked from slice 3 on).
 The close **re-confirms the Verify end-to-end on one build**, then runs `jarvis-gate` over the
 branch, writes/extends the push subsystem's design doc with any new client-side invariants
 (`docs/design/push.md` is hub-scoped — the client half may want its own section), ticks the
@@ -264,4 +258,4 @@ hub secret to create; two touch-points remain:
   the author's shorthand; the repo's live classification (P14.2, below the line) stands.
 - **Retro / slice-6 candidate:** ARCH §5 (`:132`) still says a `confirmation`'s notification
   "reads `summary`", contradicting §5's own `:147` (`Jarvis needs your confirmation`). Stale,
-  pre-existing, out of slice 0's scope — resolve when M-push.6 settles the block-body.
+  pre-existing, out of slice 0's scope — resolve when M-push.4 settles the block-body.

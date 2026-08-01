@@ -142,15 +142,13 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **A4.5** Firebase setup + live glass-free proof (runbook) — real FCM minted a token and accepted the `priority: HIGH` body; live `UNREGISTERED`→prune pairs with M-push
 - [~] **M-push** FCM tickle → sync → local notification — plain notification (design brief `Jarvis Notifications`); slice plan in [docs/plans/m-push.md](plans/m-push.md). Confirmation shade-actions deferred to M10
   - [x] **M-push.0** Doc reconciliation — §M-push ← the design (styles · two-icon model · synth table · "5 new messages" · `VISIBILITY_PUBLIC` · BigPicture in · shade-actions → M10)
-  - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .4)
+  - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .3)
   - [x] **M-push.2** Register the FCM token — `POST /v1/push/register`, device row confirmed live (204). `UNREGISTERED→prune` carried to .3 (needs a dead token → re-onboard)
-  - [ ] **M-push.3** Tickle → one-shot background sync — closed-app tickle syncs the cache; carries `UNREGISTERED→prune` from .2
-  - [ ] **M-push.4** Ask `POST_NOTIFICATIONS` — once per install, both sign-in paths
-  - [ ] **M-push.5** First notification (plain text) — channel · silhouette + mark icons · BigText · tap→chat · `VISIBILITY_PUBLIC`
-  - [ ] **M-push.6** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here
-  - [ ] **M-push.7** BigPictureStyle image preview — best-effort bitmap
-  - [ ] **M-push.8** Grouping — InboxStyle "5 new messages"
-  - [ ] **M-push.9** In-app suppression — no OS notification while chat foregrounded
+  - [ ] **M-push.3** Closed-app tickle → sync → plain notification *(spine)* — `syncOnce` · `onMessageReceived` · `POST_NOTIFICATIONS` · channel · silhouette + mark icons · BigText · tap→chat · `VISIBILITY_PUBLIC` · which-to-notify; carries `UNREGISTERED→prune`. Merges the former sync/permission/notification split
+  - [ ] **M-push.4** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here
+  - [ ] **M-push.5** BigPictureStyle image preview — best-effort bitmap
+  - [ ] **M-push.6** Grouping — InboxStyle "5 new messages"
+  - [ ] **M-push.7** In-app suppression — no OS notification while chat foregrounded
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
 ## Stage 6.5 — Found on glass *(MVP)*
