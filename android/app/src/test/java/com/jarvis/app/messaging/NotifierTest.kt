@@ -3,12 +3,20 @@ package com.jarvis.app.messaging
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.text.Spanned
+import android.text.style.StyleSpan
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,10 +24,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * [Notifier] — the plain notification a synced assistant message becomes: the [MESSAGES_CHANNEL_ID]
- * channel, created idempotently, and a body with no title (one sender; the header names it).
- * The body text itself is [com.jarvis.app.ui.richtext.markdownToPlainText]'s own job — pinned
- * here only enough to confirm [Notifier] actually calls it rather than posting raw markdown.
+ * [Notifier] — the notification a synced assistant message becomes: [MESSAGES_CHANNEL_ID],
+ * created idempotently; [NotificationBody.forMessage]'s title/body wired through
+ * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping with an `InboxStyle`
+ * summary; suppressed entirely while the chat is foreground. The synth/span content itself is
+ * [NotificationBody]'s and [com.jarvis.app.ui.richtext.markdownToSpanned]'s own job — pinned
+ * here only enough to confirm [Notifier] actually wires them in.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -27,14 +37,29 @@ class NotifierTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val notifier = Notifier(context)
 
-    private fun assistantMessage(id: Int = 1, text: String) =
-        Message(id = id, role = Role.ASSISTANT, createdAt = "2026-07-11T12:00:00Z", text = text)
+    private fun notifier(
+        imageFetcher: AttachmentImageFetcher = AttachmentImageFetcher { null },
+        baseUrl: String? = "https://hub.example",
+        chatForeground: Boolean = false,
+    ) = Notifier(
+        context = context,
+        imageFetcher = imageFetcher,
+        baseUrlProvider = { baseUrl },
+        chatForeground = { chatForeground },
+    )
+
+    private fun assistantMessage(
+        id: Int = 1,
+        text: String = "",
+        attachments: List<Attachment> = emptyList(),
+    ) = Message(id = id, role = Role.ASSISTANT, createdAt = "2026-07-11T12:00:00Z", text = text, attachments = attachments)
+
+    // --- The channel + the basic post ---
 
     @Test
-    fun `posting a message creates the messages channel at default importance`() {
-        notifier.notify(assistantMessage(text = "hello"))
+    fun `posting a message creates the messages channel at default importance`() = runTest {
+        notifier().notify(assistantMessage(text = "hello"))
 
         val channel = manager.getNotificationChannel(MESSAGES_CHANNEL_ID)
         assertNotNull(channel)
@@ -42,8 +67,8 @@ class NotifierTest {
     }
 
     @Test
-    fun `a text message posts with no title and its markdown stripped to plain text`() {
-        notifier.notify(assistantMessage(id = 42, text = "**bold** plan"))
+    fun `a text message posts with no title, and its markdown syntax is gone from the shown text`() = runTest {
+        notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
 
         val notification = shadowOf(manager).getNotification(42)
         assertNotNull(notification)
@@ -52,19 +77,118 @@ class NotifierTest {
     }
 
     @Test
-    fun `a blank-text message is skipped — nothing posted, no channel forced into existence`() {
-        notifier.notify(assistantMessage(id = 7, text = "   "))
+    fun `a text message's emphasis survives as a real span, not just stripped syntax`() = runTest {
+        notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
+
+        val body = shadowOf(manager).getNotification(42).extras.getCharSequence(Notification.EXTRA_TEXT) as Spanned
+        val spans = body.getSpans(0, body.length, StyleSpan::class.java)
+        assertEquals(1, spans.size)
+        assertEquals(Typeface.BOLD, spans[0].style)
+    }
+
+    @Test
+    fun `a blank-text message with no attachment or block is skipped — nothing posted, no channel forced`() = runTest {
+        notifier().notify(assistantMessage(id = 7, text = "   "))
 
         assertNull(shadowOf(manager).getNotification(7))
         assertNull(manager.getNotificationChannel(MESSAGES_CHANNEL_ID))
     }
 
     @Test
-    fun `each message posts under its own hub id, so two messages never collide`() {
+    fun `a text-less image message posts the synthesised Photo body`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        notifier().notify(assistantMessage(id = 9, attachments = listOf(image)))
+
+        val notification = shadowOf(manager).getNotification(9)
+        assertEquals("📷 Photo", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test
+    fun `each message posts under its own hub id, so two messages never collide`() = runTest {
+        val notifier = notifier()
         notifier.notify(assistantMessage(id = 1, text = "first"))
         notifier.notify(assistantMessage(id = 2, text = "second"))
 
         assertNotNull(shadowOf(manager).getNotification(1))
         assertNotNull(shadowOf(manager).getNotification(2))
+    }
+
+    // --- BigPictureStyle (slice 5) ---
+
+    @Test
+    fun `an image message whose bitmap fetch succeeds attaches a BigPictureStyle picture`() = runTest {
+        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        notifier(imageFetcher = AttachmentImageFetcher { bitmap }).notify(assistantMessage(id = 11, attachments = listOf(image)))
+
+        val notification = shadowOf(manager).getNotification(11)
+        assertNotNull(notification.extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java))
+    }
+
+    @Test
+    fun `an image message whose bitmap fetch returns nothing falls back to the plain body, still posts`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        notifier(imageFetcher = AttachmentImageFetcher { null }).notify(assistantMessage(id = 12, attachments = listOf(image)))
+
+        val notification = shadowOf(manager).getNotification(12)
+        assertNull(notification.extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java))
+        assertEquals("📷 Photo", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test
+    fun `an image message with no active session never attempts a fetch, still posts the plain body`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        var fetchCalled = false
+        notifier(imageFetcher = AttachmentImageFetcher { fetchCalled = true; null }, baseUrl = null)
+            .notify(assistantMessage(id = 13, attachments = listOf(image)))
+
+        assertFalse(fetchCalled)
+        assertNotNull(shadowOf(manager).getNotification(13))
+    }
+
+    // --- Grouping (slice 6) ---
+
+    @Test
+    fun `every child notification shares the same group key`() = runTest {
+        notifier().notify(assistantMessage(id = 1, text = "first"))
+
+        val notification = shadowOf(manager).getNotification(1)
+        assertEquals(MESSAGES_GROUP_KEY, notification.group)
+    }
+
+    @Test
+    fun `posting messages updates the group summary to the current count and two most recent bodies`() = runTest {
+        val notifier = notifier()
+        notifier.notify(assistantMessage(id = 1, text = "one"))
+        notifier.notify(assistantMessage(id = 2, text = "two"))
+        notifier.notify(assistantMessage(id = 3, text = "three"))
+
+        val summary = shadowOf(manager).getNotification(GROUP_SUMMARY_NOTIFICATION_ID)
+        assertNotNull(summary)
+        assertTrue((summary.flags and Notification.FLAG_GROUP_SUMMARY) != 0)
+        assertEquals("3 new messages", summary.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        val lines = summary.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }
+        assertEquals(listOf("three", "two"), lines)
+    }
+
+    // --- Suppression (slice 7) ---
+
+    @Test
+    fun `nothing posts while the chat is foreground, no channel forced into existence`() = runTest {
+        notifier(chatForeground = true).notify(assistantMessage(id = 20, text = "hello"))
+
+        assertNull(shadowOf(manager).getNotification(20))
+        assertNull(manager.getNotificationChannel(MESSAGES_CHANNEL_ID))
+    }
+
+    @Test
+    fun `cancelAll clears every posted notification`() = runTest {
+        val notifier = notifier()
+        notifier.notify(assistantMessage(id = 1, text = "one"))
+        assertNotNull(shadowOf(manager).getNotification(1))
+
+        notifier.cancelAll()
+
+        assertNull(shadowOf(manager).getNotification(1))
     }
 }

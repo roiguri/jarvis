@@ -52,6 +52,8 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.messaging.CoilAttachmentImageFetcher
+import com.jarvis.app.messaging.Notifier
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +143,19 @@ class AppContainer(context: Context) {
     }
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
+
+    /** [Notifier.chatForeground] reads [eventStream]'s own flag rather than a second signal —
+     * [EventStream.foreground]'s own doc has the reasoning. [Notifier.baseUrlProvider] reads
+     * [sessionRepository] fresh on every call, never cached, so a sign-out mid-fetch degrades to
+     * "no session" rather than fetching under a token that no longer applies. */
+    val notifier: Notifier by lazy {
+        Notifier(
+            context = appContext,
+            imageFetcher = CoilAttachmentImageFetcher(appContext, attachmentImageLoader),
+            baseUrlProvider = { sessionRepository.currentSession()?.connection?.baseUrl },
+            chatForeground = { eventStream.foreground.value },
+        )
+    }
 
     /** The fullscreen viewer's own Save button — writes an image attachment into the device's
      * gallery. [appContext.cacheDir] is the same root every other attachment cache (the file

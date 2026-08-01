@@ -37,10 +37,10 @@ small icon + app label only.
   **plan-and-ask before applying** the mechanics (`CLAUDE.md`, it touches CI + a secret).
 - **`POST_NOTIFICATIONS` placement** (slice 3) — **settled: ask once per install**, when a
   signed-in user first reaches Chat un-asked, covering both sign-in paths.
-- **Block-bearing notifications** — **open, deferred to slice 4.** `card`/`buttons`/`form` are
+- **Block-bearing notifications** — **settled at slice 4.** `card`/`buttons`/`form` are
   `UnknownBlock` until Stage 21 (only a `summary`), so the honest MVP body is that `summary`
-  (as the unknown-block chip does, M5.5) rather than the design's per-kind strings — but the
-  final call is taken with the user **at slice 4**, and slice 0 does **not** pre-rule it.
+  (as the unknown-block chip does, M5.5) rather than the design's per-kind strings, titled with
+  the block's own type name (capitalised) rather than left title-less.
 
 ## Verification is per-slice, not deferred
 
@@ -276,16 +276,21 @@ hub secret to create; two touch-points remain:
   "Background audio playback with a notification", ARCH §9:380) — the plan's "→ §10 if not
   already there" resolved to *already-tracked*; no new §10 entry. The design's "§10" wording is
   the author's shorthand; the repo's live classification (P14.2, below the line) stands.
-- **Retro / slice-6 candidate:** ARCH §5 (`:132`) still says a `confirmation`'s notification
-  "reads `summary`", contradicting §5's own `:147` (`Jarvis needs your confirmation`). Stale,
-  pre-existing, out of slice 0's scope — resolve when M-push.4 settles the block-body.
+- **Resolved at slice 4:** ARCH §5 (`:132`) said a `confirmation`'s notification "reads
+  `summary`", contradicting §5's own `:147` (`Jarvis needs your confirmation`) — stale,
+  pre-existing, out of slice 0's scope at the time. §5:132 now carries `confirmation`'s own
+  exception explicitly, and the same slice settled the `card`/`buttons`/`form` open row: title =
+  the block's own type capitalised, body = `summary` (M5.5's precedent), both reconciled into
+  `IMPL §M-push`.
 
 ### Slice 3 (glass exploration, after 3A landed)
 
 - **Notification body stays plain for MVP** (shipped in 3A). A notification can only render
   bold/italic/line-breaks anyway — links are not tappable there, block markdown flattens — so
   rendering just the emphasis is the whole opportunity. Tracked as **M-push.8**, reversing §5's
-  plain-text call (decided with the user).
+  plain-text call (decided with the user). **Built at slice 8** — `markdownToSpanned`
+  (`ui/richtext/SpannedText.kt`) reduces to `android.text.Spanned` via `StyleSpan`; ARCH §5 and
+  IMPL §M-push both reconciled to the emphasis-rendering body.
 - **Foreground already suppresses without slice 7's code:** with the chat open, live SSE delivers
   the message and advances the sync anchor, so the tickle's `syncOnce` finds nothing new and posts
   nothing. Slice 7 still earns its place for the cases SSE doesn't cover (app foreground but not on

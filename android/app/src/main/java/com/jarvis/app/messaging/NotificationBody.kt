@@ -1,0 +1,81 @@
+package com.jarvis.app.messaging
+
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.Block
+import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.UnknownBlock
+
+/**
+ * One notification's title/body, before either is turned into a [android.text.Spanned] or an
+ * icon — the whole precedence decision lives here so [Notifier] only has to build what this
+ * says. [markdown] tells [Notifier] whether [body] is the message's own prose (runs through the
+ * emphasis reduction) or one of this file's own literal labels, which carry no syntax to reduce.
+ */
+internal data class NotificationContent(val title: String?, val body: String, val markdown: Boolean)
+
+private const val CONFIRMATION_BODY = "Jarvis needs your confirmation"
+private const val UNKNOWN_BLOCK_SUMMARY_FALLBACK = "Jarvis sent an update"
+private const val ATTACHMENT_FILENAME_FALLBACK = "Attachment"
+
+/**
+ * What a message becomes in the shade — precedence **text → attachments → block**, matching
+ * how the thread itself stacks the three (architecture §5, *Composing a message*: render order
+ * is layout, not contract, but text-then-attachments-then-blocks is the one this app picked).
+ * `null` means there is nothing to say: no text, no attachment, no block — the same silent skip
+ * [Notifier] already gave a blank-text message before this file existed.
+ */
+internal object NotificationBody {
+    fun forMessage(message: Message): NotificationContent? {
+        if (message.text.isNotBlank()) return NotificationContent(title = null, body = message.text, markdown = true)
+        attachmentsBody(message.attachments)?.let { return NotificationContent(title = null, body = it, markdown = false) }
+        blockBody(message.blocks.firstOrNull())?.let { (title, body) ->
+            return NotificationContent(title = title, body = body, markdown = false)
+        }
+        return null
+    }
+
+    /**
+     * Attachments read **by kind**, not by list position — a bundle a real producer sends today
+     * is always one kind at a time (a Photo Picker grab, a single voice note, a single file), so
+     * this picks the first kind present in image → audio → file priority rather than the exact
+     * mix a future multi-kind send might carry; there is nothing in the design brief that rules
+     * on a mixed bundle, and this reads as the least surprising default until one does.
+     */
+    private fun attachmentsBody(attachments: List<Attachment>): String? {
+        if (attachments.isEmpty()) return null
+        val images = attachments.count { it.kind == "image" }
+        if (images == 1) return "📷 Photo"
+        if (images >= 2) return "📷 $images photos"
+        if (attachments.any { it.kind == "audio" }) return "🎤 Voice message"
+        val file = attachments.first { it.kind != "image" && it.kind != "audio" }
+        val filename = file.filename?.takeIf { it.isNotBlank() } ?: ATTACHMENT_FILENAME_FALLBACK
+        return "📎 $filename"
+    }
+
+    /**
+     * [ConfirmationBlock] is the one kind this app decodes structurally, so it gets the fixed
+     * copy the design settled on: [payload.title] as the title (absent renders no title at all,
+     * same as every other message), [CONFIRMATION_BODY] always as the body — never `summary`,
+     * which stays truthful for every OTHER kind but would leak the confirmation's own question
+     * onto the lock screen before the user has unlocked it to read it deliberately.
+     *
+     * Everything else this app has no renderer for — `card`/`buttons`/`form`, and any kind a
+     * future hub adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read.
+     * The honest MVP answer settled at this slice: the block's own type as a readable title
+     * (`kind` capitalised — "Card", "Buttons", "Form", or whatever a later kind is named) and its
+     * `summary` as the body, falling back to a generic line only when `summary` itself is blank
+     * (the contract requires it, but a block that failed to decode at all still degrades here
+     * with [UnknownBlock.summary] `null` — [com.jarvis.app.data.model.BlockSerializer]'s own
+     * leniency, honoured rather than crashing on).
+     */
+    private fun blockBody(block: Block?): Pair<String?, String>? = when (block) {
+        null -> null
+        is ConfirmationBlock -> block.payload.title to CONFIRMATION_BODY
+        is UnknownBlock -> {
+            val title = block.kind.replaceFirstChar { it.uppercaseChar() }
+            val body = block.summary?.takeIf { it.isNotBlank() } ?: UNKNOWN_BLOCK_SUMMARY_FALLBACK
+            title to body
+        }
+    }
+}

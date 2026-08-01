@@ -209,6 +209,7 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     onContentReady: () -> Unit = {},
+    onChatForegrounded: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -233,10 +234,13 @@ fun ChatScreen(
     // moment the chat stops or leaves composition — neither has anywhere else the user could
     // reach it from. The refresh() is §6b ("the sync runs on every foreground"): it catches
     // history up AND clears a stale "couldn't reach the hub" error, which a failed RemoteMediator
-    // refresh does not re-run on its own.
+    // refresh does not re-run on its own. onChatForegrounded fires after connect() rather than
+    // before — the shade is cleared once the live stream is already open to redeliver whatever
+    // it clears, never leaving a window where neither is showing what SSE already knows about.
     LifecycleStartEffect(Unit) {
         viewModel.connect()
         lazyPagingItems.refresh()
+        onChatForegrounded()
         onStopOrDispose {
             viewModel.disconnect()
             audioPlayback.pauseForBackground()

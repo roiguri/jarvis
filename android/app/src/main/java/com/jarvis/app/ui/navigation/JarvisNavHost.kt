@@ -234,6 +234,7 @@ fun JarvisNavHost(
                 audioPlayback = container.audioPlaybackController,
                 attachmentSaver = container.attachmentSaver,
                 onContentReady = onChatContentReady,
+                onChatForegrounded = { container.notifier.cancelAll() },
             )
         }
         composable<Menu> {

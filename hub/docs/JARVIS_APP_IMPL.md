@@ -357,25 +357,27 @@ None of it touches the wire. All of it is visible to the user, and §7b applies:
 *Verify:* on device, against `fake_agent`. A confirmation arrives and renders as its own independent card — `title` (when present) and `body` from its own `payload`, never from `text` — sitting alongside whatever `text`/`attachments` the message also carries, not bound into either. Tapping Confirm shows it waiting, then locked, and it is still locked after force-stopping the app. With the network off the tap is refused rather than queued. Resolving one by curl while the phone is in airplane mode leaves it locked on reconnect, untapped. A second tap on a settled block re-renders it rather than hanging. A `card` shows the chip with its `text` intact above it. And a confirmation whose `callback_id` the agent has forgotten locks as expired on the first tap instead of doing nothing.
 
 ### M-push (after A4) — *last MVP milestone*
-FCM data-message → sync → local notification, with the notification built client-side per architecture §5 (*Text*) — M2.5's renderer already owns the markdown-to-plain-text strip. Tapping it opens the chat at its normal position — the oldest unread ([chat.md](design/chat.md)), or the newest when caught up — never deep-linked to the message that fired it: deep links are deferred (architecture §10).
+FCM data-message → sync → local notification, with the notification built client-side per architecture §5 (*Text*) — M2.5's own parser is what both the thread's renderer and the notification's markdown reduction run on. Tapping it opens the chat at its normal position — the oldest unread ([chat.md](design/chat.md)), or the newest when caught up — never deep-linked to the message that fired it: deep links are deferred (architecture §10).
 
 **A plain notification, not `MessagingStyle`.** `BigTextStyle` carries the expanded body, `BigPictureStyle` an image preview, `InboxStyle` the group summary. `MessagingStyle` is where inline reply eventually lands — deferred to **M10**, below — and the strings built here survive that move even though the assembly around them does not.
 
 **Two icons.** The status-bar/header **small icon** is a flat monochrome silhouette — Android tints it one colour, so the detailed mark cannot survive there — traced from the Jarvis mark's head. The **large icon** is the full-colour mark (the launcher asset), where detail is allowed. The accent (`Accent`, `#5B7893`, the existing token in `ui/theme/Color.kt`) tints the small icon and the app label only.
 
-**A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `confirmation`'s own optional `title` (architecture §5), a `card`/`form`'s heading — and omit it otherwise, letting the body sit on the header line.
+**A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `confirmation`'s own optional `title` (architecture §5), a `card`/`buttons`/`form` block's own type name — and omit it otherwise, letting the body sit on the header line.
 
-**The body.** When `text` is present it is `markdownToPlainText(text)` under `BigTextStyle`, same as ever. When it is absent, the body is synthesised — precedence **text → attachments → block**:
+**The body.** When `text` is present it renders under `BigTextStyle`/`BigPictureStyle` via a markdown→`Spanned` reduction that keeps bold, italic, and line breaks — a link degrades to its label text (never tappable there) and block markdown (headings, bullets, code fences, tables, blockquotes) flattens, since a notification has no form for any of them regardless. When `text` is absent, the body is synthesised — precedence **text → attachments → block**:
 
-| Message carries | Body |
-|---|---|
-| an image attachment | `📷 Photo` |
-| image attachments, N ≥ 2 | `📷 {N} photos` |
-| a voice-note attachment | `🎤 Voice message` |
-| a file attachment, named | `📎 {filename}` |
-| a file attachment, unnamed | `📎 Attachment` |
-| a `confirmation` block | `Jarvis needs your confirmation` |
-| a `card` / `buttons` / `form` block | open — the honest MVP answer is likely the block's own `summary` (M5.5's unknown-block precedent), but the call is not taken here; it is settled before this body ships one |
+| Message carries | Title | Body |
+|---|---|---|
+| an image attachment | — | `📷 Photo` |
+| image attachments, N ≥ 2 | — | `📷 {N} photos` |
+| a voice-note attachment | — | `🎤 Voice message` |
+| a file attachment, named | — | `📎 {filename}` |
+| a file attachment, unnamed | — | `📎 Attachment` |
+| a `confirmation` block | its own `payload.title`, when present | `Jarvis needs your confirmation` |
+| a `card` / `buttons` / `form` block | the block's own type, capitalised (`"Card"`/`"Buttons"`/`"Form"`) | the block's own `summary` (M5.5's unknown-block precedent), falling back to a generic line only when `summary` itself is blank |
+
+Settled at this slice, closing the question slice 0 left open: `card`/`buttons`/`form` decode as `UnknownBlock` (Stage 21 has not shipped a structural decode for them yet), so `summary` is the only prose this app can read off them — the same honest-MVP answer the unknown-block chip already gives (M5.5). `confirmation` is the one kind decoded structurally, and it keeps its own fixed copy rather than `summary` — a confirmation's `summary` mirrors its `payload.body` (the question itself), and surfacing that on the lock screen ahead of the user unlocking to read it deliberately is not this app's call to make silently.
 
 A `confirmation` notification renders and tap-opens the chat like any other — it carries **no answer buttons** in MVP. The `BroadcastReceiver` + `POST /v1/actions`-from-the-shade path that would add them is deferred to **M10** (below), alongside the `MessagingStyle` move.
 
@@ -386,7 +388,7 @@ A `confirmation` notification renders and tap-opens the chat like any other — 
 - **Grouping** (`setGroup`), `InboxStyle` summary **"5 new messages"** with the two most recent bodies, so a chatty heartbeat collapses to one card instead of stacking twelve entries in the shade. Not the sender's name — the header already carries that.
 - **In-app suppression** — no OS notification while the chat is foregrounded, and foregrounding cancels any already posted. SSE already delivered it; buzzing the phone you are looking at is noise.
 - **`VISIBILITY_PUBLIC`** on the lock screen — the full body shows there. Hide-previews / `VISIBILITY_PRIVATE` stays deferred (architecture §10, `D23`).
-- **`BigPictureStyle` image preview** — a best-effort bitmap fetch on an image message, degrading to the `📷 Photo` line when the bytes aren't there yet; never blocks the notification post.
+- **`BigPictureStyle` image preview** — a best-effort bitmap fetch on any message carrying an image attachment (captioned or not), degrading to the plain body line (`📷 Photo` when there is no caption) when the bytes aren't there yet; never blocks the notification post.
 
 **Starts from — nothing, confirmed.** No notification code exists in the old app beyond a single comment referring to *"the FCM that never arrived."* Designed for, never touched.
 

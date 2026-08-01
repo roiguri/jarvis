@@ -46,6 +46,19 @@ class EventStream(
     private val handler: ChatEventHandler,
 ) {
     private val _caughtUp = MutableStateFlow(false)
+    private val _foreground = MutableStateFlow(false)
+
+    /** True while the chat is this app's own current foreground screen — [ChatViewModel.connect]
+     * and [ChatViewModel.disconnect] flip it, the same `LifecycleStartEffect` boundary that
+     * starts and stops [run] itself. [com.jarvis.app.messaging.Notifier] reads it to decide
+     * whether a synced message should reach the shade at all — SSE already delivered it live to
+     * a foregrounded chat, so posting on top would only buzz the screen being read. */
+    val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
+
+    /** See [foreground]. */
+    fun setForeground(active: Boolean) {
+        _foreground.value = active
+    }
 
     /**
      * True once the initial `since_id` catch-up of the current foreground session has completed —

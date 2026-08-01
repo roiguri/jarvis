@@ -6,10 +6,16 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.util.Log
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
 import com.jarvis.app.data.model.Message
-import com.jarvis.app.ui.richtext.markdownToPlainText
+import com.jarvis.app.ui.chat.attachments.attachmentUrl
+import com.jarvis.app.ui.richtext.markdownToSpanned
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val TAG = "Notifier"
 
 /** The one channel every push notification posts to: Jarvis is a single sender, so there is
  * exactly one channel and no per-conversation split — a channel's importance, sound and
@@ -17,14 +23,37 @@ import com.jarvis.app.ui.richtext.markdownToPlainText
  * `internal` so [NotifierTest] can read the same id back rather than a copy of it. */
 internal const val MESSAGES_CHANNEL_ID = "messages"
 
+/** The one group every child notification and [Notifier.updateGroupSummary]'s own summary
+ * share, so the shade collapses every Jarvis message under one conversation card instead of
+ * stacking one per message — see [MESSAGES_CHANNEL_ID]'s own doc for why there is only one. */
+internal const val MESSAGES_GROUP_KEY = "messages"
+
+/** The group summary's own notification id — the hub's `Message.id` is a `since 1` autoincrement
+ * (`docs/JARVIS_APP_ARCHITECTURE.md`'s own cursor model), so it is never negative, and this can
+ * never collide with a real message's id the way another positive sentinel eventually could. */
+internal const val GROUP_SUMMARY_NOTIFICATION_ID = -1
+
+/** How long [Notifier.fetchBigPicture] waits on the image before giving up and falling back to
+ * the plain body line — a bound, not a real budget: the fetch already runs off the caller's
+ * main thread (it has none — [com.jarvis.app.messaging.JarvisMessagingService] calls this from
+ * a background scope), so this exists only to keep one slow/dead hub from stalling the rest of
+ * a tickle's own batch of messages. */
+private const val BIG_PICTURE_FETCH_TIMEOUT_MS = 5_000L
+
 /**
- * One plain-text notification for one synced assistant message. No title (one sender; the
- * header already names it) — the body is the message's own markdown reduced to plain text
- * ([markdownToPlainText]), shown in full via [Notification.BigTextStyle] on expand. Tapping
- * opens [MainActivity] at the chat's own bottom; deep-linking straight to the message is
- * deferred (`ARCH` D8).
+ * One notification for one synced assistant message — [NotificationBody.forMessage] decides
+ * what it says, this decides how it looks and posts it. A message with nothing to show (blank
+ * text, no attachment, no block) is skipped, same as ever. The body renders under
+ * [Notification.BigTextStyle] by default, [Notification.BigPictureStyle] when the message
+ * carries an image ([fetchBigPicture]); tapping opens [MainActivity] at the chat's own bottom —
+ * deep-linking straight to the message is deferred (`ARCH` D8).
  */
-class Notifier(private val context: Context) {
+class Notifier(
+    private val context: Context,
+    private val imageFetcher: AttachmentImageFetcher,
+    private val baseUrlProvider: suspend () -> String?,
+    private val chatForeground: () -> Boolean,
+) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -44,14 +73,19 @@ class Notifier(private val context: Context) {
     }
 
     /**
-     * A text-less message (an attachment, an interactive block) has no plain-text body to
-     * show, so it is skipped here rather than posting an empty notification.
+     * Suspends only for [fetchBigPicture]'s own best-effort image fetch — everything else here
+     * is synchronous. [chatForeground] is read after [NotificationBody.forMessage] rather than
+     * before it so a suppressed post still costs nothing beyond that one precedence check: no
+     * channel forced into existence, no fetch started, for a message the shade will never show.
      */
-    fun notify(message: Message) {
-        if (message.text.isBlank()) return
+    suspend fun notify(message: Message) {
+        val content = NotificationBody.forMessage(message) ?: return
+        if (!shouldPostNotification(chatForeground())) return
         ensureChannel()
 
-        val body = markdownToPlainText(message.text)
+        val body: CharSequence = if (content.markdown) markdownToSpanned(content.body) else content.body
+        val bitmap = fetchBigPicture(message)
+
         val contentIntent = PendingIntent.getActivity(
             context,
             message.id,
@@ -60,18 +94,93 @@ class Notifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = Notification.Builder(context, MESSAGES_CHANNEL_ID)
+        val style = if (bitmap != null) {
+            Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body)
+        } else {
+            Notification.BigTextStyle().bigText(body)
+        }
+
+        val builder = Notification.Builder(context, MESSAGES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(context.getColor(R.color.notification_accent))
             .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setStyle(style)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .build()
+            .setGroup(MESSAGES_GROUP_KEY)
+        content.title?.let { builder.setContentTitle(it) }
 
         // The message's own hub id, so a repost of the same message updates the same shade
         // entry instead of doubling it — the same identity [MessageCache] itself dedupes on.
-        manager.notify(message.id, notification)
+        manager.notify(message.id, builder.build())
+        updateGroupSummary()
+    }
+
+    /**
+     * Every notification this app has ever posted, gone — [MESSAGES_CHANNEL_ID]'s own doc is
+     * why "every notification this app posted" and "every Jarvis notification" are the same
+     * set today. Called once, from the chat's own foreground entry: the live SSE stream is
+     * about to (re)deliver everything the shade was showing, so nothing there is worth keeping.
+     */
+    fun cancelAll() {
+        manager.cancelAll()
+    }
+
+    /**
+     * `null` on anything short of a decoded bitmap — no image attachment, no session to fetch
+     * under, a slow or failed fetch — so [notify] always has a style to fall back to. Bounded by
+     * [BIG_PICTURE_FETCH_TIMEOUT_MS] and never lets a thrown exception escape: a bad icon fetch
+     * for one message must not cost that message its notification, let alone the rest of a
+     * tickle's own batch.
+     */
+    private suspend fun fetchBigPicture(message: Message): Bitmap? {
+        val imageAttachment = message.attachments.firstOrNull { it.kind == "image" } ?: return null
+        return runCatching {
+            val baseUrl = baseUrlProvider() ?: return null
+            withTimeoutOrNull(BIG_PICTURE_FETCH_TIMEOUT_MS) {
+                imageFetcher.fetch(attachmentUrl(baseUrl, imageAttachment.id))
+            }
+        }.onFailure { Log.w(TAG, "BigPictureStyle fetch failed", it) }.getOrNull()
+    }
+
+    /**
+     * One `InboxStyle` card standing in for every currently-posted Jarvis notification —
+     * [NotificationManager.getActiveNotifications] is read fresh rather than kept as a running
+     * count, so a notification the user already dismissed drops out of the next summary on its
+     * own, with nothing here needing to hear about the dismissal directly. Cancels the summary
+     * outright once nothing is left to summarise, rather than leaving a stale "0 new messages"
+     * card behind.
+     *
+     * Ordered by [android.service.notification.StatusBarNotification.getId] descending, not
+     * post time — every child's id IS the hub's own `Message.id`, a monotonic cursor
+     * (architecture's own ordering invariant), so it is exact where two notifications posted in
+     * the same millisecond would make [android.app.Notification.getWhen] a tie.
+     */
+    private fun updateGroupSummary() {
+        val activeBodies = manager.activeNotifications
+            .filter { it.id != GROUP_SUMMARY_NOTIFICATION_ID && it.notification.group == MESSAGES_GROUP_KEY }
+            .sortedByDescending { it.id }
+            .map { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty() }
+
+        if (activeBodies.isEmpty()) {
+            manager.cancel(GROUP_SUMMARY_NOTIFICATION_ID)
+            return
+        }
+
+        val summary = groupSummary(activeBodies)
+        val inboxStyle = Notification.InboxStyle().setBigContentTitle(summary.title)
+        summary.lines.forEach { inboxStyle.addLine(it) }
+
+        val summaryNotification = Notification.Builder(context, MESSAGES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(R.color.notification_accent))
+            .setContentTitle(summary.title)
+            .setStyle(inboxStyle)
+            .setGroup(MESSAGES_GROUP_KEY)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(GROUP_SUMMARY_NOTIFICATION_ID, summaryNotification)
     }
 }

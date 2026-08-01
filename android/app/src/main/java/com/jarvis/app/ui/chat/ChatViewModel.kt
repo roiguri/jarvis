@@ -356,14 +356,19 @@ class ChatViewModel internal constructor(
         }
     }
 
-    /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op. */
+    /** Open the live stream while the chat is foreground. Idempotent — a re-start is a no-op,
+     * though [EventStream.setForeground] still runs on every call: it is cheap and correct to
+     * repeat, and skipping it on the idempotent path would leave a second [connect] from an
+     * already-foreground chat looking like a no-op that also failed to mark it foreground. */
     fun connect() {
+        eventStream.setForeground(true)
         if (streamJob?.isActive == true) return
         streamJob = viewModelScope.launch { eventStream.run() }
     }
 
     /** Drop the stream when the chat leaves the foreground; cancelling closes the connection. */
     fun disconnect() {
+        eventStream.setForeground(false)
         streamJob?.cancel()
         streamJob = null
     }

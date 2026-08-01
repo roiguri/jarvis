@@ -1,0 +1,166 @@
+package com.jarvis.app.messaging
+
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.data.model.ConfirmationPayload
+import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.model.UnknownBlock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * [NotificationBody.forMessage] — every row of the synth-body table (architecture §5,
+ * `docs/JARVIS_APP_IMPL.md` §M-push): text → attachments → block precedence, and within
+ * attachments/blocks, what each kind reads as. No [android.content.Context], no Robolectric —
+ * this is one step upstream of [Notifier] posting anything.
+ */
+class NotificationBodyTest {
+
+    private fun message(
+        text: String = "",
+        attachments: List<Attachment> = emptyList(),
+        blocks: List<com.jarvis.app.data.model.Block> = emptyList(),
+    ) = Message(id = 1, role = Role.ASSISTANT, createdAt = "2026-07-11T12:00:00Z", text = text, attachments = attachments, blocks = blocks)
+
+    private fun image(id: String) = Attachment(id = id, kind = "image", mimeType = "image/jpeg", size = 1)
+    private fun audio(id: String = "a1") = Attachment(id = id, kind = "audio", mimeType = "audio/ogg", size = 1)
+    private fun file(id: String = "f1", filename: String? = null) =
+        Attachment(id = id, kind = "file", mimeType = "application/pdf", size = 1, filename = filename)
+
+    // --- Precedence: text wins over everything else ---
+
+    @Test
+    fun `text present wins over attachments and blocks, and carries through unsynthesised`() {
+        val content = NotificationBody.forMessage(
+            message(text = "**bold** plan", attachments = listOf(image("i1")), blocks = listOf(unknownBlock("card", "a card"))),
+        )
+        assertEquals(NotificationContent(title = null, body = "**bold** plan", markdown = true), content)
+    }
+
+    // --- Attachments, no text ---
+
+    @Test
+    fun `one image attachment synthesises the singular photo body, no title`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(image("i1"))))
+        assertEquals(NotificationContent(title = null, body = "📷 Photo", markdown = false), content)
+    }
+
+    @Test
+    fun `two image attachments synthesise the plural photo body with the count`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(image("i1"), image("i2"))))
+        assertEquals(NotificationContent(title = null, body = "📷 2 photos", markdown = false), content)
+    }
+
+    @Test
+    fun `five image attachments count all five, not just two`() {
+        val images = (1..5).map { image("i$it") }
+        val content = NotificationBody.forMessage(message(attachments = images))
+        assertEquals("📷 5 photos", content?.body)
+    }
+
+    @Test
+    fun `a voice-note attachment synthesises the voice message body`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(audio())))
+        assertEquals(NotificationContent(title = null, body = "🎤 Voice message", markdown = false), content)
+    }
+
+    @Test
+    fun `a named file attachment synthesises its filename`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(file(filename = "invoice.pdf"))))
+        assertEquals(NotificationContent(title = null, body = "📎 invoice.pdf", markdown = false), content)
+    }
+
+    @Test
+    fun `an unnamed file attachment falls back to the generic Attachment label`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(file(filename = null))))
+        assertEquals(NotificationContent(title = null, body = "📎 Attachment", markdown = false), content)
+    }
+
+    @Test
+    fun `a blank filename is treated the same as an absent one`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(file(filename = "   "))))
+        assertEquals("📎 Attachment", content?.body)
+    }
+
+    @Test
+    fun `a mixed image-and-file bundle reads as the image count, images taking priority`() {
+        val content = NotificationBody.forMessage(message(attachments = listOf(image("i1"), file(filename = "notes.txt"))))
+        assertEquals("📷 Photo", content?.body)
+    }
+
+    @Test
+    fun `a kind this build does not recognise still reads through the file rule, never crashes`() {
+        val unknownKind = Attachment(id = "u1", kind = "video", mimeType = "video/mp4", size = 1, filename = "clip.mp4")
+        val content = NotificationBody.forMessage(message(attachments = listOf(unknownKind)))
+        assertEquals("📎 clip.mp4", content?.body)
+    }
+
+    // --- Blocks, no text, no attachments ---
+
+    @Test
+    fun `a confirmation block with a title synthesises that title and the fixed body`() {
+        val block = ConfirmationBlock(
+            payload = ConfirmationPayload(callbackId = "cb1", body = "Delete the file?", title = "Delete Severance?"),
+            summary = "Delete the file?",
+        )
+        val content = NotificationBody.forMessage(message(blocks = listOf(block)))
+        assertEquals(NotificationContent(title = "Delete Severance?", body = "Jarvis needs your confirmation", markdown = false), content)
+    }
+
+    @Test
+    fun `a confirmation block with no title posts no title, only the fixed body`() {
+        val block = ConfirmationBlock(
+            payload = ConfirmationPayload(callbackId = "cb1", body = "Delete the file?", title = null),
+            summary = "Delete the file?",
+        )
+        val content = NotificationBody.forMessage(message(blocks = listOf(block)))
+        assertEquals(NotificationContent(title = null, body = "Jarvis needs your confirmation", markdown = false), content)
+    }
+
+    @Test
+    fun `a card block titles itself Card and bodies itself with its own summary`() {
+        val content = NotificationBody.forMessage(message(blocks = listOf(unknownBlock("card", "Your itinerary is ready"))))
+        assertEquals(NotificationContent(title = "Card", body = "Your itinerary is ready", markdown = false), content)
+    }
+
+    @Test
+    fun `a buttons block titles itself Buttons`() {
+        val content = NotificationBody.forMessage(message(blocks = listOf(unknownBlock("buttons", "Pick one"))))
+        assertEquals(NotificationContent(title = "Buttons", body = "Pick one", markdown = false), content)
+    }
+
+    @Test
+    fun `a form block titles itself Form`() {
+        val content = NotificationBody.forMessage(message(blocks = listOf(unknownBlock("form", "Fill this in"))))
+        assertEquals(NotificationContent(title = "Form", body = "Fill this in", markdown = false), content)
+    }
+
+    @Test
+    fun `a block with a blank summary falls back to a generic body, title still its own kind`() {
+        val content = NotificationBody.forMessage(message(blocks = listOf(unknownBlock("card", "   "))))
+        assertEquals(NotificationContent(title = "Card", body = "Jarvis sent an update", markdown = false), content)
+    }
+
+    @Test
+    fun `a block with a null summary falls back the same way as a blank one`() {
+        val block = UnknownBlock(kind = "card", summary = null)
+        val content = NotificationBody.forMessage(message(blocks = listOf(block)))
+        assertEquals("Jarvis sent an update", content?.body)
+    }
+
+    // --- Nothing to say ---
+
+    @Test
+    fun `no text, no attachments, no blocks is skipped entirely`() {
+        assertNull(NotificationBody.forMessage(message()))
+    }
+
+    @Test
+    fun `blank text is treated the same as absent text`() {
+        assertNull(NotificationBody.forMessage(message(text = "   ")))
+    }
+
+    private fun unknownBlock(kind: String, summary: String) = UnknownBlock(kind = kind, summary = summary)
+}

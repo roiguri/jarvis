@@ -49,11 +49,10 @@ class JarvisMessagingService : FirebaseMessagingService() {
             runCatching {
                 val cursor = container.notifiedCursorStore
                 val lastNotifiedId = cursor.lastNotifiedId()
-                val notifier = Notifier(applicationContext)
 
                 val merged = container.eventStream.syncOnce()
                 messagesToNotify(merged, lastNotifiedId)
-                    .forEach { newMessage -> notifyOnce(notifier, cursor, newMessage) }
+                    .forEach { newMessage -> notifyOnce(container.notifier, cursor, newMessage) }
             }.onFailure { Log.w(TAG, "push sync failed", it) }
         }
     }

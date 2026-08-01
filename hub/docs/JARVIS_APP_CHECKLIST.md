@@ -145,11 +145,11 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .3)
   - [x] **M-push.2** Register the FCM token — `POST /v1/push/register`, device row confirmed live (204). `UNREGISTERED→prune` carried to .3 (needs a dead token → re-onboard)
   - [~] **M-push.3** Closed-app tickle → sync → plain notification *(spine)* — `syncOnce` · `onMessageReceived` · channel · robot small icon · BigText · tap→chat (oldest unread) · `VISIBILITY_PUBLIC` · which-to-notify. **3A done** (core, proven on device); **3B** (in-app `POST_NOTIFICATIONS` ask) + the carried `UNREGISTERED→prune` remain. Merges the former sync/permission/notification split
-  - [ ] **M-push.4** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here
-  - [ ] **M-push.5** BigPictureStyle image preview — best-effort bitmap
-  - [ ] **M-push.6** Grouping — InboxStyle "5 new messages"
-  - [ ] **M-push.7** In-app suppression — no OS notification while chat foregrounded
-  - [ ] **M-push.8** Notification emphasis — render **bold**/*italic* (+ keep line breaks) in the body via spans instead of full-strip; only these render in a notification (links not tappable, block markdown flattens). Reverses §5's plain-text call (decided with the user; plain shipped in 3A)
+  - [~] **M-push.4** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here. Code + tests done; device/glass pass pending
+  - [~] **M-push.5** BigPictureStyle image preview — best-effort bitmap. Code + tests done; device/glass pass pending
+  - [~] **M-push.6** Grouping — InboxStyle "5 new messages". Code + tests done; device/glass pass pending
+  - [~] **M-push.7** In-app suppression — no OS notification while chat foregrounded. Code + tests done; device/glass pass pending
+  - [~] **M-push.8** Notification emphasis — render **bold**/*italic* (+ keep line breaks) in the body via spans instead of full-strip; only these render in a notification (links not tappable, block markdown flattens). Reverses §5's plain-text call (decided with the user; plain shipped in 3A). Code + tests done; device/glass pass pending
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
 ## Stage 6.5 — Found on glass *(MVP)*
