@@ -212,6 +212,26 @@ this replaces the old invisible-sync / standalone-permission / notification spli
   post-vs-suppress decision fn by foreground state.
 - **Observable.** Nothing buzzes while chat is open; opening the chat clears the shade. **Glass.**
 
+## Slice 8 — Notification emphasis (bold / italic)
+
+Added mid-phase from the slice-3 glass exploration. 3A ships the body as plain text; this renders
+the emphasis a notification *can* carry.
+
+- **Goal.** The body renders **bold** and *italic* and keeps line breaks, via Android's
+  notification `Spanned` support — rather than stripping all markdown. Scope is exactly that: a
+  notification cannot make a link tappable, and headings/bullets/code/tables/blockquotes have no
+  notification form and flatten no matter what, so bold + italic + line breaks is the whole set.
+- **Starts from.** M2.5 parses markdown to a Compose `AnnotatedString` for the app; this needs a
+  parallel `android.text.Spannable` (`StyleSpan`) path for the notification, distinct from
+  `markdownToPlainText`. **Reverses ARCH §5 / IMPL §M-push's "stripped to plain text"** — reconcile
+  the doc in this slice (decided with the user; the plain body shipped in 3A).
+- **Files.** `messaging/Notifier.kt` (+ a markdown→`Spanned` helper), a unit test over the span
+  output; `ARCH §5` + `IMPL §M-push` (the reconciliation).
+- **Done-when.** a test asserts a `**bold**`/`_italic_` message yields the right spans with the
+  syntax dropped, a link degrades to its label, block syntax flattens, and line breaks survive.
+- **Observable.** On glass, an agent message with emphasis shows bold/italic in the shade.
+- **Polish, not a dependency** — ordering relative to 4–7 is free.
+
 ## Phase close (not a slice)
 
 Every check the IMPL Verify names has already been proven on the slice that built it — closed-
@@ -259,3 +279,18 @@ hub secret to create; two touch-points remain:
 - **Retro / slice-6 candidate:** ARCH §5 (`:132`) still says a `confirmation`'s notification
   "reads `summary`", contradicting §5's own `:147` (`Jarvis needs your confirmation`). Stale,
   pre-existing, out of slice 0's scope — resolve when M-push.4 settles the block-body.
+
+### Slice 3 (glass exploration, after 3A landed)
+
+- **Notification body stays plain for MVP** (shipped in 3A). A notification can only render
+  bold/italic/line-breaks anyway — links are not tappable there, block markdown flattens — so
+  rendering just the emphasis is the whole opportunity. Tracked as **M-push.8**, reversing §5's
+  plain-text call (decided with the user).
+- **Foreground already suppresses without slice 7's code:** with the chat open, live SSE delivers
+  the message and advances the sync anchor, so the tickle's `syncOnce` finds nothing new and posts
+  nothing. Slice 7 still earns its place for the cases SSE doesn't cover (app foreground but not on
+  chat, SSE down) — noted so 7 isn't mistaken for redundant.
+- **Hub push logging is silent — decision pending.** `backend/jarvis_app_backend/app.py` has no
+  `logging.basicConfig()`, so `push/notify.py`'s "tickled N device(s)" info line never reaches
+  `hub.log` (the notification appearing was the proof instead). A one-line fix; decide whether to
+  add it before later slices lean on hub logs for push debugging, or leave it.
