@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
+         runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
+         post once it is. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package-visibility (Android 11+): without this, resolving an implicit
          ACTION_IMAGE_CAPTURE intent can fail even with a camera app installed, and the
@@ -47,9 +51,8 @@
             </intent-filter>
         </activity>
 
-        <!-- onMessageReceived is left un-overridden (a no-op via the base class): this
-             service only reacts to onNewToken, so a rotated token reaches the hub even
-             with the app closed, and no message payload is read here. -->
+        <!-- The system starts this service to deliver FCM callbacks even with the app
+             process dead, which is the whole point of a closed-app tickle. -->
         <service
             android:name=".messaging.JarvisMessagingService"
             android:exported="false">

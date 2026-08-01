@@ -18,7 +18,7 @@ disagree, the design wins on rendering and **slice zero reconciles the doc** (`C
 - **`BigPictureStyle` image preview → IN.** Best-effort bitmap; degrades to the body line.
 - Four things `IMPL §M-push` already names ship too: `POST_NOTIFICATIONS` (after sign-in),
   one `messages` channel, grouping, in-app suppression. Notifications **never write read
-  state** (§6c); tap opens the chat **at the bottom** (deep links deferred, D8);
+  state** (§6c); tap opens the chat at its normal position — the **oldest unread** (deep links deferred, D8);
   `VISIBILITY_PUBLIC` on the lock screen (hide-previews deferred, §10).
 
 ## Two icons, per the model confirmed with the user
@@ -126,7 +126,7 @@ this replaces the old invisible-sync / standalone-permission / notification spli
 - **Goal.** An FCM data tickle (`{"type":"sync"}`) with the app **closed** runs a UI-independent
   catch-up, and each newly-synced **assistant** message posts a plain-text notification —
   `messages` channel, small silhouette icon + full-mark large icon + `#5B7893` tint, **no
-  title**, body = `markdownToPlainText(text)`, `BigTextStyle`, tap → Chat at bottom,
+  title**, body = `markdownToPlainText(text)`, `BigTextStyle`, tap → Chat (normal open — oldest unread),
   `VISIBILITY_PUBLIC`. `POST_NOTIFICATIONS` is asked once per install (both sign-in routes),
   honest denied path.
 - **Starts from.** `EventStream.catchUp` + `reconcileUnresolvedBlocks` are foreground-only

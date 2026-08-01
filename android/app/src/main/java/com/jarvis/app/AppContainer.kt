@@ -30,6 +30,8 @@ import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
+import com.jarvis.app.data.push.DataStoreNotifiedCursorStore
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.push.PushApi
 import com.jarvis.app.data.push.PushApiImpl
 import com.jarvis.app.data.push.PushTokenRegistrar
@@ -83,6 +85,10 @@ class AppContainer(context: Context) {
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
     val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
     val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }
+
+    /** How far a closed-app tickle's own notifications have gotten — see the interface doc for
+     * why this outlives one sync (a process restart between two tickles is the normal case). */
+    val notifiedCursorStore: NotifiedCursorStore by lazy { DataStoreNotifiedCursorStore(appContext) }
 
     /** Reads a picked attachment's bytes for the upload side of sending — shared with
      * [blurPreviewEncoder], which reads through the same source rather than a second one. */

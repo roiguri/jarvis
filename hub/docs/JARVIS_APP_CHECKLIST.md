@@ -144,7 +144,7 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **M-push.0** Doc reconciliation — §M-push ← the design (styles · two-icon model · synth table · "5 new messages" · `VISIBILITY_PUBLIC` · BigPicture in · shade-actions → M10)
   - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .3)
   - [x] **M-push.2** Register the FCM token — `POST /v1/push/register`, device row confirmed live (204). `UNREGISTERED→prune` carried to .3 (needs a dead token → re-onboard)
-  - [ ] **M-push.3** Closed-app tickle → sync → plain notification *(spine)* — `syncOnce` · `onMessageReceived` · `POST_NOTIFICATIONS` · channel · silhouette + mark icons · BigText · tap→chat · `VISIBILITY_PUBLIC` · which-to-notify; carries `UNREGISTERED→prune`. Merges the former sync/permission/notification split
+  - [~] **M-push.3** Closed-app tickle → sync → plain notification *(spine)* — `syncOnce` · `onMessageReceived` · channel · robot small icon · BigText · tap→chat (oldest unread) · `VISIBILITY_PUBLIC` · which-to-notify. **3A done** (core, proven on device); **3B** (in-app `POST_NOTIFICATIONS` ask) + the carried `UNREGISTERED→prune` remain. Merges the former sync/permission/notification split
   - [ ] **M-push.4** Synthesised bodies + titles — attachments + confirmation; the block-body call is taken here
   - [ ] **M-push.5** BigPictureStyle image preview — best-effort bitmap
   - [ ] **M-push.6** Grouping — InboxStyle "5 new messages"
