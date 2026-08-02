@@ -215,7 +215,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 
 ## Standing gates (every phase)
 
-The bars themselves are defined in IMPL (*Standing quality bars*, and each phase's *Verify*). These are just the boxes.
+The bars themselves are defined in the archived [JARVIS_APP_IMPL.md](archive/JARVIS_APP_IMPL.md) (*Standing quality bars*, and each phase's *Verify*). These are just the boxes.
 
 - [ ] Hub: contract tests green
 - [ ] Android: demoed against `fake_agent.py` before the real stack

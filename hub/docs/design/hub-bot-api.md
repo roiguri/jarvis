@@ -118,4 +118,4 @@ a serial `poll → turn → poll` — and the ack waits behind the turn, so ✓�
 a whole class of concurrency bug becomes invisible; this is exactly why a turn carries a think-delay,
 since against an instant echo the tick and the reply arrive together whether or not the hub is
 correct. On SIGTERM the loop drains: stop fetching, finish what is queued, then exit. This lives in
-`fake_agent` now and is the shape Track B's real adapter inherits (APP_CHANNEL_PLAN B1).
+`fake_agent` now and is the shape Track B's real adapter inherits (Track B's B1, archived at `docs/archive/APP_CHANNEL_PLAN.md`).
