@@ -24,8 +24,9 @@ import org.robolectric.annotation.Config
 /**
  * [Notifier] — the notification a synced assistant message becomes: [MESSAGES_CHANNEL_ID],
  * created idempotently; [NotificationBody.forMessage]'s title/body wired through
- * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping with a summary notification
- * carrying the current count; suppressed entirely while the chat is foreground. The synth/plain-
+ * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping via a shared group key the OS
+ * bundles on its own (`minSdk` 29, no explicit summary); suppressed entirely while the chat is
+ * foreground. The synth/plain-
  * text content itself is [NotificationBody]'s and
  * [com.jarvis.app.ui.richtext.markdownToPlainText]'s own job — pinned here only enough to
  * confirm [Notifier] actually wires them in.
@@ -190,17 +191,17 @@ class NotifierTest {
     }
 
     @Test
-    fun `posting messages updates the group summary to the current count`() = runTest {
+    fun `no explicit group summary is posted — the shared group key bundles on its own`() = runTest {
         val notifier = notifier()
         notifier.notify(assistantMessage(id = 1, text = "one"))
         notifier.notify(assistantMessage(id = 2, text = "two"))
         notifier.notify(assistantMessage(id = 3, text = "three"))
 
-        val summary = shadowOf(manager).getNotification(GROUP_SUMMARY_NOTIFICATION_ID)
-        assertNotNull(summary)
-        assertTrue((summary.flags and Notification.FLAG_GROUP_SUMMARY) != 0)
-        assertEquals(MESSAGES_GROUP_KEY, summary.group)
-        assertEquals("3 new messages", summary.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        // Only the three children; nothing carries FLAG_GROUP_SUMMARY. On `minSdk` 29 the OS
+        // collapses a shared group with no summary node of our own — one would be dead weight.
+        val posted = shadowOf(manager).allNotifications
+        assertEquals(3, posted.size)
+        assertTrue(posted.none { (it.flags and Notification.FLAG_GROUP_SUMMARY) != 0 })
     }
 
     // --- Suppression ---

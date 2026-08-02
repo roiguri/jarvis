@@ -9,8 +9,9 @@ disagree, the design wins on rendering and **slice zero reconciles the doc** (`C
 ## Scope, as ruled with the user
 
 - **Plain notification, not MessagingStyle** (design DECISION): `BigTextStyle` expand,
-  `BigPictureStyle` for an image, `InboxStyle` for the group summary. MessagingStyle is
-  where inline reply lands later (M10) — strings survive that move, assembly does not.
+  `BigPictureStyle` for an image, and OS-bundled grouping on the shared group key (the design's
+  `InboxStyle` summary was cut — see slice 6). MessagingStyle is where inline reply lands later
+  (M10) — strings survive that move, assembly does not.
 - **Confirmation shade action-buttons → DEFERRED to M10.** A confirmation still *renders*
   (its subject as the title, `Jarvis needs your confirmation` as the body) and tap-opens the
   chat; it carries **no** answer buttons. The BroadcastReceiver + `POST /v1/actions`-from-the-shade
@@ -192,14 +193,16 @@ this replaces the old invisible-sync / standalone-permission / notification spli
 
 ## Slice 6 — Grouping
 
-- **Goal.** One group key per conversation so Jarvis never stacks past one card; `InboxStyle`
-  summary = **"5 new messages"** with the two most recent bodies; children individually
-  dismissible; dismissing marks nothing read.
+- **Goal.** One group key per conversation so Jarvis never stacks past one card; children
+  individually dismissible; dismissing marks nothing read. **Shipped without an explicit summary
+  notification:** the design's `InboxStyle` **"5 new messages"** summary was built, then found not
+  to surface on `minSdk` 29 (the OS builds the collapsed header from the children itself), so the
+  summary node was removed as dead weight and grouping rides the shared group key alone.
 - **Starts from.** `NotificationManager` / `setGroup` platform APIs; the notifier from slice 3.
 - **Files.** `messaging/Notifier.kt`.
-- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*Group*"` — summary text +
-  group key for N messages.
-- **Observable.** Several messages collapse to one "5 new messages" card. **Glass.**
+- **Done-when.** `./gradlew :app:testDebugUnitTest --tests "*Notifier*"` — child group key set,
+  and **no** notification carries `FLAG_GROUP_SUMMARY`.
+- **Observable.** Several messages collapse to one OS-bundled card. **Glass.**
 
 ## Slice 7 — In-app suppression
 
@@ -302,11 +305,13 @@ hub secret to create; two touch-points remain:
   `manager.notify()`, closing the window where a chat foregrounding during an image's ≤5s fetch
   let the late post survive `cancelAll()`); the plan-narrating comments; the `ChatScreen` SSE-open
   overclaim; a KDoc link.
-- **Deferred (formalise as a §10 `Dnn` at phase close): group-summary count stale after a
-  *partial* swipe-dismiss.** `minSdk = 29` already auto-dismisses the `InboxStyle` summary when the
-  *last* child is swiped (the leaked-forever case is covered); the residual gap — dismiss 1 of N
-  children → "N new messages" stale until the next message or the chat opens (self-healing) —
-  needs a new `BroadcastReceiver` for a `setDeleteIntent` recompute, disproportionate for MVP.
-- **Pre-existing comment-rule violations to sweep at the gate** (predate this phase's touch):
-  `AppContainer.kt:61` ("grows one binding at a time as slices land"), `ChatScreen.kt:1171`
+- **Removed at phase close, not deferred: the explicit group summary.** The `InboxStyle`
+  **"5 new messages"** summary was cut in two steps — its transcript lines first (`c4142bf`),
+  then the whole summary node. Its `contentTitle` does not surface on `minSdk` 29 (the OS
+  generates the collapsed header from the children and ignores it), so the node was a value
+  nothing reads; grouping now rides the shared group key alone and the OS bundles it. This also
+  retired a would-be `D50` (count stale on a *partial* swipe-dismiss) — with no summary node
+  there is no count to go stale.
+- **Pre-existing comment-rule violations, swept at the gate** (predate this phase's touch):
+  `AppContainer.kt` ("grows one binding at a time as slices land") and `ChatScreen.kt`
   ("form factors are a later phase").
