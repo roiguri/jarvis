@@ -170,7 +170,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.R4** Restore drill — **deferred → D51, not built** (decided with the user): the app is a secondary channel (Telegram primary) and its transcript is recoverable via the agent's own history, so the hub is not the sole store the drill assumed; backups still run, only the restore *proof* is deferred. Not an A7 blocker
   - [x] **A7.R5** Setup README — root `README.md`: layout, the three-tier env map, services + a secrets table (placeholders), backend/app clean-checkout setup, the shipping-a-change loop pointing at the two skills. Placeholders only
   - [x] **A7.R6** APK release — **release keystore dropped** (personal app, never Play Store → debug-signing is sufficient, no secret to manage); the release-APK build+install is **folded into `jarvis-promote`** (adb install over the release build), back-to-back with the hub deploy to minimize the tripwire freeze
-  - [ ] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped
+  - [x] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped (wipe→migration across CLAUDE.md/ARCH/IMPL/chat.md; D16/D20 marked shipped; staging Funnel-not-serve fixed in IMPL §5). Verified against the plan's own done-when grep at the branch gate
   - [ ] **A7.skills** Rework the build skills for bin-based continuous development
   - [ ] **A7.postmvp** Reshape CHECKLIST/ARCHITECTURE/IMPL for the post-MVP era — archive/reprocess the below-the-line bins *(discussion → docs)*
 
