@@ -8,13 +8,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -47,6 +53,18 @@ private val ANCHOR_GAP = 8.dp
 /** How far the card rises during its entrance, and how long that takes. */
 private val RISE_DISTANCE = 8.dp
 private const val RISE_MILLIS = 150
+
+/**
+ * The card grows to fit its rows, then caps here and scrolls — roughly five rows tall. The
+ * cap is what keeps a long agent command list from outrunning the space above the composer
+ * (worst case: landscape with the keyboard up); every command stays reachable by scroll, so
+ * nothing is hidden (§7b). Kept modest for that landscape case rather than portrait's roomier
+ * gap.
+ */
+private val MAX_HEIGHT = 240.dp
+
+/** How much of the edge row dissolves into the card when there is more to scroll to. */
+private val FADE_HEIGHT = 36.dp
 
 /**
  * The slash-command menu: a card floating above the composer, one row per entry in [matches].
@@ -114,22 +132,63 @@ fun SlashMenuPopover(
             onEntered()
         }
         val risePx = with(density) { RISE_DISTANCE.toPx() }
+        val scrollState = rememberScrollState()
+        val cardShape = RoundedCornerShape(16.dp)
+        // The rows dissolve into this same colour at a scrollable edge, so the fade reads as the
+        // card floor rather than a grey band.
+        val cardColor = MaterialTheme.colorScheme.surface
 
-        Column(
+        Box(
             modifier = Modifier
                 .width(with(density) { anchorWidthPx.toDp() } - COMPOSER_HORIZONTAL_INSET * 2)
+                .heightIn(max = MAX_HEIGHT)
                 .graphicsLayer {
                     alpha = riseIn.value
                     translationY = (1f - riseIn.value) * risePx
                 }
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, colors.borderCard, RoundedCornerShape(16.dp))
-                .padding(6.dp),
+                .clip(cardShape)
+                .background(cardColor),
         ) {
-            matches.forEach { command ->
-                SlashMenuRow(command = command, onSelect = { onSelect(command) })
+            Column(
+                modifier = Modifier
+                    .verticalScroll(scrollState)
+                    .padding(6.dp),
+            ) {
+                matches.forEach { command ->
+                    SlashMenuRow(command = command, onSelect = { onSelect(command) })
+                }
             }
+
+            // A soft dissolve at whichever edge still hides rows — the only cue touch has that the
+            // list scrolls, since there is no hover state and no scrollbar. Each shows only when
+            // that direction can actually scroll, so a list that fits shows neither.
+            if (scrollState.canScrollBackward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(FADE_HEIGHT)
+                        .background(Brush.verticalGradient(listOf(cardColor, Color.Transparent))),
+                )
+            }
+            if (scrollState.canScrollForward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(FADE_HEIGHT)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, cardColor))),
+                )
+            }
+
+            // Painted last, over the fades: a border is a draw-behind modifier, so on the card
+            // itself the bottom fade would paint over its stroke. As a top overlay sized to the
+            // card, the outline always stays crisp.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(1.dp, colors.borderCard, cardShape),
+            )
         }
     }
 }

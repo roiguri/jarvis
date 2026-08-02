@@ -52,7 +52,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
   - [x] **A3.2** Reference + serve — `attachment_ids` on send, `attachments[]` on read, device-token `GET`
   - [x] **A3.3** Bot-side attachments + `fake_agent` image/voice/file fixtures
 - [x] **M3.2** Slash menu + long-press selection menu — rest of M3 (date pills landed in M2; backfill + unread pulled ahead to M3.1). Shipped in two halves: the `/` slash menu ahead of Stage 3, then the long-press selection menu (Part 2).
-  - [x] **Slash menu** — invariants in [docs/design/slash-menu.md](design/slash-menu.md). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
+  - [x] **Slash menu** — invariants folded into [docs/design/chat.md](design/chat.md) (§ The slash-command menu). Built to the current `{name, description}` contract; lazy fetch + process cache, no proactive refresh; inline ghost-text autocomplete (single-match completion, swipe-to-accept). Verified on glass.
   - [x] **Long-press selection menu** (Copy + Share) — WhatsApp-style contextual selection: long-press → select, a top selection bar, multi-select. Copy/Share emit sanitized plain text. Invariants in [docs/design/selection-menu.md](design/selection-menu.md).
     - [x] **5** Select one message + Copy (end to end) — + shared `ChatBar` base, both bars tightened to match
     - [x] **6** Multi-select + merged tint (uniform-alpha run band); Copy orders by thread position
@@ -155,7 +155,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 
 - [x] **E1** The banner now clears on reconnect — a non-latching `reconnected` edge on `EventStream`, fired only on a real SSE attach (silent through a sustained outage), collected in chat to retry Paging's stale REFRESH. Also **repositioned** under the top bar and animated in/out (device-found request), and fixed a **reconnect-loop blink** caught on glass (emitting on the best-effort catch-up fired every reconnect interval). Invariant in [docs/design/chat.md](design/chat.md)
 - [x] **E2** Decided with the user — **no shared retrofit.** The four inline error surfaces (composer hub banner · sign-in banner · confirmation failure strip · send-failed badge) are honest on their own terms; each owns its own contract. E1 was the one bug that ruling left standing; no code touched the other three
-- [ ] **E3** The `/` command menu renders every command with no scroll and no subset — fine at the demo agent's six, unbounded as the real agent's list grows
+- [x] **E3** The `/` command menu now **caps at ~5 rows and scrolls** rather than growing unbounded above the composer. **No subset** — hiding declared commands the user typed toward would be the dishonest fix (§7b); scroll keeps every one reachable. A **soft edge fade** into the card surface marks a scrollable edge (top when scrolled, bottom when more below), the only cue touch has with no hover or scrollbar; the 1 dp border is painted last so the fade can't cover its stroke. Invariant folded into [chat.md](design/chat.md) (§ The slash-command menu), and the standalone slash-menu doc retired into it. On-glass only (no Compose harness)
 
 - [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
