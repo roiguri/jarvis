@@ -301,6 +301,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 ## Stage 22 — Hub reliability *(post-MVP)*
 
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
+- [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
 
 ---
 
