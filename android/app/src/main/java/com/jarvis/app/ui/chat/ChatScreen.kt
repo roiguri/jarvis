@@ -151,6 +151,9 @@ private const val MESSAGE_FADE_MILLIS = 260
 /** How long the attach tray takes to grow into view from the bottom, and shrink back on dismiss. */
 private const val ATTACH_TRAY_ANIMATION_MILLIS = 240
 
+/** How long the hub-reachability banner takes to fade and expand in under the top bar, and back out. */
+private const val BANNER_ANIMATION_MILLIS = 200
+
 /**
  * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
  * `localId` and `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
@@ -246,6 +249,16 @@ fun ChatScreen(
             viewModel.disconnect()
             audioPlayback.pauseForBackground()
         }
+    }
+
+    // The effect above only clears a stale hub-error on RE-entering the foreground; a stream
+    // that drops and reattaches WHILE already foregrounded (a flaky connection, not a
+    // backgrounded app) needs its own trigger, since a failed RemoteMediator refresh never
+    // re-runs on its own. `retry()` is a no-op off this signal whenever the mediator isn't
+    // actually in error, so it cannot double-fire against the refresh above or a send's own
+    // retry (see onSend below).
+    LaunchedEffect(Unit) {
+        viewModel.reconnected.collect { lazyPagingItems.retry() }
     }
 
     // A still-capturing LOCKED take is foreground-only too, but stopped from `ON_PAUSE` rather
@@ -1224,6 +1237,30 @@ fun ChatScreen(
                 // inset is a padding this Column has to re-derive.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
+            // Pinned above the thread, not floating over it: a refresh that fails leaves
+            // whatever is already cached exactly where it was, so this pushes the list down
+            // rather than covering the newest message. Tap to retry — a failed RemoteMediator
+            // refresh does not re-run itself, so without this the banner would outlive a hub
+            // that has since come back. Sending (see onSend) and a stream reattach (above) also
+            // retry it, since either one proves the hub reachable again.
+            val bannerReducedMotion = rememberReducedMotion()
+            val bannerAnimationMillis = if (bannerReducedMotion) 0 else BANNER_ANIMATION_MILLIS
+            AnimatedVisibility(
+                visible = lazyPagingItems.loadState.refresh is LoadState.Error,
+                enter = fadeIn(tween(bannerAnimationMillis)) + expandVertically(tween(bannerAnimationMillis)),
+                exit = fadeOut(tween(bannerAnimationMillis)) + shrinkVertically(tween(bannerAnimationMillis)),
+            ) {
+                InlineBanner(
+                    message = "Couldn't reach the hub · tap to retry",
+                    tone = BannerTone.Warning,
+                    icon = { tint -> RetryGlyph(tint) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { lazyPagingItems.retry() },
+                )
+            }
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
                     state = listState,
@@ -1487,24 +1524,6 @@ fun ChatScreen(
                             },
                     )
                 }
-            }
-
-            // Unobtrusive, and never in place of the history it doesn't touch: a refresh
-            // that fails leaves whatever is already cached exactly where it was, so this is
-            // a strip under an otherwise-normal thread, not a takeover. Tap to retry — a
-            // failed RemoteMediator refresh does not re-run itself, so without this the
-            // banner would outlive a hub that has since come back. Sending also retries it
-            // (see onSend), since a send that gets through proves the hub is reachable.
-            if (lazyPagingItems.loadState.refresh is LoadState.Error) {
-                InlineBanner(
-                    message = "Couldn't reach the hub · tap to retry",
-                    tone = BannerTone.Warning,
-                    icon = { tint -> RetryGlyph(tint) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clickable { lazyPagingItems.retry() },
-                )
             }
 
             // The composer's own inset is the keyboard alone. The nav bar is handled below, as a

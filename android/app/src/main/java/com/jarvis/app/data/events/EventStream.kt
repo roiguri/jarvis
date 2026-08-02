@@ -15,8 +15,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -75,6 +78,22 @@ class EventStream(
     fun beginSession() {
         _caughtUp.value = false
     }
+
+    private val _reconnected = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
+
+    /**
+     * Fires once the live SSE socket has actually attached, and fires again on every later
+     * attach — unlike [caughtUp], which latches and never lowers. It cannot fire any earlier
+     * than that: both [catchUp] and [reconcileUnresolvedBlocks] are best-effort and return
+     * normally even when the hub is unreachable (see [catchUp]'s own doc), so gating on either
+     * of them would fire this once per [run] retry through a sustained outage instead of only
+     * when the hub is genuinely back. A caller downstream (Paging's `RemoteMediator`) only
+     * clears its own stale error on an explicit retry and has no other way to learn the hub is
+     * reachable again, so this has to be a repeatable edge rather than a level a collector could
+     * simply read once. `extraBufferCapacity = 1` covers a collector that is briefly behind; it
+     * is never meant to queue more than the one most recent attach.
+     */
+    val reconnected: SharedFlow<Unit> = _reconnected.asSharedFlow()
 
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
@@ -187,6 +206,9 @@ class EventStream(
         try {
             withContext(Dispatchers.IO) {
                 eventSource.start()
+                // Only past this point has the hub actually answered — see [reconnected]'s own
+                // doc on why it cannot fire any earlier than the attach itself.
+                _reconnected.tryEmit(Unit)
                 while (isActive) {
                     val event = eventSource.readMessage() // skips comments/keepalives; throws on fault
                     handler.handle(event.eventName, event.data)
