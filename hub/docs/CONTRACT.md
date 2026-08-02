@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `6eb7ba35976281eb`
+`contract_version`: `eff3f0728cbee01c`
 
 ## Endpoints
 
@@ -1185,6 +1185,10 @@ the mounted routes under `backend/jarvis_app_backend`.
       "title": "Contract Version",
       "type": "string"
     },
+    "history_epoch": {
+      "title": "History Epoch",
+      "type": "string"
+    },
     "service": {
       "const": "jarvis-app-hub",
       "title": "Service",
@@ -1193,7 +1197,8 @@ the mounted routes under `backend/jarvis_app_backend`.
   },
   "required": [
     "service",
-    "contract_version"
+    "contract_version",
+    "history_epoch"
   ],
   "title": "HealthResponse",
   "type": "object"

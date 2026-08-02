@@ -8,6 +8,7 @@ transaction, so a crash or a second booter cannot half-apply a migration.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -15,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from jarvis_app_backend import db
+
+_EPOCH_FORM = re.compile(r"^[0-9a-f]{32}$")
 
 _TS = "2026-08-02T00:00:00+00:00"
 _ADD_COLUMN = "ALTER TABLE messages ADD COLUMN edited_at TEXT;"
@@ -59,9 +62,13 @@ def _message_columns(db_path: Path) -> set[str]:
 
 
 def test_a_fresh_database_applies_the_baseline_and_stamps_version_zero(
-    db_path: Path,
+    db_path: Path, tmp_path: Path
 ) -> None:
-    db.init_db(db_path)  # the real migrations dir holds no .sql yet — baseline only
+    # An empty migrations dir, not the package's real one: this test is about
+    # the runner applying *no* pending migrations, a property the real
+    # migrations dir stops holding the day it ships its first one (0001, below).
+    migrations = _migrations_dir(tmp_path, {})
+    db.init_db(db_path, migrations_dir=migrations)
     tables = {
         r["name"]
         for r in _read(
@@ -93,9 +100,10 @@ def test_reboot_does_not_re_run_an_applied_migration(db_path: Path, tmp_path: Pa
 
 
 def test_seeded_rows_survive_a_migration(db_path: Path, tmp_path: Path) -> None:
-    db.init_db(db_path)  # baseline
+    db.init_db(db_path)  # the real migrations dir: baseline + the shipped 0001
     _seed_two_messages(db_path)
-    migrations = _migrations_dir(tmp_path, {"0001_add_edited_at.sql": _ADD_COLUMN})
+    # 0002, not 0001: the real dir's 0001 is already stamped by the line above.
+    migrations = _migrations_dir(tmp_path, {"0002_add_edited_at.sql": _ADD_COLUMN})
     db.init_db(db_path, migrations_dir=migrations)  # migrate the populated database
     rows = _read(db_path, "SELECT role FROM messages ORDER BY id")
     assert [r["role"] for r in rows] == ["user", "assistant"]
@@ -175,3 +183,43 @@ def test_statements_does_not_sever_a_trigger_body() -> None:
     assert statements[0].startswith("CREATE TABLE")
     assert statements[1].startswith("CREATE TRIGGER")
     assert statements[1].endswith("END;")
+
+
+# 0001_history_epoch.sql — the shipped migration (real file, real migrations
+# dir; every test below uses the default `migrations_dir`, not a synthetic
+# one), because these pin what the file itself does, not the runner's general
+# mechanics. The epoch is D20's rebuilt-hub signal: it must be well-formed,
+# stable across a reboot, and different across a wipe — that last property is
+# the one the whole feature rests on.
+
+
+def _epoch(db_path: Path) -> str:
+    conn = db.connect(db_path)
+    try:
+        return db.read_history_epoch(conn)
+    finally:
+        conn.close()
+
+
+def test_a_fresh_database_gets_a_well_formed_history_epoch(db_path: Path) -> None:
+    db.init_db(db_path)
+    assert _versions(db_path) == [0, 1]
+    assert _EPOCH_FORM.match(_epoch(db_path))
+
+
+def test_reboot_does_not_change_the_history_epoch(db_path: Path) -> None:
+    db.init_db(db_path)
+    first = _epoch(db_path)
+    db.init_db(db_path)  # a restart: same file, migration 0001 already stamped
+    assert _epoch(db_path) == first
+
+
+def test_two_independently_created_databases_get_different_epochs(
+    db_path: Path, tmp_path: Path
+) -> None:
+    # This is the property a wipe-detects-as-new-lineage feature rests on: an
+    # epoch that could repeat across a wipe would silently fail to detect one.
+    other_db_path = tmp_path / "other.sqlite"
+    db.init_db(db_path)
+    db.init_db(other_db_path)
+    assert _epoch(db_path) != _epoch(other_db_path)

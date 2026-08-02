@@ -71,6 +71,15 @@ def utcnow() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def read_history_epoch(conn: sqlite3.Connection) -> str:
+    """The database's lineage id, stamped once by migration 0001 and never
+    rewritten. Callers read it once at startup (`app.py`'s lifespan) and hold
+    it in memory — this is not meant to run on a request path.
+    """
+    row = conn.execute("SELECT value FROM history_epoch").fetchone()
+    return row["value"]
+
+
 def init_db(path: str | Path, migrations_dir: str | Path = _MIGRATIONS_DIR) -> None:
     """Bring the database at `path` up to the current schema.
 

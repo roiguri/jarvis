@@ -162,7 +162,8 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
   - [x] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + the whole chat frozen (one blocker over composer + thread; every block by construction). Scroll-while-stale deferred → D50
   - [x] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
-  - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens
+  - [x] **A7.4a** Rebuilt-hub detection, hub half *(D20)* — `migrations/0001` mints a per-DB lineage id (`history_epoch`), served on `/v1/health` read-once-at-startup (§4). Shape decided (a) history epoch over (b) 400-on-cursor, which id-reuse defeats
+  - [ ] **A7.4b** Rebuilt-hub detection, client half *(D20)* — compare the epoch on connect, re-sync on change, retire the dead `400`-recovery path
   - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
   - [ ] **A7.R2** Funnel 8443 toggle manual *(runbook, deploy.md)* — expose staging publicly on demand, retract after
   - [ ] **A7.R3** Staging→prod promotion, hub+agent *(runbook)* — one env-parameterized command, staging-first then prod
