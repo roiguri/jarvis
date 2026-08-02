@@ -159,6 +159,10 @@ class ChatViewModel internal constructor(
      */
     val caughtUp: StateFlow<Boolean> = eventStream.also { it.beginSession() }.caughtUp
 
+    /** See [EventStream.reconnected] — re-exposed untransformed, the same shape as the other
+     * one-shot event flows below (e.g. [voiceHapticEvents]), for the chat screen to collect. */
+    val reconnected: SharedFlow<Unit> = eventStream.reconnected
+
     /**
      * How many messages are newer than the read cursor, live off Room. The landing reads it to
      * tell "no unread" from "unread not merged yet" the instant a catch-up writes — Room updates

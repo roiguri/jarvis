@@ -79,6 +79,21 @@ the stream. So a reconnect is **catch up by cursor, then attach** (architecture 
 cache, and only then start reading the socket. Resuming the stream mid-flight would silently
 lose the gap. The initial load owns the first fetch, so an empty cache catches up nothing.
 
+## The reachability banner clears on the attach, because only the attach proves the hub answered
+
+A failed Paging `RemoteMediator` REFRESH raises the "couldn't reach the hub" banner, and a
+failed REFRESH clears only on an explicit `retry()` — the catch-up's own Room writes invalidate
+the local `PagingSource` but never re-drive the mediator. So a reconnect has to *tell* the
+banner to retry, through a non-latching `reconnected` edge on `EventStream`. It fires inside
+`listen()` **after the socket attaches**, never after `catchUp()`: catch-up is best-effort and
+returns normally whether the hub answered or not, so emitting there fires once per reconnect
+interval through a *sustained* outage and blinks the banner. The attach either happened or it
+did not. It is an edge (a `SharedFlow`), not a level — clearing a stale error happens once per
+recovery — and is deliberately **separate from `caughtUp`**, the per-visit `StateFlow` the
+landing logic reads: `caughtUp` latches and must not be repurposed as a repeat "just reattached"
+signal. The banner itself stays event-driven — shown only on a real failed refresh, cleared when
+`reconnected` proves reachability — so it never becomes the ambient network indicator D22 rejected.
+
 ## The stream is foreground-only, and cancelling a blocked read must close the socket from a sibling
 
 The connection lives only while the chat is foregrounded (`LifecycleStartEffect`:

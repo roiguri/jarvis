@@ -13,6 +13,10 @@ import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,9 +28,12 @@ import org.robolectric.annotation.Config
 
 /**
  * The refetch-then-attach catch-up ([EventStream.catchUp]) — the reconnect half that closes
- * the gap of events published while we were disconnected. Tested without a socket; the attach
- * itself (the blocking read loop) is integration and is verified on-device.
+ * the gap of events published while we were disconnected — plus [EventStream.reconnected]'s
+ * silence guard through a sustained outage. Tested without a socket; the attach itself (the
+ * blocking read loop, and so [EventStream.reconnected] actually firing) is integration and is
+ * verified on-device.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class EventStreamTest {
@@ -41,7 +48,13 @@ class EventStreamTest {
         db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
-        ).allowMainThreadQueries().build()
+        ).allowMainThreadQueries()
+            // Room's suspend DAO calls otherwise hop onto its own executor threads, invisible to
+            // the silence test's `advanceTimeBy`/`runCurrent` below — see `ChatViewModelTest`'s
+            // own note on the identical fix for the identical race.
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
         cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         history = FakeHistoryApi()
         stream = EventStream(cache, history, session(), ChatEventHandler(cache))
@@ -97,6 +110,30 @@ class EventStreamTest {
 
         assertEquals("kept what it had; did not throw", listOf("m5"), texts())
     }
+
+    // `run()`'s attach step is integration (see the class doc above) — a malformed base URL
+    // makes `listen()` fail synchronously in URI parsing, before any socket is touched, which is
+    // what lets this drive several rounds of `run()`'s own reconnect loop, under virtual time,
+    // with nothing real to connect to. Every round runs `catchUp`/`reconcile` to completion (here
+    // trivially — the cache is empty, so they short-circuit) and still emits nothing, because the
+    // emit is gated on the attach `listen()` never reaches. That is the regression guard: neither
+    // catch-up step can tell a real outage from a moment the hub is back, so the signal cannot
+    // live on them — [EventStream.catchUp] and [EventStream.reconcileUnresolvedBlocks] return
+    // normally on failure exactly as they do on success.
+    @Test
+    fun `reconnected stays silent through a sustained outage — only a real attach fires it`() = runTest {
+        val flakyStream = EventStream(cache, history, session(baseUrl = "https://hub example"), ChatEventHandler(cache))
+        val emissions = mutableListOf<Unit>()
+        val collectJob = launch { flakyStream.reconnected.collect { emissions += it } }
+        val runJob = launch { flakyStream.run() }
+
+        advanceTimeBy(9_000) // several RECONNECT_DELAY_MS-spaced retries, all failing at listen()
+        runCurrent()
+
+        assertEquals("no attach ever succeeded", emptyList<Unit>(), emissions)
+        runJob.cancel()
+        collectJob.cancel()
+    }
 }
 
 // -------------------------------------------------------------------------- fakes
@@ -124,10 +161,10 @@ private class FakeHistoryApi : HistoryApi {
     }
 }
 
-private fun session(): SessionRepository = object : SessionRepository {
+private fun session(baseUrl: String = "https://hub.example"): SessionRepository = object : SessionRepository {
     override suspend fun resolveStartup() = error("unused")
     override suspend fun currentSession() = ActiveSession(
-        Connection(baseUrl = "https://hub.example", userId = "u", displayName = "U", deviceId = "d"),
+        Connection(baseUrl = baseUrl, userId = "u", displayName = "U", deviceId = "d"),
         token = "tok",
     )
     override suspend fun signIn(baseUrl: String, username: String, password: String, deviceName: String): Nothing =
