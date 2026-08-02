@@ -17,6 +17,9 @@ import com.jarvis.app.data.chat.CommandsApi
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryPage
+import com.jarvis.app.data.connect.ConnectResult
+import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.PendingAttachment
@@ -168,6 +171,14 @@ class ChatViewModelTest {
             throw NotImplementedError("not exercised: no test here taps a confirmation")
     }
 
+    /** Nothing here ever reconnects, so [ContractGuard][com.jarvis.app.data.connect.ContractGuard]
+     * never reads or writes this — see [com.jarvis.app.ui.chat.ChatViewModelRebuiltHubTest] for
+     * the suite that actually exercises it. */
+    private class FakeHistoryEpochStore : HistoryEpochStore {
+        override suspend fun epoch(): String? = throw NotImplementedError("not exercised: this suite never reconnects")
+        override suspend fun store(epoch: String) = throw NotImplementedError("not exercised: this suite never reconnects")
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -207,6 +218,8 @@ class ChatViewModelTest {
         val commandsCache = CommandsCache(FakeCommandsApi())
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, commandsCache, FakeActionsApi(),
+            healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
+            historyEpochStore = FakeHistoryEpochStore(),
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing

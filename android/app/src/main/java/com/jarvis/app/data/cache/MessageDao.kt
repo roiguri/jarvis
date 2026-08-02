@@ -108,9 +108,9 @@ interface MessageDao {
     /**
      * Wipe the history but KEEP what the hub has never seen.
      *
-     * Used when a cursor turns out to be meaningless (the hub's history was rebuilt, so
-     * our anchor names a message that no longer exists anywhere) and we must reload from
-     * scratch. A missing `serverId` is exactly the "the hub never accepted this" signal —
+     * Used when the hub's history epoch no longer matches the one this device last synced
+     * against (the hub was rebuilt, ids reused from 1) and we must reload from scratch. A
+     * missing `serverId` is exactly the "the hub never accepted this" signal —
      * so the rows with none, QUEUED (still trying) and FAILED (rejected) alike, are the
      * user's own unsent words and must survive. Keying on `sendState != 'FAILED'` would
      * spare the rejected row but silently drop the still-queued one, which is no less lost.

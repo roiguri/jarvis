@@ -28,6 +28,7 @@ class ConnectViewModelTest {
     private fun health() = HealthResponse(
         service = "jarvis-app-hub",
         contractVersion = "1.0.0",
+        historyEpoch = "epoch-1",
     )
 
     private fun vmWith(result: ConnectResult) = ConnectViewModel(

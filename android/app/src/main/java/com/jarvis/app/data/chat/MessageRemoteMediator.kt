@@ -30,10 +30,11 @@ class HistoryLoadException(val status: Int? = null) :
  * **PREPEND** fetches nothing: the live tail arrives over SSE (via `cache.adopt`), not by
  * paging, so there is never anything newer than index 0 to page in.
  *
- * A `400` on either cursor means the hub's history no longer contains it — a rebuilt box,
- * not an error — so the cache drops its history (keeping the unsent rows, which exist
- * nowhere else) and reloads from scratch, silently: the user's history is intact on the
- * hub and about to be back on their phone.
+ * A history-fetch failure of any status, `400` included, is surfaced as a [HistoryLoadException]
+ * — this mediator does not try to tell a rebuilt hub apart from any other failure on a per-page
+ * cursor. A rebuild reuses ids from 1, so a stale cursor usually still resolves against the
+ * rebuilt hub instead of failing at all; detecting that needs comparing the hub's *identity*,
+ * which happens once per connect (`ContractGuard`/`HealthResponse.historyEpoch`), not per page.
  */
 @OptIn(ExperimentalPagingApi::class)
 class MessageRemoteMediator(
@@ -80,9 +81,7 @@ class MessageRemoteMediator(
                     endOfPaginationReached = outcome.body.messages.isEmpty() || !outcome.body.hasMore,
                 )
             }
-            is NetworkOutcome.HttpFailure ->
-                if (outcome.status == 400) recover(baseUrl, token)
-                else MediatorResult.Error(HistoryLoadException(outcome.status))
+            is NetworkOutcome.HttpFailure -> MediatorResult.Error(HistoryLoadException(outcome.status))
             else -> MediatorResult.Error(HistoryLoadException())
         }
     }
@@ -100,17 +99,10 @@ class MessageRemoteMediator(
                     // has_more on a since_id page means "still behind", not "more below it".
                     cursor = page.messages.last().id
                 }
-                is NetworkOutcome.HttpFailure ->
-                    if (outcome.status == 400) return recover(baseUrl, token)
-                    else return MediatorResult.Error(HistoryLoadException(outcome.status))
+                is NetworkOutcome.HttpFailure -> return MediatorResult.Error(HistoryLoadException(outcome.status))
                 else -> return MediatorResult.Error(HistoryLoadException())
             }
         }
-    }
-
-    private suspend fun recover(baseUrl: String, token: String): MediatorResult {
-        cache.resetHistory()
-        return loadNewest(baseUrl, token)
     }
 
     private suspend fun loadNewest(baseUrl: String, token: String): MediatorResult =

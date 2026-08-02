@@ -50,14 +50,21 @@ client-supplied value hit the *same* bucket, and the loopback bucket stayed unto
 **If a future Tailscale release prepends instead, `_client_ip` reads the wrong end and the
 choice flips — re-verify after upgrades.**
 
-## 4. The hub is the sole store of the transcript — backups must leave the host
+## 4. Backups leave the host — the restore drill is deferred (D51)
 
-The hub's SQLite is the *only* copy of every conversation (architecture §4). The code
-redeploys from git in minutes; the data has no second home but its backups. So a scheduled
-vzdump covers the LXC and its archives **leave the host** (off-host sync). A backup is only
-trusted once restored: the **restore drill is deferred to A7** — the first phase with a
-transcript worth losing, where a seeded hub makes the restore meaningful (an empty-DB
-restore proves little). Do not tick that box on trust.
+A scheduled vzdump covers the LXC and its archives **leave the host** (off-host sync), so a
+host failure that took the box cannot take the backups with it. Backups keep running — cheap
+insurance.
+
+**The restore drill — proving a backup reconstitutes a working hub — is deferred (D51), and the
+premise that once demanded it is corrected.** This section originally called the hub the *sole*
+store of the transcript, which would make an untested backup an unacceptable risk. It is not the
+sole store: the **app is a secondary channel** (Telegram is primary) and its transcript is
+**recoverable** — the agent keeps its own history log — so losing the hub's DB loses no
+conversation that has no other home, and the code itself redeploys from git in minutes. A restore
+would only ever protect data that already has a second copy. **Revisit trigger:** the app becomes
+the primary/sole record, or the hub starts holding sole-copy data with no other home — un-mirrored
+**attachment blobs** are the live candidate (the agent's text log would not hold them).
 
 ## 5. Deploy is an editable install from a git checkout
 
@@ -101,6 +108,43 @@ RestrictSUIDSGID=yes
 [Install]
 WantedBy=multi-user.target
 ```
+
+## 7. Two environments on one LXC — prod public on 443, staging public on 8443
+
+Continuous development needs a live hub to rehearse a change before it touches the prod
+transcript, so the box runs **two** independent hub deployments — prod and staging — each with
+its own systemd unit, loopback port, gitignored `config.yaml` (holding its **own** `agent_token`),
+storage dir, git checkout, and venv, under `/opt/‹hub-dir›` and `/opt/‹staging-dir›`. Prod is
+served on **443**, staging on **8443** (both Funnel-eligible ports).
+
+**Both are public — staging is Funnel, not `serve`.** The first design made staging *tailnet-only*
+via `tailscale serve`, on the premise that its consumers (the staging agent, the debug build) reach
+hubs over the tailnet. They do not: **the agent runs off-tailnet and reaches even prod through the
+public Funnel**, so a tailnet-only staging hub is unreachable by its own only consumer (a silent TCP
+timeout, since `serve` refuses off-tailnet clients). So staging is `tailscale funnel --https=8443` —
+public, like prod. The second public surface is acceptable, not gratuitous: staging runs the same
+hardened code, so **§2 and §3 apply to it unchanged** (`--no-proxy-headers` + the app's Funnel-gated
+`_client_ip` — Funnel proxies staging from loopback too, so uvicorn's peer is `127.0.0.1` there as
+well), and staging holds only disposable dev data. **Revisit trigger — if the agent is ever brought
+onto the tailnet, staging returns to `serve`** and drops the public surface (the preferable end
+state, deferred only because the agent is off-tailnet today).
+
+**Staging is never backed up.** It holds nothing you would miss — it is the migration **test bed**
+(a schema change is proven on staging, then prod) and the redeploy target. §4's off-host vzdump
+covers prod's storage only.
+
+**One agent per hub, ever.** The bot API has a single shared `offset` cursor: two agents polling
+one hub both advance it, each acking updates the other never fetched — lost messages and false ✓✓.
+So each hub has exactly one agent, authenticated by *that hub's own* `agent_token`; the staging
+agent talks only to staging, the prod agent only to prod, and a token is never shared across the
+two. This rule exists because it was violated: the staging agent had been double-polling prod, and
+untangling that is what this two-environment split is for.
+
+**A hub wipe forces an agent restart.** The agent holds its poll `offset` in memory. Wiping a hub's
+DB restarts `bot_updates` ids low, so an agent left running keeps requesting `offset > ‹old-max›`
+and silently skips every new update — the bot-API twin of the client's rebuilt-hub problem (the
+history-epoch re-sync). After any hub reset, restart its agent so the offset re-reads the fresh low
+cursor. No env change is needed — URL and token are unchanged; the restart *is* the fix.
 
 ## Re-verifying the edge from off-tailnet
 

@@ -43,6 +43,41 @@ def test_create_user_then_signin_works(storage, monkeypatch):
     assert passwords.verify_password(user["password_hash"], PASSWORD)
 
 
+NEW_PASSWORD = "an even longer new password"
+
+
+def test_reset_password_replaces_the_credential(storage, monkeypatch):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    assert (
+        run(storage, "reset-password", "testuser", password=NEW_PASSWORD, monkeypatch=monkeypatch)
+        == 0
+    )
+    conn = db.connect(f"{storage}/jarvis.sqlite")
+    user = auth_db.get_user(conn, "testuser")
+    conn.close()
+    # The new password authenticates and the old one no longer does — the hash
+    # was genuinely re-derived, not left in place.
+    assert passwords.verify_password(user["password_hash"], NEW_PASSWORD)
+    assert not passwords.verify_password(user["password_hash"], PASSWORD)
+
+
+def test_reset_password_unknown_user_errors(storage, monkeypatch):
+    with pytest.raises(SystemExit, match="no user"):
+        run(storage, "reset-password", "nobody", password=NEW_PASSWORD, monkeypatch=monkeypatch)
+
+
+def test_reset_password_weak_rejected(storage, monkeypatch):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    with pytest.raises(SystemExit, match="at least"):
+        run(storage, "reset-password", "testuser", password="short", monkeypatch=monkeypatch)
+
+
+def test_reset_password_on_the_command_line_warns(storage, capsys, monkeypatch):
+    run(storage, "create-user", "testuser", password=PASSWORD, monkeypatch=monkeypatch)
+    run(storage, "reset-password", "testuser", "--password", NEW_PASSWORD)
+    assert "shell history" in capsys.readouterr().err
+
+
 def test_password_on_the_command_line_warns(storage, capsys):
     """`--password` warns that it is insecure — it cannot be made safe.
 

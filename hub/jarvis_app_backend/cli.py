@@ -74,6 +74,26 @@ def cmd_create_user(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reset_password(args: argparse.Namespace) -> int:
+    password = _resolve_password(args)
+    path = _db_path(args)
+    # init_db is idempotent and never wipes, so this only guarantees the schema
+    # exists — a reset for a username that was never created then fails the
+    # get_user check below with a clear error, not a "no such table" traceback.
+    db.init_db(path)
+    conn = db.connect(path)
+    try:
+        if auth_db.get_user(conn, args.username) is None:
+            sys.exit(f"error: no user {args.username!r}")
+        auth_db.set_password_hash(conn, args.username, hash_password(password))
+    except WeakPasswordError as exc:
+        sys.exit(f"error: {exc}")
+    finally:
+        conn.close()
+    print(f"reset password for {args.username}")
+    return 0
+
+
 def cmd_list_devices(args: argparse.Namespace) -> int:
     conn = db.connect(_db_path(args))
     try:
@@ -153,6 +173,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--display-name")
     p.add_argument("--password", help="INSECURE: for scripts only; prompts otherwise")
     p.set_defaults(func=cmd_create_user)
+
+    p = sub.add_parser("reset-password")
+    p.add_argument("username")
+    p.add_argument("--password", help="INSECURE: for scripts only; prompts otherwise")
+    p.set_defaults(func=cmd_reset_password)
 
     p = sub.add_parser("list-devices")
     p.add_argument("username")

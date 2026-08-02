@@ -57,6 +57,14 @@ async def _lifespan(app: FastAPI):
     config = load_config()
     db.init_db(config.db_path)
     config.attachments_dir.mkdir(parents=True, exist_ok=True)
+    # Read once, not per-request: the epoch is process-constant (a rebuild
+    # needs the service stopped), and `/v1/health` is on the hot connect path
+    # (§4 — nothing blocking on the loop for every client connect).
+    conn = db.connect(config.db_path)
+    try:
+        app.state.history_epoch = db.read_history_epoch(conn)
+    finally:
+        conn.close()
     # Overrides the `NoopSender` default `create_app` set below, now that a
     # config exists to read `push_backend` off.
     app.state.push_sender = build_push_sender(config)

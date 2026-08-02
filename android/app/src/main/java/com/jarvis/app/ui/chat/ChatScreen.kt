@@ -74,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
@@ -711,6 +712,11 @@ fun ChatScreen(
     // on, or failed to send, per `ChatViewModel.tapConfirmation`'s own doc.
     val confirmationTaps by viewModel.confirmationTaps.collectAsState()
 
+    // The hub is serving a contract this build was not compiled against, so the app can no longer be
+    // sure it parses the hub's replies: the screen blocks sending and tapping rather than throw 422s
+    // the user cannot act on (architecture §7c's tripwire).
+    val updateRequired by viewModel.updateRequired.collectAsState()
+
     val messages = lazyPagingItems.itemSnapshotList.items
 
     // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
@@ -1243,6 +1249,21 @@ fun ChatScreen(
             // refresh does not re-run itself, so without this the banner would outlive a hub
             // that has since come back. Sending (see onSend) and a stream reattach (above) also
             // retry it, since either one proves the hub reachable again.
+            // Persistent and non-dismissable, and with no exit animation unlike the reachability
+            // banner below: it tracks the hub's live contract_version, so it clears itself only if the
+            // hub and this build come back into agreement. It sits above the blocked region so it
+            // stays lit and legible, and pairs with the frozen composer and thread — it says why
+            // interaction stopped.
+            if (updateRequired) {
+                InlineBanner(
+                    message = "Update the app — this version can't talk to the hub.",
+                    tone = BannerTone.Warning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
             val bannerReducedMotion = rememberReducedMotion()
             val bannerAnimationMillis = if (bannerReducedMotion) 0 else BANNER_ANIMATION_MILLIS
             AnimatedVisibility(
@@ -1261,7 +1282,16 @@ fun ChatScreen(
                 )
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    // The whole thread goes inert while the app can't safely talk to the hub, the
+                    // same way the composer does. Blocking here — the one place every block renders
+                    // — is what makes it total: any interactive block, including kinds added later,
+                    // is disabled by construction, with no per-block wiring to remember.
+                    .then(if (updateRequired) Modifier.blockedWhileStale() else Modifier),
+            ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -1589,6 +1619,7 @@ fun ChatScreen(
                     onLockedPause = onLockedPause,
                     onLockedResume = onLockedResume,
                     onLockedSend = onLockedSend,
+                    modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 
                 AnimatedVisibility(
@@ -1740,3 +1771,20 @@ private fun JumpToNewestOverlay(
 /** The delivery mark a row should show: only user messages carry one; Jarvis's carry none. */
 private fun CachedMessage.uiSendState(): SendState? =
     if (role == "user") runCatching { SendState.valueOf(sendState) }.getOrNull() else null
+
+/**
+ * Dims the composer and swallows every touch while the app can't safely talk to the hub. Consuming
+ * in the initial pass is what makes it total: the event is marked used before any child gesture —
+ * send, mic, attach, or the text field's own focus tap — is offered it. The "Update the app" banner
+ * above says why it went inert.
+ */
+private fun Modifier.blockedWhileStale(): Modifier =
+    alpha(STALE_COMPOSER_ALPHA).pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+    }
+
+private const val STALE_COMPOSER_ALPHA = 0.5f

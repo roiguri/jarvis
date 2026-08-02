@@ -24,7 +24,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [x] **A1** Core store + client API + SSE — the foundations; invariants in [docs/design/hub-foundations.md](design/hub-foundations.md)
 - [x] **A2** Bot API + `fake_agent.py` — the agent-facing surface; invariants in [docs/design/hub-bot-api.md](design/hub-bot-api.md)
-- [x] **A-deploy** LXC + systemd + Funnel + off-host vzdump backup confirmed; **restore drill deferred to A7** — invariants in [docs/design/deploy.md](design/deploy.md) *(parallel, any time from A1)*
+- [x] **A-deploy** LXC + systemd + Funnel + off-host vzdump backup confirmed; **restore drill deferred → D51** (hub is not the sole store — recoverable via the agent's history) — invariants in [docs/design/deploy.md](design/deploy.md) *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent
 
@@ -157,7 +157,20 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 - [x] **E2** Decided with the user — **no shared retrofit.** The four inline error surfaces (composer hub banner · sign-in banner · confirmation failure strip · send-failed badge) are honest on their own terms; each owns its own contract. E1 was the one bug that ruling left standing; no code touched the other three
 - [x] **E3** The `/` command menu now **caps at ~5 rows and scrolls** rather than growing unbounded above the composer. **No subset** — hiding declared commands the user typed toward would be the dishonest fix (§7b); scroll keeps every one reachable. A **soft edge fade** into the card surface marks a scrollable edge (top when scrolled, bottom when more below), the only cue touch has with no hover or scrollbar; the 1 dp border is painted last so the fade can't cover its stroke. Invariant folded into [chat.md](design/chat.md) (§ The slash-command menu), and the standalone slash-menu doc retired into it. On-glass only (no Compose harness)
 
-- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
+- [x] **A7** Ready for continuous development — **MVP-done.** Four code slices + six runbook steps shipped (staging topology in ARCH §6 `f3ee147`); the deploy loop is two skills (`jarvis-stage`/`jarvis-promote`), exercised on prod. The workflow-reshaping steps (A7.skills, A7.postmvp) **moved below the line** as the first post-MVP work, so the phase closes clean.
+  - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
+  - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
+  - [x] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + the whole chat frozen (one blocker over composer + thread; every block by construction). Scroll-while-stale deferred → D50
+  - [x] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
+  - [x] **A7.4a** Rebuilt-hub detection, hub half *(D20)* — `migrations/0001` mints a per-DB lineage id (`history_epoch`), served on `/v1/health` read-once-at-startup (§4). Shape decided (a) history epoch over (b) 400-on-cursor, which id-reuse defeats
+  - [x] **A7.4b** Rebuilt-hub detection, client half *(D20)* — compare the epoch on connect, re-sync on change, retire the dead `400`-recovery path. Verified on glass (epoch rotation → GHOST wiped, REBUILT re-synced, no ghost merge)
+  - [x] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, **Funnel-public** on 8443 (reversed from tailnet-only `serve`: the agent is off-tailnet — ARCH §6), never backed up; the migration test bed. Staging + prod both proven on A7 end-to-end (round-trip, confirmations, slash commands); staging agent → staging, prod agent → prod (one agent per hub). Invariants in [deploy.md §7](design/deploy.md)
+  - [x] **A7.R2** ~~Funnel 8443 toggle manual~~ — **obviated at A7.R1** (resolved, not built): staging is now *always* Funnel-public on 8443 (the agent is off-tailnet, so tailnet-only `serve` was unreachable — ARCH §6 reversed), so there's no on-demand toggle
+  - [x] **A7.R3** Staging→prod promotion, hub+agent — **delivered as two skills** (`jarvis-stage`, `jarvis-promote`) rather than one shell command, and **exercised on prod this session**. Agent redeploy is a **handoff** (what to update/test; the agent repo owns its own deploy — user's call). Prod's checkout points at `main` at the merge
+  - [x] **A7.R4** Restore drill — **deferred → D51, not built** (decided with the user): the app is a secondary channel (Telegram primary) and its transcript is recoverable via the agent's own history, so the hub is not the sole store the drill assumed; backups still run, only the restore *proof* is deferred. Not an A7 blocker
+  - [x] **A7.R5** Setup README — root `README.md`: layout, the three-tier env map, services + a secrets table (placeholders), backend/app clean-checkout setup, the shipping-a-change loop pointing at the two skills. Placeholders only
+  - [x] **A7.R6** APK release — **release keystore dropped** (personal app, never Play Store → debug-signing is sufficient, no secret to manage); the release-APK build+install is **folded into `jarvis-promote`** (adb install over the release build), back-to-back with the hub deploy to minimize the tripwire freeze
+  - [x] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped (wipe→migration across CLAUDE.md/ARCH/IMPL/chat.md; D16/D20 marked shipped; staging Funnel-not-serve fixed in IMPL §5). Verified against the plan's own done-when grep at the branch gate
 
 ---
 
@@ -168,6 +181,19 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §10).
 
 ---
+
+## Continuous development — workflow *(post-MVP; do first)*
+
+The MVP is done. These reshape *how we work* now that development is continuous — moved out of
+the A7 phase (so it could close) to become the first post-MVP work. In order:
+
+- [ ] **A7.skills** Rework the build skills — `jarvis-plan`/`build`/`review`/`gate`/`pilot` and
+  CLAUDE.md's build-loop references assume a **linear phase** loop that ends at A7; post-MVP the
+  checklist is **bins, not a sequence**, so the loop needs reshaping for bin-based work. The
+  deploy half (`jarvis-stage`/`jarvis-promote`) already exists. Discussion-driven, no code
+- [ ] **A7.postmvp** Reshape CHECKLIST / ARCHITECTURE / IMPL for the post-MVP era — reprocess or
+  archive the below-the-line bins (B/M/P/A/D) and stand up the structure continuous development
+  actually uses. Runs after A7.skills. *(discussion → docs)*
 
 ## Stage 7 — Streaming *(post-MVP)*
 
@@ -286,6 +312,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 ## Stage 22 — Hub reliability *(post-MVP)*
 
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
+- [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
 
 ---
 
@@ -310,11 +337,11 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D13** A `format: "plain"` discriminator on `text`
 - [ ] **D14** Message-menu extras beyond Copy + Share
 - [ ] **D15** A branded, printed pairing QR
-- [ ] **D16** A `reset-password` CLI command — **revisit at A7**, where the database stops being free to wipe
+- [x] **D16** A `reset-password` CLI command — **SHIPPED at A7.3** (its A7 revisit trigger fired: the DB stopped being free to wipe)
 - [ ] **D17** Change password in-app
 - [ ] **D18** Account disable/enable — **revisit when a second person exists**
 - [ ] **D19** Account deletion / self-serve data wipe
-- [ ] **D20** Runtime detection of a rebuilt hub — **revisit at A7**; the client's lost-anchor recovery is inert until then
+- [x] **D20** Runtime detection of a rebuilt hub — **SHIPPED at A7.4** via the history epoch (A7.4a hub + A7.4b client); the inert `400` recovery was retired
 - [ ] **D21** Composer draft persistence across app death
 - [ ] **D22** Network-state banners — dropped, not deferred-with-intent
 - [ ] **D23** Hide-previews setting — MVP notifications show content on the lock screen
@@ -343,6 +370,8 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
 - [ ] **D48** `NtfySender` — the ntfy PushSender backend, not built; the interface keeps ntfy a drop-in for the day a provider swap is actually wanted
 - [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
+- [ ] **D50** Scroll/read cached history while the app is stale — the update-required state (A7.2b) freezes the whole chat behind one blocker so every current *and future* block is disabled by construction; letting the thread still scroll/read while blocking only writes would reintroduce the per-surface split, so it was dropped for that simplicity
+- [ ] **D51** Restore drill — proving a prod backup restores to a working hub. Deferred (decided with the user, at A7): the app is a **secondary channel** (Telegram primary) and its transcript is recoverable via the **agent's own history log**, so the hub is **not** the sole store the drill's premise assumed; the service redeploys from git regardless. Backups still run — only the restore *proof* is deferred. **Revisit:** the app becomes the primary/sole record, or the hub holds sole-copy data with no other home (un-mirrored **attachment blobs** are the live candidate). Premise corrected in [deploy.md §4](design/deploy.md) + ARCH §4
 
 ---
 

@@ -26,9 +26,8 @@ data class HistoryPage(val messages: List<Message>, val hasMore: Boolean)
  *  - `beforeId` → the page older than it (scrolling back);
  *  - `sinceId`  → the messages newer than it (catching up).
  *
- * **A `400` means the cursor is meaningless**, not that the request was malformed — the
- * hub's history no longer contains the message we anchored to (a rebuilt box). The
- * mediator treats that as a silent full reload, never an error (see [MessageRemoteMediator]).
+ * A non-2xx response — `400` included — is not distinguished by status here; the mediator
+ * surfaces it as a load error (see [MessageRemoteMediator]).
  */
 interface HistoryApi {
     suspend fun page(

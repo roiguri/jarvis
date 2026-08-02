@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import httpx
 import pytest
 
 from jarvis_app_backend import db
@@ -30,9 +31,13 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         ).fetchall()
     finally:
         conn.close()
-    # The exact set of tables the schema declares. A table lands only when a
-    # feature first reads it, so this set grows one table at a time — an
+    # The exact set of tables a fresh boot creates: the baseline schema plus
+    # every migration `init_db` applies along the way. A table lands only when
+    # a feature first reads it, so this set grows one table at a time — an
     # unexpected name here means a table was added before anything reads it.
+    # `schema_migrations` is the runner's own bookkeeping (db.py), read on every
+    # boot to decide what to apply, so it belongs here too; `history_epoch` is
+    # migration 0001's (`db.read_history_epoch`, health.py).
     assert {r["name"] for r in rows} == {
         "users",
         "devices",
@@ -40,6 +45,8 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         "bot_updates",
         "attachments",
         "push_registrations",
+        "schema_migrations",
+        "history_epoch",
     }
 
 
@@ -252,3 +259,40 @@ async def test_app_lifespan_creates_the_database_at_the_configured_path(
         pass
 
     assert db_file.exists()
+
+
+async def test_app_lifespan_seeds_the_live_history_epoch_onto_app_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This pins the wiring in `_lifespan` that reads the epoch into
+    `app.state` — not the epoch's own well-formedness or stability across a
+    reboot, which `test_migrations.py` already pins directly against `db.py`.
+
+    Every other health test (`test_health.py`) goes through a hand-built
+    fixture that seeds `app.state.history_epoch` itself, because
+    `ASGITransport` never runs ASGI lifespan (this file's sibling test,
+    above, is the same finding). That leaves the actual `_lifespan` code
+    untested — a wrong config, wrong connection, or a forgotten assignment
+    there would not fail any existing test. Driving the real
+    `app.router.lifespan_context` closes that gap: `GET /v1/health` is
+    served, inside that context, by the app.state the real lifespan set.
+    """
+    from jarvis_app_backend.app import app
+
+    storage_dir = tmp_path / "storage"
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(f"storage_dir: {storage_dir}\n")
+    monkeypatch.setenv("JARVIS_APP_CONFIG", str(config_file))
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get("/v1/health")
+
+    conn = db.connect(storage_dir / "jarvis.sqlite")
+    try:
+        stored_epoch = db.read_history_epoch(conn)
+    finally:
+        conn.close()
+    assert resp.json()["history_epoch"] == stored_epoch

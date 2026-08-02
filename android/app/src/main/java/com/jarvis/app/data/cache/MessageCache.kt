@@ -317,12 +317,15 @@ class RoomMessageCache(
     // ------------------------------------------------------------------ wiping
 
     /**
-     * The anchor turned out to be meaningless: drop the history and reload from scratch.
+     * The synced cache no longer belongs to this hub: drop it and reload from scratch.
      *
-     * Happens when the hub's history was rebuilt underneath us, so the id we were
-     * paginating from names a message that no longer exists anywhere. The client treats
-     * that as *"my anchor is meaningless"* and silently reloads — not as an error to show
-     * the user, who has nothing to do about it and whose history is intact.
+     * Happens when the connect-edge health check finds the hub's history epoch has changed
+     * since this device last synced — a rebuild reuses ids from 1, so a stale anchor usually
+     * still resolves against the rebuilt hub (a silent ghost merge) rather than failing
+     * outright, which is why this is caught by comparing the hub's identity once per connect
+     * instead of by any per-page error. The client treats a changed epoch as *"this cache may
+     * not be from this hub"* and silently reloads — not as an error to show the user, who has
+     * nothing to do about it and whose history is intact on the (real) hub.
      *
      * **The unsent rows survive.** They are the one thing this cache holds that the hub
      * does not, and dropping them would destroy words the user wrote and no hub ever saw.

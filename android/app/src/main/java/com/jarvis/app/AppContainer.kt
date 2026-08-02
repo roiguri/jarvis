@@ -28,8 +28,10 @@ import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
+import com.jarvis.app.data.connect.DataStoreHistoryEpochStore
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
+import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.push.DataStoreNotifiedCursorStore
 import com.jarvis.app.data.push.DataStoreNotificationPermissionStore
 import com.jarvis.app.data.push.NotifiedCursorStore
@@ -72,6 +74,11 @@ class AppContainer(context: Context) {
     private val jsonHttp by lazy { JsonHttp(httpClient, connectivity) }
 
     val healthApi: HealthApi by lazy { HealthApiImpl(jsonHttp) }
+
+    /** The hub identity [com.jarvis.app.data.connect.ContractGuard] compares on every connect —
+     * see its own interface doc for why it cannot live in Room or [connectionStore]. */
+    val historyEpochStore: HistoryEpochStore by lazy { DataStoreHistoryEpochStore(appContext) }
+
     val authApi: AuthApi by lazy { AuthApiImpl(jsonHttp) }
     val connectionStore: ConnectionStore by lazy { DataStoreConnectionStore(appContext) }
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
