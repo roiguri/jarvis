@@ -123,9 +123,9 @@ The loop, and the discipline: **iterate locally → prove on staging → merge t
 to prod.** Staging runs the branch; prod runs `main`; you prove before you merge. Two skills
 drive it:
 
-- **`jarvis-stage`** — deploy a branch to staging, prove it against the real staging agent,
+- **`jarvis-deploy-stage`** — deploy a branch to staging, prove it against the real staging agent,
   merge to `main`.
-- **`jarvis-promote`** — deploy `main` to prod and install the release APK, minimizing the
+- **`jarvis-deploy-promote`** — deploy `main` to prod and install the release APK, minimizing the
   tripwire freeze window.
 
 The agent (Track B) redeploys alongside on a contract change — the skills emit a **handoff**
