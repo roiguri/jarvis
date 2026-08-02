@@ -157,7 +157,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 - [x] **E2** Decided with the user — **no shared retrofit.** The four inline error surfaces (composer hub banner · sign-in banner · confirmation failure strip · send-failed badge) are honest on their own terms; each owns its own contract. E1 was the one bug that ruling left standing; no code touched the other three
 - [x] **E3** The `/` command menu now **caps at ~5 rows and scrolls** rather than growing unbounded above the composer. **No subset** — hiding declared commands the user typed toward would be the dishonest fix (§7b); scroll keeps every one reachable. A **soft edge fade** into the card surface marks a scrollable edge (top when scrolled, bottom when more below), the only cue touch has with no hover or scrollbar; the 1 dp border is painted last so the fade can't cover its stroke. Invariant folded into [chat.md](design/chat.md) (§ The slash-command menu), and the standalone slash-menu doc retired into it. On-glass only (no Compose harness)
 
-- [ ] **A7** Ready for continuous development — *the last MVP phase; it gates MVP-done. Slices in [docs/plans/a7.md](plans/a7.md); staging topology recorded in ARCH §6 (`f3ee147`). Four code slices, six runbook steps, three MVP-closing doc/skill slices.*
+- [x] **A7** Ready for continuous development — **MVP-done.** Four code slices + six runbook steps shipped (staging topology in ARCH §6 `f3ee147`); the deploy loop is two skills (`jarvis-stage`/`jarvis-promote`), exercised on prod. The workflow-reshaping steps (A7.skills, A7.postmvp) **moved below the line** as the first post-MVP work, so the phase closes clean.
   - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
   - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
   - [x] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + the whole chat frozen (one blocker over composer + thread; every block by construction). Scroll-while-stale deferred → D50
@@ -165,14 +165,12 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.4a** Rebuilt-hub detection, hub half *(D20)* — `migrations/0001` mints a per-DB lineage id (`history_epoch`), served on `/v1/health` read-once-at-startup (§4). Shape decided (a) history epoch over (b) 400-on-cursor, which id-reuse defeats
   - [x] **A7.4b** Rebuilt-hub detection, client half *(D20)* — compare the epoch on connect, re-sync on change, retire the dead `400`-recovery path. Verified on glass (epoch rotation → GHOST wiped, REBUILT re-synced, no ghost merge)
   - [x] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, **Funnel-public** on 8443 (reversed from tailnet-only `serve`: the agent is off-tailnet — ARCH §6), never backed up; the migration test bed. Staging + prod both proven on A7 end-to-end (round-trip, confirmations, slash commands); staging agent → staging, prod agent → prod (one agent per hub). Invariants in [deploy.md §7](design/deploy.md)
-  - [ ] **A7.R2** ~~Funnel 8443 toggle manual~~ — **obviated at A7.R1**: staging is now *always* Funnel-public on 8443 (the agent is off-tailnet, so tailnet-only `serve` was unreachable — ARCH §6 reversed), so there's no on-demand toggle. Retire at phase close
+  - [x] **A7.R2** ~~Funnel 8443 toggle manual~~ — **obviated at A7.R1** (resolved, not built): staging is now *always* Funnel-public on 8443 (the agent is off-tailnet, so tailnet-only `serve` was unreachable — ARCH §6 reversed), so there's no on-demand toggle
   - [x] **A7.R3** Staging→prod promotion, hub+agent — **delivered as two skills** (`jarvis-stage`, `jarvis-promote`) rather than one shell command, and **exercised on prod this session**. Agent redeploy is a **handoff** (what to update/test; the agent repo owns its own deploy — user's call). Prod's checkout points at `main` at the merge
   - [x] **A7.R4** Restore drill — **deferred → D51, not built** (decided with the user): the app is a secondary channel (Telegram primary) and its transcript is recoverable via the agent's own history, so the hub is not the sole store the drill assumed; backups still run, only the restore *proof* is deferred. Not an A7 blocker
   - [x] **A7.R5** Setup README — root `README.md`: layout, the three-tier env map, services + a secrets table (placeholders), backend/app clean-checkout setup, the shipping-a-change loop pointing at the two skills. Placeholders only
   - [x] **A7.R6** APK release — **release keystore dropped** (personal app, never Play Store → debug-signing is sufficient, no secret to manage); the release-APK build+install is **folded into `jarvis-promote`** (adb install over the release build), back-to-back with the hub deploy to minimize the tripwire freeze
   - [x] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped (wipe→migration across CLAUDE.md/ARCH/IMPL/chat.md; D16/D20 marked shipped; staging Funnel-not-serve fixed in IMPL §5). Verified against the plan's own done-when grep at the branch gate
-  - [ ] **A7.skills** Rework the build skills for bin-based continuous development
-  - [ ] **A7.postmvp** Reshape CHECKLIST/ARCHITECTURE/IMPL for the post-MVP era — archive/reprocess the below-the-line bins *(discussion → docs)*
 
 ---
 
@@ -183,6 +181,19 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §10).
 
 ---
+
+## Continuous development — workflow *(post-MVP; do first)*
+
+The MVP is done. These reshape *how we work* now that development is continuous — moved out of
+the A7 phase (so it could close) to become the first post-MVP work. In order:
+
+- [ ] **A7.skills** Rework the build skills — `jarvis-plan`/`build`/`review`/`gate`/`pilot` and
+  CLAUDE.md's build-loop references assume a **linear phase** loop that ends at A7; post-MVP the
+  checklist is **bins, not a sequence**, so the loop needs reshaping for bin-based work. The
+  deploy half (`jarvis-stage`/`jarvis-promote`) already exists. Discussion-driven, no code
+- [ ] **A7.postmvp** Reshape CHECKLIST / ARCHITECTURE / IMPL for the post-MVP era — reprocess or
+  archive the below-the-line bins (B/M/P/A/D) and stand up the structure continuous development
+  actually uses. Runs after A7.skills. *(discussion → docs)*
 
 ## Stage 7 — Streaming *(post-MVP)*
 
