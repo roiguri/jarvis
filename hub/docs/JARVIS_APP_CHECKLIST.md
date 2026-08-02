@@ -157,7 +157,20 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 - [x] **E2** Decided with the user — **no shared retrofit.** The four inline error surfaces (composer hub banner · sign-in banner · confirmation failure strip · send-failed badge) are honest on their own terms; each owns its own contract. E1 was the one bug that ruling left standing; no code touched the other three
 - [x] **E3** The `/` command menu now **caps at ~5 rows and scrolls** rather than growing unbounded above the composer. **No subset** — hiding declared commands the user typed toward would be the dishonest fix (§7b); scroll keeps every one reachable. A **soft edge fade** into the card surface marks a scrollable edge (top when scrolled, bottom when more below), the only cue touch has with no hover or scrollbar; the 1 dp border is painted last so the fade can't cover its stroke. Invariant folded into [chat.md](design/chat.md) (§ The slash-command menu), and the standalone slash-menu doc retired into it. On-glass only (no Compose harness)
 
-- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
+- [ ] **A7** Ready for continuous development — *the last MVP phase; it gates MVP-done. Slices in [docs/plans/a7.md](plans/a7.md); staging topology recorded in ARCH §6 (`f3ee147`). Four code slices, six runbook steps, three MVP-closing doc/skill slices.*
+  - [ ] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
+  - [ ] **A7.2** Client staleness tripwire — bake the built-against contract hash into `BuildConfig`; compare on every connect → *"Update the app"*
+  - [ ] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
+  - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens
+  - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
+  - [ ] **A7.R2** Funnel 8443 toggle manual *(runbook, deploy.md)* — expose staging publicly on demand, retract after
+  - [ ] **A7.R3** Staging→prod promotion, hub+agent *(runbook)* — one env-parameterized command, staging-first then prod
+  - [ ] **A7.R4** Restore drill *(runbook; deferred from A-deploy)* — seeded backup → severed-network clone → boots on loopback, messages intact
+  - [ ] **A7.R5** Setup README *(runbook)* — every service + secret, both environments, the promotion dance; placeholders only
+  - [ ] **A7.R6** APK release process, debug→release *(runbook)* — `versionCode`, signed release build, install; release keystore is stop-and-ask
+  - [ ] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped
+  - [ ] **A7.skills** Rework the build skills for bin-based continuous development
+  - [ ] **A7.postmvp** Reshape CHECKLIST/ARCHITECTURE/IMPL for the post-MVP era — archive/reprocess the below-the-line bins *(discussion → docs)*
 
 ---
 
