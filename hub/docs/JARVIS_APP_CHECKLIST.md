@@ -159,7 +159,8 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 
 - [ ] **A7** Ready for continuous development — *the last MVP phase; it gates MVP-done. Slices in [docs/plans/a7.md](plans/a7.md); staging topology recorded in ARCH §6 (`f3ee147`). Four code slices, six runbook steps, three MVP-closing doc/skill slices.*
   - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
-  - [ ] **A7.2** Client staleness tripwire — bake the built-against contract hash into `BuildConfig`; compare on every connect → *"Update the app"*
+  - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
+  - [ ] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + disabled composer/confirmation buttons
   - [ ] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
   - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens
   - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
