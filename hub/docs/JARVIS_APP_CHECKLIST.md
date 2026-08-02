@@ -1,26 +1,33 @@
 # jarvis-app — Checklist (Track A)
 
-Progress + ordering only. **Why**: **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** — §9 owns the reasoning for everything below the line. **What** an MVP-era item meant lives in the archived **[JARVIS_APP_IMPL.md](archive/JARVIS_APP_IMPL.md)**; post-MVP there is no standing *how* doc — a bin's build spec is written fresh into `docs/plans/<name>.md` when it opens, and deleted at close.
+Progress + ordering only. Reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** — §9 for planned work, §10 for deferred. The MVP (Stage 0–6.5, shipped before A7 closed it) is archived at **[JARVIS_APP_CHECKLIST_MVP.md](archive/JARVIS_APP_CHECKLIST_MVP.md)**, its *what-it-meant* in the archived **[JARVIS_APP_IMPL.md](archive/JARVIS_APP_IMPL.md)**.
 
-Stage 0 through Stage 6.5 — everything that shipped before A7 closed MVP — is archived verbatim at **[docs/archive/JARVIS_APP_CHECKLIST_MVP.md](archive/JARVIS_APP_CHECKLIST_MVP.md)**.
-
-`(B)` items belong to Track B — the agent-side adapter, now living in the **`jarvis-agent`** repo, coordinated via the deploy skills' handoff prompts — and appear only to show where they interleave; they are tracked there, not here. Its MVP-era spec is archived at [APP_CHANNEL_PLAN.md](archive/APP_CHANNEL_PLAN.md).
-
-**Above the MVP line, items are listed in build order** — position carries real information, because each item is a coding step that starts from what the one before it built. **Below the line there is no build order**, so every item carries its own code instead — `P<stage>.<n>` for planned work, `D<n>` for deferred (architecture §10) — and the code, never the position, is what a commit scopes and a doc cites. Codes are **append-only: never renumbered, never reused**, so a bin can be re-sorted or an item moved between stages without stranding a reference.
+**The MVP shipped; everything here is post-MVP.** The stages are **bins, not a sequence** — each collects the work on one surface, and the numbering carries nothing about order or priority. **The codes are the identities** — `P<stage>.<n>` planned · `D<n>` deferred · `M`/`A`/`B` milestone — **append-only: never renumbered, never reused**, so an item can be re-binned without stranding a reference. `(B)` items are Track B, tracked in the **`jarvis-agent`** repo and shown only to mark where they interleave.
 
 **Legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 
 ---
 
-# ═══ MVP LINE ═══
+## ⭐ Next tasks *(promoted focus set)*
 
-**Stages 1–6 are the MVP.** Nothing below ships before everything above.
+Pulled forward from the bins below — the current shortlist. **These are references, not a new
+home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
+into the sections further down.
 
-Below the line the stages are **bins, not a sequence** — each collects the work touching one surface, so the item found while building voice notes sits with audio only if it *is* an audio problem. Stage numbering below the line records nothing about order or priority; **the codes are the identities** (see the note at the top). Everything here is **post-MVP: planned, below the line** — a different bin from *deferred*, which is the last section (architecture §10).
+- **Streaming** — `M7` "Jarvis is thinking" indicator. *Settle first: does the thinking state
+  need B5's streaming events, or can it stand alone?*
+- **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
+- **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
+  stale queued message
+- **Apps & cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
+- **OS integrations** — `M11` share target
+- **Video** — `M12` fuller video support, end to end
+- **Appearance** — `P9.3` a visible "this is the staging build" indicator *(new)*
+- **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
 
 ---
 
-## Continuous development — workflow *(post-MVP; do first)*
+## Continuous development — workflow
 
 The MVP is done. These reshape *how we work* now that development is continuous — moved out of
 the A7 phase (so it could close) to become the first post-MVP work.
@@ -39,43 +46,42 @@ the A7 phase (so it could close) to become the first post-MVP work.
   Removed `jarvis-explain`/`jarvis-amend`. Grouped by name prefix (category subfolders aren't a
   Claude Code discovery path). IMPL/phase citations gone. Parallelism parked.
 
-## Stage 7 — Streaming *(post-MVP)*
-
+## Stage 7 — Streaming
 - [ ] **B5** Streaming chips *(Track B)*
 - [ ] **M7** Tool-activity chips + "Jarvis is thinking" indicator
 
-## Stage 8 — Finding things & apps *(post-MVP)*
-
+## Stage 8 — Finding things & apps
 - [ ] **M6** Search + starred messages
+- [ ] **D31** Search / step to a date — **needs a contract addition** (a date→id lookup) *(promoted from Deferred)*
 - [ ] **A6** Apps registry + query relay
 - [ ] **B6** Agent answers `app_query` *(Track B)*
 - [ ] **M8** Apps section + first app views
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
-## Stage 9 — Settings & appearance *(post-MVP)*
-
+## Stage 9 — Settings & appearance
 - [ ] **M9** Settings screen + dark theme
 - [x] **P9.1** Mark-flight speed — resolved by *replacing* the cold-start mark-flight, not re-timing it. The original flew a 240 dp icon copy into the top bar while shrinking it, and on device the large moving-and-shrinking element read as a glitch (a "zap in place" — cold-start frame starvation). It is now a **native system-splash hand-off**: on a cold start into Chat the splash is held over the thread's first load and then fades out onto the top bar's own icon (`MainActivity`; chat readiness flows up via `onChatContentReady`). The overlay copy, the coordinated fades, and `MarkFlight.kt` are gone — the platform splash does the work.
 - [x] **P9.2** Splash mark-flight scoped to chat — obviated by the hand-off rework above. The splash fade now fires **only** on a cold start into Chat (the exit listener gates on `startDestination == Chat`); every other destination removes the splash instantly. The `markFlightEntrance` machinery that could play where no mark lands is deleted.
+- [ ] **P9.3** A visible "staging build" indicator, so the staging app reads as distinct from prod *(new)*
+- [ ] **P9.4** Chat bubble colours
+- [ ] **P9.5** Adjustable text scaling + font options
 
-## Stage 10 — Notification polish *(post-MVP)*
-
+## Stage 10 — Notification polish
 - [ ] **M10** `MessagingStyle` migration · inline reply · confirmation shade action-buttons · mark-read · `confirmations` channel split
+- [ ] **P10.1** Ringtone choice + vibration patterns
+- [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot
 
-## Stage 11 — OS integrations *(post-MVP)*
-
+## Stage 11 — OS integrations
 - [ ] **M11** Share target · Quick Settings tile
 
-## Stage 12 — Video playback *(post-MVP)*
-
+## Stage 12 — Video playback
 - [ ] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
+- [ ] **P12.1** Mute a video before sending it
 
-## Stage 13 — Message provenance *(post-MVP)*
-
+## Stage 13 — Message provenance
 - [ ] **M13** Automated vs authored messages — contract field first, then the UI
 
-## Stage 14 — Audio *(post-MVP)*
-
+## Stage 14 — Audio
 - **Completed**
   - [x] **M4.4c** Hands-free recording: slide up to lock, and pause — sliding the thumb up past a threshold latches recording on; the locked bar (discard · dot · timer · waveform · pause/resume · send) survives lifting the finger, and a locked take also ends on its own via the 5-minute cap or backgrounding. Sliced in five on `phase/audio`; coverage is the drag-outcome function, the pause/resume state machine and the amplitude-to-bar-height mapping — the Compose half has none and cannot, in a repo with no Compose harness
     - [x] **M4.4c.1** The latch — sliding up past the rise (short of half the cancel reach) locks the take; lock rail while holding; locked bar shell (discard · dot · timer · send); release after locking stops nothing. **Retuned on glass:** lock rise 74→130dp, puck clamp 18→36dp. Four glass-only defects, fixed at cause: rail `padding` counted toward the parent's measured size, lifting the input bar (now `offset`); `remember`ed drag state left the mic lifted after discard/send, since lock skips the spring-home; the pill's `Row.clip` cut the puck at the border (split into a paint layer + unclipped content row); stale measurement handles on an unmounted node crashed every lock cycle, now guarded by `isAttached`. Rotation forced the recorder, locked state and clock into `ChatViewModel` — proven on device (`duration_ms` 104539 vs measured 104.40s across a destroy-and-recreate); the recorder starts on `viewModelScope` from the first press since a live encoder can't cross scopes mid-take. The hoist moved `voiceLocked` from Snapshot state to laggy `collectAsState()`, so three guards moved into the ViewModel: a send claims by file identity, `releaseVoiceTake` refuses a locked take, cancel/discard refuse a file a send already claimed. Sliding up and far left also cancels now (M4.4a2 didn't). Coverage: the drag-outcome function (14 cases) and ViewModel orchestration; Compose half has none. **Accepted risk:** a send's claim is taken before its last two suspension points, so a sign-out racing a resolving send can orphan a cache file with no message ever created
@@ -95,8 +101,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [ ] **P14.9** An amplitude waveform on voice-note bubbles — reasoning in ARCH §9
   - [ ] **P14.10** Transcribing voice messages — open question; reasoning in ARCH §9
 
-## Stage 15 — Attachments & media *(post-MVP)*
-
+## Stage 15 — Attachments & media
 Reasoning for all five: ARCH §9, Stage 15.
 
 - [ ] **P15.1** Widen the attachment mime allowlist — **HEIC puts this on the common photo path**; needs an ARCH §4 amendment, so stop-and-ask
@@ -104,17 +109,18 @@ Reasoning for all five: ARCH §9, Stage 15.
 - [ ] **P15.3** Add more pictures from the send preview
 - [ ] **P15.4** The ✕ on a staged image sits off-centre
 - [ ] **P15.5** The fullscreen viewer's thumbnail strip is too translucent
+- [ ] **P15.6** In-composer image editor — rotate · crop · draw
+- [ ] **P15.7** File preview before send / on receipt
+- [ ] **P15.8** A global media gallery across the thread
 
-## Stage 16 — Sending & delivery *(post-MVP)*
-
+## Stage 16 — Sending & delivery
 Reasoning for all three: ARCH §9, Stage 16.
 
 - [ ] **P16.1** A doomed send retries forever and never reaches failed — **a live §7b violation**, and the reason this stage exists
 - [ ] **P16.2** Cancel a queued message
 - [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
 
-## Stage 17 — Chat surface & motion *(post-MVP)*
-
+## Stage 17 — Chat surface & motion
 Reasoning for all seven: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
 
 - [ ] **P17.1** First-open read behaviour on a fresh box
@@ -124,28 +130,28 @@ Reasoning for all seven: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to 
 - [ ] **P17.5** New-message arrival motion
 - [ ] **P17.6** Deep fast-fling scroll flicker — root-caused; the fix is Paging placeholders ON, a rework rather than a tweak
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
+- [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 
-## Stage 18 — Composer & commands *(post-MVP)*
-
-Reasoning for both: ARCH §9, Stage 18.
+## Stage 18 — Composer & commands
+Reasoning for the pre-existing two: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [ ] **P18.2** Composer basic formatting — bullets and numbering
+- [ ] **P18.3** Highlight `/commands` in the composer
+- [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
+- [ ] **D21** Save composer draft state in the background — `SavedStateHandle` already covers survival while in recents; the work is true cross-reboot persistence *(promoted from Deferred)*
 
-## Stage 19 — Markdown rendering *(post-MVP)*
-
+## Stage 19 — Markdown rendering
 Reasoning for all three: ARCH §9, Stage 19.
 
 - [ ] **P19.1** Extended markdown coverage — bare autolinks · thematic breaks · task lists · indented code
 - [ ] **P19.2** Syntax highlighting in fenced code — **needs a new dependency or a hand-rolled tokenizer**, so stop-and-ask
 - [ ] **P19.3** Inline-code chip — rounded, padded, drawn rather than a `SpanStyle` background
 
-## Stage 20 — Selection & sharing *(post-MVP)*
-
+## Stage 20 — Selection & sharing
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
 
-## Stage 21 — Blocks & widgets *(post-MVP)*
-
+## Stage 21 — Blocks & widgets
 Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
 unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the wire but does not draw.
 
@@ -153,10 +159,30 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
 - [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts
 
-## Stage 22 — Hub reliability *(post-MVP)*
-
+## Stage 22 — Hub reliability
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
 - [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
+
+## Stage 23 — Future surfaces *(large, not yet scoped)*
+
+A bin for big bets that don't fit an existing surface. Each is a one-line intent, not a plan, and
+several lean heavily on Track B (the agent side).
+
+- [ ] **P23.1** A wearOS complementary app
+- [ ] **P23.2** Topic threads / sub-channels — branching a topic with the agent; **needs major agent-side support**
+- [ ] **P23.5** Scheduled messages
+- [ ] **P23.6** Folders / tags — likely an app, sharing the starred-messages surface (`M6`)
+- [ ] **P23.7** Location sharing
+- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it
+
+## Stage 24 — AI features
+Features driven by a model rather than a fixed rule — reply/compose assistance and the Android
+Gemini integration. Each is a one-line intent; several depend on Gemini-side capabilities we don't control.
+
+- [ ] **P24.1** Smart reply chips
+- [ ] **P24.2** Draft auto-complete + expansion
+- [ ] **P24.3** Let the Android Gemini assistant drive the jarvis app
+- [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
 
 ---
 
@@ -166,12 +192,10 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 
 **The reasoning, the trade accepted, and any revisit trigger live in ARCH §10 — one entry per code, mirrored here by code, never by position.** Codes are append-only; a new deferred item gets the next `D<n>` in both places.
 
-- [ ] **D1** User edit/delete of sent messages
 - [ ] **D2** Search match-stepping arrows
 - [ ] **D3** `GET /v1/messages?around_id=`
 - [ ] **D4** Per-device server-side read cursor
 - [ ] **D5** Client-side action outbox
-- [ ] **D6** Voice calls with Jarvis
 - [ ] **D7** Token-delta streaming
 - [ ] **D8** Deep links + the in-app router — **not** `jarvisapp://connect`, which ships in M1
 - [ ] **D9** Cancelling an in-flight run (stop button) — needs agent-side concurrent polling, not a hub endpoint
@@ -186,7 +210,6 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D18** Account disable/enable — **revisit when a second person exists**
 - [ ] **D19** Account deletion / self-serve data wipe
 - [x] **D20** Runtime detection of a rebuilt hub — **SHIPPED at A7.4** via the history epoch (A7.4a hub + A7.4b client); the inert `400` recovery was retired
-- [ ] **D21** Composer draft persistence across app death
 - [ ] **D22** Network-state banners — dropped, not deferred-with-intent
 - [ ] **D23** Hide-previews setting — MVP notifications show content on the lock screen
 - [ ] **D24** A `system` notification channel
@@ -196,7 +219,6 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D28** Real file-type icons — blocked on a dependency
 - [ ] **D29** Any control over auto-downloading inbound media
 - [ ] **D30** The `+` command sheet — the browsable twin of the `/` menu
-- [ ] **D31** Jump-to-date — **needs a contract addition**, contrary to how it looks
 - [ ] **D32** Choose where a saved voice note or document goes
 - [ ] **D33** Know across sessions that an image is already in the gallery
 - [ ] **D34** Audio playback speed control
