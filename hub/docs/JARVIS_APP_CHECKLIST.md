@@ -140,7 +140,7 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **A4.3** Fire on an agent message, not the user — role + revoked filter, fire-and-forget best-effort
   - [x] **A4.4** `FcmSender` (hand-rolled v1) + prune-on-`UNREGISTERED` — `httpx`+`google-auth`, token refresh off the loop (`NtfySender` deferred, `D48`)
   - [x] **A4.5** Firebase setup + live glass-free proof (runbook) — real FCM minted a token and accepted the `priority: HIGH` body; live `UNREGISTERED`→prune pairs with M-push
-- [~] **M-push** FCM tickle → sync → local notification — plain notification (design brief `Jarvis Notifications`); slice plan in [docs/plans/m-push.md](plans/m-push.md). Confirmation shade-actions deferred to M10
+- [x] **M-push** FCM tickle → sync → local notification — plain notification (design brief `Jarvis Notifications`); slice plan in [docs/plans/m-push.md](plans/m-push.md). Confirmation shade-actions deferred to M10
   - [x] **M-push.0** Doc reconciliation — §M-push ← the design (styles · two-icon model · synth table · "5 new messages" · `VISIBILITY_PUBLIC` · BigPicture in · shade-actions → M10)
   - [x] **M-push.1** Firebase + Gradle scaffold — `google-services.json` via GH-Actions secret, CI green; build wiring only (service → .2, permission → .3)
   - [x] **M-push.2** Register the FCM token — `POST /v1/push/register`, device row confirmed live (204). `UNREGISTERED→prune` carried to .3 (needs a dead token → re-onboard)
