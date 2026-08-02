@@ -102,6 +102,43 @@ RestrictSUIDSGID=yes
 WantedBy=multi-user.target
 ```
 
+## 7. Two environments on one LXC — prod public on 443, staging public on 8443
+
+Continuous development needs a live hub to rehearse a change before it touches the prod
+transcript, so the box runs **two** independent hub deployments — prod and staging — each with
+its own systemd unit, loopback port, gitignored `config.yaml` (holding its **own** `agent_token`),
+storage dir, git checkout, and venv, under `/opt/‹hub-dir›` and `/opt/‹staging-dir›`. Prod is
+served on **443**, staging on **8443** (both Funnel-eligible ports).
+
+**Both are public — staging is Funnel, not `serve`.** The first design made staging *tailnet-only*
+via `tailscale serve`, on the premise that its consumers (the staging agent, the debug build) reach
+hubs over the tailnet. They do not: **the agent runs off-tailnet and reaches even prod through the
+public Funnel**, so a tailnet-only staging hub is unreachable by its own only consumer (a silent TCP
+timeout, since `serve` refuses off-tailnet clients). So staging is `tailscale funnel --https=8443` —
+public, like prod. The second public surface is acceptable, not gratuitous: staging runs the same
+hardened code, so **§2 and §3 apply to it unchanged** (`--no-proxy-headers` + the app's Funnel-gated
+`_client_ip` — Funnel proxies staging from loopback too, so uvicorn's peer is `127.0.0.1` there as
+well), and staging holds only disposable dev data. **Revisit trigger — if the agent is ever brought
+onto the tailnet, staging returns to `serve`** and drops the public surface (the preferable end
+state, deferred only because the agent is off-tailnet today).
+
+**Staging is never backed up.** It holds nothing you would miss — it is the migration **test bed**
+(a schema change is proven on staging, then prod) and the redeploy target. §4's off-host vzdump
+covers prod's storage only.
+
+**One agent per hub, ever.** The bot API has a single shared `offset` cursor: two agents polling
+one hub both advance it, each acking updates the other never fetched — lost messages and false ✓✓.
+So each hub has exactly one agent, authenticated by *that hub's own* `agent_token`; the staging
+agent talks only to staging, the prod agent only to prod, and a token is never shared across the
+two. This rule exists because it was violated: the staging agent had been double-polling prod, and
+untangling that is what this two-environment split is for.
+
+**A hub wipe forces an agent restart.** The agent holds its poll `offset` in memory. Wiping a hub's
+DB restarts `bot_updates` ids low, so an agent left running keeps requesting `offset > ‹old-max›`
+and silently skips every new update — the bot-API twin of the client's rebuilt-hub problem (the
+history-epoch re-sync). After any hub reset, restart its agent so the offset re-reads the fresh low
+cursor. No env change is needed — URL and token are unchanged; the restart *is* the fix.
+
 ## Re-verifying the edge from off-tailnet
 
 Invariants 2 and 3 can only be checked from *outside* the tailnet: on it, MagicDNS
