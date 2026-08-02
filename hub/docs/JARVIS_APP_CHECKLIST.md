@@ -165,7 +165,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.4a** Rebuilt-hub detection, hub half *(D20)* — `migrations/0001` mints a per-DB lineage id (`history_epoch`), served on `/v1/health` read-once-at-startup (§4). Shape decided (a) history epoch over (b) 400-on-cursor, which id-reuse defeats
   - [x] **A7.4b** Rebuilt-hub detection, client half *(D20)* — compare the epoch on connect, re-sync on change, retire the dead `400`-recovery path. Verified on glass (epoch rotation → GHOST wiped, REBUILT re-synced, no ghost merge)
   - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
-  - [ ] **A7.R2** Funnel 8443 toggle manual *(runbook, deploy.md)* — expose staging publicly on demand, retract after
+  - [ ] **A7.R2** ~~Funnel 8443 toggle manual~~ — **obviated at A7.R1**: staging is now *always* Funnel-public on 8443 (the agent is off-tailnet, so tailnet-only `serve` was unreachable — ARCH §6 reversed), so there's no on-demand toggle. Retire at phase close
   - [ ] **A7.R3** Staging→prod promotion, hub+agent *(runbook)* — one env-parameterized command, staging-first then prod
   - [ ] **A7.R4** Restore drill *(runbook; deferred from A-deploy)* — seeded backup → severed-network clone → boots on loopback, messages intact
   - [ ] **A7.R5** Setup README *(runbook)* — every service + secret, both environments, the promotion dance; placeholders only
