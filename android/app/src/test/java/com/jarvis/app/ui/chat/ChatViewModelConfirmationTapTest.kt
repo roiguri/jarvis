@@ -15,6 +15,8 @@ import com.jarvis.app.data.chat.CommandsApi
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryPage
+import com.jarvis.app.data.connect.ConnectResult
+import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.network.ApiError
@@ -124,7 +126,10 @@ class ChatViewModelConfirmationTapTest {
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         val commandsCache = CommandsCache(FakeCommandsApi())
         actionsApi = FakeActionsApi()
-        vm = ChatViewModel(cache, history, session, Outbox(workManager), eventStream, commandsCache, actionsApi)
+        vm = ChatViewModel(
+            cache, history, session, Outbox(workManager), eventStream, commandsCache, actionsApi,
+            healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
+        )
     }
 
     @After

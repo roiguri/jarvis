@@ -160,7 +160,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 - [ ] **A7** Ready for continuous development — *the last MVP phase; it gates MVP-done. Slices in [docs/plans/a7.md](plans/a7.md); staging topology recorded in ARCH §6 (`f3ee147`). Four code slices, six runbook steps, three MVP-closing doc/skill slices.*
   - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
   - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
-  - [ ] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + disabled composer/confirmation buttons
+  - [x] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + the whole chat frozen (one blocker over composer + thread; every block by construction). Scroll-while-stale deferred → D50
   - [ ] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
   - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens
   - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
@@ -357,6 +357,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
 - [ ] **D48** `NtfySender` — the ntfy PushSender backend, not built; the interface keeps ntfy a drop-in for the day a provider swap is actually wanted
 - [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
+- [ ] **D50** Scroll/read cached history while the app is stale — the update-required state (A7.2b) freezes the whole chat behind one blocker so every current *and future* block is disabled by construction; letting the thread still scroll/read while blocking only writes would reintroduce the per-surface split, so it was dropped for that simplicity
 
 ---
 

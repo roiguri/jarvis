@@ -17,6 +17,8 @@ import com.jarvis.app.data.chat.CommandsApi
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryPage
+import com.jarvis.app.data.connect.ConnectResult
+import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.PendingAttachment
@@ -207,6 +209,7 @@ class ChatViewModelTest {
         val commandsCache = CommandsCache(FakeCommandsApi())
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, commandsCache, FakeActionsApi(),
+            healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing

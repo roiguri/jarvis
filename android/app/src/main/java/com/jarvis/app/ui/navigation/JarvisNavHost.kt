@@ -197,6 +197,7 @@ fun JarvisNavHost(
                     container.eventStream,
                     container.commandsCache,
                     container.actionsApi,
+                    container.healthApi,
                 ),
             )
 

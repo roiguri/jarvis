@@ -17,6 +17,8 @@ import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.connect.ContractGuard
+import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
@@ -93,6 +95,7 @@ class ChatViewModel internal constructor(
     private val eventStream: EventStream,
     private val commandsCache: CommandsCache,
     private val actionsApi: ActionsApi,
+    healthApi: HealthApi,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -162,6 +165,23 @@ class ChatViewModel internal constructor(
     /** See [EventStream.reconnected] — re-exposed untransformed, the same shape as the other
      * one-shot event flows below (e.g. [voiceHapticEvents]), for the chat screen to collect. */
     val reconnected: SharedFlow<Unit> = eventStream.reconnected
+
+    private val contractGuard = ContractGuard(healthApi, session)
+
+    /**
+     * True once the hub has been seen serving a different wire contract than this build — the app
+     * can no longer be sure it parses the hub's responses, so the screen blocks sending and tapping
+     * (a hash has no order, so this is a mismatch, never a version to reconcile). [ContractGuard]
+     * owns the check; it re-runs on every reattach below.
+     */
+    val updateRequired: StateFlow<Boolean> = contractGuard.updateRequired
+
+    init {
+        // The skew appears after pairing — a hub deploy lands and nobody is thinking about the
+        // installed APK — so re-check on every (re)attach. Collected here rather than inside
+        // [EventStream.listen] so a slow health call never delays the stream attach itself.
+        viewModelScope.launch { reconnected.collect { contractGuard.check() } }
+    }
 
     /**
      * How many messages are newer than the read cursor, live off Room. The landing reads it to
@@ -963,8 +983,11 @@ class ChatViewModel internal constructor(
             eventStream: EventStream,
             commandsCache: CommandsCache,
             actionsApi: ActionsApi,
+            healthApi: HealthApi,
         ) = viewModelFactory {
-            initializer { ChatViewModel(cache, history, session, outbox, eventStream, commandsCache, actionsApi) }
+            initializer {
+                ChatViewModel(cache, history, session, outbox, eventStream, commandsCache, actionsApi, healthApi)
+            }
         }
     }
 }
