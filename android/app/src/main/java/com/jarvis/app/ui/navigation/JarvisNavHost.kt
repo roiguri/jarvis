@@ -1,11 +1,18 @@
 package com.jarvis.app.ui.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -16,6 +23,7 @@ import androidx.navigation.toRoute
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.messaging.shouldAskNotificationPermission
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.menu.MenuPanelScreen
@@ -30,6 +38,7 @@ import com.jarvis.app.ui.onboarding.signin.SignInPhase
 import com.jarvis.app.ui.onboarding.signin.SignInScreen
 import com.jarvis.app.ui.onboarding.signin.SignInViewModel
 import com.jarvis.app.ui.onboarding.welcome.WelcomeScreen
+import kotlinx.coroutines.launch
 
 /**
  * The navigation graph. It grows one destination at a time as screens land; this
@@ -177,6 +186,8 @@ fun JarvisNavHost(
         }
         composable<Chat> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val context = LocalContext.current
+            val coroutineScope = rememberCoroutineScope()
             val vm: ChatViewModel = viewModel(
                 factory = ChatViewModel.factory(
                     container.messageCache,
@@ -188,6 +199,33 @@ fun JarvisNavHost(
                     container.actionsApi,
                 ),
             )
+
+            // Every path into a signed-in session lands here — fresh sign-in, an
+            // already-paired device, and a cold start straight into Chat alike — so this
+            // is the one place that needs to know a session exists, instead of hooking
+            // each of those paths separately.
+            LaunchedEffect(Unit) {
+                container.pushTokenRegistrar.registerCurrentToken()
+            }
+
+            // The same seam, for the same reason: the once-per-install POST_NOTIFICATIONS ask.
+            // `markAsked` fires on either outcome — a denial stays quiet rather than being
+            // re-offered next time Chat is reached, the dialog itself already told the user no.
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) {
+                coroutineScope.launch { container.notificationPermissionStore.markAsked() }
+            }
+            LaunchedEffect(Unit) {
+                val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                val alreadyAsked = container.notificationPermissionStore.wasAsked()
+                if (shouldAskNotificationPermission(Build.VERSION.SDK_INT, granted, alreadyAsked)) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+
             ChatScreen(
                 viewModel = vm,
                 onOpenMenu = { navController.navigate(Menu) },
@@ -196,6 +234,7 @@ fun JarvisNavHost(
                 audioPlayback = container.audioPlaybackController,
                 attachmentSaver = container.attachmentSaver,
                 onContentReady = onChatContentReady,
+                onChatForegrounded = { container.notifier.cancelAll() },
             )
         }
         composable<Menu> {

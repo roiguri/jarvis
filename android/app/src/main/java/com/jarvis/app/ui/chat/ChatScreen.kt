@@ -209,6 +209,7 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     onContentReady: () -> Unit = {},
+    onChatForegrounded: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -233,10 +234,14 @@ fun ChatScreen(
     // moment the chat stops or leaves composition — neither has anywhere else the user could
     // reach it from. The refresh() is §6b ("the sync runs on every foreground"): it catches
     // history up AND clears a stale "couldn't reach the hub" error, which a failed RemoteMediator
-    // refresh does not re-run on its own.
+    // refresh does not re-run on its own. onChatForegrounded fires after connect() rather than
+    // before — connect() only launches the SSE coroutine, it does not wait for the stream to
+    // establish, but ordering it first means the shade is cleared no earlier than the connection
+    // being kicked off, never before anything has started catching the chat back up.
     LifecycleStartEffect(Unit) {
         viewModel.connect()
         lazyPagingItems.refresh()
+        onChatForegrounded()
         onStopOrDispose {
             viewModel.disconnect()
             audioPlayback.pauseForBackground()
@@ -1162,8 +1167,8 @@ fun ChatScreen(
     // instead, which is the right thing to sacrifice when the user is mid-sentence, and
     // the menu is one keyboard-dismiss away rather than gone.
     //
-    // Deliberately NOT a landscape *layout*: this app has no landscape design for chat, and
-    // form factors are a later phase. This is the narrowest change that stops it being broken.
+    // Deliberately NOT a landscape *layout*: this app has no landscape design for chat, so this
+    // is the narrowest change that keeps portrait's controls reachable without inventing one.
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

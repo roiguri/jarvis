@@ -30,6 +30,13 @@ import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HealthApiImpl
+import com.jarvis.app.data.push.DataStoreNotifiedCursorStore
+import com.jarvis.app.data.push.DataStoreNotificationPermissionStore
+import com.jarvis.app.data.push.NotifiedCursorStore
+import com.jarvis.app.data.push.NotificationPermissionStore
+import com.jarvis.app.data.push.PushApi
+import com.jarvis.app.data.push.PushApiImpl
+import com.jarvis.app.data.push.PushTokenRegistrar
 import com.jarvis.app.data.network.AndroidConnectivity
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.data.network.AttachmentImageLoaderFactory
@@ -45,6 +52,8 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.messaging.CoilAttachmentImageFetcher
+import com.jarvis.app.messaging.Notifier
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +62,7 @@ import kotlinx.coroutines.SupervisorJob
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
  * beats Hilt — every consumer takes its dependencies by constructor, so tests
- * build them directly with fakes. It grows one binding at a time as slices land.
+ * build them directly with fakes.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -78,6 +87,15 @@ class AppContainer(context: Context) {
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
+    val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
+    val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }
+
+    /** How far a closed-app tickle's own notifications have gotten — see the interface doc for
+     * why this outlives one sync (a process restart between two tickles is the normal case). */
+    val notifiedCursorStore: NotifiedCursorStore by lazy { DataStoreNotifiedCursorStore(appContext) }
+
+    /** The once-per-install `POST_NOTIFICATIONS` ask's own flag — see the interface doc. */
+    val notificationPermissionStore: NotificationPermissionStore by lazy { DataStoreNotificationPermissionStore(appContext) }
 
     /** Reads a picked attachment's bytes for the upload side of sending — shared with
      * [blurPreviewEncoder], which reads through the same source rather than a second one. */
@@ -125,6 +143,19 @@ class AppContainer(context: Context) {
     }
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
+
+    /** [Notifier.chatForeground] reads [eventStream]'s own flag rather than a second signal —
+     * [EventStream.foreground]'s own doc has the reasoning. [Notifier.baseUrlProvider] reads
+     * [sessionRepository] fresh on every call, never cached, so a sign-out mid-fetch degrades to
+     * "no session" rather than fetching under a token that no longer applies. */
+    val notifier: Notifier by lazy {
+        Notifier(
+            context = appContext,
+            imageFetcher = CoilAttachmentImageFetcher(appContext, attachmentImageLoader),
+            baseUrlProvider = { sessionRepository.currentSession()?.connection?.baseUrl },
+            chatForeground = { eventStream.foreground.value },
+        )
+    }
 
     /** The fullscreen viewer's own Save button — writes an image attachment into the device's
      * gallery. [appContext.cacheDir] is the same root every other attachment cache (the file

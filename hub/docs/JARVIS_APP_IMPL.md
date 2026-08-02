@@ -179,7 +179,7 @@ Enqueue `app_query` updates, await `/bot/v1/apps/{id}/results` with a timeout.
 
 Everything until now assumes **change happens before use**. Schema changed? Delete the file. Contract changed? Rebuild the APK. Deploy broke? Nothing was running anyway.
 
-This phase inverts that. **M-push is the moment it inverts** — until the app can notify you, Telegram is the real channel and the hub holds nothing you would miss (architecture §7c); after it, the app *is* the channel. So the first day the app is real is the first day change has to survive contact with something you depend on. Three things follow, and they are one idea; a fourth rides in on the same day for a reason of its own.
+This phase inverts that. **M-push is the moment it inverts** — until the app can notify you, Telegram is the real channel and the hub holds nothing you would miss (architecture §7c); after it, the app *is* the channel. So the first day the app is real is the first day change has to survive contact with something you depend on. Three things follow, and they are one idea; a fourth rides in on the same day for a reason of its own; a fifth is not part of that idea at all, but *ready for continuous development* is not true until someone can stand the project up from a clean checkout.
 
 **1. Hub migrations.** A migration tool, baselined against the schema as it stands the day this runs, plus the convention that every later schema change ships one.
 
@@ -197,7 +197,9 @@ It fires on every connect, not just at onboarding: the skew appears **after** pa
 
 **4. The restore drill — deferred from A-deploy.** The same inversion has a second face. Until now the hub held nothing you would miss, so a backup you had never restored cost nothing; from M-push the transcript is the one thing with **no second copy** (architecture §4), and a backup is trusted only once restored. A-deploy proved the *mechanism* — the vzdump job covers the LXC and its archives leave the host — but proving a backup **reconstitutes a working hub with the conversation intact** was deferred to here, because an empty-DB restore shows the container boots, not that a message survives. This is not work A7 invents; it is the one A-deploy check whose value could not exist until there was a transcript worth losing, which is the day this phase names. The drill runs against a *live-shaped* copy — networking severed so a restored clone cannot seize the live node's Tailscale identity — and confirms the hub serves on loopback (deploy.md, invariant 4).
 
-*Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. Point an app built against the old contract at the new hub and confirm it says *"Update the app"* rather than failing. Deploy both sides with one command. **And the restore drill (item 4):** take a fresh backup of that same seeded hub, restore it into a throwaway container with networking severed, and confirm it boots and serves on loopback with the messages intact.
+**5. The setup README.** The repo has none, and *ready for continuous development* is not true until a clean checkout can be stood up without tribal knowledge. A root `README.md` whose **Setup** section names every **service** the project leans on — Firebase/FCM, the Tailscale Funnel that publishes the hub, the LXC host, GitHub Actions — and every **secret** it needs with where each lives: the hub's `agent_token` and the FCM service-account credential (`fcm_credentials_path`) in gitignored `config.yaml`, the client's `google-services.json`, the `GOOGLE_SERVICES_JSON` Actions secret — plus how to build and run the backend and the app. **Placeholders only (CLAUDE.md):** it names *which* secret and *how to obtain and place it*, and how to rediscover a real value — never a hostname, IP, tailnet name, container id, username, or key itself. This is the file likeliest to tempt a real host identifier into git, so the rule is load-bearing exactly here.
+
+*Verify:* seed a hub with real messages, apply a schema change through the tool, and confirm the messages are still there. Point an app built against the old contract at the new hub and confirm it says *"Update the app"* rather than failing. Deploy both sides with one command. **And the restore drill (item 4):** take a fresh backup of that same seeded hub, restore it into a throwaway container with networking severed, and confirm it boots and serves on loopback with the messages intact. **And the README (item 5):** from a clean checkout, its Setup section alone stands up a working hub and app — no gap filled by memory.
 
 ### A-deploy (runs in parallel with the phases above)
 
@@ -355,14 +357,38 @@ None of it touches the wire. All of it is visible to the user, and §7b applies:
 *Verify:* on device, against `fake_agent`. A confirmation arrives and renders as its own independent card — `title` (when present) and `body` from its own `payload`, never from `text` — sitting alongside whatever `text`/`attachments` the message also carries, not bound into either. Tapping Confirm shows it waiting, then locked, and it is still locked after force-stopping the app. With the network off the tap is refused rather than queued. Resolving one by curl while the phone is in airplane mode leaves it locked on reconnect, untapped. A second tap on a settled block re-renders it rather than hanging. A `card` shows the chip with its `text` intact above it. And a confirmation whose `callback_id` the agent has forgotten locks as expired on the first tap instead of doing nothing.
 
 ### M-push (after A4) — *last MVP milestone*
-FCM data-message → sync → local notification, with the body built client-side per architecture §5 (*Text*) — M2.5's renderer already owns the markdown-to-plain-text strip. Tapping it opens the chat at the bottom, not at the message: deep links are deferred (architecture §10).
+FCM data-message → sync → local notification, with the notification built client-side per architecture §5 (*Text*) — M2.5's own parser is what both the thread's renderer and the notification's markdown reduction run on. Tapping it opens the chat at its normal position — the oldest unread ([chat.md](design/chat.md)), or the newest when caught up — never deep-linked to the message that fired it: deep links are deferred (architecture §10).
 
-Four things ship with it, and nothing more:
+**A plain notification, not `MessagingStyle`.** `BigTextStyle` carries the expanded body, `BigPictureStyle` an image preview; a shared group key lets the OS collapse a run of them into one card, with **no explicit summary notification of our own** (`minSdk` 29 bundles a shared group on its own — see the grouping bullet). `MessagingStyle` is where inline reply eventually lands — deferred to **M10**, below — and the strings built here survive that move even though the assembly around them does not.
 
-- **`POST_NOTIFICATIONS` request** (Android 13+), asked after sign-in. Hard prerequisite — without it there are no notifications at all. It is built here rather than at M1 because asking before anything can notify you is a dead affordance.
+**Two icons.** The status-bar/header **small icon** is a flat monochrome silhouette — Android tints it one colour, so the detailed mark cannot survive there — traced from the Jarvis mark's head. The **large icon** is the full-colour mark (the launcher asset), where detail is allowed. The accent (`Accent`, `#5B7893`, the existing token in `ui/theme/Color.kt`) tints the small icon and the app label only.
+
+**A title line, ours, usually absent.** There is one sender and the header already names it, so a second label repeating "Jarvis" is noise. Set it only when the payload carries a topic worth reading before opening — a `card`/`buttons`/`form` block's own type name, or, for a `confirmation`, the fixed `Jarvis needs your confirmation`, naming what kind of decision this is before its own question (the body) is read — and omit it otherwise, letting the body sit on the header line.
+
+**The body.** When `text` is present it renders under `BigTextStyle`/`BigPictureStyle` stripped to plain text (`markdownToPlainText`) — a link degrades to its label text (never tappable there) and block markdown (headings, bullets, code fences, tables, blockquotes) flattens, since a notification has no form for any of them regardless. A markdown→`Spanned` reduction (`StyleSpan` over bold/italic) was built and tried instead (M-push.8) — **device-confirmed that Android does not render it in the notification body**, so it was reverted; recorded as `D49` (architecture §10), not a revisit candidate. When `text` is absent, the body is synthesised — precedence **text → attachments → block**:
+
+| Message carries | Title | Body |
+|---|---|---|
+| an image attachment | — | `📷 Photo` |
+| image attachments, N ≥ 2 | — | `📷 {N} photos` |
+| a voice-note attachment | — | `🎤 Voice message` |
+| a file attachment, named | — | `📎 {filename}` |
+| a file attachment, unnamed | — | `📎 Attachment` |
+| a `confirmation` block | `Jarvis needs your confirmation` | its own `payload.body` — the question itself (falling back to `summary` if `body` is ever blank) |
+| a `card` / `buttons` / `form` block | the block's own type, capitalised (`"Card"`/`"Buttons"`/`"Form"`) | the block's own `summary` (M5.5's unknown-block precedent), falling back to a generic line only when `summary` itself is blank |
+
+Settled at this slice, closing the question slice 0 left open: `card`/`buttons`/`form` decode as `UnknownBlock` (Stage 21 has not shipped a structural decode for them yet), so `summary` is the only prose this app can read off them — the same honest-MVP answer the unknown-block chip already gives (M5.5). `confirmation` is the one kind decoded structurally, and its notification reads its own structured fields directly rather than a synthesised label: the fixed title names what kind of decision this is, and the body is `payload.body` itself — reversing an earlier call to withhold the question behind a fixed body, made before the notification's own `VISIBILITY_PUBLIC` stance existed to weigh it against. Every other kind's full body already reaches the lock screen; withholding just this one question was the silent exception, not the safer default.
+
+A `confirmation` notification renders and tap-opens the chat like any other — it carries **no answer buttons** in MVP. The `BroadcastReceiver` + `POST /v1/actions`-from-the-shade path that would add them is deferred to **M10** (below), alongside the `MessagingStyle` move.
+
+**Ships alongside the above:**
+
+- **`POST_NOTIFICATIONS` request** (Android 13+), asked **once per install** — the first time a signed-in user reaches Chat un-asked, covering both sign-in routes. Hard prerequisite — without it there are no notifications at all. It is built here rather than at M1 because asking before anything can notify you is a dead affordance.
 - **One channel** (`messages`). Android requires at least one; a channel's behaviour is owned by the user in system settings, so we build no UI for it. The `confirmations` split is Stage 10 — adding a channel later is free, and the failure mode of not splitting is benign (a missed confirmation just times out and the agent doesn't act).
-- **Grouping** (`setGroup`) so a chatty heartbeat collapses to "Jarvis · 5 messages" instead of stacking twelve entries in the shade.
+- **Grouping** (`setGroup`) with **no explicit summary notification** — a chatty heartbeat collapses to one card because `minSdk` 29 bundles a shared group on its own. The design's own `InboxStyle` **"5 new messages"** summary was built, then found not to surface on-device — the OS generates the collapsed header from the children and ignores our summary's `contentTitle` — so it was removed with the user as dead weight rather than kept as a value nothing reads. The OS-native bundle still meets design F's intent (one card, not twelve).
 - **In-app suppression** — no OS notification while the chat is foregrounded, and foregrounding cancels any already posted. SSE already delivered it; buzzing the phone you are looking at is noise.
+- **`VISIBILITY_PUBLIC`** on the lock screen — the full body shows there. Hide-previews / `VISIBILITY_PRIVATE` stays deferred (architecture §10, `D23`).
+- **`BigPictureStyle` image preview** — a best-effort bitmap fetch on any message carrying an image attachment (captioned or not), degrading to the plain body line (`📷 Photo` when there is no caption) when the bytes aren't there yet; never blocks the notification post.
 
 **Starts from — nothing, confirmed.** No notification code exists in the old app beyond a single comment referring to *"the FCM that never arrived."* Designed for, never touched.
 
@@ -426,7 +452,9 @@ This is a palette swap rather than a refactor **only because MVP held the theme-
 ### M10 — Notification polish *(post-MVP)*
 Where everything post-MVP about notifications collects:
 
+- **The `MessagingStyle` migration** — M-push ships a plain notification (`BigTextStyle`/`BigPictureStyle`, OS-bundled grouping); inline reply needs the conversation shape `MessagingStyle` provides, so the notification is rebuilt onto it here. The synthesised-body strings M-push builds survive the move; the assembly around them does not.
 - **Inline reply** (`RemoteInput` → `BroadcastReceiver` → `POST /v1/messages`) — answer Jarvis from the shade without opening the app. Pure client work over the existing endpoint; no contract change.
+- **Confirmation shade action-buttons** — the answer buttons a `confirmation` notification does not carry in M-push. `RemoteInput`'s sibling here is a plain action: a `BroadcastReceiver` posting `POST /v1/actions` for the tapped `action_id`, resolving the block without opening the app, on the same `state` + PATCH path the in-app buttons already use.
 - **Mark-read action** — a local Room write from the receiver; no server cursor needed at single-device scale. This is the second surface that may advance `last_read_id`, and it is bound by the same rules as the first: architecture §6c, in full. Dismissal is *not* one of them.
 - **The channel split** — a `confirmations` channel at max importance, once Jarvis's real notification habits are known and it's clear which messages deserve to break through Do Not Disturb.
 

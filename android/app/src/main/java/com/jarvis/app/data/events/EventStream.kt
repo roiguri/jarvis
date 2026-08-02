@@ -2,6 +2,7 @@ package com.jarvis.app.data.events
 
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.HistoryApi
+import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import com.launchdarkly.eventsource.ConnectStrategy
@@ -45,6 +46,19 @@ class EventStream(
     private val handler: ChatEventHandler,
 ) {
     private val _caughtUp = MutableStateFlow(false)
+    private val _foreground = MutableStateFlow(false)
+
+    /** True while the chat is this app's own current foreground screen — [ChatViewModel.connect]
+     * and [ChatViewModel.disconnect] flip it, the same `LifecycleStartEffect` boundary that
+     * starts and stops [run] itself. [com.jarvis.app.messaging.Notifier] reads it to decide
+     * whether a synced message should reach the shade at all — SSE already delivered it live to
+     * a foregrounded chat, so posting on top would only buzz the screen being read. */
+    val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
+
+    /** See [foreground]. */
+    fun setForeground(active: Boolean) {
+        _foreground.value = active
+    }
 
     /**
      * True once the initial `since_id` catch-up of the current foreground session has completed —
@@ -83,21 +97,26 @@ class EventStream(
     /**
      * Fill the gap since the newest id we hold, before attaching. Empty cache → the UI's own
      * initial load owns it. `internal` so the refetch-then-attach behaviour is testable
-     * without a socket — the attach itself is not.
+     * without a socket — the attach itself is not. Returns every message merged, oldest first
+     * (as [HistoryApi.page] pages arrive) — [syncOnce] hands this straight to its own caller,
+     * which is the only consumer that needs to know what is NEW rather than just synced.
      */
-    internal suspend fun catchUp(baseUrl: String, token: String) {
-        var since = cache.syncAnchor() ?: return
+    internal suspend fun catchUp(baseUrl: String, token: String): List<Message> {
+        val merged = mutableListOf<Message>()
+        var since = cache.syncAnchor() ?: return merged
         while (currentCoroutineContext().isActive) {
             val page = when (val outcome = history.page(baseUrl, token, sinceId = since)) {
                 is NetworkOutcome.Success -> outcome.body
                 // Attach anyway; a still-open gap is filled on the next reconnect's catch-up.
-                else -> return
+                else -> return merged
             }
-            if (page.messages.isEmpty()) return
+            if (page.messages.isEmpty()) return merged
             cache.merge(page.messages)
-            if (!page.hasMore) return
+            merged += page.messages
+            if (!page.hasMore) return merged
             since = page.messages.last().id
         }
+        return merged
     }
 
     /**
@@ -123,6 +142,23 @@ class EventStream(
             }
             page.messages.firstOrNull { it.id == id }?.let { cache.applyUpdate(it) }
         }
+    }
+
+    /**
+     * The closed-app tickle's own entry point: the same refetch [run] does before attaching,
+     * reachable with no live session coroutine, no [ChatEventHandler] socket, and no caller
+     * pinned to the main thread — [com.jarvis.app.messaging.JarvisMessagingService] calls this
+     * from a background scope, never a ViewModel. Explicitly hopped onto [Dispatchers.IO]
+     * rather than trusting the network/DB layers underneath to do it themselves, since a
+     * caller with no live session at all — the no-op branch below — never reaches either of
+     * them. No session means nothing to sync; an unreachable hub means [catchUp] itself already
+     * returns what it has (its own best-effort contract), so neither is surfaced as a failure.
+     */
+    suspend fun syncOnce(): List<Message> = withContext(Dispatchers.IO) {
+        val active = session.currentSession() ?: return@withContext emptyList()
+        val merged = catchUp(active.connection.baseUrl, active.token)
+        reconcileUnresolvedBlocks(active.connection.baseUrl, active.token)
+        merged
     }
 
     private suspend fun listen(baseUrl: String, token: String): Unit = coroutineScope {

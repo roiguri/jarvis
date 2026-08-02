@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
+         runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
+         post once it is. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package-visibility (Android 11+): without this, resolving an implicit
          ACTION_IMAGE_CAPTURE intent can fail even with a camera app installed, and the
@@ -46,6 +50,16 @@
                 <data android:scheme="jarvisapp" />
             </intent-filter>
         </activity>
+
+        <!-- The system starts this service to deliver FCM callbacks even with the app
+             process dead, which is the whole point of a closed-app tickle. -->
+        <service
+            android:name=".messaging.JarvisMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
              before JarvisApplication (its Configuration.Provider) has built the container

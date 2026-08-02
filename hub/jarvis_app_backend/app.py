@@ -29,6 +29,26 @@ from .routes import actions, attachments, auth, bot, commands, events, health, m
 _log = logging.getLogger(__name__)
 
 
+def _configure_logging() -> None:
+    """Every module in this package logs through `logging.getLogger(__name__)`,
+    which propagates to the root logger — and uvicorn's own logging setup only
+    ever touches its own `uvicorn`/`uvicorn.access` loggers, never root. Left
+    unconfigured, root stays at the library default of WARNING, so this
+    package's own INFO lines (the push tickle count in `push/notify.py`, the
+    backend name logged at startup below) are silently dropped even though
+    uvicorn's access log keeps printing. `basicConfig` fixes that with one
+    stream handler at INFO; the three HTTP/OAuth clients the push path drives
+    are pinned back to WARNING so this doesn't also start printing their INFO
+    chatter.
+    """
+    logging.basicConfig(level=logging.INFO)
+    for _noisy in ("httpx", "google.auth", "urllib3"):
+        logging.getLogger(_noisy).setLevel(logging.WARNING)
+
+
+_configure_logging()
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     # Deferred to ASGI startup rather than run at import time: `load_config()`
