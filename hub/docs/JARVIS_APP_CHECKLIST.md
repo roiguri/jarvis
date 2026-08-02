@@ -149,15 +149,15 @@ as Stage 4 did. **B2 stays open** — it is Track B, tracked in `APP_CHANNEL_PLA
   - [x] **M-push.5** BigPictureStyle image preview — best-effort bitmap, collapsed thumbnail via `setLargeIcon`. Glass-verified
   - [x] **M-push.6** Grouping — shared group key only; `minSdk` 29 bundles it with no explicit summary. The design's `InboxStyle` "5 new messages" summary was cut in two steps (`c4142bf` dropped its transcript; the summary node itself removed at phase close) — its `contentTitle` doesn't surface on-device. Glass-verified collapse
   - [x] **M-push.7** In-app suppression — no OS notification while chat foregrounded; re-checked after the image await to close the post-vs-cancel race. Glass-verified (3-step walk)
-- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
-
 ## Stage 6.5 — Found on glass *(MVP)*
 
-Device findings from Stage 5 that are not that phase's to fix, scheduled after push so the error work lands against the full set of surfaces rather than a partial one. `E<n>` is this bin's identity, append-only like every code below the line. What each means: [IMPL](JARVIS_APP_IMPL.md).
+Device findings from Stage 5 that are not that phase's to fix, scheduled after push so the error work lands against the full set of surfaces rather than a partial one, and **before A7** — the continuous-development wrap-up is the last thing done, once the MVP's own glass bugs are closed. `E<n>` is this bin's identity, append-only like every code below the line. What each means: [IMPL](JARVIS_APP_IMPL.md).
 
 - [ ] **E1** The hub-reachability banner outlives the condition — it persists after the stream has reattached and a catch-up has landed, so it reports an outage that is already over
 - [ ] **E2** Reconsider inline error surfaces as one family — the composer's hub banner, sign-in's error banner, the confirmation failure strips, the attachment retry overlay. **Decide the shared rules before touching any of them**: what persists versus auto-clears, what owns a retry versus defers to a live control, where the surface sits relative to the thing that failed
 - [ ] **E3** The `/` command menu renders every command with no scroll and no subset — fine at the demo agent's six, unbounded as the real agent's list grows
+
+- [ ] **A7** Ready for continuous development — *gates MVP-done: migrations · client staleness tripwire · one-command redeploy · restore drill (deferred from A-deploy) · setup README (required secrets & services)*
 
 ---
 
