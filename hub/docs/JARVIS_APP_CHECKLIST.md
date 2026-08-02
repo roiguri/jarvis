@@ -158,7 +158,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
 - [x] **E3** The `/` command menu now **caps at ~5 rows and scrolls** rather than growing unbounded above the composer. **No subset** — hiding declared commands the user typed toward would be the dishonest fix (§7b); scroll keeps every one reachable. A **soft edge fade** into the card surface marks a scrollable edge (top when scrolled, bottom when more below), the only cue touch has with no hover or scrollbar; the 1 dp border is painted last so the fade can't cover its stroke. Invariant folded into [chat.md](design/chat.md) (§ The slash-command menu), and the standalone slash-menu doc retired into it. On-glass only (no Compose harness)
 
 - [ ] **A7** Ready for continuous development — *the last MVP phase; it gates MVP-done. Slices in [docs/plans/a7.md](plans/a7.md); staging topology recorded in ARCH §6 (`f3ee147`). Four code slices, six runbook steps, three MVP-closing doc/skill slices.*
-  - [ ] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
+  - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
   - [ ] **A7.2** Client staleness tripwire — bake the built-against contract hash into `BuildConfig`; compare on every connect → *"Update the app"*
   - [ ] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
   - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens

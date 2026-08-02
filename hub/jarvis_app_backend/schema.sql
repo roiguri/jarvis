@@ -1,7 +1,9 @@
--- Three tables, and nothing else here: a table nothing reads is a claim the
--- schema can't cash. No version column, no schema-version stamp table — a
--- schema change means deleting this file; init_db() rebuilds it from this
--- script on the next start.
+-- The frozen baseline schema — version 0 for the migration runner (db.py). A
+-- table nothing reads is a claim the schema can't cash, so a table lands here
+-- only when something first reads it. This file is not edited to change the
+-- schema: once the runner is live a change is a migration under migrations/,
+-- applied on top of this baseline, and an existing database is carried forward
+-- rather than rebuilt from this script.
 
 -- One user for now: a row, not a constant, so a second person is additive
 -- rather than a rewrite.

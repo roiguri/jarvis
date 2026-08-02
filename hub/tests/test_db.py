@@ -33,6 +33,8 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
     # The exact set of tables the schema declares. A table lands only when a
     # feature first reads it, so this set grows one table at a time — an
     # unexpected name here means a table was added before anything reads it.
+    # `schema_migrations` is the runner's own bookkeeping (db.py), read on every
+    # boot to decide what to apply, so it belongs here too.
     assert {r["name"] for r in rows} == {
         "users",
         "devices",
@@ -40,6 +42,7 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         "bot_updates",
         "attachments",
         "push_registrations",
+        "schema_migrations",
     }
 
 
