@@ -1,9 +1,10 @@
 # Push — invariants
 
-The hub-side push subsystem: a `PushSender` seam, its FCM backend, and the rule that
-wakes a phone when the agent speaks. What each invariant protects, and what breaks if it
-changes. Scoped to the subsystem, not to FCM — FCM is the one live backend, an example
-inside the general shape, not its subject.
+The push subsystem end to end: hub-side, a `PushSender` seam, its FCM backend, and the rule
+that wakes a phone when the agent speaks; client-side (from *Client side*, below), the tickle
+becoming a background sync and a local notification. What each invariant protects, and what
+breaks if it changes. Scoped to the subsystem, not to FCM — FCM is the one live backend, an
+example inside the general shape, not its subject.
 
 ## 1. Push is an accelerator, never the source of truth
 
@@ -106,3 +107,70 @@ never parked on a network round-trip.
 **Known limitation:** the `FcmSender`'s `httpx.AsyncClient` is process-lifetime and not
 explicitly closed on shutdown. Benign — it dies with the worker, which `Restart=always`
 brings straight back — but a graceful shutdown would close it.
+
+---
+
+# Client side
+
+The Android half: a data tickle wakes the app, the app reconciles by cursor, and a notification
+is what the user sees. Everything here follows from invariant 1 — the tickle is an accelerator,
+so the notification is a *view of synced state*, never a carrier of content off the wire.
+
+## 9. The tickle triggers a sync, and notifies from what synced — never from the payload
+
+`onMessageReceived` runs `EventStream.syncOnce()` (UI-independent, off the main thread) and posts
+notifications for what that sync merged — the tickle's own `{"type":"sync"}` carries **no message
+content** to display. A data tickle with no `notification` key is what keeps this true (invariant
+7): the OS hands the payload to the app rather than auto-displaying it, so the shade never shows a
+message the transcript hasn't reconciled. A dropped tickle is a late notification, never a missing
+message — the next sync (a later tickle, or the chat opening) still reconciles it.
+
+## 10. A message notifies at most once — a persisted, monotonic cursor
+
+`NotifiedCursorStore` holds the id of the newest assistant message already posted, and
+`messagesToNotify` filters `syncOnce()`'s merge to `role == assistant && id > lastNotifiedId`.
+**Persisted** (DataStore), because a process restart between two tickles is exactly when a closed
+app is woken, and an in-memory cursor would re-notify everything the sync re-merges. **Monotonic**
+(`markNotified` never rewinds), so an older tickle's callback landing after a newer one already
+advanced the cursor cannot re-open messages it passed. The cursor advances whether or not the post
+itself succeeded — a failed `notify` is logged, never retried into a loop.
+
+## 11. Foreground suppression, re-checked across the async gap
+
+A notification is never posted while the chat is foregrounded (`EventStream.foreground` is the one
+source of truth), and foregrounding the chat `cancelAll()`s what is already in the shade — SSE has
+the message live, so buzzing the screen you are reading is noise. The foreground check runs
+**twice** in `Notifier.notify`: once after the body is decided (a suppressed post costs nothing
+past that), and again immediately before `manager.notify`, because the best-effort image fetch can
+await up to five seconds and the chat can foreground during it — only the second check catches a
+`cancelAll()` that fired mid-fetch.
+
+## 12. A notification never writes read state
+
+Tapping opens the chat at its **normal position — the oldest unread** (architecture §6c); it does
+not deep-link to the message that fired (deferred, `D8`). Swiping a notification away marks nothing
+read. Read state is the transcript's alone; the shade is a disposable view of it.
+
+## 13. The body is derived on the client, once, and synthesised when absent
+
+The notification body is the message's markdown reduced to plain text (`markdownToPlainText`) at
+construction — no server-side field, no second derivation (architecture §5). A `Spanned` emphasis
+reduction was tried and does not render on-device (`D49`). When `text` is absent the body is
+synthesised from what the message *does* carry (`📷 Photo`, `🎤 Voice message`, a `confirmation`'s
+own question); these are plain labels, not markdown, so nothing reduces them a second time.
+
+## 14. One channel, grouped by the OS, permission asked once
+
+One `messages` channel (a channel's behaviour is the user's own in system settings, so the app
+builds no UI for it). Notifications share one **group key** and the OS bundles them on its own
+(`minSdk` 29) — **no explicit summary notification**, since its `contentTitle` does not surface at
+this API level. `POST_NOTIFICATIONS` (Android 13+) is requested **once per install**, the first
+time a signed-in user reaches Chat — asking before anything can notify would be a dead affordance.
+
+## 15. The image is best-effort and never fails the notification
+
+An image message decodes a `BigPictureStyle` picture (and a collapsed `setLargeIcon` thumbnail)
+via the app's existing Coil loader, bounded by a five-second timeout and wrapped so no thrown
+fetch escapes. Anything short of a decoded bitmap — no session, a slow or failed fetch — falls
+back to the plain body line and still posts. A bad fetch for one message must not cost that
+message its notification, let alone the rest of a tickle's batch.
