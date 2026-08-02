@@ -161,7 +161,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.1** Hub migration runner + baseline — `schema.sql` becomes migration zero; `schema_migrations`; create-and-stamp atomic (retires wipe-and-recreate)
   - [x] **A7.2a** Contract-hash plumbing — `export_contract.py` emits/drift-checks `docs/contract_version.txt`; Gradle bakes `BuildConfig.CONTRACT_VERSION`
   - [x] **A7.2b** Tripwire behaviour + banner — on-connect health check → `updateRequired` → non-dismissable "Update the app" banner + the whole chat frozen (one blocker over composer + thread; every block by construction). Scroll-while-stale deferred → D50
-  - [ ] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
+  - [x] **A7.3** `reset-password` CLI *(D16)* — joins `list-devices`/`revoke-device`
   - [ ] **A7.4** Rebuilt-hub detection *(D20)* — fix's shape (history-epoch vs 400-on-unknown-cursor) decided in a discussion when the slice opens
   - [ ] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, tailnet-only via `serve` on 8443, never backed up; the migration test bed
   - [ ] **A7.R2** Funnel 8443 toggle manual *(runbook, deploy.md)* — expose staging publicly on demand, retract after
