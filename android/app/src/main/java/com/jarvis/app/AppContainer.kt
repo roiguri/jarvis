@@ -62,7 +62,7 @@ import kotlinx.coroutines.SupervisorJob
 /**
  * The dependency graph, hand-rolled. Small and flat enough that a `by lazy` bag
  * beats Hilt — every consumer takes its dependencies by constructor, so tests
- * build them directly with fakes. It grows one binding at a time as slices land.
+ * build them directly with fakes.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext

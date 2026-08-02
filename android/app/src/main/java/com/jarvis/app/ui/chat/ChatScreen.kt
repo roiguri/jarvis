@@ -1167,8 +1167,8 @@ fun ChatScreen(
     // instead, which is the right thing to sacrifice when the user is mid-sentence, and
     // the menu is one keyboard-dismiss away rather than gone.
     //
-    // Deliberately NOT a landscape *layout*: this app has no landscape design for chat, and
-    // form factors are a later phase. This is the narrowest change that stops it being broken.
+    // Deliberately NOT a landscape *layout*: this app has no landscape design for chat, so this
+    // is the narrowest change that keeps portrait's controls reachable without inventing one.
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
