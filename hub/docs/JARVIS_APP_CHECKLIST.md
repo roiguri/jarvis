@@ -31,11 +31,13 @@ the A7 phase (so it could close) to become the first post-MVP work.
   repo, handoff-coordinated); CLAUDE.md routing table repointed (design/* row added); the
   `m-push` plan deleted. The below-the-line bins stay as the live backlog (they're post-MVP
   planned work, not MVP cruft).
-- [ ] **A7.skills** Rework the build skills — `jarvis-plan`/`build`/`review`/`gate`/`pilot` and
-  CLAUDE.md's build-loop references assume a **linear phase** loop that ends at A7; post-MVP the
-  checklist is **bins, not a sequence**, so the loop needs reshaping for bin-based work. The
-  deploy half (`jarvis-stage`/`jarvis-promote`) already exists, and the skills still cite the now-
-  archived `IMPL` — that citation cleanup lands here. Discussion-driven, no code
+- [x] **A7.skills** Reworked the build skills for bin-based, triaged work — **8 skills, concise
+  step-lists** (prose reasoning pushed to the docs they cite): `jarvis-pilot` (triage small→solo /
+  large→split, + after-merge "update a skill?" prompt), `jarvis-plan`, `jarvis-build`,
+  `jarvis-verify` (review+gate **converged**), `jarvis-deploy-stage`/`-promote` (renamed),
+  `jarvis-dev-device`/`-loop` (new — the phone-install + local-hub loops that kept biting).
+  Removed `jarvis-explain`/`jarvis-amend`. Grouped by name prefix (category subfolders aren't a
+  Claude Code discovery path). IMPL/phase citations gone. Parallelism parked.
 
 ## Stage 7 — Streaming *(post-MVP)*
 
