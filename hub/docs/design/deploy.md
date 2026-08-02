@@ -50,14 +50,21 @@ client-supplied value hit the *same* bucket, and the loopback bucket stayed unto
 **If a future Tailscale release prepends instead, `_client_ip` reads the wrong end and the
 choice flips — re-verify after upgrades.**
 
-## 4. The hub is the sole store of the transcript — backups must leave the host
+## 4. Backups leave the host — the restore drill is deferred (D51)
 
-The hub's SQLite is the *only* copy of every conversation (architecture §4). The code
-redeploys from git in minutes; the data has no second home but its backups. So a scheduled
-vzdump covers the LXC and its archives **leave the host** (off-host sync). A backup is only
-trusted once restored: the **restore drill is deferred to A7** — the first phase with a
-transcript worth losing, where a seeded hub makes the restore meaningful (an empty-DB
-restore proves little). Do not tick that box on trust.
+A scheduled vzdump covers the LXC and its archives **leave the host** (off-host sync), so a
+host failure that took the box cannot take the backups with it. Backups keep running — cheap
+insurance.
+
+**The restore drill — proving a backup reconstitutes a working hub — is deferred (D51), and the
+premise that once demanded it is corrected.** This section originally called the hub the *sole*
+store of the transcript, which would make an untested backup an unacceptable risk. It is not the
+sole store: the **app is a secondary channel** (Telegram is primary) and its transcript is
+**recoverable** — the agent keeps its own history log — so losing the hub's DB loses no
+conversation that has no other home, and the code itself redeploys from git in minutes. A restore
+would only ever protect data that already has a second copy. **Revisit trigger:** the app becomes
+the primary/sole record, or the hub starts holding sole-copy data with no other home — un-mirrored
+**attachment blobs** are the live candidate (the agent's text log would not hold them).
 
 ## 5. Deploy is an editable install from a git checkout
 

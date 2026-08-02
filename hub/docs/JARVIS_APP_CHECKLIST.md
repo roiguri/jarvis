@@ -24,7 +24,7 @@ Sub-steps are the commits on `phase/stage-0` — how S0 is followed while it run
 
 - [x] **A1** Core store + client API + SSE — the foundations; invariants in [docs/design/hub-foundations.md](design/hub-foundations.md)
 - [x] **A2** Bot API + `fake_agent.py` — the agent-facing surface; invariants in [docs/design/hub-bot-api.md](design/hub-bot-api.md)
-- [x] **A-deploy** LXC + systemd + Funnel + off-host vzdump backup confirmed; **restore drill deferred to A7** — invariants in [docs/design/deploy.md](design/deploy.md) *(parallel, any time from A1)*
+- [x] **A-deploy** LXC + systemd + Funnel + off-host vzdump backup confirmed; **restore drill deferred → D51** (hub is not the sole store — recoverable via the agent's history) — invariants in [docs/design/deploy.md](design/deploy.md) *(parallel, any time from A1)*
 
 ## Stage 2 — Android on the fake agent
 
@@ -167,7 +167,7 @@ Device findings from Stage 5 that are not that phase's to fix, scheduled after p
   - [x] **A7.R1** Provision staging *(runbook)* — 2nd systemd unit, same LXC, **Funnel-public** on 8443 (reversed from tailnet-only `serve`: the agent is off-tailnet — ARCH §6), never backed up; the migration test bed. Staging + prod both proven on A7 end-to-end (round-trip, confirmations, slash commands); staging agent → staging, prod agent → prod (one agent per hub). Invariants in [deploy.md §7](design/deploy.md)
   - [ ] **A7.R2** ~~Funnel 8443 toggle manual~~ — **obviated at A7.R1**: staging is now *always* Funnel-public on 8443 (the agent is off-tailnet, so tailnet-only `serve` was unreachable — ARCH §6 reversed), so there's no on-demand toggle. Retire at phase close
   - [~] **A7.R3** Staging→prod promotion, hub+agent *(runbook)* — one env-parameterized command, staging-first then prod. **Prod code-deploy to A7 done this session** (prod wiped clean → checked out `phase/a7` → migrations baselined → agent re-paired); what remains is *formalizing* the one-command script + sequence, and pointing prod's checkout at `main` after the merge
-  - [ ] **A7.R4** Restore drill *(runbook; deferred from A-deploy)* — seeded backup → severed-network clone → boots on loopback, messages intact
+  - [x] **A7.R4** Restore drill — **deferred → D51, not built** (decided with the user): the app is a secondary channel (Telegram primary) and its transcript is recoverable via the agent's own history, so the hub is not the sole store the drill assumed; backups still run, only the restore *proof* is deferred. Not an A7 blocker
   - [ ] **A7.R5** Setup README *(runbook)* — every service + secret, both environments, the promotion dance; placeholders only
   - [ ] **A7.R6** APK release process, debug→release *(runbook)* — `versionCode`, signed release build, install; release keystore is stop-and-ask
   - [ ] **A7.docs** Reconciliation sweep — every doc reads true for what A7 shipped
@@ -360,6 +360,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D48** `NtfySender` — the ntfy PushSender backend, not built; the interface keeps ntfy a drop-in for the day a provider swap is actually wanted
 - [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
 - [ ] **D50** Scroll/read cached history while the app is stale — the update-required state (A7.2b) freezes the whole chat behind one blocker so every current *and future* block is disabled by construction; letting the thread still scroll/read while blocking only writes would reintroduce the per-surface split, so it was dropped for that simplicity
+- [ ] **D51** Restore drill — proving a prod backup restores to a working hub. Deferred (decided with the user, at A7): the app is a **secondary channel** (Telegram primary) and its transcript is recoverable via the **agent's own history log**, so the hub is **not** the sole store the drill's premise assumed; the service redeploys from git regardless. Backups still run — only the restore *proof* is deferred. **Revisit:** the app becomes the primary/sole record, or the hub holds sole-copy data with no other home (un-mirrored **attachment blobs** are the live candidate). Premise corrected in [deploy.md §4](design/deploy.md) + ARCH §4
 
 ---
 
