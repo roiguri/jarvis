@@ -11,7 +11,6 @@ import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
-import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
@@ -22,7 +21,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,8 +29,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The mediator's REFRESH — the ported sync/catch-up/recover, which is the highest-value
- * behaviour in the slice and the easiest to get subtly wrong.
+ * The mediator's REFRESH — the sync/catch-up walk, the highest-value behaviour here and the
+ * easiest to get subtly wrong.
  *
  * Robolectric with the real cache, because the thing under test is what REFRESH does *to
  * the cache* — a fake cache would let a wrong merge or a wrong wipe pass unseen.
@@ -112,31 +110,24 @@ class MessageRemoteMediatorTest {
     }
 
     @Test
-    fun `a 400 on the anchor rebuilds from the newest page, keeping unsent rows`() = runTest {
-        cache.merge(listOf(serverMessage(5)))
-        cache.stageOutgoing("req-1", "never sent")
-        cache.markFailed("req-1")
-
-        // The anchor names a message the hub no longer has (a rebuilt box), then the reload.
-        history.enqueue(
-            NetworkOutcome.HttpFailure(400, null),
-            page(serverMessage(9), serverMessage(10)),
-        )
-
-        val result = refresh()
-
-        assertTrue(result is RemoteMediator.MediatorResult.Success)
-        // The stale synced row (m5) is gone; the unsent row and the fresh page remain.
-        assertEquals(listOf("m9", "m10", "never sent"), texts())
-        assertTrue(db.messages().all().any { it.sendState == SendState.FAILED.name })
-        assertNull("the reload fetches the newest page, no cursor", history.calls.last().sinceId)
-    }
-
-    @Test
-    fun `a non-400 failure surfaces as an error`() = runTest {
+    fun `a catch-up failure surfaces as an error`() = runTest {
         history.enqueue(NetworkOutcome.HttpFailure(500, null))
 
         assertTrue(refresh() is RemoteMediator.MediatorResult.Error)
+    }
+
+    @Test
+    fun `a 400 on the anchor is an error too — the hub never sends one to mean 'rebuilt'`() = runTest {
+        cache.merge(listOf(serverMessage(5)))
+
+        history.enqueue(NetworkOutcome.HttpFailure(400, null))
+
+        val result = refresh()
+
+        assertTrue(result is RemoteMediator.MediatorResult.Error)
+        // No silent recovery: the stale row is still there, untouched, and no second call was made.
+        assertEquals(listOf("m5"), texts())
+        assertEquals(1, history.calls.size)
     }
 
     // ------------------------------------------------------------------ APPEND (backfill)
@@ -213,32 +204,25 @@ class MessageRemoteMediatorTest {
     }
 
     @Test
-    fun `a 400 on before_id rebuilds from the newest page, keeping unsent rows`() = runTest {
-        cache.merge(listOf(serverMessage(5)))
-        cache.stageOutgoing("req-1", "never sent")
-        cache.markFailed("req-1")
-
-        // The before_id names a message the hub no longer has (a rebuilt box), then the reload.
-        history.enqueue(
-            NetworkOutcome.HttpFailure(400, null),
-            page(serverMessage(9), serverMessage(10)),
-        )
-
-        val result = append()
-
-        assertTrue(result is RemoteMediator.MediatorResult.Success)
-        assertEquals(listOf("m9", "m10", "never sent"), texts())
-        assertTrue(db.messages().all().any { it.sendState == SendState.FAILED.name })
-        // The backfill carried before_id; the reload carries no cursor at all.
-        assertEquals(listOf(Call(null, 5), Call(null, null)), history.calls)
-    }
-
-    @Test
-    fun `a non-400 failure on backfill surfaces as an error`() = runTest {
+    fun `a backfill failure surfaces as an error`() = runTest {
         cache.merge(listOf(serverMessage(5)))
         history.enqueue(NetworkOutcome.HttpFailure(500, null))
 
         assertTrue(append() is RemoteMediator.MediatorResult.Error)
+    }
+
+    @Test
+    fun `a 400 on before_id is an error too — the hub never sends one to mean 'rebuilt'`() = runTest {
+        cache.merge(listOf(serverMessage(5), serverMessage(6)))
+
+        history.enqueue(NetworkOutcome.HttpFailure(400, null))
+
+        val result = append()
+
+        assertTrue(result is RemoteMediator.MediatorResult.Error)
+        // No silent recovery: both rows are still there, untouched, and no second call was made.
+        assertEquals(listOf("m5", "m6"), texts())
+        assertEquals(1, history.calls.size)
     }
 
     @Test

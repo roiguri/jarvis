@@ -10,6 +10,7 @@ class ConnectResultTest {
     private fun health(service: String = "jarvis-app-hub") = HealthResponse(
         service = service,
         contractVersion = "1.0.0",
+        historyEpoch = "epoch-1",
     )
 
     @Test

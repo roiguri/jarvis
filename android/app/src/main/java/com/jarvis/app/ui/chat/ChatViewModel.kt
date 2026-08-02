@@ -19,6 +19,8 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.connect.ContractGuard
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.connect.HistoryEpochStore
+import com.jarvis.app.data.connect.RebuildVerdict
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
@@ -96,6 +98,7 @@ class ChatViewModel internal constructor(
     private val commandsCache: CommandsCache,
     private val actionsApi: ActionsApi,
     healthApi: HealthApi,
+    historyEpochStore: HistoryEpochStore,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -166,7 +169,7 @@ class ChatViewModel internal constructor(
      * one-shot event flows below (e.g. [voiceHapticEvents]), for the chat screen to collect. */
     val reconnected: SharedFlow<Unit> = eventStream.reconnected
 
-    private val contractGuard = ContractGuard(healthApi, session)
+    private val contractGuard = ContractGuard(healthApi, session, historyEpochStore)
 
     /**
      * True once the hub has been seen serving a different wire contract than this build — the app
@@ -180,7 +183,27 @@ class ChatViewModel internal constructor(
         // The skew appears after pairing — a hub deploy lands and nobody is thinking about the
         // installed APK — so re-check on every (re)attach. Collected here rather than inside
         // [EventStream.listen] so a slow health call never delays the stream attach itself.
-        viewModelScope.launch { reconnected.collect { contractGuard.check() } }
+        viewModelScope.launch { reconnected.collect { onReconnectHealthCheck() } }
+    }
+
+    /**
+     * The [contractGuard] side of a (re)connect: updates [updateRequired], and — should the hub
+     * turn out to be a rebuild of the one this cache was synced against — resets [cache] before
+     * telling [contractGuard] the new epoch is now current. [cache] and [contractGuard] are both
+     * only reachable through this ViewModel, which is why this orchestration lives here rather
+     * than inside either of them: neither can sequence a reset against the other's store on its
+     * own. The reset alone (dropping synced rows) already invalidates Room's `PagingSource` and
+     * pulls in a fresh newest page the same way any other backfill write does — nothing here
+     * has to ask Paging for that separately.
+     */
+    internal suspend fun onReconnectHealthCheck() {
+        when (val verdict = contractGuard.check()) {
+            is RebuildVerdict.Rebuilt -> {
+                cache.resetHistory()
+                contractGuard.confirmRebuild(verdict.newEpoch)
+            }
+            RebuildVerdict.NoRebuild -> Unit
+        }
     }
 
     /**
@@ -984,9 +1007,13 @@ class ChatViewModel internal constructor(
             commandsCache: CommandsCache,
             actionsApi: ActionsApi,
             healthApi: HealthApi,
+            historyEpochStore: HistoryEpochStore,
         ) = viewModelFactory {
             initializer {
-                ChatViewModel(cache, history, session, outbox, eventStream, commandsCache, actionsApi, healthApi)
+                ChatViewModel(
+                    cache, history, session, outbox, eventStream, commandsCache, actionsApi,
+                    healthApi, historyEpochStore,
+                )
             }
         }
     }

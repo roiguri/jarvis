@@ -17,6 +17,7 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryPage
 import com.jarvis.app.data.connect.ConnectResult
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.network.ApiError
@@ -109,6 +110,13 @@ class ChatViewModelConfirmationTapTest {
             throw NotImplementedError("not exercised")
     }
 
+    /** Nothing here ever reconnects, so [ContractGuard][com.jarvis.app.data.connect.ContractGuard]
+     * never reads or writes this. */
+    private class FakeHistoryEpochStore : HistoryEpochStore {
+        override suspend fun epoch(): String? = throw NotImplementedError("not exercised: this suite never reconnects")
+        override suspend fun store(epoch: String) = throw NotImplementedError("not exercised: this suite never reconnects")
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -129,6 +137,7 @@ class ChatViewModelConfirmationTapTest {
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, commandsCache, actionsApi,
             healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
+            historyEpochStore = FakeHistoryEpochStore(),
         )
     }
 
