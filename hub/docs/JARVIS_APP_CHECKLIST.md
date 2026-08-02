@@ -23,15 +23,19 @@ Below the line the stages are **bins, not a sequence** — each collects the wor
 ## Continuous development — workflow *(post-MVP; do first)*
 
 The MVP is done. These reshape *how we work* now that development is continuous — moved out of
-the A7 phase (so it could close) to become the first post-MVP work. In order:
+the A7 phase (so it could close) to become the first post-MVP work.
 
+- [x] **A7.postmvp** Reshape the docs for the post-MVP era *(done ahead of A7.skills, user's
+  reorder)* — MVP checklist (Stage 0–6.5) and `IMPL` archived; **IMPL retired** as a doc type,
+  its forward reasoning folded into ARCH §9; `APP_CHANNEL_PLAN` archived (Track B → `jarvis-agent`
+  repo, handoff-coordinated); CLAUDE.md routing table repointed (design/* row added); the
+  `m-push` plan deleted. The below-the-line bins stay as the live backlog (they're post-MVP
+  planned work, not MVP cruft).
 - [ ] **A7.skills** Rework the build skills — `jarvis-plan`/`build`/`review`/`gate`/`pilot` and
   CLAUDE.md's build-loop references assume a **linear phase** loop that ends at A7; post-MVP the
   checklist is **bins, not a sequence**, so the loop needs reshaping for bin-based work. The
-  deploy half (`jarvis-stage`/`jarvis-promote`) already exists. Discussion-driven, no code
-- [ ] **A7.postmvp** Reshape CHECKLIST / ARCHITECTURE / IMPL for the post-MVP era — reprocess or
-  archive the below-the-line bins (B/M/P/A/D) and stand up the structure continuous development
-  actually uses. Runs after A7.skills. *(discussion → docs)*
+  deploy half (`jarvis-stage`/`jarvis-promote`) already exists, and the skills still cite the now-
+  archived `IMPL` — that citation cleanup lands here. Discussion-driven, no code
 
 ## Stage 7 — Streaming *(post-MVP)*
 
