@@ -267,7 +267,7 @@ anywhere, and a fetch failure leaves the cache empty and retryable, not populate
 from memory — no refetch on each open, and nothing listens for a live re-declare. A menu opened
 long after a mid-session agent redeploy can therefore lag the agent's real set; that is **accepted**
 for a single-user app. Two refinements were weighed and deferred as post-MVP, not built:
-refetch-on-open backed by the cache, and an SSE-driven refresh (IMPL §M3.2). The cache field is
+refetch-on-open backed by the cache, and an SSE-driven refresh (the archived IMPL §M3.2). The cache field is
 `@Volatile` because the fast-path read sits outside the `Mutex`.
 
 ### One accept path, and it never auto-sends

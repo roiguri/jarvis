@@ -7,11 +7,12 @@ A personal-agent hub (FastAPI, SQLite) plus an Android client, replacing Telegra
 | Doc | Holds | Authority |
 |---|---|---|
 | `docs/JARVIS_APP_ARCHITECTURE.md` | The *what and why* — locked decisions (§4), the contract (§5), accepted risks (§7), standing principles (§7b, §7c), deferred work (§10) | **Highest.** Code that disagrees with it is wrong until a human says otherwise |
-| `docs/JARVIS_APP_IMPL.md` | The *how* — every phase: what it builds, what it **starts from**, how it is **verified** | The build spec |
 | `docs/JARVIS_APP_CHECKLIST.md` | Progress and ordering **only** | The one place progress is recorded |
-| `docs/APP_CHANNEL_PLAN.md` | Track B — the agent-side adapter, which lives in the **`jarvis-agent`** repo | Track B's spec |
+| `docs/design/*.md` | Subsystem invariants — what must stay true for each subsystem | Owned by whoever last touched the subsystem |
 
-**The old app is gone — this repo is the source of truth.** It was an archive read during the phases that imported from it, the last of which was M5; each phase's own *Starts from* in `JARVIS_APP_IMPL.md` carries what it took and why, and the few decisions that leaned on it for prior art (ARCH §10 `D18`, `D46`, and `P21.3`'s field taxonomy) were rewritten to state that prior art outright rather than cite a file. **So a pointer to it is not a broken link to chase — it is a claim to disbelieve.** Nothing outside this repo is authoritative, and anything describing the old app is history, not a place to look.
+**Post-MVP there is no standing build spec.** A bin's *how* is written fresh by `jarvis-plan` into `docs/plans/<name>.md` when the bin opens, and deleted at its close — scaffolding for the one bin, not a permanent companion doc next to ARCHITECTURE and CHECKLIST. Track B — the agent-side adapter — lives in the **`jarvis-agent`** repo; coordination with it runs through the deploy skills' handoff prompts, not a plan file kept in this repo.
+
+**The old app is gone — this repo is the source of truth.** It was an archive read during the phases that imported from it, the last of which was M5; each phase's own *Starts from* in the archived **[JARVIS_APP_IMPL.md](docs/archive/JARVIS_APP_IMPL.md)** carries what it took and why, and the few decisions that leaned on it for prior art (ARCH §10 `D18`, `D46`, and `P21.3`'s field taxonomy) were rewritten to state that prior art outright rather than cite a file. **So a pointer to it is not a broken link to chase — it is a claim to disbelieve.** Nothing outside this repo is authoritative, and anything describing the old app is history, not a place to look.
 
 **`docs/CONTRACT.md` is generated from the Pydantic models. Never hand-edit it.**
 

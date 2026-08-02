@@ -100,7 +100,7 @@ header, and read the **rightmost** entry (the only one a client cannot forge wit
 front) — correct whether Funnel appends or overwrites. But uvicorn's own `proxy_headers` default
 rewrites `request.client` from XFF *before the app runs*, and Funnel proxies from loopback, so that
 default silently pre-empts the whole derivation. **Production uvicorn must run with proxy-header trust
-off** — recorded in `IMPL` A-deploy, verified against the real edge there, because `ASGITransport` has
+off** — recorded in the archived IMPL's A-deploy phase, verified against the real edge there, because `ASGITransport` has
 no uvicorn layer to catch it.
 
 **The SSE fan-out evicts, it never back-pressures.** `publish` pushes with `put_nowait` and, on a full
