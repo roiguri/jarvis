@@ -52,7 +52,7 @@ Tables: `users`, `devices(token_hash UNIQUE)`, `messages(id AUTOINCREMENT, clien
 
 No version column anywhere, and `role` is `user|assistant` only (architecture §5, §7c). `messages.blocks` is a column, not a table, and it lands here **with the full block taxonomy** — see the contract note below; the models are the contract and A1 is where they are generated from.
 
-**A schema change is a wipe-and-recreate. There is no schema version to bump** — no stamp table, no guard, nothing to remember (architecture §7c). Delete the file; it is rebuilt on start. This holds until **A7**, which is where a database that finally holds something you'd miss gets migrations instead. The honest cost meanwhile: forget to delete it and you meet a confusing `no such column` rather than a clear instruction — accepted, and the reason the rule is written down here rather than assumed.
+**Through A1–A6 a schema change was a wipe-and-recreate** — no stamp table, no guard, nothing to remember (architecture §7c): delete the file, it is rebuilt on start. **A7 replaced that with forward migrations** (`migrations/NNNN`), so from A7 on the database is carried forward, not wiped — but for the build era this section describes, wipe-and-recreate was the model. The honest cost meanwhile: forget to delete it and you meet a confusing `no such column` rather than a clear instruction — accepted, and the reason the rule is written down here rather than assumed.
 
 Endpoints: health, login/logout (argon2id, rate-limited), messages GET/POST with `client_msg_id` idempotency. SSE hub: per-connection asyncio queues, 15 s keepalive. CLI: `create-user` / `print-qr` / `list-devices` / `revoke-device`.
 

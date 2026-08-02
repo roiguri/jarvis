@@ -326,11 +326,11 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **D13** A `format: "plain"` discriminator on `text`
 - [ ] **D14** Message-menu extras beyond Copy + Share
 - [ ] **D15** A branded, printed pairing QR
-- [ ] **D16** A `reset-password` CLI command — **revisit at A7**, where the database stops being free to wipe
+- [x] **D16** A `reset-password` CLI command — **SHIPPED at A7.3** (its A7 revisit trigger fired: the DB stopped being free to wipe)
 - [ ] **D17** Change password in-app
 - [ ] **D18** Account disable/enable — **revisit when a second person exists**
 - [ ] **D19** Account deletion / self-serve data wipe
-- [ ] **D20** Runtime detection of a rebuilt hub — **revisit at A7**; the client's lost-anchor recovery is inert until then
+- [x] **D20** Runtime detection of a rebuilt hub — **SHIPPED at A7.4** via the history epoch (A7.4a hub + A7.4b client); the inert `400` recovery was retired
 - [ ] **D21** Composer draft persistence across app death
 - [ ] **D22** Network-state banners — dropped, not deferred-with-intent
 - [ ] **D23** Hide-previews setting — MVP notifications show content on the lock screen

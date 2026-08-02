@@ -62,15 +62,19 @@ Two rules key on it, and both matter:
 ## The cache is destructive forever, and re-syncs by cursor
 
 It holds nothing but a view of hub state plus the handful of not-yet-accepted rows above, so
-Room is `fallbackToDestructiveMigration` in both directions (architecture §7c). A schema
-change is a wipe, not a migration — until A7.
+Room is `fallbackToDestructiveMigration` in both directions (architecture §7c) — and it
+**stays** that way: Room is a cache, re-synced from the hub by cursor, so it never migrates.
+A7 gave the *hub* forward migrations; the client did not need them.
 
-**Known gap, inert by design (§7c, §10):** nothing detects a hub *rebuilt* underneath the
-client with ids reused from 1 — `GET /v1/messages` returns no error for an unknown
-`since_id`, so the client would merge stale rows with new. The ported lost-anchor recovery
-(`recover()` → `resetHistory()`) fires on a `400` the v2 hub never sends, so it is **inert**,
-not working machinery. Pre-A7 a hub wipe is a dev event paired with a client wipe; revisit at
-A7.
+**Rebuilt-hub detection (A7.4, shipped — D20).** A hub *rebuilt* underneath the client reuses
+ids from 1, and `GET /v1/messages` returns no error for an unknown `since_id`, so a naive client
+would merge stale rows with new. The client detects this by **history epoch**: the hub serves a
+`history_epoch` on `/v1/health` (minted once per database), and on the connect edge the client
+compares it against the last-synced epoch — a change means a different database lineage, so it
+drops cached history (`resetHistory()`) and re-syncs from newest. Id reuse cannot fool an
+identity keyed to the database itself. The old lost-anchor recovery that fired on a `400` the
+hub never sends was **retired** — it was always inert. (The reset→reload rests on Room's
+PagingSource invalidation; that glue has no red-test guard — accepted, proven on glass.)
 
 ## SSE reconnect is refetch-then-attach, never mid-stream resume
 
