@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
@@ -303,15 +305,20 @@ fun MessageRow(
             // is treated as possibly absent rather than always rendered.
             if (text.isNotBlank()) {
                 if (isUser) {
-                    Box(
-                        modifier = Modifier
-                            // A sent bubble only — always outbound, so the tail always lands bottom-end.
-                            .clip(messageBubbleShape(isOutbound = true))
-                            .background(colors.userBubble)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        // No fillMaxWidth here or on RichText itself — the pill hugs its content.
-                        RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                    // BoxWithConstraints, not fillMaxWidth(0.92f) directly on the pill: the pill
+                    // must still hug a short message's own width, only capping — not fixing — at
+                    // 92% so a long one wraps before reaching the edge, same margin as Jarvis's.
+                    BoxWithConstraints {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = maxWidth * 0.92f)
+                                // A sent bubble only — always outbound, so the tail always lands bottom-end.
+                                .clip(messageBubbleShape(isOutbound = true))
+                                .background(colors.userBubble)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                        }
                     }
                 } else {
                     RichText(
