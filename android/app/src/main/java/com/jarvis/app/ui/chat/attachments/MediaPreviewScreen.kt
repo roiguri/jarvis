@@ -215,7 +215,7 @@ internal fun MediaPreviewScreen(
                             model = state.picks[page].uri,
                             contentDescription = "Photo attachment",
                             imageLoader = imageLoader,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .aspectRatio(PREVIEW_SLIDE_ASPECT_RATIO, matchHeightConstraintsFirst = true)
