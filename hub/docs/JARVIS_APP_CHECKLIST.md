@@ -112,6 +112,7 @@ Reasoning for all five: ARCH §9, Stage 15.
 - [ ] **P15.6** In-composer image editor — rotate · crop · draw
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** A global media gallery across the thread
+- [ ] **P15.9** Pinch-zoom/pan in the pre-send preview — the sent-image gallery has it, the preview has none
 
 ## Stage 16 — Sending & delivery
 Reasoning for all three: ARCH §9, Stage 16.
