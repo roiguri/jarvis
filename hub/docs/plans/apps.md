@@ -251,7 +251,7 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
 **Goal.** Seven app icons in the tree, and a script that can make the eighth.
 
 **Why it is not part of `M8.1`.** Split out after the renders were inspected. The slice is a
-generator plus a drop of binaries, and folding it into `M8.1` would put seven opaque PNGs in the
+generator plus a drop of binaries, and folding it into `M8.1` would put seven opaque assets in the
 same diff as the grid, the catalog and the dimmed state — a diff a reviewer cannot read, where the
 only reviewable artifact (the script) is the smallest part of it.
 
@@ -259,29 +259,49 @@ only reviewable artifact (the script) is the smallest part of it.
 
 **Done when.**
 - Seven icons — `fitness · github · lists · media · memories · skills · travel` — land as
-  `ic_app_<name>.png`. Only `memory` is agent-declared, so the other six are exactly the
+  `ic_app_<name>.webp`. Only `memory` is agent-declared, so the other six are exactly the
   known-but-undeclared case `M8.1` has to render; the dimmed state is exercised by real assets
-  rather than a synthetic fixture.
-- Extraction: crop `(129,128,896,896)` inset 3px to drop the drop-shadow hairline, synthetic
-  rounded-rect alpha at radius 125 (source-render pixels, scaled into the working space),
-  supersampled 4×, down to 512 and then to the shipping size. **The box is fixed, not detected** —
-  verified against all seven renders, where the card sits in the same place every time.
+  rather than a synthetic fixture. A drawable is referenced without its extension, so the format
+  is invisible to `M8.1`.
+- Extraction: crop `(129,128,896,896)`, synthetic rounded-rect alpha at radius 125 (source-render
+  pixels, scaled into the working space), supersampled 4×, down to 512 and then to the shipping
+  size. **The box is fixed, not detected** — verified against all seven renders, where the card
+  sits in the same place every time.
+- **The inset is asymmetric — top 3, right 8, bottom 16, left 3 — and that is the whole point of
+  it.** The renders light the card from the upper left, so its drop shadow falls down and slightly
+  right; one uniform inset clears the top edge and leaves the bottom shadow inside the mask. Found
+  by eye and then measured on the anti-aliased boundary ring, where a uniform 3px inset reads
+  `TL 241 · TR 241 · BL 106 · BR 83` — the bottom corners nearly three stops darker than the top —
+  against `241 · 243 · 240 · 243` with the asymmetric one. **A larger inset is not better**: at
+  bottom 26 the spread widens again as the mask starts eating the card's own cream edge.
+- **The crop is squared by centre-cropping the longer axis, not by stretching to fit.** The box is
+  767×768 before insets and the asymmetric inset widens that gap, so a plain resize to a square
+  would scale the art unevenly.
 - Imported **as-extracted** — the cream card is kept and paper tone is **not** normalised across
   the set. Three carry a drawn outline and read warmer; four do not and sit greyer. Judged on the
   extracted set against the app's `#F8F4ED` background and accepted; re-judged on glass in
-  `M8.1`'s walkthrough, which is the only place it can be judged properly.
-- **`drawable-xxxhdpi` only, 288px** — a deliberate departure from `ic_notification`'s five
-  buckets, and the reason is that the two are not the same kind of asset. That is a 24dp
-  monochrome glyph costing ~4 KB across all five; these are 72dp photographic illustrations, where
-  five buckets cost 2.23 MB against 1.09 MB for one. **The maintenance cost decides it**: the
-  directory rule above makes adding an app one folder and one line, and a five-file binary drop per
-  app fights that. Lower-density hardware downscales the xxxhdpi asset automatically; the cost is
-  decode memory on devices this app does not ship to.
+  `M8.1`'s walkthrough, which is the only place it can be judged properly. The dark line surviving
+  at the corners of those three is that drawn outline, not shadow — it stays.
+- **WebP q90, not PNG.** These are photographs of pencil drawings — soft paper texture and
+  gradients throughout — which is the case PNG is worst at and WebP is best at. 152 KB for the set
+  against 1113 KB as PNG, indistinguishable at tile size, and `minSdk 29` is far past WebP-with-
+  alpha's API 18.
+- **`drawable-xxxhdpi` only, 288px** — 288 is exactly 1:1 for a 72dp tile at that density, so no
+  resolution is wasted. A deliberate departure from `ic_notification`'s five buckets, but **not for
+  the reason it first appeared**: at PNG sizes five buckets cost 2.23 MB against 1.09 MB, and that
+  gap looked decisive. WebP shrinks it to roughly 310 KB against 152 KB, so **the size argument is
+  no longer what carries this** and saying otherwise would leave a number in the doc that stopped
+  being true. What carries it is maintenance: the directory rule above makes adding an app one
+  folder and one line, and a five-file binary drop per app fights that. Lower-density hardware
+  downscales the xxxhdpi asset automatically; the cost is decode memory on devices this app does
+  not ship to.
 - **`scripts/extract_app_icons.py` takes the source directory as an argument and hardcodes no
   path** — the source lives under a Windows user directory, and a username never goes into git
   (CLAUDE.md).
 - No test. The script's output is an image; the assertion is the eye, and a checked-in hash would
-  test that PIL is deterministic rather than that the icons are right.
+  test that PIL is deterministic rather than that the icons are right. The script **is** verified
+  to be deterministic across runs, because its output is committed and a generator that drifted
+  would produce a spurious diff every time it ran.
 
 ---
 
