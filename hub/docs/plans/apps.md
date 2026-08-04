@@ -31,7 +31,7 @@ governs the shape of the slices themselves.
 | `A6.1` registry | **done**, proven on staging |
 | `A6.2` relay | **done**, hub-side proven; the round trip awaits a client |
 | `B6.1` · `B6.2` · `B6.3` | **done** — all three delivered and verified by the agent author |
-| `M8.1` · `M8.2` · `M8.3` | **not started — resume here** |
+| `M8.0` · `M8.1` · `M8.2` · `M8.3` | **not started — resume here.** `M8.0` was split out of `M8.1` once the renders were seen; see its slice for why |
 
 **Staging already runs this branch** (`phase/apps`, `contract_version b124f103398748df`) and the
 debug APK on the phone matches it. No redeploy is needed to continue; one *is* needed the moment
@@ -246,27 +246,58 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
 
 ---
 
-## M8.1 — The icon grid *(after A6.1; parallel with A6.2)*
+## M8.0 — The icons *(after A6.1; no Kotlin)*
+
+**Goal.** Seven app icons in the tree, and a script that can make the eighth.
+
+**Why it is not part of `M8.1`.** Split out after the renders were inspected. The slice is a
+generator plus a drop of binaries, and folding it into `M8.1` would put seven opaque PNGs in the
+same diff as the grid, the catalog and the dimmed state — a diff a reviewer cannot read, where the
+only reviewable artifact (the script) is the smallest part of it.
+
+**Files.** `scripts/extract_app_icons.py` · `app/src/main/res/drawable-xxxhdpi/`
+
+**Done when.**
+- Seven icons — `fitness · github · lists · media · memories · skills · travel` — land as
+  `ic_app_<name>.png`. Only `memory` is agent-declared, so the other six are exactly the
+  known-but-undeclared case `M8.1` has to render; the dimmed state is exercised by real assets
+  rather than a synthetic fixture.
+- Extraction: crop `(129,128,896,896)` inset 3px to drop the drop-shadow hairline, synthetic
+  rounded-rect alpha at radius 125 (source-render pixels, scaled into the working space),
+  supersampled 4×, down to 512 and then to the shipping size. **The box is fixed, not detected** —
+  verified against all seven renders, where the card sits in the same place every time.
+- Imported **as-extracted** — the cream card is kept and paper tone is **not** normalised across
+  the set. Three carry a drawn outline and read warmer; four do not and sit greyer. Judged on the
+  extracted set against the app's `#F8F4ED` background and accepted; re-judged on glass in
+  `M8.1`'s walkthrough, which is the only place it can be judged properly.
+- **`drawable-xxxhdpi` only, 288px** — a deliberate departure from `ic_notification`'s five
+  buckets, and the reason is that the two are not the same kind of asset. That is a 24dp
+  monochrome glyph costing ~4 KB across all five; these are 72dp photographic illustrations, where
+  five buckets cost 2.23 MB against 1.09 MB for one. **The maintenance cost decides it**: the
+  directory rule above makes adding an app one folder and one line, and a five-file binary drop per
+  app fights that. Lower-density hardware downscales the xxxhdpi asset automatically; the cost is
+  decode memory on devices this app does not ship to.
+- **`scripts/extract_app_icons.py` takes the source directory as an argument and hardcodes no
+  path** — the source lives under a Windows user directory, and a username never goes into git
+  (CLAUDE.md).
+- No test. The script's output is an image; the assertion is the eye, and a checked-in hash would
+  test that PIL is deterministic rather than that the icons are right.
+
+---
+
+## M8.1 — The icon grid *(after M8.0; parallel with A6.2)*
 
 **Goal.** The Menu panel's body becomes the apps home screen. Static — no drag yet.
 
 **Files.** `android/.../data/apps/{AppsApi,AppsCache,model/}.kt` ·
 `android/.../ui/apps/{AppCatalog,AppsGrid,AppTile}.kt` · `ui/menu/MenuPanelScreen.kt` ·
 `ui/menu/MenuViewModel.kt` · `ui/menu/AppsEmptyState.kt` (retained for the nothing-declared case) ·
-`AppContainer.kt` · `app/src/main/res/drawable*/` · `scripts/extract_app_icons.py` ·
-`android/.../test/.../AppCatalogTest.kt`
+`AppContainer.kt` · `android/.../test/.../AppCatalogTest.kt`
 
 **Done when.**
 - `AppsApi`/`AppsCache` mirror the existing `CommandsApi`/`CommandsCache` pair.
 - **`AppCatalog.kt` is the single registration point** — `ns → {icon, screen}` in one map, so an
   icon and a screen cannot drift apart. Adding an app is a folder and one entry here.
-- Icons extracted from the source renders: crop `(129,128,896,896)` inset ~2–3px to drop the
-  drop-shadow hairline, synthetic rounded-rect alpha at radius 125 supersampled 4×, down to 512.
-  Imported **as-extracted** — the cream card is kept and paper tone is **not** normalised; that is
-  judged on glass in `M8.1`'s walkthrough.
-  **`scripts/extract_app_icons.py` takes the source directory as an argument and hardcodes no
-  path** — the source lives under a Windows user directory, and a username never goes into git
-  (CLAUDE.md).
 - Declared apps render normally. An app the APK knows but the agent has **not** declared renders
   **dimmed and unopenable, and says why when tapped** — a visibly disabled state that explains
   itself, which is what separates it from the dead row `MenuPanelScreen.kt:63-67` refuses.

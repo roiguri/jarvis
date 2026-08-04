@@ -192,8 +192,8 @@ Re-binned out of Stage 8, which now holds finding-things alone. Reasoning for th
 what is not, and the decisions settled with the agent author).
 
 **Ordering — the hub and agent halves are done; `M8` is what remains.** `A6.1` → `A6.2` are built
-and deployed to staging, and `B6.1`–`B6.3` are delivered. `M8.1` needs only `A6.1`, `M8.3` needs
-`A6.2` as well. **`A6` ticks with `M8.3`, not before** — the relay's last hop is a client issuing a
+and deployed to staging, and `B6.1`–`B6.3` are delivered. `M8.0` needs no hub work at all, `M8.1`
+needs `M8.0` and `A6.1`, `M8.3` needs `A6.2` as well. **`A6` ticks with `M8.3`, not before** — the relay's last hop is a client issuing a
 real query, and no client has yet; that is also where the requirement that apps never delay chat
 gets proven on glass.
 
@@ -201,6 +201,7 @@ gets proven on glass.
   - [x] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
   - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
 - [ ] **M8** Apps section + first app views — the client half
+  - [ ] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff
   - [ ] **M8.1** The icon grid fills the menu panel body; a known-but-undeclared app is dimmed and says why
   - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
