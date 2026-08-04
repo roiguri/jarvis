@@ -123,8 +123,14 @@ the agent's ack off `/bot/v1/updates` — the bot API, which A1 does not build. 
 *received, not processed* (architecture §5), and the reasoning for that lives with the bot API when it
 lands. A1 established the shape; it did not wire the producer.
 
-**Five tables are deliberately absent.** `bot_updates` (A2), `attachments` (A3), `push_registrations`
-(A4), `apps` (A6), `messages_fts` (M6) each arrive with the phase that reads them — a table nothing
+**Four tables are deliberately absent.** `bot_updates` (A2), `attachments` (A3), `push_registrations`
+(A4), `messages_fts` (M6) each arrive with the phase that reads them — a table nothing
 reads is the schema's version of a field nothing reads. The one foreign key A1 *does* have
 (`devices.user_id → users ON DELETE CASCADE`) is what proves `foreign_keys=ON` bites, since SQLite
 ignores the cascade in silence without it.
+
+**An `apps` table was the fifth, and A6 did not build it** — the rule above is why. The registry
+lives in memory on `app.state` beside the command registry: the agent re-declares on every connect,
+so persistence would buy nothing a restart does not immediately rebuild (architecture §9, Stage 25).
+The entry is kept rather than deleted because *"a table nothing reads"* is easier to recognise in a
+case where the schema was already drafted and still refused.

@@ -1,0 +1,255 @@
+# Apps — A6 registry + query relay, M8 first app
+
+Scaffolding for this bin only; deleted at close. Reasoning lives in ARCH §5/§9 and
+`docs/design/apps.md`. Branch `phase/apps`.
+
+**Contract change** → hub and agent redeploy together (§7c), and staging runs before merge:
+`fake_agent` cannot prove the real agent answers `app_query`.
+
+**Handoffs are staged, one before each slice that needs new agent behaviour** — `B6.1` before `A6.1`,
+`B6.2` before `A6.2`, `B6.3` before `M8.3`. Sending all of them at the end would hand Track B a big-bang
+change and surface every integration problem at once. Each goes to the **`jarvis-agent`** repo
+(B6) through the deploy skills' handoff prompts; none is built here.
+
+**A handoff never blocks the build.** `fake_agent` unblocks local work; the handoff unblocks that
+slice's *staging* proof. So an outstanding handoff delays a proof, never a slice — and a handoff
+that has not come back is a reason to keep building, not to wait.
+
+---
+
+## S0 — Doc corrections *(independent; `docs` scope, not a phase slice)*
+
+**Goal.** Fix what is already wrong before writing code against it.
+
+**Files.** `docs/JARVIS_APP_ARCHITECTURE.md` · `docs/JARVIS_APP_CHECKLIST.md` ·
+`docs/design/hub-foundations.md`
+
+**Done when.**
+- ARCH §6's stale bullet is corrected. It claims *"the agent is a sibling on the same host, so
+  its long-poll resolves over MagicDNS and never traverses Funnel"*; four paragraphs later the
+  same section says the agent is **off-tailnet and reaches even prod through the public Funnel**
+  (A7.R1), and `docs/design/deploy.md:122` agrees. The second is true. This sets the relay's
+  latency budget, which is why it is fixed here rather than noted.
+- **`D10` is corrected on the same fact** — found while fixing the above, not predicted here. Its
+  mechanism (reject any `/bot/` request carrying `tailscale-funnel-request`) assumed the agent
+  arrives over MagicDNS; since it arrives through Funnel, that rule would reject the agent on
+  every poll. D10 names locking out our own agent as its *one real hazard*; on this topology it is
+  the certain outcome, so the entry must warn rather than merely describe.
+- **`hub-foundations.md`'s "five tables are deliberately absent" is corrected** — also unpredicted.
+  It promised `apps` would arrive with A6; `A6.1` builds no table, so the entry is rewritten to
+  record a drafted schema that was refused, which is a sharper example of the rule than a table
+  that never existed.
+- A new **Stage 25 — Apps** bin exists; `A6`, `B6`, `M8` move into it from Stage 8, which is left
+  holding search/starred alone. Codes are append-only, so re-binning strands no reference.
+- Three new items recorded in that bin, **not built**: `P25.1` memory in-app search · `P25.2` a
+  POST entry point for editing memory from the app · `P25.3` an apps response cache, whose
+  trigger is a latency measurement taken on staging at close.
+- ARCH §9 carries the new bin's reasoning; the checklist carries codes, boxes and one-line hooks
+  only.
+- Its own commit, ahead of any code.
+
+---
+
+## B6.1 — Handoff: declare a manifest *(before A6.1)*
+
+**Goal.** The real agent publishes what it exposes.
+
+**Ask.** At startup, beside the existing command declaration, `POST /bot/v1/apps` with
+`[{ns, name, entries: [{id, method, params}]}]`. For memory: `ns: "memory"`, two entries, `list`
+and `read`, both `method: "GET"`. Re-declare on every connect — the hub holds the registry in
+memory and forgets it on restart, by design.
+
+**Done when.** The staging agent declares on connect and `GET /v1/apps` on the staging hub returns
+its manifest. Unblocks `A6.1`'s staging proof; `A6.1` itself proceeds on `fake_agent`.
+
+---
+
+## A6.1 — Registry: the agent declares, the client can read *(after S0)*
+
+**Goal.** An agent-declared app list the hub holds and serves. No relay yet.
+
+**Files.** `backend/jarvis_app_backend/apps/{__init__,models,registry}.py` ·
+`backend/jarvis_app_backend/routes/apps.py` · `routes/bot.py` (+= `POST /bot/v1/apps`) ·
+`app.py` wiring · `scripts/fake_agent.py` · `backend/tests/test_apps.py` ·
+new `docs/design/apps.md`
+
+**Done when.**
+- `AppManifest{ns, name, entries: [AppEntry{id, method, params}]}` are contract models; `method`
+  is `GET|POST` per entry. `docs/CONTRACT.md` regenerates (never hand-edited).
+- `AppRegistry` lives **in memory on `app.state`**, mirroring `CommandRegistry`
+  (`commands.py:26-39`) — declare replaces the whole list, read and rebind are each one operation
+  on the loop. **No table, no migration.** A deliberate departure from the archived A6 spec
+  (*"Table: `apps` — created here"*), which predates the commands precedent.
+- `POST /bot/v1/apps` declares; `GET /v1/apps` serves; empty until an agent declares, which is
+  the honest state (§7b), not a loss.
+- A duplicate `ns`, a duplicate entry `id` within a manifest, or an unknown `method` is a 422.
+- `fake_agent` declares a `memory` manifest at startup beside its command declaration.
+- `docs/design/apps.md` is created, owning the **directory ordering rule**: *adding an app
+  touches one new folder and one existing line.*
+- Tests: declare→read round-trip, replace-on-redeclare, empty-before-declare, the 422s.
+
+---
+
+## B6.2 — Handoff: answer `app_query`, off the chat path *(before A6.2)*
+
+**Goal.** The agent answers relayed questions without ever making chat wait.
+
+**Ask.**
+1. **`app_query` gets its own consumer task**, not the single chat consumer. B1's loop drains with
+   one consumer so same-user LLM turns never overlap; that reason does not reach `app_query`,
+   which touches no LangGraph thread state. Without this, opening an app behind a running turn
+   waits out the whole turn — 10–30 s. **This is the item that keeps apps off chat's critical
+   path**, the requirement stated up front, and it is the single most important thing in this bin.
+2. **Answer below the LLM** — a deterministic read, the same altitude as slash commands. No model
+   in the path.
+3. Reply with `POST /bot/v1/apps/{query_id}/results`. An entry id is an identifier to route on,
+   not a path. A late answer, after the hub's timeout, must be tolerated as a no-op — the hub will
+   refuse it.
+
+**Done when.** The staging agent answers a live `app_query` while a chat turn is running, and the
+chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceeds on `fake_agent`.
+
+---
+
+## A6.2 — The relay *(after A6.1)*
+
+**Goal.** A question travels app → hub → agent → hub → app, or fails honestly.
+
+**Files.** `backend/jarvis_app_backend/apps/relay.py` · `routes/apps.py` (+= the query route) ·
+`routes/bot.py` (+= `POST /bot/v1/apps/{query_id}/results`) · `bot/models.py` (+= the
+`app_query` update) · `scripts/fake_agent.py` · `backend/tests/test_apps_relay.py`
+
+**Done when.**
+- `GET|POST /v1/apps/{ns}/q/{entry_id}` parks on an `asyncio` future keyed by `query_id`,
+  enqueues `{update_id, type: "app_query", query_id, ns, entry_id, params}`, and returns what the
+  agent posts back. An **entry id is an identifier the agent routes on, never a path the hub
+  dials** — the hub knows no agent URL (§6).
+- The verb is enforced from the manifest: a `POST` to a read-only entry is refused **at the hub**,
+  costing no agent round-trip. Undeclared `ns` or `entry_id` → 404. Params not declared by the
+  entry → 422.
+- **A silent agent yields a clean structured error on the uniform envelope, never a hang** (§7b),
+  under a hard timeout.
+- **Concurrent parked queries are capped**; over the cap is a structured error. One uvicorn worker
+  means the parks must be bounded even though each is only an await (§4).
+- A `results` POST for an unknown or already-answered `query_id` is refused, not silently dropped.
+- `fake_agent` answers `app_query` **on its own consumer task**, separate from `_consume_loop` —
+  the same split the real agent needs, so local iteration exercises the shape staging will prove.
+- Tests: round-trip, timeout, verb refusal, unknown ns/entry, undeclared param, cap, unknown
+  `query_id`, and a query whose agent answers *after* the timeout (must not resolve a dead future).
+
+---
+
+## M8.1 — The icon grid *(after A6.1; parallel with A6.2)*
+
+**Goal.** The Menu panel's body becomes the apps home screen. Static — no drag yet.
+
+**Files.** `android/.../data/apps/{AppsApi,AppsCache,model/}.kt` ·
+`android/.../ui/apps/{AppCatalog,AppsGrid,AppTile}.kt` · `ui/menu/MenuPanelScreen.kt` ·
+`ui/menu/MenuViewModel.kt` · `ui/menu/AppsEmptyState.kt` (retained for the nothing-declared case) ·
+`AppContainer.kt` · `app/src/main/res/drawable*/` · `scripts/extract_app_icons.py` ·
+`android/.../test/.../AppCatalogTest.kt`
+
+**Done when.**
+- `AppsApi`/`AppsCache` mirror the existing `CommandsApi`/`CommandsCache` pair.
+- **`AppCatalog.kt` is the single registration point** — `ns → {icon, screen}` in one map, so an
+  icon and a screen cannot drift apart. Adding an app is a folder and one entry here.
+- Icons extracted from the source renders: crop `(129,128,896,896)` inset ~2–3px to drop the
+  drop-shadow hairline, synthetic rounded-rect alpha at radius 125 supersampled 4×, down to 512.
+  Imported **as-extracted** — the cream card is kept and paper tone is **not** normalised; that is
+  judged on glass in `M8.1`'s walkthrough.
+  **`scripts/extract_app_icons.py` takes the source directory as an argument and hardcodes no
+  path** — the source lives under a Windows user directory, and a username never goes into git
+  (CLAUDE.md).
+- Declared apps render normally. An app the APK knows but the agent has **not** declared renders
+  **dimmed and unopenable, and says why when tapped** — a visibly disabled state that explains
+  itself, which is what separates it from the dead row `MenuPanelScreen.kt:63-67` refuses.
+- Nothing declared at all → the existing empty state, not a grid of dimmed icons.
+- Quality bars on glass: theme tokens, `sp` typography, ≥48 dp targets, landscape, StrictMode.
+- Tests: the catalog's ns→entry mapping and the declared/known/unknown classification (pure
+  seams). The Compose half has none — this repo has no Compose harness.
+
+---
+
+## M8.2 — Edit mode *(after M8.1)*
+
+**Goal.** Long-press → wiggle → drag to rearrange → Done, and the order sticks.
+
+**Files.** `android/.../ui/apps/AppsEditMode.kt` · `ui/apps/AppsGrid.kt` ·
+`android/.../data/apps/AppOrderStore.kt` · `ui/menu/MenuPanelScreen.kt` ·
+`android/.../test/.../AppOrderTest.kt`
+
+**Done when.**
+- Long-press enters edit mode; icons wiggle; drag reorders; Done exits. **Rearrange only** — no
+  hide, no folders.
+- Order persists **client-local** in DataStore, following `NotifiedCursorStore`/`HistoryEpochStore`.
+  Lost on reinstall, accepted — the same trade that deferred `D4`.
+- Edit mode **dims the account footer and makes sign-out unreachable**, so the panel's most
+  destructive action cannot be hit mid-drag.
+- Once the grid scrolls, dragging **auto-scrolls at the edges** rather than trapping the drag.
+- An app the agent newly declares **appends** without disturbing the saved order; an app that
+  stops being declared leaves no stranded slot.
+- Tests: the reorder function and the saved-order↔declared-set merge (both pure). Compose half
+  has none.
+
+---
+
+## B6.3 — Handoff: memory `list` and `read` *(before M8.3)*
+
+**Goal.** Real memory data, shaped for a client rather than for a model.
+
+**Ask.**
+- **Structured JSON, not tool prose.** `list_memory() -> str` and `read_memory(filename) -> str`
+  return English written for an LLM; parsing that on the phone would ship a client that reads
+  English. B6 walks `MEMORY_DIR` itself and returns typed entries.
+- **`list` carries directories** — `daily/` and `heartbeat/` are real subdirectories, and a flat
+  list hides most of what is there. Entries distinguish file from directory and carry name, size
+  and modified time; `list` takes an optional path param to descend.
+- **The sandbox holds.** Reuse `_get_safe_path` (`tools/core/memory.py`) so `..` traversal and
+  sibling-prefix escapes are refused on this path exactly as on the tool path, and keep
+  `threads.sqlite*` deny-listed so it never reaches a list the phone renders.
+- **Read-only.** No write entry in v1 — that is `P25.2`, and it brings the `SOUL.md` confirmation
+  rules with it.
+
+**Done when.** The staging agent returns a real memory tree and a real file's markdown. Unblocks
+`M8.3`'s staging proof; `M8.3` itself proceeds on `fake_agent`.
+
+---
+
+## M8.3 — The memory app *(after A6.2 and M8.1)*
+
+**Goal.** The first real app: browse the agent's memory, read a file.
+
+**Files.** `android/.../ui/apps/memory/{MemoryScreen,MemoryViewModel}.kt` ·
+`android/.../data/apps/AppQueryClient.kt` · `ui/apps/AppCatalog.kt` (one entry) ·
+`scripts/fake_agent.py` · `android/.../test/.../MemoryViewModelTest.kt`
+
+**Done when.**
+- Two GET entries, `list` and `read`. **Read-only** — no writes in v1.
+- The listing **carries directories**: `/app/jarvis_memory/` has real `daily/` and `heartbeat/`
+  subdirectories, so a flat list would hide most of what is there. Navigating into a directory and
+  back works, including the system back gesture.
+- A file opens into its markdown, rendered by the **existing `ui/richtext` renderer** — no second
+  markdown path.
+- Loading, empty-directory, error and **timeout** states each say something true (§7b). A relay
+  timeout must read as *the agent did not answer*, never as *there is nothing here*.
+- `fake_agent` serves a memory tree with nested directories so all of the above is provable
+  locally.
+- Tests: the ViewModel's navigation and state transitions, including timeout→error.
+
+---
+
+## Close — whole-bin proof on staging *(after M8.3, B6.1–B6.3 all returned)*
+
+**Goal.** The three handoffs meet the three slices, end to end, on the real agent.
+
+**Done when.**
+- `jarvis-deploy-stage` run; hub and agent redeployed together (§7c). The real agent declares, the
+  relay answers, the memory app browses a real tree and opens a real file.
+- **Chat is proven unaffected**: open the memory app **while a chat turn is running**, and the
+  chat turn is not delayed. If it waits out the turn, `B6.2`'s item 1 did not land. This is the
+  bin's headline requirement and it is provable nowhere else.
+- **A latency measurement is taken and recorded** — `P25.3`'s trigger, and the reason the cache
+  was not built on a guess.
+- The agent gone mid-query degrades to the honest timeout, not a hang, against the real stack.
+- Contract round-trip proven; the staleness tripwire behaves.
+- `jarvis-verify` in branch mode, then merge.

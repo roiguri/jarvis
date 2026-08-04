@@ -19,7 +19,8 @@ into the sections further down.
 - **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Apps & cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
+- **Apps** — `A6` + `B6` + `M8` apps registry, query relay, and memory as the first app *(in progress)*
+- **Cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
 - **OS integrations** — `M11` share target
 - **Video** — `M12` fuller video support, end to end
 - **Appearance** — `P9.3` a visible "this is the staging build" indicator *(new)*
@@ -50,12 +51,9 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **B5** Streaming chips *(Track B)*
 - [ ] **M7** Tool-activity chips + "Jarvis is thinking" indicator
 
-## Stage 8 — Finding things & apps
+## Stage 8 — Finding things
 - [ ] **M6** Search + starred messages
 - [ ] **D31** Search / step to a date — **needs a contract addition** (a date→id lookup) *(promoted from Deferred)*
-- [ ] **A6** Apps registry + query relay
-- [ ] **B6** Agent answers `app_query` *(Track B)*
-- [ ] **M8** Apps section + first app views
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance
@@ -184,6 +182,30 @@ Gemini integration. Each is a one-line intent; several depend on Gemini-side cap
 - [ ] **P24.2** Draft auto-complete + expansion
 - [ ] **P24.3** Let the Android Gemini assistant drive the jarvis app
 - [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
+
+## Stage 25 — Apps
+Re-binned out of Stage 8, which now holds finding-things alone. Reasoning for the bin and all
+three new items: ARCH §9, Stage 25. Slices are on `phase/apps`, detailed in `docs/plans/apps.md`
+(scaffolding — deleted at close).
+
+**Ordering:** `A6.1` → `A6.2`; `M8.1` needs `A6.1` only, so it runs **parallel to `A6.2`**;
+`M8.3` needs both. **`A6` and `M8` tick only after the staging proof** — the relay against the
+real agent is provable nowhere else, and neither is the requirement that apps never delay chat.
+
+- [~] **A6** Apps registry + query relay — the hub half *(in progress)*
+  - [ ] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
+  - [ ] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, and a cap on parked queries
+- [ ] **M8** Apps section + first app views — the client half
+  - [ ] **M8.1** The icon grid fills the menu panel body; a known-but-undeclared app is dimmed and says why
+  - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
+  - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
+- [ ] **B6** Agent answers `app_query` *(Track B)* — **three handoffs, each before the slice that needs it**, never bundled
+  - [ ] **B6.1** Declare a manifest at startup — before `A6.1`'s staging proof
+  - [ ] **B6.2** `app_query` on its **own consumer**, below the LLM — before `A6.2`'s. **This is the item that keeps apps off chat's critical path**
+  - [ ] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox — before `M8.3`'s
+- [ ] **P25.1** Search inside the memory app
+- [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it
+- [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
 
 ---
 
