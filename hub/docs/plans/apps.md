@@ -161,18 +161,34 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
   enqueues `{update_id, type: "app_query", query_id, ns, entry_id, params}`, and returns what the
   agent posts back. An **entry id is an identifier the agent routes on, never a path the hub
   dials** — the hub knows no agent URL (§6).
-- The verb is enforced from the manifest: a `POST` to a read-only entry is refused **at the hub**,
-  costing no agent round-trip. Undeclared `ns` or `entry_id` → 404. Params not declared by the
-  entry → 422.
+- **The results body is `{"data": …}` or `{"error": {"code", "message"}}`, and the wrapper exists
+  only on the agent's leg.** There is no status code on a `POST …/results`, so that body is the
+  only way to tell success from failure there. On the client's leg HTTP already carries it, so the
+  client receives the app's payload **raw** with a 200 — no second envelope, and no field nothing
+  reads (§7c).
+- **Agent error codes are a closed set the hub maps**: `not_found` → 404, `invalid_request` → 422,
+  anything else → 502. Closed rather than passed through, because an open set hands an agent
+  control of the hub's own status codes — including ones the client branches on, like 401.
+- **Hub-owned failures are distinct from the agent's**, so a hub problem never reads as an app
+  problem: no answer inside the timeout → **504** `agent_timeout` · over the parked-query cap →
+  **503** `busy` · unknown `ns`/`entry_id` → **404** · wrong verb for the entry → **405** ·
+  undeclared param → **422**.
 - **A silent agent yields a clean structured error on the uniform envelope, never a hang** (§7b),
   under a hard timeout.
 - **Concurrent parked queries are capped**; over the cap is a structured error. One uvicorn worker
   means the parks must be bounded even though each is only an await (§4).
+- **Param *values* get a length cap and nothing else.** The identifier charset covers param
+  *names*; values arrive in the query string and are never interpreted here. The hub bounds length
+  so an unbounded string cannot ride the long-poll into the agent's queue, and interprets nothing
+  further — it cannot, without learning what a `path` means, which is exactly what the relay exists
+  to avoid. **Sandboxing is therefore wholly the agent's**, and the handoff has to say so: the
+  charset protects the route, not the argument.
 - A `results` POST for an unknown or already-answered `query_id` is refused, not silently dropped.
 - `fake_agent` answers `app_query` **on its own consumer task**, separate from `_consume_loop` —
   the same split the real agent needs, so local iteration exercises the shape staging will prove.
-- Tests: round-trip, timeout, verb refusal, unknown ns/entry, undeclared param, cap, unknown
-  `query_id`, and a query whose agent answers *after* the timeout (must not resolve a dead future).
+- Tests: round-trip, timeout, verb refusal, unknown ns/entry, undeclared param, over-long param
+  value, the cap, unknown `query_id`, each agent error code's mapping, and a query whose agent
+  answers *after* the timeout (must not resolve a dead future).
 
 ---
 
@@ -292,4 +308,11 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
 - **`docs/design/apps.md` is written** — the subsystem's invariants, now that the subsystem exists
   to have any. The directory rule above graduates into it verbatim; everything else is written
   from what the build actually settled, not from what it set out to do.
+- **It must record who owns what.** The hub owns the *envelope* — manifest, `app_query`, the
+  results body, the error mapping — and enforces it in Pydantic, so it lands in the generated
+  `CONTRACT.md`. **An app's own request and response payloads are the agent's contract, not
+  ours**; the hub relays them opaquely and could only validate them by learning what a `memory`
+  is. So this repo **tracks** those shapes and does not define them, and the doc says so plainly —
+  otherwise a later reader finds payload shapes written down here and reasonably assumes the hub
+  is the thing enforcing them.
 - `jarvis-verify` in branch mode, then merge.
