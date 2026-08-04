@@ -162,6 +162,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
 - [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
 - [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` is intermittently red with `database is locked` — measured ~2 in 8 on a baseline commit, so it is **not** a regression. Reasoning in ARCH §9, Stage 22
+- [ ] **P22.4** One-shot DB writes are not cancellation-safe — a candidate, not a confirmed defect: whether the codebase-wide bar should rise to `get_updates`'s wrapper is the question. Reasoning in ARCH §9, Stage 22
 
 ## Stage 23 — Future surfaces *(large, not yet scoped)*
 
