@@ -947,7 +947,29 @@ async def _fetch_loop(
     stop: asyncio.Event,
 ) -> None:
     offset = 0
+    # Set by a failed poll, cleared once the declarations have been re-sent. The
+    # hub holds commands and apps in memory, so a hub restart forgets both while
+    # this process keeps polling as if nothing happened — declaring only at
+    # startup would leave the client's menu and app list empty until this
+    # process itself restarts, which may be days.
+    redeclare_needed = False
     while not stop.is_set():
+        if redeclare_needed:
+            # Before the poll, not after it. A poll that succeeds then *hangs*
+            # for its full timeout waiting for an update, so re-declaring on its
+            # return would leave the menu and app list empty for that whole
+            # window even though the hub came back at the start of it. The
+            # declare is its own probe: it fails fast while the hub is still
+            # down, and the flag stays set so the next pass retries it.
+            try:
+                await _declare_commands(client)
+                await _declare_apps(client)
+                redeclare_needed = False
+                print("fake_agent: reconnected, re-declared commands and apps", file=sys.stderr)
+            except Exception:
+                await asyncio.sleep(POLL_ERROR_BACKOFF_S)
+                continue
+
         try:
             updates = await _get_updates(client, offset)
         except Exception as exc:
@@ -956,8 +978,10 @@ async def _fetch_loop(
             # symptom. Log, back off, and keep polling. (CancelledError is a
             # BaseException, so a real shutdown still unwinds cleanly.)
             print(f"fake_agent: poll failed, retrying: {exc}", file=sys.stderr)
+            redeclare_needed = True
             await asyncio.sleep(POLL_ERROR_BACKOFF_S)
             continue
+
         for update in updates:
             # Advance and hand off before doing any work: the next poll (which
             # acks this batch) must not wait behind the turn.
