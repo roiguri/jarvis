@@ -101,6 +101,20 @@ COMMANDS = [
     {"name": "gallery", "description": "Send a demo multi-image gallery (received)"},
 ]
 
+# The apps this agent publishes (GET /v1/apps). Read-only, and the entry ids are
+# names this agent routes on rather than paths the hub calls — the hub has no way
+# to reach an agent except the poll the agent itself opens.
+APPS = [
+    {
+        "ns": "memory",
+        "name": "Memory",
+        "entries": [
+            {"id": "list", "method": "GET", "params": ["path"]},
+            {"id": "read", "method": "GET", "params": ["path"]},
+        ],
+    },
+]
+
 CARD_BLOCK = {
     "kind": "card",
     "summary": "Signal Lost — Sci-fi thriller, 2h 04m",
@@ -645,6 +659,11 @@ async def _declare_commands(client: httpx.AsyncClient) -> None:
     r.raise_for_status()
 
 
+async def _declare_apps(client: httpx.AsyncClient) -> None:
+    r = await client.post("/bot/v1/apps", json=APPS)
+    r.raise_for_status()
+
+
 def _seed_count(text: str) -> int | None:
     """If `text` is the `seed [N]` command, the number of messages to emit; else None.
 
@@ -904,7 +923,7 @@ async def _sweep_loop(
 async def run(
     client: httpx.AsyncClient, *, think_delay: float, confirm_ttl_s: float, stop: asyncio.Event
 ) -> None:
-    """Declare commands, then poll, answer, and sweep until `stop` is set.
+    """Declare commands and apps, then poll, answer, and sweep until `stop` is set.
 
     On stop it drains: the fetcher is cancelled (stop fetching, drop any hanging
     poll — nothing is lost, since anything fetched is already on the queue), the
@@ -914,6 +933,7 @@ async def run(
     awaited for a final pass.
     """
     await _declare_commands(client)
+    await _declare_apps(client)
     queue: asyncio.Queue = asyncio.Queue()
     confirmations: dict[str, dict] = {}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, stop))

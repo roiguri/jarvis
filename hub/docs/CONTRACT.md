@@ -6,18 +6,20 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `eff3f0728cbee01c`
+`contract_version`: `f92c1c9bc376decb`
 
 ## Endpoints
 
 - `GET /bot/v1/attachments/{attachment_id}` — Bot Download Attachment
 - `GET /bot/v1/updates` — Get Updates
+- `GET /v1/apps` — Get Apps
 - `GET /v1/attachments/{attachment_id}` — Download Attachment
 - `GET /v1/commands` — Get Commands
 - `GET /v1/events` — Events
 - `GET /v1/health` — Health
 - `GET /v1/messages` — Get Messages
 - `PATCH /bot/v1/messages/{message_id}` — Bot Patch
+- `POST /bot/v1/apps` — Declare Apps
 - `POST /bot/v1/attachments` — Bot Upload Attachment
 - `POST /bot/v1/commands` — Declare Commands
 - `POST /bot/v1/events` — Bot Event
@@ -168,6 +170,116 @@ the mounted routes under `backend/jarvis_app_backend`.
     "error"
   ],
   "title": "ApiError",
+  "type": "object"
+}
+```
+
+### AppEntry
+
+```json
+{
+  "additionalProperties": false,
+  "description": "One callable entry point on an app.\n\n`id` is a name the **agent** routes on \u2014 never a path the hub dials. The hub\nholds no agent URL and no way to acquire one (architecture \u00a76), so an entry\nthat read as a path would be describing a call nobody can make.\n\n`method` is per entry rather than per app so a read and a write can live\nside by side under one namespace. It is the hub's only way to know that a\nrequest is safe, which is what lets a write be refused here rather than a\nround-trip later.",
+  "properties": {
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "method": {
+      "enum": [
+        "GET",
+        "POST"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "params": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "type": "string"
+      },
+      "title": "Params",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "method"
+  ],
+  "title": "AppEntry",
+  "type": "object"
+}
+```
+
+### AppManifest
+
+```json
+{
+  "$defs": {
+    "AppEntry": {
+      "additionalProperties": false,
+      "description": "One callable entry point on an app.\n\n`id` is a name the **agent** routes on \u2014 never a path the hub dials. The hub\nholds no agent URL and no way to acquire one (architecture \u00a76), so an entry\nthat read as a path would be describing a call nobody can make.\n\n`method` is per entry rather than per app so a read and a write can live\nside by side under one namespace. It is the hub's only way to know that a\nrequest is safe, which is what lets a write be refused here rather than a\nround-trip later.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "type": "string"
+          },
+          "title": "Params",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "method"
+      ],
+      "title": "AppEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One app, as the agent publishes it.\n\nAn app with no entries is refused: nothing about it could ever be called, so\nit would draw an icon that cannot lead anywhere \u2014 the dead affordance the\nclient is built to avoid rather than render.",
+  "properties": {
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/AppEntry"
+      },
+      "minItems": 1,
+      "title": "Entries",
+      "type": "array"
+    },
+    "name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "ns": {
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "title": "Ns",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ns",
+    "name",
+    "entries"
+  ],
+  "title": "AppManifest",
   "type": "object"
 }
 ```

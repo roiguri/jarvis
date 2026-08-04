@@ -15,6 +15,46 @@ change and surface every integration problem at once. Each goes to the **`jarvis
 slice's *staging* proof. So an outstanding handoff delays a proof, never a slice — and a handoff
 that has not come back is a reason to keep building, not to wait.
 
+**`docs/design/apps.md` is written at close, not now** — invariants are what the subsystem turned
+out to need, and writing them against a half-built subsystem records intentions rather than
+constraints. The one rule that has to hold *during* the build lives here meanwhile, because it
+governs the shape of the slices themselves.
+
+---
+
+## The directory rule *(binds every slice; graduates to `docs/design/apps.md` at close)*
+
+**The registry is expected to grow, so the cost of adding app number seven is a design constraint,
+not an afterthought. Adding an app touches exactly one new folder and one existing line.**
+
+**Hub — nothing at all.** An app is agent-declared, so the hub gains no file, no route and no
+schema when one is added. That is the property the relay exists to preserve, and the reason the hub
+must never learn what a `memory` is.
+
+```
+backend/jarvis_app_backend/
+  apps/{models,registry,relay}.py    the manifest contract · what was declared · the query path
+  routes/apps.py                     GET /v1/apps, and the query route
+  routes/bot.py                      the agent's declare, beside the command declare
+```
+
+**Client — one folder and one line.**
+
+```
+android/…/ui/apps/
+  AppCatalog.kt      ns -> {icon, screen}   ← the one line
+  AppsGrid.kt · AppTile.kt · AppsEditMode.kt
+  memory/            ← the one folder
+```
+
+**`AppCatalog.kt` maps a namespace to *both* the icon and the screen, and splitting it is the
+failure it exists to prevent.** The obvious alternative — a drawable registered in one place, a
+screen in a `when` somewhere else, a label in a third — has three registration points that must
+agree, no compiler check that they do, and a failure mode of an app that draws with the wrong icon
+or an icon that opens nothing. One map makes a half-registered app unrepresentable; three
+registration points turn adding an app into a checklist, which is how the sixth one ends up
+half-wired.
+
 ---
 
 ## S0 — Doc corrections *(independent; `docs` scope, not a phase slice)*
@@ -70,8 +110,7 @@ its manifest. Unblocks `A6.1`'s staging proof; `A6.1` itself proceeds on `fake_a
 
 **Files.** `backend/jarvis_app_backend/apps/{__init__,models,registry}.py` ·
 `backend/jarvis_app_backend/routes/apps.py` · `routes/bot.py` (+= `POST /bot/v1/apps`) ·
-`app.py` wiring · `scripts/fake_agent.py` · `backend/tests/test_apps.py` ·
-new `docs/design/apps.md`
+`app.py` wiring · `scripts/fake_agent.py` · `backend/tests/test_apps.py`
 
 **Done when.**
 - `AppManifest{ns, name, entries: [AppEntry{id, method, params}]}` are contract models; `method`
@@ -84,8 +123,6 @@ new `docs/design/apps.md`
   the honest state (§7b), not a loss.
 - A duplicate `ns`, a duplicate entry `id` within a manifest, or an unknown `method` is a 422.
 - `fake_agent` declares a `memory` manifest at startup beside its command declaration.
-- `docs/design/apps.md` is created, owning the **directory ordering rule**: *adding an app
-  touches one new folder and one existing line.*
 - Tests: declare→read round-trip, replace-on-redeclare, empty-before-declare, the 422s.
 
 ---
@@ -252,4 +289,7 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
   was not built on a guess.
 - The agent gone mid-query degrades to the honest timeout, not a hang, against the real stack.
 - Contract round-trip proven; the staleness tripwire behaves.
+- **`docs/design/apps.md` is written** — the subsystem's invariants, now that the subsystem exists
+  to have any. The directory rule above graduates into it verbatim; everything else is written
+  from what the build actually settled, not from what it set out to do.
 - `jarvis-verify` in branch mode, then merge.

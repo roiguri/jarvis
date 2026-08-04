@@ -30,6 +30,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import db
+from ..apps.models import AppManifests
 from ..attachments.db import get_attachments_by_ids, link_attachments_to_message
 from ..attachments.models import Attachment
 from ..auth.agent import require_agent
@@ -331,3 +332,16 @@ async def declare_commands(
     # Replaces the whole menu: the agent posts its full command set, and a later
     # declaration supersedes this one.
     request.app.state.command_registry.declare(commands)
+
+
+@router.post("/apps", status_code=status.HTTP_204_NO_CONTENT)
+async def declare_apps(
+    apps: AppManifests,
+    request: Request,
+    _: None = Depends(require_agent),
+) -> None:
+    # Replaces the whole set, like the command menu above. The registry is held
+    # in memory only, so an agent that declares once and never reconnects leaves
+    # nothing behind a restart — re-declaring on every connect is what keeps the
+    # client's list true.
+    request.app.state.app_registry.declare(apps)
