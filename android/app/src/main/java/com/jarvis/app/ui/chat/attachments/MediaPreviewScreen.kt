@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,7 +95,6 @@ private const val PREVIEW_CAPTION_MAX_LINES = 3
 
 private val PREVIEW_BACK_BUTTON_VISUAL_SIZE = 42.dp
 private val PREVIEW_BACK_ICON_SIZE = 18.dp
-private val PREVIEW_SLIDE_ASPECT_RATIO = 3f / 4f
 private val PREVIEW_SLIDE_CORNER = 6.dp
 private val PREVIEW_DOT_SIZE = 6.dp
 private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
@@ -217,8 +214,7 @@ internal fun MediaPreviewScreen(
                             imageLoader = imageLoader,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .aspectRatio(PREVIEW_SLIDE_ASPECT_RATIO, matchHeightConstraintsFirst = true)
+                                .fillMaxSize()
                                 .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER)),
                         )
                     }
