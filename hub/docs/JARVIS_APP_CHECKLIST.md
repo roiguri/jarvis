@@ -201,8 +201,8 @@ gets proven on glass.
   - [x] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
   - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
 - [ ] **M8** Apps section + first app views — the client half
-  - [ ] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff
-  - [ ] **M8.1** The icon grid fills the menu panel body; a known-but-undeclared app is dimmed and says why
+  - [x] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff. Six have no app behind them yet and wait outside the catalog
+  - [ ] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why
   - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
 - [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled

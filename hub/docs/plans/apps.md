@@ -99,6 +99,35 @@ half-wired.
 
 ---
 
+## Verifying a grid that has one app in it *(binds `M8.1` and `M8.2`)*
+
+The catalog ships one app, and a one-tile grid cannot show whether the layout wraps, whether drag
+reorders, or whether the edges auto-scroll. So the multi-app state is **built locally and never
+committed**, in two halves that do not mix.
+
+**What is committed is already multi-app.** `M8.2`'s real logic — the reorder function and the
+saved-order↔declared-set merge — is pure over namespace strings, so its tests take as many apps as
+they like with no icons, no Compose and no agent. **The library behaviour is covered on the branch
+permanently**, and that is deliberate: it is the half that would otherwise be verified only by a
+diff that gets thrown away.
+
+**Only the on-glass feel needs real tiles** — wiggle, drag, auto-scroll. That is a scratchpad patch
+seeding `AppCatalog` with the rest of the roster and having `fake_agent` declare it, applied for
+the walkthrough and reverted before the commit. It lives as a patch file outside the repo, never as
+a stash or a branch, because anything that looks like work-in-progress eventually gets committed by
+someone tidying up.
+
+**Before every commit in this bin, `AppCatalog.kt` is grepped for namespaces that should not be
+there.** `jarvis-verify` reads the slice diff and six extra catalog entries are not subtle, but the
+grep is the cheap guard and the review is the backstop, not the other way round.
+
+**A `src/debug/` source set was considered and refused.** It would compile the extra apps into debug
+builds only, which sounds tidier — but it needs an injection seam in the catalog, and a seam whose
+only caller is a test is the dead configuration `§7c` refuses. Worse, it would mean the grid proven
+on glass is not the grid that ships.
+
+---
+
 ## S0 — Doc corrections *(independent; `docs` scope, not a phase slice)*
 
 **Goal.** Fix what is already wrong before writing code against it.
@@ -259,10 +288,15 @@ only reviewable artifact (the script) is the smallest part of it.
 
 **Done when.**
 - Seven icons — `fitness · github · lists · media · memories · skills · travel` — land as
-  `ic_app_<name>.webp`. Only `memory` is agent-declared, so the other six are exactly the
-  known-but-undeclared case `M8.1` has to render; the dimmed state is exercised by real assets
-  rather than a synthetic fixture. A drawable is referenced without its extension, so the format
-  is invisible to `M8.1`.
+  `ic_app_<name>.webp`. A drawable is referenced without its extension, so the format is invisible
+  to `M8.1`.
+- **Six of the seven have no app behind them, and land anyway.** They are the roster this bin
+  expects to grow into: an icon joins `AppCatalog` the day its agent side exists, and until then
+  it costs 130 KB and nothing else. **They are not a fixture for the dimmed state** — an earlier
+  draft of this slice claimed they were, which was wrong in a way worth recording, because the
+  claim survived into `M8.1`'s done-when and had to be pulled back out. An app that was never
+  built is not an app that failed to declare, and dimming it would explain a fault that is not
+  happening (§7b).
 - Extraction: crop `(129,128,896,896)`, synthetic rounded-rect alpha at radius 125 (source-render
   pixels, scaled into the working space), supersampled 4×, down to 512 and then to the shipping
   size. **The box is fixed, not detected** — verified against all seven renders, where the card
@@ -318,10 +352,22 @@ only reviewable artifact (the script) is the smallest part of it.
 - `AppsApi`/`AppsCache` mirror the existing `CommandsApi`/`CommandsCache` pair.
 - **`AppCatalog.kt` is the single registration point** — `ns → {icon, screen}` in one map, so an
   icon and a screen cannot drift apart. Adding an app is a folder and one entry here.
-- Declared apps render normally. An app the APK knows but the agent has **not** declared renders
-  **dimmed and unopenable, and says why when tapped** — a visibly disabled state that explains
-  itself, which is what separates it from the dead row `MenuPanelScreen.kt:63-67` refuses.
+- **The catalog holds `memory` and nothing else.** An entry means *the APK can open this*, so an
+  app with no agent side does not get one — its icon waits in the tree. The grid therefore grows
+  as Track B builds apps, with no client change, which is the directory rule's whole point.
+- Declared apps render normally. An app **in the catalog** that the agent has **not** declared
+  renders **dimmed and unopenable, and says why when tapped** — a visibly disabled state that
+  explains itself, which is what separates it from the dead row `MenuPanelScreen.kt:63-66`
+  refuses.
+- **That dimmed state is a transient fault, not a roadmap.** It means *this app exists and the
+  agent is not offering it* — an agent that is down, or declaring an older manifest. Reaching it
+  for an app that was never built would be a lie about which thing is broken (§7b), and is the
+  reason the catalog is not seeded with the whole icon roster. On day one only `memory` can reach
+  it, and it does so whenever the agent is away.
 - Nothing declared at all → the existing empty state, not a grid of dimmed icons.
+- An app the agent declares that the **catalog does not know** is not rendered — there is no icon
+  and no screen to give it. Accepted, and it is the cost of `AppCatalog` being the single
+  registration point: a client too old for an app the agent offers simply does not show it.
 - Quality bars on glass: theme tokens, `sp` typography, ≥48 dp targets, landscape, StrictMode.
 - Tests: the catalog's ns→entry mapping and the declared/known/unknown classification (pure
   seams). The Compose half has none — this repo has no Compose harness.
