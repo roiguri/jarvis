@@ -183,6 +183,18 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
   further — it cannot, without learning what a `path` means, which is exactly what the relay exists
   to avoid. **Sandboxing is therefore wholly the agent's**, and the handoff has to say so: the
   charset protects the route, not the argument.
+- **The query rides `bot_updates`, the same durable queue as messages and actions, and this is
+  forced rather than chosen.** The agent's whole ack protocol is one integer offset over one id
+  space — *"a poll at `offset` acks everything below it"* — so a second, in-memory queue with its
+  own counter would either collide with those ids or break that sentence. There is nowhere else an
+  `update_id` can come from.
+
+  **Accepted cost, recorded because it is a real one:** the queue is durable and a parked request
+  is not. A hub restart, or any query that already timed out, can leave a row the agent still
+  fetches and answers into a void. The work is wasted but nothing breaks — the `results` POST
+  names a `query_id` no future is waiting on, and refusing exactly that is already required below.
+  The alternative (deleting the row on resolve) buys a saved read at the price of a second write
+  racing `fetch_and_ack`, which is a worse trade than the wasted work.
 - A `results` POST for an unknown or already-answered `query_id` is refused, not silently dropped.
 - `fake_agent` answers `app_query` **on its own consumer task**, separate from `_consume_loop` —
   the same split the real agent needs, so local iteration exercises the shape staging will prove.
@@ -257,6 +269,21 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
 - **`list` carries directories** — `daily/` and `heartbeat/` are real subdirectories, and a flat
   list hides most of what is there. Entries distinguish file from directory and carry name, size
   and modified time; `list` takes an optional path param to descend.
+
+  ```jsonc
+  // list?path=          — path optional, absent or "" means the memory root
+  {"path": "daily",
+   "entries": [{"name": "daily_2026-08-04.md", "kind": "file", "size": 1234, "modified": "…Z"},
+               {"name": "heartbeat", "kind": "dir"}]}
+
+  // read?path=USER.md   — path required; a missing file is error code `not_found`
+  {"path": "USER.md", "content": "# markdown…", "modified": "…Z"}
+  ```
+
+  `size` and `modified` are omitted on a `dir` entry rather than faked. **These shapes are the
+  agent's contract, not the hub's** — the hub relays them opaquely and validates nothing about
+  them, so this repo tracks them and does not enforce them. Nothing will 422 a drift here; the
+  client will simply fail to render, which is why both sides read the same block above.
 - **The sandbox holds.** Reuse `_get_safe_path` (`tools/core/memory.py`) so `..` traversal and
   sibling-prefix escapes are refused on this path exactly as on the tool path, and keep
   `threads.sqlite*` deny-listed so it never reaches a list the phone renders.

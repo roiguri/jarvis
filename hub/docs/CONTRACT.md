@@ -6,13 +6,14 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `f92c1c9bc376decb`
+`contract_version`: `b124f103398748df`
 
 ## Endpoints
 
 - `GET /bot/v1/attachments/{attachment_id}` — Bot Download Attachment
 - `GET /bot/v1/updates` — Get Updates
 - `GET /v1/apps` — Get Apps
+- `GET /v1/apps/{ns}/q/{entry_id}` — Query App
 - `GET /v1/attachments/{attachment_id}` — Download Attachment
 - `GET /v1/commands` — Get Commands
 - `GET /v1/events` — Events
@@ -20,11 +21,13 @@ the mounted routes under `backend/jarvis_app_backend`.
 - `GET /v1/messages` — Get Messages
 - `PATCH /bot/v1/messages/{message_id}` — Bot Patch
 - `POST /bot/v1/apps` — Declare Apps
+- `POST /bot/v1/apps/{query_id}/results` — Post App Query Results
 - `POST /bot/v1/attachments` — Bot Upload Attachment
 - `POST /bot/v1/commands` — Declare Commands
 - `POST /bot/v1/events` — Bot Event
 - `POST /bot/v1/messages` — Bot Send
 - `POST /v1/actions` — Post Action
+- `POST /v1/apps/{ns}/q/{entry_id}` — Query App Post
 - `POST /v1/attachments` — Upload Attachment
 - `POST /v1/auth/login` — Login
 - `POST /v1/auth/logout` — Logout
@@ -280,6 +283,135 @@ the mounted routes under `backend/jarvis_app_backend`.
     "entries"
   ],
   "title": "AppManifest",
+  "type": "object"
+}
+```
+
+### AppQueryError
+
+```json
+{
+  "additionalProperties": false,
+  "description": "An app-level failure, as the agent reports it.\n\n`code` is a **closed** vocabulary the hub maps to a status. It is closed\nrather than passed through because passing it through would hand the agent\ncontrol of the hub's own status codes \u2014 including the ones a client\nbranches on, like `401`. An unrecognised code still produces an answer, but\na `502`: the agent replied with something the hub cannot honour.",
+  "properties": {
+    "code": {
+      "title": "Code",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "title": "AppQueryError",
+  "type": "object"
+}
+```
+
+### AppQueryResult
+
+```json
+{
+  "$defs": {
+    "AppQueryError": {
+      "additionalProperties": false,
+      "description": "An app-level failure, as the agent reports it.\n\n`code` is a **closed** vocabulary the hub maps to a status. It is closed\nrather than passed through because passing it through would hand the agent\ncontrol of the hub's own status codes \u2014 including the ones a client\nbranches on, like `401`. An unrecognised code still produces an answer, but\na `502`: the agent replied with something the hub cannot honour.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "AppQueryError",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What the agent posts back for a parked query: a payload, or a failure.\n\nExactly one of `data`/`error`, and the discriminator has to be in the body\nbecause this leg has no status code of its own to carry it \u2014 the agent is\nPOSTing an answer, so the HTTP result describes whether the *hub accepted\nthe answer*, not whether the query succeeded. The client's leg needs no such\nwrapper: there a status code exists, so `data` is returned raw.\n\n`data` is `Any`, and deliberately un-modelled. The hub relays an app's\npayload without interpreting it; a model here would mean the hub knowing\nwhat each app's data looks like, which is the coupling this whole path\nexists to avoid.",
+  "properties": {
+    "data": {
+      "anyOf": [
+        {},
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AppQueryError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "AppQueryResult",
+  "type": "object"
+}
+```
+
+### AppQueryUpdate
+
+```json
+{
+  "description": "A client asking an app for data, relayed to the agent that owns it.\n\nUnlike the other variants this one has somebody waiting on it: a client\nrequest is parked on the hub until `POST /bot/v1/apps/{query_id}/results`\nanswers it, and it is abandoned after a timeout. So it is the one update\nkind that goes stale \u2014 an agent that answers a `query_id` nobody is holding\nis told so rather than silently succeeding.\n\nIt must therefore be answered promptly, and never behind whatever else the\nagent is doing: it names no thread and needs no model, so an agent that\nserialises it behind a conversational turn turns a data read into a wait of\nthat turn's length.\n\n`params` is only what the app's own manifest declared. The **values** are\nuninterpreted \u2014 the hub bounds their length and nothing else, because\njudging one would mean knowing what the app means by it. Whatever they\naddress, the agent validates.",
+  "properties": {
+    "entry_id": {
+      "title": "Entry Id",
+      "type": "string"
+    },
+    "ns": {
+      "title": "Ns",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "query_id": {
+      "title": "Query Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "app_query",
+      "title": "Type",
+      "type": "string"
+    },
+    "update_id": {
+      "title": "Update Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "update_id",
+    "type",
+    "query_id",
+    "ns",
+    "entry_id",
+    "params"
+  ],
+  "title": "AppQueryUpdate",
   "type": "object"
 }
 ```

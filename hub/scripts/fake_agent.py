@@ -115,6 +115,21 @@ APPS = [
     },
 ]
 
+# A stand-in for the agent's memory directory, with nesting, so the client's
+# listing and its descent into a subdirectory both have something real to walk.
+# Values are file contents; a nested dict is a directory.
+MEMORY_TREE: dict = {
+    "USER.md": "# User\n\nPrefers **short** answers.\n",
+    "MEMORY.md": "# Index\n\n- [User](USER.md)\n- [Daily](daily/)\n",
+    "daily": {
+        "daily_2026-08-03.md": "# 2026-08-03\n\nShipped the registry.\n",
+        "daily_2026-08-04.md": "# 2026-08-04\n\nWired the relay.\n",
+    },
+    "heartbeat": {
+        "morning.md": "# Morning\n\nCheck the calendar.\n",
+    },
+}
+
 CARD_BLOCK = {
     "kind": "card",
     "summary": "Signal Lost — Sci-fi thriller, 2h 04m",
@@ -664,6 +679,98 @@ async def _declare_apps(client: httpx.AsyncClient) -> None:
     r.raise_for_status()
 
 
+def _resolve_memory_path(path: str):
+    """Walk `MEMORY_TREE` to what `path` names, or None. A real agent resolves
+    against a filesystem and must reject traversal itself — the hub relays a
+    parameter value without inspecting it, so nothing upstream has checked what
+    this addresses."""
+    node: dict = MEMORY_TREE
+    for part in [p for p in path.split("/") if p]:
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _memory_list(path: str) -> dict:
+    node = _resolve_memory_path(path)
+    if not isinstance(node, dict):
+        raise _AppError("not_found", f"No such directory: {path or '/'}")
+    entries = []
+    for name, value in sorted(node.items()):
+        if isinstance(value, dict):
+            entries.append({"name": name, "kind": "dir"})
+        else:
+            entries.append(
+                {
+                    "name": name,
+                    "kind": "file",
+                    "size": len(value.encode()),
+                    "modified": "2026-08-04T09:00:00Z",
+                }
+            )
+    return {"path": path, "entries": entries}
+
+
+def _memory_read(path: str) -> dict:
+    node = _resolve_memory_path(path)
+    if not isinstance(node, str):
+        raise _AppError("not_found", f"No such memory file: {path}")
+    return {"path": path, "content": node, "modified": "2026-08-04T09:00:00Z"}
+
+
+class _AppError(Exception):
+    """An app-level failure, carried back as the relay's `error` result."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+async def _answer_app_query(client: httpx.AsyncClient, update: dict) -> None:
+    """Answer one `app_query` and post the result.
+
+    Runs on its own consumer, never the one that runs turns: a data read names
+    no conversation and needs no model, so queueing it behind a turn would make
+    opening an app take as long as whatever the agent happened to be saying.
+    """
+    params = update.get("params") or {}
+    try:
+        if update["ns"] != "memory":
+            raise _AppError("not_found", f"No such app: {update['ns']}")
+        if update["entry_id"] == "list":
+            body = {"data": _memory_list(params.get("path", ""))}
+        elif update["entry_id"] == "read":
+            path = params.get("path")
+            if not path:
+                raise _AppError("invalid_request", "`path` is required.")
+            body = {"data": _memory_read(path)}
+        else:
+            raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+    except _AppError as exc:
+        body = {"error": {"code": exc.code, "message": exc.message}}
+
+    # A 404 here means nobody is waiting any more — the query timed out, or the
+    # hub restarted since it was queued. Expected, not an error to retry.
+    r = await client.post(f"/bot/v1/apps/{update['query_id']}/results", json=body)
+    if r.status_code not in (204, 404):
+        r.raise_for_status()
+
+
+async def _app_query_loop(client: httpx.AsyncClient, queue: asyncio.Queue) -> None:
+    """Drains app queries only. Separate from the turn consumer so a query is
+    never stuck behind a turn — the property the whole relay depends on."""
+    while True:
+        update = await queue.get()
+        try:
+            await _answer_app_query(client, update)
+        except Exception as exc:  # noqa: BLE001 — one bad query must not kill the loop
+            print(f"[fake-agent] app query failed: {exc}", file=sys.stderr)
+        finally:
+            queue.task_done()
+
+
 def _seed_count(text: str) -> int | None:
     """If `text` is the `seed [N]` command, the number of messages to emit; else None.
 
@@ -833,7 +940,12 @@ async def _resolve_action(
         entry["state"] = state
 
 
-async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asyncio.Event) -> None:
+async def _fetch_loop(
+    client: httpx.AsyncClient,
+    queue: asyncio.Queue,
+    app_queue: asyncio.Queue,
+    stop: asyncio.Event,
+) -> None:
     offset = 0
     while not stop.is_set():
         try:
@@ -850,7 +962,13 @@ async def _fetch_loop(client: httpx.AsyncClient, queue: asyncio.Queue, stop: asy
             # Advance and hand off before doing any work: the next poll (which
             # acks this batch) must not wait behind the turn.
             offset = update["update_id"] + 1
-            await queue.put(update)
+            # Two queues, because a data read must not queue behind a turn: a
+            # client is parked on the query with a timeout running, while a turn
+            # can take as long as it likes.
+            if update.get("type") == "app_query":
+                await app_queue.put(update)
+            else:
+                await queue.put(update)
 
 
 async def _consume_loop(
@@ -935,9 +1053,11 @@ async def run(
     await _declare_commands(client)
     await _declare_apps(client)
     queue: asyncio.Queue = asyncio.Queue()
+    app_queue: asyncio.Queue = asyncio.Queue()
     confirmations: dict[str, dict] = {}
-    fetcher = asyncio.create_task(_fetch_loop(client, queue, stop))
+    fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, confirmations))
+    app_consumer = asyncio.create_task(_app_query_loop(client, app_queue))
     sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
@@ -946,9 +1066,13 @@ async def run(
     with contextlib.suppress(asyncio.CancelledError):
         await fetcher
     await queue.join()
+    await app_queue.join()
     consumer.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await consumer
+    app_consumer.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await app_consumer
     sweeper.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await sweeper

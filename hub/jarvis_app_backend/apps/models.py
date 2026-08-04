@@ -14,9 +14,9 @@ these are keys chosen by whoever writes the agent, not prose.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ..contract import contract_model
 
@@ -88,3 +88,53 @@ def _unique_namespaces(manifests: list[AppManifest]) -> list[AppManifest]:
 #: so that a malformed set is refused by the same validation pass as a malformed
 #: manifest — one 422, one shape of error, nothing for a handler to remember.
 AppManifests = Annotated[list[AppManifest], AfterValidator(_unique_namespaces)]
+
+
+@contract_model
+class AppQueryError(BaseModel):
+    """An app-level failure, as the agent reports it.
+
+    `code` is a **closed** vocabulary the hub maps to a status. It is closed
+    rather than passed through because passing it through would hand the agent
+    control of the hub's own status codes — including the ones a client
+    branches on, like `401`. An unrecognised code still produces an answer, but
+    a `502`: the agent replied with something the hub cannot honour.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message: str
+
+
+@contract_model
+class AppQueryResult(BaseModel):
+    """What the agent posts back for a parked query: a payload, or a failure.
+
+    Exactly one of `data`/`error`, and the discriminator has to be in the body
+    because this leg has no status code of its own to carry it — the agent is
+    POSTing an answer, so the HTTP result describes whether the *hub accepted
+    the answer*, not whether the query succeeded. The client's leg needs no such
+    wrapper: there a status code exists, so `data` is returned raw.
+
+    `data` is `Any`, and deliberately un-modelled. The hub relays an app's
+    payload without interpreting it; a model here would mean the hub knowing
+    what each app's data looks like, which is the coupling this whole path
+    exists to avoid.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    data: Any | None = None
+    error: AppQueryError | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> AppQueryResult:
+        # `data` is Any, so "absent" cannot be inferred from falsiness — an app
+        # legitimately answers with null, 0, [] or {}. Only the field's presence
+        # in the payload distinguishes them.
+        has_data = "data" in self.model_fields_set
+        has_error = self.error is not None
+        if has_data == has_error:
+            raise ValueError("A result carries exactly one of `data` or `error`.")
+        return self

@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from . import db
 from .apps.registry import AppRegistry
+from .apps.relay import QueryRelay
 from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
 from .auth.throttle import HashThrottle
 from .bot.notifier import UpdateNotifier
@@ -121,6 +122,10 @@ def create_app() -> FastAPI:
     # The apps the agent publishes, on the same terms: declared on
     # `/bot/v1/apps`, read on `/v1/apps`, and gone on restart until re-declared.
     app.state.app_registry = AppRegistry()
+    # And one relay: a parked client query and the agent's `results` POST that
+    # answers it are two different requests, so they can only meet on a shared
+    # object with the process's lifetime.
+    app.state.query_relay = QueryRelay()
     # A safe default so an `ASGITransport`-based test — which never runs the
     # lifespan above — still has a sender to read; `_lifespan` overrides it
     # with whatever `config.push_backend` names once one exists.

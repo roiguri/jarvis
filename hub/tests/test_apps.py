@@ -38,6 +38,17 @@ APPS = [
 
 
 @pytest.fixture(autouse=True)
+def _fresh_registry():
+    """The `app` object is module-level and the registry lives on `app.state`,
+    so apps declared by any earlier test are still declared here. Without this
+    reset the empty-until-declared case passes or fails on run order."""
+    from jarvis_app_backend.apps.registry import AppRegistry
+
+    app.state.app_registry = AppRegistry()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fast_argon2(monkeypatch):
     cheap = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1, hash_len=16, salt_len=8)
     monkeypatch.setattr(passwords, "_hasher", cheap)
