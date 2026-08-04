@@ -1,6 +1,11 @@
 package com.jarvis.app.ui.menu
 
+import com.jarvis.app.data.apps.AppDto
+import com.jarvis.app.data.apps.AppEntryDto
+import com.jarvis.app.data.apps.AppsApi
+import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
@@ -49,6 +54,25 @@ class MenuViewModelTest {
         }
     }
 
+    private class FakeAppsApi(private val outcome: NetworkOutcome<List<AppDto>>) : AppsApi {
+        var calls = 0
+            private set
+
+        override suspend fun list(baseUrl: String, token: String): NetworkOutcome<List<AppDto>> {
+            calls++
+            return outcome
+        }
+    }
+
+    private val memory = AppDto(
+        ns = "memory",
+        name = "Memory",
+        entries = listOf(AppEntryDto(id = "list", method = "GET")),
+    )
+
+    private fun appsCache(vararg declared: AppDto) =
+        AppsCache(FakeAppsApi(NetworkOutcome.Success(declared.toList())))
+
     private fun activeSession(displayName: String) = ActiveSession(
         connection = Connection(
             baseUrl = "https://jarvis.example.com",
@@ -61,7 +85,7 @@ class MenuViewModelTest {
 
     @Test
     fun `on init, displayName is loaded from currentSession`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")))
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory))
         advanceUntilIdle()
         assertEquals("Alex", vm.state.value.displayName)
     }
@@ -69,7 +93,7 @@ class MenuViewModelTest {
     @Test
     fun `signOut sets signingOut then signedOut, and signs out exactly once`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo)
+        val vm = MenuViewModel(repo, appsCache(memory))
         advanceUntilIdle()
 
         vm.signOut()
@@ -85,7 +109,7 @@ class MenuViewModelTest {
     @Test
     fun `a second signOut while signingOut is ignored`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo)
+        val vm = MenuViewModel(repo, appsCache(memory))
         advanceUntilIdle()
 
         vm.signOut()
@@ -97,9 +121,39 @@ class MenuViewModelTest {
     }
 
     @Test
+    fun `on init, the declared apps are read and drawn available`() = runTest {
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory))
+        advanceUntilIdle()
+
+        assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
+        assertTrue(vm.state.value.apps.single().available)
+        assertTrue(vm.state.value.appsLoaded)
+    }
+
+    @Test
+    fun `an agent offering nothing leaves the catalogued app unavailable, not missing`() = runTest {
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache())
+        advanceUntilIdle()
+
+        assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
+        assertFalse(vm.state.value.apps.single().available)
+        assertTrue(vm.state.value.appsLoaded)
+    }
+
+    @Test
+    fun `with no session the apps load settles instead of hanging`() = runTest {
+        val api = FakeAppsApi(NetworkOutcome.Success(listOf(memory)))
+        val vm = MenuViewModel(FakeSessionRepository(null), AppsCache(api))
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.appsLoaded)
+        assertEquals(0, api.calls)
+    }
+
+    @Test
     fun `a signOut after one already completed is ignored`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo)
+        val vm = MenuViewModel(repo, appsCache(memory))
         advanceUntilIdle()
 
         vm.signOut()

@@ -34,6 +34,16 @@ data class SignIn(val baseUrl: String) : Destination
 @Serializable
 data object Menu : Destination
 
+/**
+ * An app's own screen, opened from the menu's grid.
+ *
+ * One route carrying a namespace, rather than a route per app: the screen is resolved
+ * through the app catalog, so registering an app stays a single entry there instead of
+ * also growing this file and the graph.
+ */
+@Serializable
+data class AppScreen(val ns: String) : Destination
+
 /** The chat thread — the signed-in landing. The menu opens from its top bar. */
 @Serializable
 data object Chat : Destination

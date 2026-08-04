@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import com.jarvis.app.ui.apps.AppsGrid
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -60,21 +61,23 @@ internal val MENU_CONTENT_MARGIN = 16.dp
  * was rejected because Android's gesture navigation owns both screen edges, so it
  * could never actually be edge-swiped open.
  *
- * **Apps and Settings do not render yet, and that is the point.** The design draws
- * both; Apps arrives with the sub-app registry, Settings with the settings screens.
- * Shipping them now would mean two rows that do nothing — and a menu of dead rows
- * teaches the user not to open the menu. So this panel is a header, a deliberately
- * empty body, and the account footer that sign-out lives in.
+ * **Settings still does not render, and that is the point.** The design draws it, but
+ * shipping it now would mean a row that does nothing — and a menu of dead rows teaches
+ * the user not to open the menu. Apps has since earned its place in the body: it draws
+ * only what the agent is actually offering, and its card falls back to an explanation
+ * rather than to switched-off icons when there is nothing on offer.
  */
 @Composable
 fun MenuPanelScreen(
     state: MenuUiState,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    onOpenApp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var unavailable by rememberSaveable { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier,
@@ -135,18 +138,29 @@ fun MenuPanelScreen(
                 )
             }
 
-            // Apps: empty, and saying so. Settings does NOT render — that one is a real
-            // dead row for now, and an empty state is an explanation, not an affordance.
+            // The grid appears once the agent is actually offering something. With
+            // nothing on offer the empty state stands in — an explanation beats a grid
+            // of switched-off icons, which would read as a broken screen rather than an
+            // idle one. Settings does NOT render: that one is still a real dead row.
             //
             // MENU_CONTENT_MARGIN, not a number typed here: everything that lands in this
-            // body later (Settings, a populated Apps list) has to line up with it, and a
-            // margin that is a literal at three call sites is a margin that will be four
-            // different numbers later.
-            AppsEmptyState(
+            // body later has to line up with it, and a margin that is a literal at three
+            // call sites is a margin that will be four different numbers later.
+            AppsSection(
                 modifier = Modifier
                     .padding(horizontal = MENU_CONTENT_MARGIN)
                     .padding(top = 8.dp),
-            )
+            ) {
+                if (state.apps.any { it.available }) {
+                    AppsGrid(
+                        tiles = state.apps,
+                        onOpen = onOpenApp,
+                        onUnavailable = { unavailable = it.label },
+                    )
+                } else {
+                    AppsEmptyContent()
+                }
+            }
 
             Spacer(modifier = Modifier.weight(1f))
 
@@ -192,6 +206,24 @@ fun MenuPanelScreen(
                 )
             }
         }
+    }
+
+    // A switched-off tile has to be able to say what is wrong with it, or it is
+    // indistinguishable from a tile that is simply broken.
+    unavailable?.let { label ->
+        AlertDialog(
+            onDismissRequest = { unavailable = null },
+            title = { Text("$label isn't available") },
+            text = {
+                Text(
+                    "Jarvis isn't offering this app right now. It'll come back when " +
+                        "your agent reconnects.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { unavailable = null }) { Text("OK") }
+            },
+        )
     }
 
     if (confirming) {

@@ -202,7 +202,7 @@ gets proven on glass.
   - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
 - [ ] **M8** Apps section + first app views — the client half
   - [x] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff. Six have no app behind them yet and wait outside the catalog
-  - [ ] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why
+  - [x] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why. **First client ever to read the registry** — the real staging agent's manifest renders on glass, so `A6.1`'s last hop is closed. The dimmed *rendering* cannot be reached until a second app is catalogued (see the plan); the classification behind it is tested
   - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
 - [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled
@@ -212,6 +212,7 @@ gets proven on glass.
 - [ ] **P25.1** Search inside the memory app
 - [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it
 - [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
+- [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 - [ ] **P25.4** A `too_large` error code — an oversized memory file currently answers `invalid_request`/422, which is the least-wrong code in a closed set of two. **Trigger: the day it actually fires**; reasoning in ARCH §9, Stage 25
 
 ---

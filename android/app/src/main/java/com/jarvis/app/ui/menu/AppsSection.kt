@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,21 +30,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
+private val SECTION_SHAPE = RoundedCornerShape(18.dp)
+
 /**
- * The menu's Apps section, empty — which is the only way it can be right now.
+ * The menu's Apps section: the heading and the card beneath it.
  *
- * This is NOT the dead row the "no dead affordances" rule forbids. A Settings row that
- * goes nowhere is a lie; an empty state is an *explanation*. It says what the section is
- * for and why there is nothing in it, which is exactly why the designer drew it — and
- * without it the panel is a header, a void, and a sign-out link, which reads as
- * unfinished rather than as deliberate.
+ * The card is the section, not a decoration on one state of it — it holds the app grid
+ * and the nothing-on-offer copy alike, so the section keeps its shape and position on
+ * screen whether or not the agent is offering anything. Swapping the card itself in and
+ * out would make an agent reconnecting look like the panel rebuilding.
  *
- * It stays empty until an agent declares `exposed_data_apis`.
+ * Content supplies its own inner padding: a grid and a centred paragraph want different
+ * insets, and a single padding here would be wrong for one of them.
  */
 @Composable
-fun AppsEmptyState(modifier: Modifier = Modifier) {
+fun AppsSection(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = LocalJarvisColors.current
-    val accent = MaterialTheme.colorScheme.primary
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -60,42 +65,66 @@ fun AppsEmptyState(modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(SECTION_SHAPE)
                 .background(colors.emptyStateSurface)
-                .dashedBorder(colors.borderGhost, RoundedCornerShape(18.dp))
-                .padding(horizontal = 22.dp, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(accent.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                GridGlyph(tint = accent)
-            }
+                .dashedBorder(colors.borderGhost, SECTION_SHAPE),
+            content = content,
+        )
+    }
+}
 
-            Text(
-                text = "No apps yet",
-                fontSize = 16.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 14.dp),
-            )
-            Text(
-                text = "When your agents start publishing data, they'll show up here " +
-                    "as apps you can open.",
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .widthIn(max = 280.dp),
-            )
+/**
+ * What the section says when the agent is offering no app this build can open.
+ *
+ * This is NOT the dead row the "no dead affordances" rule forbids. A Settings row that
+ * goes nowhere is a lie; an empty state is an *explanation*. It says what the section is
+ * for and why there is nothing in it, which is exactly why the designer drew it — and
+ * without it the panel is a header, a void, and a sign-out link, which reads as
+ * unfinished rather than as deliberate.
+ *
+ * It is preferred over a grid of switched-off icons for the same reason: with nothing
+ * available, a screen of things you cannot press reads as broken, and this reads as idle.
+ */
+@Composable
+fun AppsEmptyContent(modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val colors = LocalJarvisColors.current
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(accent.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            GridGlyph(tint = accent)
         }
+
+        Text(
+            text = "No apps yet",
+            fontSize = 16.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+        Text(
+            text = "When your agents start publishing data, they'll show up here " +
+                "as apps you can open.",
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .widthIn(max = 280.dp),
+        )
     }
 }
 

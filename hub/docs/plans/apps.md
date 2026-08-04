@@ -343,15 +343,33 @@ only reviewable artifact (the script) is the smallest part of it.
 
 **Goal.** The Menu panel's body becomes the apps home screen. Static — no drag yet.
 
-**Files.** `android/.../data/apps/{AppsApi,AppsCache,model/}.kt` ·
-`android/.../ui/apps/{AppCatalog,AppsGrid,AppTile}.kt` · `ui/menu/MenuPanelScreen.kt` ·
+**Files.** `android/.../data/apps/AppsApi.kt` (DTOs, api, cache) ·
+`android/.../ui/apps/{AppCatalog,AppsGrid}.kt` · `android/.../ui/apps/memory/MemoryScreen.kt` ·
+`ui/navigation/{Destinations,JarvisNavHost}.kt` · `ui/menu/MenuPanelScreen.kt` ·
 `ui/menu/MenuViewModel.kt` · `ui/menu/AppsEmptyState.kt` (retained for the nothing-declared case) ·
-`AppContainer.kt` · `android/.../test/.../AppCatalogTest.kt`
+`AppContainer.kt` · `android/.../test/.../{AppCatalogTest,AppsCacheTest,MenuViewModelTest}.kt`
 
 **Done when.**
-- `AppsApi`/`AppsCache` mirror the existing `CommandsApi`/`CommandsCache` pair.
-- **`AppCatalog.kt` is the single registration point** — `ns → {icon, screen}` in one map, so an
-  icon and a screen cannot drift apart. Adding an app is a folder and one entry here.
+- `AppsApi` mirrors the existing `CommandsApi`. **`AppsCache` deliberately does not mirror
+  `CommandsCache`**: it holds the last good list for instant redraw but re-reads on every menu
+  open. Two reasons, and the second is the one that binds. The registry lives in the hub's memory
+  and refills only when the agent reconnects, so a fetch inside that window succeeds with an empty
+  body — cache it for the process and the screen stays empty until a force-quit. And **a stale
+  list cannot be honest**: the unavailable state means *the agent is not offering this*, which a
+  list from ten minutes ago cannot speak to. A **failed** refresh keeps the previous list rather
+  than blanking the grid; an **empty success** replaces, because that is the hub saying the
+  registry really is empty.
+- **`AppCatalog.kt` is the single registration point** — `ns → {icon, fallback label, screen}` in
+  one map, so an icon and a screen cannot drift apart. Adding an app is a folder and one entry
+  here.
+- **Navigation carries one route, `AppScreen(ns)`, not one per app**, and resolves the screen
+  through the catalog. Without this, registering an app means a catalog line *and* a destination
+  *and* a `composable<…>` block — three places that must agree, which is the drift `AppCatalog`
+  exists to prevent, reintroduced through the back door.
+- **The label comes from the manifest's `name` when the app is on offer, and from the catalog only
+  when it is not.** The agent owns what its app is called; the catalog carries a fallback purely
+  because an unavailable app has no manifest to ask. This is also what keeps `name` from being a
+  contract field nothing reads.
 - **The catalog holds `memory` and nothing else.** An entry means *the APK can open this*, so an
   app with no agent side does not get one — its icon waits in the tree. The grid therefore grows
   as Track B builds apps, with no client change, which is the directory rule's whole point.
@@ -365,12 +383,26 @@ only reviewable artifact (the script) is the smallest part of it.
   reason the catalog is not seeded with the whole icon roster. On day one only `memory` can reach
   it, and it does so whenever the agent is away.
 - Nothing declared at all → the existing empty state, not a grid of dimmed icons.
+- **Consequence, found while building and recorded because it is not obvious: with one app in the
+  catalog the dimmed rendering cannot be reached on screen.** Declared gives a live tile; not
+  declared gives no available app at all, which is the empty state by the rule above. So the
+  classification is real and tested, and the *drawing* of it waits for a second catalogued app.
+  The two rules are individually right and only interact this way at size one — worth knowing
+  before someone hunts for a dimmed tile that cannot appear, or "fixes" the empty state into a
+  grid of one switched-off icon.
 - An app the agent declares that the **catalog does not know** is not rendered — there is no icon
   and no screen to give it. Accepted, and it is the cost of `AppCatalog` being the single
   registration point: a client too old for an app the agent offers simply does not show it.
+- **Tapping `memory` opens a placeholder screen that calls nothing** — a title and an empty body,
+  filled in by `M8.3`. No back control in its bar: it is a pushed destination and the system back
+  gesture already returns to the menu, so a second affordance would duplicate what the platform
+  owns.
 - Quality bars on glass: theme tokens, `sp` typography, ≥48 dp targets, landscape, StrictMode.
-- Tests: the catalog's ns→entry mapping and the declared/known/unknown classification (pure
-  seams). The Compose half has none — this repo has no Compose harness.
+- Tests: the catalog's ns→entry mapping and the declared/catalogued/unknown classification, the
+  cache's refresh-and-failure rules, and the menu's load. **The classification tests run against a
+  stand-in catalog of three**, per the rule above — it is the only way the multi-app behaviour is
+  covered at all, since the shipped catalog has one entry. The Compose half has none: this repo
+  has no Compose harness.
 
 ---
 

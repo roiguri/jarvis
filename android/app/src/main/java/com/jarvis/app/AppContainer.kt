@@ -7,6 +7,9 @@ import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.actions.ActionsApiImpl
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
+import com.jarvis.app.data.apps.AppsApi
+import com.jarvis.app.data.apps.AppsApiImpl
+import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
@@ -93,6 +96,8 @@ class AppContainer(context: Context) {
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
+    private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
+    val appsCache: AppsCache by lazy { AppsCache(appsApi) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
     val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
     val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }

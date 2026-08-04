@@ -24,6 +24,7 @@ import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.messaging.shouldAskNotificationPermission
+import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.menu.MenuPanelScreen
@@ -241,7 +242,9 @@ fun JarvisNavHost(
         }
         composable<Menu> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
-            val vm: MenuViewModel = viewModel(factory = MenuViewModel.factory(container.sessionRepository))
+            val vm: MenuViewModel = viewModel(
+                factory = MenuViewModel.factory(container.sessionRepository, container.appsCache),
+            )
             val state by vm.state.collectAsStateWithLifecycle()
 
             LaunchedEffect(state.signedOut) {
@@ -259,7 +262,19 @@ fun JarvisNavHost(
                 state = state,
                 onBack = { navController.popBackStack() },
                 onSignOut = vm::signOut,
+                onOpenApp = { ns -> navController.navigate(AppScreen(ns)) },
             )
+        }
+        composable<AppScreen> { backStackEntry ->
+            val ns = backStackEntry.toRoute<AppScreen>().ns
+            val entry = AppCatalog.entries[ns]
+            // The grid only ever navigates with a namespace it drew, so a miss here means
+            // a restored back stack naming an app this build no longer registers.
+            if (entry == null) {
+                LaunchedEffect(ns) { navController.popBackStack() }
+            } else {
+                entry.screen()
+            }
         }
     }
 }
