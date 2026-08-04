@@ -186,28 +186,32 @@ Gemini integration. Each is a one-line intent; several depend on Gemini-side cap
 - [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
 
 ## Stage 25 — Apps
-Re-binned out of Stage 8, which now holds finding-things alone. Reasoning for the bin and all
-three new items: ARCH §9, Stage 25. Slices are on `phase/apps`, detailed in `docs/plans/apps.md`
-(scaffolding — deleted at close).
+Re-binned out of Stage 8, which now holds finding-things alone. Reasoning for the bin and for
+`P25.1`–`P25.4`: ARCH §9, Stage 25. Slices are on `phase/apps`, detailed in `docs/plans/apps.md`
+(scaffolding — deleted at close; **read its "Where this stands" first** — it holds what is proven,
+what is not, and the decisions settled with the agent author).
 
-**Ordering:** `A6.1` → `A6.2`; `M8.1` needs `A6.1` only, so it runs **parallel to `A6.2`**;
-`M8.3` needs both. **`A6` and `M8` tick only after the staging proof** — the relay against the
-real agent is provable nowhere else, and neither is the requirement that apps never delay chat.
+**Ordering — the hub and agent halves are done; `M8` is what remains.** `A6.1` → `A6.2` are built
+and deployed to staging, and `B6.1`–`B6.3` are delivered. `M8.1` needs only `A6.1`, `M8.3` needs
+`A6.2` as well. **`A6` ticks with `M8.3`, not before** — the relay's last hop is a client issuing a
+real query, and no client has yet; that is also where the requirement that apps never delay chat
+gets proven on glass.
 
-- [~] **A6** Apps registry + query relay — the hub half. Both slices built; **staging-deployed** (`phase/apps`), and `A6.1` is proven end to end there. `A6.2` waits on `B6.2` for its proof — until an agent answers, every query is a clean `504 agent_timeout`, which is the honest-failure path working
+- [~] **A6** Apps registry + query relay — the hub half. Both slices built and **staging-deployed** (`phase/apps`); the agent declares and answers there. What is left is not hub work: **no client has ever issued a query**, so the last hop is untested and `M8.1`/`M8.3` are what close it. A device token would close it sooner and was deliberately not minted — the client work is the verification
   - [x] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
   - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
 - [ ] **M8** Apps section + first app views — the client half
   - [ ] **M8.1** The icon grid fills the menu panel body; a known-but-undeclared app is dimmed and says why
   - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
-- [~] **B6** Agent answers `app_query` *(Track B)* — **three handoffs, each before the slice that needs it**, never bundled
-  - [x] **B6.1** Declare a manifest — proven on staging: declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unverified** — reading it back needs a device token; the first `app_query` will settle it
-  - [ ] **B6.2** `app_query` on its **own consumer**, below the LLM — before `A6.2`'s. **This is the item that keeps apps off chat's critical path**
-  - [ ] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox — before `M8.3`'s
+- [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled
+  - [x] **B6.1** Declare a manifest — declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s, proven by restarting staging). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unread** — `M8.1` settles it by rendering it
+  - [x] **B6.2** `app_query` on its **own consumer**, below the LLM. **This is the item that keeps apps off chat's critical path** — measured agent-side at `t=0.00s` against a turn running to `t=3.00s`; the client half of that proof waits for `M8.3`
+  - [x] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox. Traversal, absolute paths and the checkpointer DB are all refused agent-side
 - [ ] **P25.1** Search inside the memory app
 - [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it
 - [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
+- [ ] **P25.4** A `too_large` error code — an oversized memory file currently answers `invalid_request`/422, which is the least-wrong code in a closed set of two. **Trigger: the day it actually fires**; reasoning in ARCH §9, Stage 25
 
 ---
 

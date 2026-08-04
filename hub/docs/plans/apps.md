@@ -22,6 +22,48 @@ governs the shape of the slices themselves.
 
 ---
 
+## Where this stands — read this first
+
+**The hub half and the agent half are both done. Only the client is left.**
+
+| | |
+|---|---|
+| `A6.1` registry | **done**, proven on staging |
+| `A6.2` relay | **done**, hub-side proven; the round trip awaits a client |
+| `B6.1` · `B6.2` · `B6.3` | **done** — all three delivered and verified by the agent author |
+| `M8.1` · `M8.2` · `M8.3` | **not started — resume here** |
+
+**Staging already runs this branch** (`phase/apps`, `contract_version b124f103398748df`) and the
+debug APK on the phone matches it. No redeploy is needed to continue; one *is* needed the moment
+the contract changes again.
+
+**What is proven, so a fresh session does not re-prove it.** The agent declares on connect **and
+re-declares on reconnect** — verified by restarting the staging hub and watching the registries
+refill ~26 s later, which is the one property the in-memory registry depends on. The agent answers
+`app_query` on its own consumer, below the LLM, and its own sandbox refuses traversal.
+
+**What is not proven, and why it needs no device token.** No client has ever issued a query, so the
+last hop — client → park → agent → result → client — is untested end to end, and the manifest's
+*content* (that `ns` really is `memory`, with `list`/`read` as GET) has never been read back.
+Borrowing the phone's token is impossible (Keystore-encrypted, decryptable only inside the app),
+and minting a second one was considered and dropped: **`M8.1` proves the manifest content by
+rendering it, and `M8.3` proves the round trip on glass.** The verification *is* the client work.
+
+## Settled with the agent author
+
+Taken when B6 landed. **Settled — reopen only with a reason, not from scratch.**
+
+| Decision | Settled as |
+|---|---|
+| An unexpected agent-side fault | `internal_error`, deliberately **outside** the closed map, so it falls through to **502** — *the upstream failed*. `invalid_request` was rejected: 422 would blame the caller for the agent's own bug. Not added to the map either, since that would be a contract change producing the identical 502 |
+| Traversal (`?path=../../…`) | `invalid_request` → **422**. It reveals that a path escaped the sandbox rather than merely being absent, which is acceptable for a single owner-authenticated user and buys real debuggability. **Revisit if a second person exists** — the same trigger `D18` already carries |
+| A file over the agent's 1 MB ceiling | `invalid_request` → **422** for now; a true `too_large`/413 is `P25.4`, deferred until it actually fires. Truncation was refused outright, and rightly: a truncated file is indistinguishable from a complete one on a phone, so a reader could stop at a plausible ending and never learn there was more (§7b) |
+| Root path echo | `""` — not `"/"` or `"."`. It round-trips with the input side, where absent and `""` both mean root. **Breadcrumbs must expect the empty string** |
+| `dir` entries | omit `size`/`modified` — **absent, not null**. A renderer branches on `kind` |
+| Timestamps | `2026-08-04T09:00:00Z` — `Z` rather than `+00:00`, whole seconds. Parse tolerantly; nothing validates this |
+
+---
+
 ## The directory rule *(binds every slice; graduates to `docs/design/apps.md` at close)*
 
 **The registry is expected to grow, so the cost of adding app number seven is a design constraint,
@@ -270,20 +312,34 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
   list hides most of what is there. Entries distinguish file from directory and carry name, size
   and modified time; `list` takes an optional path param to descend.
 
+  **These are what the agent actually emits, confirmed against the shipped implementation** — not
+  a proposal. `M8.3` builds against exactly this:
+
   ```jsonc
-  // list?path=          — path optional, absent or "" means the memory root
+  // list?path=          — path optional; absent or "" means the memory root, and the
+  //                       response echoes the root as "" (never "/" or ".")
   {"path": "daily",
-   "entries": [{"name": "daily_2026-08-04.md", "kind": "file", "size": 1234, "modified": "…Z"},
-               {"name": "heartbeat", "kind": "dir"}]}
+   "entries": [{"name": "heartbeat", "kind": "dir"},
+               {"name": "daily_2026-08-04.md", "kind": "file", "size": 1234,
+                "modified": "2026-08-04T09:00:00Z"}]}
 
   // read?path=USER.md   — path required; a missing file is error code `not_found`
-  {"path": "USER.md", "content": "# markdown…", "modified": "…Z"}
+  {"path": "USER.md", "content": "# markdown…", "modified": "2026-08-04T09:00:00Z"}
   ```
 
-  `size` and `modified` are omitted on a `dir` entry rather than faked. **These shapes are the
-  agent's contract, not the hub's** — the hub relays them opaquely and validates nothing about
-  them, so this repo tracks them and does not enforce them. Nothing will 422 a drift here; the
-  client will simply fail to render, which is why both sides read the same block above.
+  `size` and `modified` are **absent** on a `dir` entry, not null, so a renderer branches on
+  `kind`. The agent emits **directories first, then files, each alphabetical** — most of the tree
+  sits under two subdirectories, so files-first would push the folders off-screen and make the root
+  read as almost empty.
+
+  **`M8.3` sorts again client-side rather than trusting that order.** Ordering is presentation and
+  presentation is the client's; an app that emitted a different order should not be able to change
+  how the memory screen reads. Cheap, and it removes a cross-repo coupling.
+
+  **These shapes are the agent's contract, not the hub's** — the hub relays them opaquely and
+  validates nothing about them, so this repo tracks them and does not enforce them. Nothing will
+  422 a drift here; the client will simply fail to render, which is why both sides read the same
+  block above.
 - **The sandbox holds.** Reuse `_get_safe_path` (`tools/core/memory.py`) so `..` traversal and
   sibling-prefix escapes are refused on this path exactly as on the tool path, and keep
   `threads.sqlite*` deny-listed so it never reaches a list the phone renders.
@@ -323,8 +379,9 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
 **Goal.** The three handoffs meet the three slices, end to end, on the real agent.
 
 **Done when.**
-- `jarvis-deploy-stage` run; hub and agent redeployed together (§7c). The real agent declares, the
-  relay answers, the memory app browses a real tree and opens a real file.
+- ~~`jarvis-deploy-stage` run; hub and agent redeployed together (§7c).~~ **Already done** — staging
+  runs this branch and the agent is updated. What remains is the client half of the proof: the
+  memory app browses a real tree and opens a real file, on glass.
 - **Chat is proven unaffected**: open the memory app **while a chat turn is running**, and the
   chat turn is not delayed. If it waits out the turn, `B6.2`'s item 1 did not land. This is the
   bin's headline requirement and it is provable nowhere else.
@@ -342,4 +399,16 @@ chat turn is not delayed. Unblocks `A6.2`'s staging proof; `A6.2` itself proceed
   is. So this repo **tracks** those shapes and does not define them, and the doc says so plainly —
   otherwise a later reader finds payload shapes written down here and reasonably assumes the hub
   is the thing enforcing them.
+- **Two invariants surfaced during the build must land in it, or they will be lost with this file:**
+  - **A relayed param value is hostile, and the agent is the only thing standing between it and
+    whatever it names.** The hub refuses to interpret values by design, which means it cannot help
+    — the whole burden sits on the agent. Worth stating outright for the next app author rather
+    than left implicit in the relay's own reasoning. The agent author asked for this after finding
+    a symlink escape in their own path resolution while implementing the sandbox.
+  - **Envelope validation runs before park lookup on `POST /bot/v1/apps/{query_id}/results`**, so a
+    422 means *your body is wrong* and a 404 means *your body was fine, the park is gone*. That
+    makes the entire result surface testable with no device token, no real query and no phone — the
+    agent author used it to validate their envelope before any client existed. It falls out of
+    FastAPI binding the model before the handler runs, so it is easy to destroy accidentally by
+    moving the lookup earlier.
 - `jarvis-verify` in branch mode, then merge.
