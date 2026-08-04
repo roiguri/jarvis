@@ -11,6 +11,7 @@ Get the app onto the phone and drive it. Host identifiers are placeholders — r
 
 - **WSL adb only:** `~/android-sdk/platform-tools/adb` (not on PATH). **NEVER** the Windows `adb.exe` — it runs a second adb server and silently kills the dev tunnel.
 - Debug and release install side by side: `com.jarvis.app.debug` vs `com.jarvis.app`.
+- **Install in place — never uninstall to reinstall.** `installDebug`/`installRelease` upgrade over the existing app and keep its DataStore, so the device token and the paired `base_url` survive. Uninstalling (or `pm clear`) throws both away and costs a full re-onboard — sign-in and all. Reach for `pm clear` only when a clean start is the actual goal.
 
 ## Steps
 

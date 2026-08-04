@@ -11,15 +11,18 @@ Privilege split: hub-box `sudo` steps are the **operator's** (write the command,
 
 ## Gate — breaking changes stop here
 
-Does this change the **bot-API surface the agent consumes** (a `/bot/v1/*` endpoint or a bot-consumed model — not a client-only field)? If yes it is **breaking for the agent**; hub and agent must move together (§7c). **Stop, raise it, and prepare the agent handoff first** (contract diff + what to update + a ready-to-run handoff prompt) — the staging agent gets updated *before* the prove, or there's nothing coherent to prove against.
+**Two surfaces, and one change can break either. Check both.**
+
+- **Agent** — does this touch the **bot-API surface the agent consumes** (a `/bot/v1/*` endpoint or a bot-consumed model — not a client-only field)? Then it is **breaking for the agent**; hub and agent must move together (§7c). **Stop, raise it, and prepare the agent handoff first** (contract diff + what to update + a ready-to-run handoff prompt) — the staging agent gets updated *before* the prove, or there's nothing coherent to prove against.
+- **Client** — does `docs/contract_version.txt` change *at all*? Then the debug APK is stale the instant the hub restarts, **including for a client-only change the agent gate above waves through**. The rebuild is part of this deploy (step 4), not a follow-up.
 
 ## Steps
 
 1. **Push the branch** (ask first; on first push, grep the diff for host identifiers).
 2. **[operator] Deploy staging hub:** `sudo -u jarvisapp git -C /opt/jarvis-hub-staging/repo fetch origin && … checkout <branch>` → `pip install -e ./backend` (if deps changed) → `sudo systemctl restart jarvis-hub-staging`.
 3. **Contract change? Hand off + update the staging agent now** — before proving (per the gate), so the prove runs against a matched hub+agent.
-4. **[you] Verify (read-only):** `curl -s http://127.0.0.1:8003/v1/health` shows the branch's `contract_version` + a `history_epoch`; if a migration shipped, `schema_migrations` advanced and staging's rows survived.
-5. **Build + point the debug app at staging** (`jarvis-dev-device`, base_url `…:8443`). No "Update the app" banner — if it shows, the build and hub disagree; fix, don't route around.
+4. **Contract changed? Rebuild + reinstall the debug APK** (`jarvis-dev-device`, `installDebug`, base_url `…:8443`). Here, beside the agent update, because step 2 opened *both* freeze windows and these two are what close them. `D50` freezes the *whole* chat, not just sending, so keep the gap short. **The banner is expected until the APK lands**: it is the tripwire working, not a fault. It is a defect only if it *survives* a matching rebuild — then fix the mismatch, don't route around it. **Install in place; never uninstall first** — that drops the device token and forces a full re-onboard. The skew is symmetric (`ContractGuard` compares hashes for equality, with no notion of newer), so an app built *ahead* of the hub is blocked exactly as one left behind it.
+5. **[you] Verify (read-only):** `curl -s http://127.0.0.1:8003/v1/health` shows the branch's `contract_version` + a `history_epoch`; if a migration shipped, `schema_migrations` advanced and staging's rows survived.
 6. **Prove on glass** — send a message, the real staging agent replies; for a schema change, confirm data intact. The user gives the looks-right verdict.
 7. **Merge to `main`** (ask first) — only once staging proved it.
 
