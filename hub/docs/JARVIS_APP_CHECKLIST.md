@@ -194,15 +194,15 @@ three new items: ARCH §9, Stage 25. Slices are on `phase/apps`, detailed in `do
 `M8.3` needs both. **`A6` and `M8` tick only after the staging proof** — the relay against the
 real agent is provable nowhere else, and neither is the requirement that apps never delay chat.
 
-- [~] **A6** Apps registry + query relay — the hub half *(in progress)*
-  - [ ] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
-  - [ ] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, and a cap on parked queries
+- [~] **A6** Apps registry + query relay — the hub half. Both slices built; **staging-deployed** (`phase/apps`), and `A6.1` is proven end to end there. `A6.2` waits on `B6.2` for its proof — until an agent answers, every query is a clean `504 agent_timeout`, which is the honest-failure path working
+  - [x] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
+  - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
 - [ ] **M8** Apps section + first app views — the client half
   - [ ] **M8.1** The icon grid fills the menu panel body; a known-but-undeclared app is dimmed and says why
   - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
-- [ ] **B6** Agent answers `app_query` *(Track B)* — **three handoffs, each before the slice that needs it**, never bundled
-  - [ ] **B6.1** Declare a manifest at startup — before `A6.1`'s staging proof
+- [~] **B6** Agent answers `app_query` *(Track B)* — **three handoffs, each before the slice that needs it**, never bundled
+  - [x] **B6.1** Declare a manifest — proven on staging: declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unverified** — reading it back needs a device token; the first `app_query` will settle it
   - [ ] **B6.2** `app_query` on its **own consumer**, below the LLM — before `A6.2`'s. **This is the item that keeps apps off chat's critical path**
   - [ ] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox — before `M8.3`'s
 - [ ] **P25.1** Search inside the memory app
