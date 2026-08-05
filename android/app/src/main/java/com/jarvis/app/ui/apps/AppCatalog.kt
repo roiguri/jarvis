@@ -4,7 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.AppDto
-import com.jarvis.app.ui.apps.memory.MemoryScreen
+import com.jarvis.app.ui.apps.memory.MemoryApp
 
 /**
  * What this build knows how to do with one namespace: how it looks, and what opens.
@@ -17,7 +17,32 @@ import com.jarvis.app.ui.apps.memory.MemoryScreen
  */
 data class AppCatalogEntry(
     @DrawableRes val icon: Int,
-    val screen: @Composable () -> Unit,
+    /** The line under the app's name at its root. Presentation, so the client owns it. */
+    val tagline: String,
+    /** The note under the app's content, saying what the app is and is not for. */
+    val footer: String,
+    val screen: @Composable (AppScreenArgs) -> Unit,
+)
+
+/**
+ * Everything an app's screen is handed, in one object rather than a widening parameter
+ * list — so registering an app stays one line here however much the surface grows.
+ *
+ * [name] comes from the agent's manifest and the rest from this catalog: the agent owns
+ * what its app is called, the client owns how it reads.
+ */
+data class AppScreenArgs(
+    val ns: String,
+    val name: String,
+    @DrawableRes val icon: Int,
+    val tagline: String,
+    val footer: String,
+    /** The directory being listed, or the file being read. `""` is the app's root. */
+    val path: String,
+    val isFile: Boolean,
+    val onOpenFolder: (String) -> Unit,
+    val onOpenFile: (String) -> Unit,
+    val onBack: () -> Unit,
 )
 
 /**
@@ -37,7 +62,10 @@ object AppCatalog {
     val entries: Map<String, AppCatalogEntry> = mapOf(
         "memory" to AppCatalogEntry(
             icon = R.drawable.ic_app_memories,
-            screen = { MemoryScreen() },
+            tagline = "Everything Jarvis remembers",
+            footer = "Jarvis writes to these files itself. " +
+                "Ask it to add, edit or forget anything.",
+            screen = { args -> MemoryApp(args) },
         ),
     )
 }

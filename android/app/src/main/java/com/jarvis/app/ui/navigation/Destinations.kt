@@ -42,7 +42,13 @@ data object Menu : Destination
  * also growing this file and the graph.
  */
 @Serializable
-data class AppScreen(val ns: String) : Destination
+data class AppScreen(
+    val ns: String,
+    /** The folder being listed, or the file being read. `""` is the app's own root. */
+    val path: String = "",
+    /** Whether [path] names a file. Decided by the row that was tapped, never guessed. */
+    val file: Boolean = false,
+) : Destination
 
 /** The chat thread — the signed-in landing. The menu opens from its top bar. */
 @Serializable

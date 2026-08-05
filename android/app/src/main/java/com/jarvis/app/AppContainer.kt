@@ -8,6 +8,8 @@ import com.jarvis.app.data.actions.ActionsApiImpl
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.apps.AppOrderStore
+import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.AppQueryClientImpl
 import com.jarvis.app.data.apps.AppsApi
 import com.jarvis.app.data.apps.AppsApiImpl
 import com.jarvis.app.data.apps.AppsCache
@@ -101,6 +103,7 @@ class AppContainer(context: Context) {
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
     val appsCache: AppsCache by lazy { AppsCache(appsApi) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }
+    val appQueryClient: AppQueryClient by lazy { AppQueryClientImpl(jsonHttp) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
     val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
     val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }

@@ -118,16 +118,46 @@ APPS = [
 # A stand-in for the agent's memory directory, with nesting, so the client's
 # listing and its descent into a subdirectory both have something real to walk.
 # Values are file contents; a nested dict is a directory.
+# Shaped to exercise the memory screen rather than to be realistic: the files the client
+# pins by name, a file it does not pin, and two levels of nesting — including one folder
+# inside another, so descending twice is provable without a real agent.
 MEMORY_TREE: dict = {
+    "MEMORY.md": (
+        "# Knowledge base\n\n"
+        "## People\n"
+        "- Dev — partner. Shares the grocery list.\n"
+        "- Maya — sister, lives in Porto.\n\n"
+        "## Logistics\n"
+        "- Passport expires March 2027.\n\n"
+        "> Long lines are worth having here so the raw view has something to scroll: "
+        "this sentence deliberately runs past the width of a phone screen without wrapping.\n"
+    ),
+    "SOUL.md": (
+        "# Soul\n\n"
+        "> Be useful before being impressive.\n\n"
+        "## Voice\n"
+        "plain, warm, dry humour\n\n"
+        "## Rules\n"
+        "1. Ask before anything irreversible.\n"
+        "2. Surface uncertainty rather than hedging.\n"
+    ),
+    "HEARTBEAT.md": "# Heartbeat\n\n| Job | Cadence |\n|---|---|\n| Morning brief | 07:00 |\n",
+    "heartbeat_state.json": '{\n  "last_run": "2026-08-05T07:00:00Z",\n  "ok": true\n}\n',
+    "PREFERENCES.md": "# Preferences\n\n- Oat milk, no sugar.\n- Dislikes coriander.\n",
+    # Not pinned: it has no label client-side, so it belongs in the listing below.
     "USER.md": "# User\n\nPrefers **short** answers.\n",
-    "MEMORY.md": "# Index\n\n- [User](USER.md)\n- [Daily](daily/)\n",
     "daily": {
         "daily_2026-08-03.md": "# 2026-08-03\n\nShipped the registry.\n",
         "daily_2026-08-04.md": "# 2026-08-04\n\nWired the relay.\n",
+        "archive": {
+            "daily_2026-07-30.md": "# 2026-07-30\n\nDrafted the plan.\n",
+        },
     },
     "heartbeat": {
         "morning.md": "# Morning\n\nCheck the calendar.\n",
     },
+    # An empty folder, so the "nothing in here" state can be reached on purpose.
+    "scratch": {},
 }
 
 CARD_BLOCK = {

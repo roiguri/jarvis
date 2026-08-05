@@ -13,7 +13,7 @@ import org.junit.Test
  */
 class AppCatalogTest {
 
-    private fun entry() = AppCatalogEntry(icon = 0, screen = {})
+    private fun entry() = AppCatalogEntry(icon = 0, tagline = "", footer = "", screen = {})
 
     private val catalog = linkedMapOf(
         "memory" to entry(),

@@ -25,6 +25,7 @@ import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.messaging.shouldAskNotificationPermission
 import com.jarvis.app.ui.apps.AppCatalog
+import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.menu.MenuPanelScreen
@@ -273,14 +274,38 @@ fun JarvisNavHost(
             )
         }
         composable<AppScreen> { backStackEntry ->
-            val ns = backStackEntry.toRoute<AppScreen>().ns
-            val entry = AppCatalog.entries[ns]
+            val route = backStackEntry.toRoute<AppScreen>()
+            val entry = AppCatalog.entries[route.ns]
             // The grid only ever navigates with a namespace it drew, so a miss here means
             // a restored back stack naming an app this build no longer registers.
             if (entry == null) {
-                LaunchedEffect(ns) { navController.popBackStack() }
+                LaunchedEffect(route.ns) { navController.popBackStack() }
             } else {
-                entry.screen()
+                val container = (LocalContext.current.applicationContext as JarvisApplication).container
+                entry.screen(
+                    AppScreenArgs(
+                        ns = route.ns,
+                        // The agent's own name for the app, which the grid is already
+                        // showing; the namespace is the only other name there is.
+                        name = container.appsCache.lastKnown()
+                            .firstOrNull { it.ns == route.ns }
+                            ?.name
+                            ?.takeIf { it.isNotBlank() }
+                            ?: route.ns,
+                        icon = entry.icon,
+                        tagline = entry.tagline,
+                        footer = entry.footer,
+                        path = route.path,
+                        isFile = route.file,
+                        onOpenFolder = { path ->
+                            navController.navigate(AppScreen(route.ns, path, file = false))
+                        },
+                        onOpenFile = { path ->
+                            navController.navigate(AppScreen(route.ns, path, file = true))
+                        },
+                        onBack = { navController.popBackStack() },
+                    ),
+                )
             }
         }
     }
