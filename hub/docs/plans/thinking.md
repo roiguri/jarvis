@@ -7,14 +7,29 @@ word treatment on the *Orbit Core* glyph — as amended by the owner in the
 planning conversation. **M7.1 writes the durable half of the design into
 `docs/design/chat.md`; the numbers below are the working copy until it does.**
 
-The owner's amendments, which win over the source file wherever they disagree:
-**no gloss** (the spell alone), **no Literal tier**, **one flat pool of spells**
-rather than the source's per-tier collections, and a **random** pick rather
-than its fixed sequences.
+A second design file, **`Jarvis Thinking in Chat.dc.html`** — *"5g in context,
+enter & handoff"* — arrived after M7.1 landed. It stages the same glyph inside
+a live thread and answers two questions the first file never asked: how the
+indicator *arrives* after a send, and how it *hands over* to the reply. Its
+copy of the glyph is geometry-identical to 5g's `orbitCore`, checked keyframe
+by keyframe, so it is a faithful staging rather than a fork — which is what
+lets Decision 11 promote its numbers to spec.
+
+The owner's amendments, which win over both source files wherever they
+disagree: **no gloss** (the spell alone), **no Literal tier**, **one flat pool
+of spells** rather than the sources' per-tier collections, and a **random**
+pick rather than their fixed sequences.
 
 Dropping the gloss is what makes the feature honest under §7b: a gloss
 describes activity the client cannot verify, where a bare incantation claims
 nothing beyond "working" — which the beat proves.
+
+**The second file renders a gloss, and that does not reopen the question.** It
+inherited one from 5g along with everything else it staged; the owner reviewed
+it there and reaffirmed the cut. Restoring it would need a tool label back on
+the wire — the thing Decision 2 dropped — and would re-couple this task to
+`B5`'s producer. Recorded here so the next reader of that file does not have to
+re-litigate it from the pixels.
 
 ## Decisions
 
@@ -49,6 +64,11 @@ nothing beyond "working" — which the beat proves.
    off the existing `Warning` (`#C79A45`) and `Stuck` (`#B0563F`) is exactly
    `Destructive` — near-misses, not reuse. Tier colour is not a warning and
    not a destructive signal (ARCH `D46`), so it gets its own tokens.
+
+   The source also carries dark values (`#5FC0DC` / `#E2B85C` / `#D8765A`).
+   **They are not M7's**, and no dark token lands here: `Color.kt` says there
+   is no dark palette and not to invent one, and the whole of it is `M9`.
+   Noted so `M9` inherits them rather than re-deriving three hues by eye.
 7. **The glyph is a standalone component in `ui/components/`**, taking hue
    and speed as parameters and knowing nothing about turns, spells or chat —
    other loading states are expected to reuse it.
@@ -67,6 +87,28 @@ nothing beyond "working" — which the beat proves.
 10. **The list is a Kotlin constant, not an asset.** 91 short strings need
     no parsing and no file read — and an asset read would be I/O on the
     composition path, which StrictMode exists to catch.
+11. **`Jarvis Thinking in Chat.dc.html`'s numbers are the glyph's spec**, not
+    a reference to approximate. Its `orbitCore` matches 5g's keyframe for
+    keyframe, so there is exactly one set of numbers to carry, and M7.2 below
+    carries them rather than leaving five layers to be judged by eye.
+
+    It also fixes what *speed* means, which Decision 7 named but never
+    defined: **every duration multiplies by it, the pulse stagger included**
+    (`0.18s × speed`). A tier does not just spin faster — the whole glyph is
+    one clock, and a stagger left unscaled would drift against the ring it
+    belongs to.
+12. **The entrance is one move over the glyph and the word together, so it
+    belongs to M7.3, not M7.2.** Each variant carries its own delay before
+    the word starts landing — 90ms behind *Ignite*, 60ms behind *Rise*,
+    380ms behind *Kindle* — so the entrance is a relationship between the two
+    halves, and M7.2 has only one half to show. All three ship behind a
+    parameter and the owner picks on glass: like the Unforgivables, this is
+    a judgement the list cannot settle and the phone can.
+
+    The 340ms of silence the source puts before the core is **already built**
+    — `THINKING_SHOW_GRACE_MS` is 400ms, landed in M7.1 for its own reason
+    (an instant turn's reply cancels the row before it ever draws). The two
+    agree on intent; no change, and no second timer.
 
 **Open, deliberately deferred to M7.3:** whether the pool keeps the
 Unforgivables (`Avada Kedavra`, `Crucio`, `Imperio`) and their neighbours
@@ -112,11 +154,26 @@ and leaves when it ends.
 
 **Goal** — the placeholder becomes the real 22×22 glyph: halo, rim, four
 orbiting dots with staggered pulse, two counter-orbiting dots, breathing
-heart. One hue (Plain); tiers arrive in M7.4.
+heart. One hue (Plain, `#3F8FA8`); tiers arrive in M7.4.
 
 **Built standalone**, in the shared package next to `Buttons`/`StatusChip`:
 hue and speed are parameters, and it knows nothing of turns, spells or chat.
 The chat indicator is its first caller, not its owner.
+
+**The five layers**, from Decision 11's source. Every duration below is the
+`speed = 1.0` value and multiplies by `speed`. Sizes are dp in a 22×22 box,
+all layers centred and circular:
+
+| Layer | Geometry | Motion |
+|---|---|---|
+| Halo | fills the box | scale `0.45→1.6`, opacity `0.5→0`, 2.4s ease-out, loops |
+| Rim | inset 1.5, 1dp stroke at 18% hue | none — the one still layer |
+| Orbit ring | inset 0; 4 dots ⌀4 at radius 8.5, seated 0°/90°/180°/270° | ring rotates +360° in 2.6s linear; each dot pulses scale `0.42→1` / opacity `0.28→1` (peak at 42%) over 1.5s ease-in-out, staggered `0.18s × k` |
+| Counter ring | inset 4; 2 dots ⌀3 at radius 5, seated 0°/180°, flat 55% opacity | rotates −360° in 1.9s linear; the dots do not pulse |
+| Heart | ⌀7, 6dp glow at 60% hue | scale `0.58→1`, opacity `0.7→1`, 1.7s ease-in-out, loops |
+
+The two rings turning opposite ways at 2.6s and 1.9s is the whole effect —
+they beat against each other rather than reading as one spinner.
 
 **Files**
 - `android/.../ui/components/OrbitCore.kt` *(new)* — the reusable glyph
@@ -124,7 +181,8 @@ The chat indicator is its first caller, not its owner.
 - `android/.../ui/theme/Color.kt`, `Theme.kt` — the three tier tokens
 
 **Done-when**
-- On glass, the five layers read as the spec's geometry and timings
+- On glass, the five layers read as the spec's table above
+- The two rings visibly beat against each other rather than turning as one
 - **Reduce-motion on → the glyph is static, not slower** (`Motion.kt`'s
   commitment); the indicator still appears and still leaves
 - Landscape unbroken; StrictMode clean; no dropped frames across a 12s turn
@@ -132,19 +190,44 @@ The chat indicator is its first caller, not its owner.
 - It can be dropped into a second surface with only hue and speed supplied —
   demonstrated, not asserted
 
-### M7.3 — The spellbook, settling · *after M7.2*
+### M7.3 — The spellbook, settling, and the entrance · *after M7.2*
 
 **Goal** — the word. A random spell from the pool, rotating every 1900ms,
 each character landing on its own 26ms-staggered fade-rise-deblur. No gloss.
+**And the entrance** — how glyph and word take the floor together once
+`THINKING_SHOW_GRACE_MS` has passed (Decision 12).
+
+All three entrance variants are built behind a parameter, and the owner rules
+on glass:
+
+- **Ignite** — the core pops in on an overshoot and throws one expanding ring
+  behind it; the word starts landing 90ms later. The loudest.
+- **Rise** — glyph and word lift in together as one row, no core animation of
+  its own; word at 60ms. The quietest.
+- **Kindle** — a held dot waits, then blooms open into the full core over
+  740ms; word at 380ms. Reads as *starting to think* rather than *started*.
+
+**The cadence is the second thing to rule on.** The plan says 1900ms; the new
+source defaults to 1150ms and its slider stops at 1800, so the two never
+overlap. 1900 was chosen to clear the longest spell's ~1.05s landing with
+room; 1150 leaves ~100ms of stillness before the next word starts. Ship 1900,
+and judge it on glass in the same pass as the entrance — the failure mode is
+a word that never finishes settling before it is replaced, which only the
+phone shows.
 
 **Files**
 - `android/.../ui/chat/ThinkingSpellbook.kt` *(new)* — one *named* spellbook:
   a name plus its word list, so a second one later is data plus a settings
   toggle. Settings itself is **not** built — nothing would read it yet
-- `android/.../ui/chat/ThinkingIndicator.kt`
+- `android/.../ui/chat/ThinkingIndicator.kt` — the word, and the entrance
 
 **Done-when**
 - Words rotate and land character-by-character
+- **All three entrances are selectable and the owner has picked one on glass**;
+  the losers are deleted in the same slice, not left as dead options (§7c)
+- **Reduce-motion on → the row just appears**, entrance and all — `Motion.kt`'s
+  commitment, and the same rule M7.2 applies to the glyph itself
+- The owner has ruled on 1900ms vs a shorter cycle
 - Multi-word spells keep their spaces intact while each character lands
 - The same spell never lands twice running
 - **The row does not jump as the word changes.** The pool runs 3 characters
@@ -173,6 +256,49 @@ Words are drawn from the one pool throughout and are not tiered.
   outlive the composable lives in the ViewModel)
 - Red-then-green: `tierFor(elapsed)` at and around both boundaries
 
+### M7.5 — The changeover · *after M7.4* · **a question, not a commitment**
+
+The source calls this the *handoff*; this plan does not, because `B7` already
+spends that word on the agent-repo prompt and one file cannot carry both.
+
+**This slice may end in nothing being built, and that is a valid outcome.**
+It is a decision point placed where the evidence exists: the indicator is
+finished and on glass, so the question *"does the swap to the reply need
+choreographing at all?"* can finally be looked at rather than argued. The
+owner asked for it to be considered, not scheduled.
+
+**The question** — today the indicator fades out and the reply lands like any
+other message. The source proposes the two as one move, in three flavours:
+
+- **Dissolve** — the spell blurs upward and away; the reply lands line by
+  line on the same settle the spell used. Touches the reply the least.
+- **Handoff** — the core shrinks into the "Jarvis" name-label, the spell
+  wipes right, and the reply streams in word by word.
+- **Bloom** — the row collapses fast and the reply expands into the space it
+  vacated.
+
+**What makes it expensive, and why it is not folded into M7.4.** Two of the
+three animate *the reply itself*, and the reply arrives through Paging from
+the cache. Nothing in `ChatScreen` currently knows that a row is new rather
+than merely composed — scrolling back to an old message would replay its
+arrival, and the read cursor and scroll anchoring both key off these rows
+(the M7.1 lesson). "Only animate a row whose first composition is also its
+first appearance" is the actual work here, and it is a chat-wide change
+wearing an indicator's clothes.
+
+`Dissolve` is the cheap one: the exit is the indicator's own, and the reply
+side is a per-line entrance rather than per-word. If anything ships, it is
+the likeliest.
+
+**Runs in parallel with `B7`** — it touches no contract and no agent, so the
+`B7` prompt goes out on `M7.4` as planned and the agent repo works its queue
+while this is judged. Nothing here blocks the ship.
+
+**Done-when** — the owner has seen the reply land as it does today, on glass,
+and ruled: build one variant, or close the question. If closed, this section
+is deleted with the rest of the plan file and the checklist item is struck
+with the ruling, so it is not silently re-raised.
+
 ### B7 — The real agent beats, on staging · *after M7.4* · **Track B**
 
 The handoff prompt goes out **once the animation slices are done** (`M7.4`),
@@ -199,11 +325,12 @@ task wrapping `_on_message`, copied from the Telegram router's `keep_typing`).
 - The contract round-trip holds against the real agent — the thing
   `fake_agent` cannot prove
 
-### Ship — prod · *after B7*
+### Ship — prod · *after B7, and after M7.5 is ruled on either way*
 
 **Goal** — the feature on the owner's phone.
 
 **Done-when**
+- `M7.5` is closed or built — an open question does not ship
 - `jarvis-verify` in branch mode, then merge to `main`
 - `jarvis-deploy-promote`: agent handoff, hub deploy, release APK
 - Installed **in place** on the phone — never uninstall first
