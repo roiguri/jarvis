@@ -31,7 +31,9 @@ governs the shape of the slices themselves.
 | `A6.1` registry | **done**, proven on staging |
 | `A6.2` relay | **done**, hub-side proven; the round trip awaits a client |
 | `B6.1` · `B6.2` · `B6.3` | **done** — all three delivered and verified by the agent author |
-| `M8.0` · `M8.1` · `M8.2` · `M8.3` | **not started — resume here.** `M8.0` was split out of `M8.1` once the renders were seen; see its slice for why |
+| `M8.0` icons · `M8.1` grid | **done** — `M8.1` is the first client ever to read the registry, so the manifest's content is proven |
+| `M8.2` edit mode | **built, awaiting review + on-glass sign-off** |
+| `M8.3` memory app | **not started — resume here** |
 
 **Staging already runs this branch** (`phase/apps`, `contract_version b124f103398748df`) and the
 debug APK on the phone matches it. No redeploy is needed to continue; one *is* needed the moment
@@ -101,9 +103,9 @@ half-wired.
 
 ## Verifying a grid that has one app in it *(binds `M8.1` and `M8.2`)*
 
-The catalog ships one app, and a one-tile grid cannot show whether the layout wraps, whether drag
-reorders, or whether the edges auto-scroll. So the multi-app state is **built locally and never
-committed**, in two halves that do not mix.
+The catalog ships one app, and a one-tile grid cannot show whether the layout wraps or whether drag
+reorders. So the multi-app state is **built locally and never committed**, in two halves that do not
+mix.
 
 **What is committed is already multi-app.** `M8.2`'s real logic — the reorder function and the
 saved-order↔declared-set merge — is pure over namespace strings, so its tests take as many apps as
@@ -111,15 +113,17 @@ they like with no icons, no Compose and no agent. **The library behaviour is cov
 permanently**, and that is deliberate: it is the half that would otherwise be verified only by a
 diff that gets thrown away.
 
-**Only the on-glass feel needs real tiles** — wiggle, drag, auto-scroll. That is a scratchpad patch
+**Only the on-glass feel needs real tiles** — wiggle, drag, the ghost. That is a scratchpad patch
 seeding `AppCatalog` with the rest of the roster and having `fake_agent` declare it, applied for
 the walkthrough and reverted before the commit. It lives as a patch file outside the repo, never as
 a stash or a branch, because anything that looks like work-in-progress eventually gets committed by
 someone tidying up.
 
-**Before every commit in this bin, `AppCatalog.kt` is grepped for namespaces that should not be
-there.** `jarvis-verify` reads the slice diff and six extra catalog entries are not subtle, but the
-grep is the cheap guard and the review is the backstop, not the other way round.
+**The test suite is what stops that patch shipping**, and this was found by it firing rather than by
+design: `AppCatalogTest` pins the shipped catalog to exactly `memory`, so a build carrying the extra
+entries cannot go green. Better than the intended grep, because it cannot be forgotten. *(How many
+tests it takes down varies with what else is asserting against the real catalog at the time — the
+pin is the guard; the count is not worth writing down.)*
 
 **A `src/debug/` source set was considered and refused.** It would compile the extra apps into debug
 builds only, which sounds tidier — but it needs an injection seam in the catalog, and a seam whose
@@ -373,26 +377,25 @@ only reviewable artifact (the script) is the smallest part of it.
 - **The catalog holds `memory` and nothing else.** An entry means *the APK can open this*, so an
   app with no agent side does not get one — its icon waits in the tree. The grid therefore grows
   as Track B builds apps, with no client change, which is the directory rule's whole point.
-- Declared apps render normally. An app **in the catalog** that the agent has **not** declared
-  renders **dimmed and unopenable, and says why when tapped** — a visibly disabled state that
-  explains itself, which is what separates it from the dead row `MenuPanelScreen.kt:63-66`
-  refuses.
-- **That dimmed state is a transient fault, not a roadmap.** It means *this app exists and the
-  agent is not offering it* — an agent that is down, or declaring an older manifest. Reaching it
-  for an app that was never built would be a lie about which thing is broken (§7b), and is the
-  reason the catalog is not seeded with the whole icon roster. On day one only `memory` can reach
-  it, and it does so whenever the agent is away.
-- Nothing declared at all → the existing empty state, not a grid of dimmed icons.
-- **Consequence, found while building and recorded because it is not obvious: with one app in the
-  catalog the dimmed rendering cannot be reached on screen.** Declared gives a live tile; not
-  declared gives no available app at all, which is the empty state by the rule above. So the
-  classification is real and tested, and the *drawing* of it waits for a second catalogued app.
-  The two rules are individually right and only interact this way at size one — worth knowing
-  before someone hunts for a dimmed tile that cannot appear, or "fixes" the empty state into a
-  grid of one switched-off icon.
+- **A tile needs both halves: catalogued *and* declared.** Anything else is not drawn, and the
+  section's empty state stands in when nothing is.
+- **A dimmed rendering for the catalogued-but-undeclared app was built and then deleted.** It was
+  the plan's own requirement, and it was unreachable: with one app catalogued, an agent that is
+  not offering it leaves nothing available at all, so the empty state fires before any tile is
+  drawn. Two rules that are each right, interacting only at size one. Keeping the code would
+  have been carrying a branch nothing can execute, which is what CLAUDE.md refuses — so it went,
+  along with `available` on the tile model and the catalog's `fallbackLabel`, which existed only
+  to name an app that had no manifest to name it. **Restoring it belongs to whoever adds the
+  second app**, who will be able to see it.
+- **Known cost, accepted: an agent that is away reads as *"no apps yet"*, not as *"your agent is
+  away"*.** That is the honest-UX complaint the dimmed state existed to answer, and it survives
+  its deletion. It is tolerable only because the same screen is one panel away from the chat,
+  where an absent agent is obvious; it stops being tolerable the moment a second app makes the
+  distinction visible again.
 - An app the agent declares that the **catalog does not know** is not rendered — there is no icon
   and no screen to give it. Accepted, and it is the cost of `AppCatalog` being the single
   registration point: a client too old for an app the agent offers simply does not show it.
+- **Tapping a tile opens its screen; there is no unavailable path to handle.**
 - **Tapping `memory` opens a placeholder screen that calls nothing** — a title and an empty body,
   filled in by `M8.3`. No back control in its bar: it is a pushed destination and the system back
   gesture already returns to the menu, so a second affordance would duplicate what the platform
@@ -416,16 +419,41 @@ only reviewable artifact (the script) is the smallest part of it.
 
 **Done when.**
 - Long-press enters edit mode; icons wiggle; drag reorders; Done exits. **Rearrange only** — no
-  hide, no folders.
+  hide, no folders. Hiding is `P25.5`: it needs somewhere to un-hide from, which is a surface of
+  its own rather than a flag on this drag.
+- **Press, hold and drag is one gesture**, not a long-press followed by a second press.
+- **Done sits in the panel's top bar, opposite the title, and is quiet rather than accented** —
+  it ends a mode, it does not confirm anything. It was first built onto the `APPS` heading row;
+  the design mock put it in the bar and reads better. The `APPS` heading instead gains
+  *"· drag to move"* while arranging, because the wiggle announces that something changed without
+  saying what can now be done about it.
 - Order persists **client-local** in DataStore, following `NotifiedCursorStore`/`HistoryEpochStore`.
   Lost on reinstall, accepted — the same trade that deferred `D4`.
+- **Written on every drop, never on Done.** Done is then only a way to leave: backing out of the
+  menu, or the process dying mid-arrangement, loses nothing. A commit-on-Done would make the one
+  control that can be missed the one that matters.
 - Edit mode **dims the account footer and makes sign-out unreachable**, so the panel's most
-  destructive action cannot be hit mid-drag.
-- Once the grid scrolls, dragging **auto-scrolls at the edges** rather than trapping the drag.
-- An app the agent newly declares **appends** without disturbing the saved order; an app that
-  stops being declared leaves no stranded slot.
-- Tests: the reorder function and the saved-order↔declared-set merge (both pure). Compose half
-  has none.
+  destructive action cannot be hit mid-drag. Back leaves arranging before it leaves the panel.
+- An app the agent newly declares **appends**, after everything the owner placed; slotting it into
+  its catalog position would push their tiles sideways, which is what arranging them was meant to
+  stop. An app that stops being declared is forgotten and leaves no gap, because the order is
+  rebuilt by walking what exists rather than by indexing into remembered places.
+- **The plan's edge auto-scrolling does not apply and is not built.** The grid wraps its contents
+  inside the section card, in a column that does not scroll, so there is no viewport for a drag to
+  reach the edge of. It becomes real only if the grid is ever given a scroller of its own.
+- **A declaration changing cannot reorder anything**, and this needs no work: tiles are built by
+  walking the catalog, so an agent going away changes what is drawn, never the order of what
+  remains.
+- **Dragging is owned by the grid, not by the tiles.** A tile that owned its own drag listens for
+  moves while the reorder it just caused slides it elsewhere, so each position arrives measured
+  from a different origin than the last — which cost an accumulated offset, a correction on every
+  swap, and a gesture detector that was torn down mid-drag. One listener on a container that never
+  moves has one coordinate space for the whole gesture: the dragged tile is simply hidden, and a
+  **ghost drawn at the finger's raw position** is what the eye follows. Taken from the design
+  mock, which had already solved it this way.
+- Tests: the reorder function and the saved-order↔catalog merge (both pure), and the menu's
+  edit-mode and write-on-drop behaviour. **Exercised with more apps than ship**, since a one-tile
+  grid can demonstrate none of it. Compose half has none.
 
 ---
 

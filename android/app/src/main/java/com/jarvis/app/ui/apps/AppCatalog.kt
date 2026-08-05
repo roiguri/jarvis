@@ -17,11 +17,6 @@ import com.jarvis.app.ui.apps.memory.MemoryScreen
  */
 data class AppCatalogEntry(
     @DrawableRes val icon: Int,
-    /**
-     * Shown only when the agent is not offering the app, which is the one case where no
-     * declared name exists to use instead.
-     */
-    val fallbackLabel: String,
     val screen: @Composable () -> Unit,
 )
 
@@ -42,29 +37,29 @@ object AppCatalog {
     val entries: Map<String, AppCatalogEntry> = mapOf(
         "memory" to AppCatalogEntry(
             icon = R.drawable.ic_app_memories,
-            fallbackLabel = "Memory",
             screen = { MemoryScreen() },
         ),
     )
 }
 
-/** One tile on the apps grid: an app this build knows, and whether it can be opened now. */
+/** One tile on the apps grid: an app this build can open, that the agent is offering. */
 data class AppTileModel(
     val ns: String,
     val label: String,
     @DrawableRes val icon: Int,
-    val available: Boolean,
 )
 
 /**
- * Pairs what the agent declared against what this build can open.
+ * Pairs what the agent declared against what this build can open. A tile needs both.
  *
- * Three cases, and only two of them draw:
- * - declared **and** in the catalog → an open tile, labelled with the agent's own name.
- * - in the catalog, **not** declared → drawn unavailable. This means the agent is not
- *   offering an app that exists, so it is a fault worth showing rather than hiding.
- * - declared, **not** in the catalog → not drawn, because there is no icon and no screen
- *   to give it. A build older than the app the agent is offering simply does not show it.
+ * - declared **and** in the catalog → a tile, labelled with the agent's own name.
+ * - declared, **not** in the catalog → no icon and no screen to give it, so it is not
+ *   drawn. A build older than the app the agent offers simply does not show it.
+ * - in the catalog, **not** declared → not drawn either. **A disabled rendering was
+ *   built for this case and then removed**: with one app catalogued it could never
+ *   appear, because an app that is not on offer leaves nothing available and the
+ *   section falls back to its empty state before any tile is drawn. Restoring it is the
+ *   business of whoever adds the second app, who will be able to see it.
  *
  * Catalog order decides tile order, so the grid does not reshuffle when an agent goes
  * away and comes back.
@@ -74,13 +69,14 @@ fun appTiles(
     catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
 ): List<AppTileModel> {
     val declaredByNs = declared.associateBy { it.ns }
-    return catalog.map { (ns, entry) ->
-        val manifest = declaredByNs[ns]
+    return catalog.mapNotNull { (ns, entry) ->
+        val manifest = declaredByNs[ns] ?: return@mapNotNull null
         AppTileModel(
             ns = ns,
-            label = manifest?.name?.takeIf { it.isNotBlank() } ?: entry.fallbackLabel,
+            // The agent owns what its app is called. A blank name is the one thing it
+            // cannot be trusted for, and the namespace is the only other name there is.
+            label = manifest.name.ifBlank { ns },
             icon = entry.icon,
-            available = manifest != null,
         )
     }
 }

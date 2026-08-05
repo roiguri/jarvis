@@ -13,16 +13,12 @@ import org.junit.Test
  */
 class AppCatalogTest {
 
-    private fun entry(label: String) = AppCatalogEntry(
-        icon = 0,
-        fallbackLabel = label,
-        screen = {},
-    )
+    private fun entry() = AppCatalogEntry(icon = 0, screen = {})
 
     private val catalog = linkedMapOf(
-        "memory" to entry("Memory"),
-        "lists" to entry("Lists"),
-        "travel" to entry("Travel"),
+        "memory" to entry(),
+        "lists" to entry(),
+        "travel" to entry(),
     )
 
     private fun declared(vararg ns: String) = ns.map {
@@ -34,59 +30,49 @@ class AppCatalogTest {
     }
 
     @Test
-    fun `a declared app in the catalog is available`() {
-        val tiles = appTiles(declared("memory"), catalog)
-
-        assertEquals(true, tiles.single { it.ns == "memory" }.available)
+    fun `a declared app in the catalog is drawn`() {
+        assertEquals(listOf("memory"), appTiles(declared("memory"), catalog).map { it.ns })
     }
 
     @Test
-    fun `a catalogued app the agent did not declare is drawn unavailable`() {
+    fun `a catalogued app the agent did not declare is not drawn`() {
         val tiles = appTiles(declared("memory"), catalog)
 
-        assertEquals(listOf("lists", "travel"), tiles.filterNot { it.available }.map { it.ns })
+        assertTrue("lists" !in tiles.map { it.ns })
+        assertTrue("travel" !in tiles.map { it.ns })
     }
 
     @Test
     fun `a declared app the catalog does not know is not drawn at all`() {
         val tiles = appTiles(declared("memory", "fitness"), catalog)
 
-        assertTrue("fitness" !in tiles.map { it.ns })
-        assertEquals(catalog.keys.toList(), tiles.map { it.ns })
+        assertEquals(listOf("memory"), tiles.map { it.ns })
     }
 
     @Test
-    fun `an available tile is labelled with the name the agent declared`() {
+    fun `a tile is labelled with the name the agent declared`() {
         val declared = listOf(AppDto(ns = "memory", name = "Jarvis memory", entries = listOf(GET)))
 
         assertEquals("Jarvis memory", appTiles(declared, catalog).single { it.ns == "memory" }.label)
     }
 
     @Test
-    fun `an unavailable tile falls back to the catalog's own label`() {
-        assertEquals("Lists", appTiles(emptyList(), catalog).single { it.ns == "lists" }.label)
-    }
-
-    @Test
-    fun `a blank declared name falls back rather than drawing an unlabelled tile`() {
+    fun `a blank declared name falls back to the namespace, never an unlabelled tile`() {
         val declared = listOf(AppDto(ns = "memory", name = "   ", entries = listOf(GET)))
 
-        assertEquals("Memory", appTiles(declared, catalog).single { it.ns == "memory" }.label)
+        assertEquals("memory", appTiles(declared, catalog).single { it.ns == "memory" }.label)
     }
 
     @Test
     fun `tile order follows the catalog, not what the agent happened to declare`() {
         val tiles = appTiles(declared("travel", "memory"), catalog)
 
-        assertEquals(listOf("memory", "lists", "travel"), tiles.map { it.ns })
+        assertEquals(listOf("memory", "travel"), tiles.map { it.ns })
     }
 
     @Test
-    fun `nothing declared leaves every catalogued app unavailable`() {
-        val tiles = appTiles(emptyList(), catalog)
-
-        assertEquals(3, tiles.size)
-        assertTrue(tiles.none { it.available })
+    fun `nothing declared draws nothing, which is what the empty state stands in for`() {
+        assertEquals(emptyList<String>(), appTiles(emptyList(), catalog).map { it.ns })
     }
 
     @Test
@@ -95,6 +81,5 @@ class AppCatalogTest {
 
         assertEquals(setOf("memory"), AppCatalog.entries.keys)
         assertTrue(memory.icon != 0)
-        assertEquals("Memory", memory.fallbackLabel)
     }
 }

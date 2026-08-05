@@ -2,10 +2,12 @@ package com.jarvis.app.ui.menu
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,21 +48,39 @@ private val SECTION_SHAPE = RoundedCornerShape(18.dp)
 @Composable
 fun AppsSection(
     modifier: Modifier = Modifier,
+    editing: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalJarvisColors.current
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = "APPS",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.sp,
-            color = colors.textTertiary,
-            // No horizontal padding: the caller owns the side margin, so every section
-            // heading and every row line up on the same edge.
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
+        Row(
+            // No horizontal padding: the caller owns the side margin, so the heading and
+            // the card below line up on the same edge.
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "APPS",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+                color = colors.textTertiary,
+            )
+
+            // Says what the wiggle means. The animation alone announces that something
+            // changed without saying what can now be done about it.
+            if (editing) {
+                Text(
+                    text = " · drag to move",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textTertiary,
+                )
+            }
+        }
 
         Column(
             modifier = Modifier

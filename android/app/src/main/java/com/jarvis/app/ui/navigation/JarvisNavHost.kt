@@ -243,7 +243,11 @@ fun JarvisNavHost(
         composable<Menu> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val vm: MenuViewModel = viewModel(
-                factory = MenuViewModel.factory(container.sessionRepository, container.appsCache),
+                factory = MenuViewModel.factory(
+                    container.sessionRepository,
+                    container.appsCache,
+                    container.appOrderStore,
+                ),
             )
             val state by vm.state.collectAsStateWithLifecycle()
 
@@ -263,6 +267,9 @@ fun JarvisNavHost(
                 onBack = { navController.popBackStack() },
                 onSignOut = vm::signOut,
                 onOpenApp = { ns -> navController.navigate(AppScreen(ns)) },
+                onEnterEditApps = vm::enterEditMode,
+                onExitEditApps = vm::exitEditMode,
+                onMoveApp = vm::moveApp,
             )
         }
         composable<AppScreen> { backStackEntry ->

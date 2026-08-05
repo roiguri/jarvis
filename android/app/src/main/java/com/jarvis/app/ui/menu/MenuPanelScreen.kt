@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.menu
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.Icons
@@ -34,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,11 +77,18 @@ fun MenuPanelScreen(
     onBack: () -> Unit,
     onSignOut: () -> Unit,
     onOpenApp: (String) -> Unit,
+    onEnterEditApps: () -> Unit,
+    onExitEditApps: () -> Unit,
+    onMoveApp: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     var confirming by rememberSaveable { mutableStateOf(false) }
-    var unavailable by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Back leaves arranging before it leaves the panel — the same expectation any
+    // transient mode sets, and it means the owner is never one press from the chat while
+    // the icons are still wiggling.
+    BackHandler(enabled = state.editingApps, onBack = onExitEditApps)
 
     Scaffold(
         modifier = modifier,
@@ -135,13 +146,34 @@ fun MenuPanelScreen(
                     fontSize = TOP_BAR_TITLE_SIZE,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
                 )
+
+                // Leaving arranging is a screen-level action, so it sits in the screen's
+                // own bar rather than on the Apps heading — and quiet rather than accented,
+                // because it ends a mode instead of confirming anything.
+                if (state.editingApps) {
+                    Text(
+                        text = "Done",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.chipBackground)
+                            .clickable(onClick = onExitEditApps)
+                            // The pill stays small; the 48dp target is invisible padding
+                            // around it rather than a bigger label.
+                            .heightIn(min = 48.dp)
+                            .wrapContentHeight(Alignment.CenterVertically)
+                            .padding(horizontal = 16.dp),
+                    )
+                }
             }
 
-            // The grid appears once the agent is actually offering something. With
-            // nothing on offer the empty state stands in — an explanation beats a grid
-            // of switched-off icons, which would read as a broken screen rather than an
-            // idle one. Settings does NOT render: that one is still a real dead row.
+            // The grid appears once the agent is actually offering something this build
+            // can open; with nothing on offer the empty state explains itself instead.
+            // Settings does NOT render: that one is still a real dead row.
             //
             // MENU_CONTENT_MARGIN, not a number typed here: everything that lands in this
             // body later has to line up with it, and a margin that is a literal at three
@@ -150,12 +182,15 @@ fun MenuPanelScreen(
                 modifier = Modifier
                     .padding(horizontal = MENU_CONTENT_MARGIN)
                     .padding(top = 8.dp),
+                editing = state.editingApps,
             ) {
-                if (state.apps.any { it.available }) {
+                if (state.apps.isNotEmpty()) {
                     AppsGrid(
                         tiles = state.apps,
+                        editing = state.editingApps,
                         onOpen = onOpenApp,
-                        onUnavailable = { unavailable = it.label },
+                        onEnterEdit = onEnterEditApps,
+                        onMove = onMoveApp,
                     )
                 } else {
                     AppsEmptyContent()
@@ -169,6 +204,11 @@ fun MenuPanelScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Faded and unreachable while arranging. Sign-out is the most
+                    // destructive thing on this screen and dragging happens with a finger
+                    // travelling across it, so it is taken out of reach for the duration
+                    // rather than left one stray release away.
+                    .alpha(if (state.editingApps) 0.35f else 1f)
                     // Colour FIRST, inset SECOND. The background is painted across the full
                     // height including the gesture-bar strip; only the contents are pushed
                     // up clear of it. Reverse the order and the strip goes back to page
@@ -199,31 +239,13 @@ fun MenuPanelScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textTertiary,
                     modifier = Modifier
-                        .clickable(enabled = !state.signingOut) { confirming = true }
+                        .clickable(enabled = !state.signingOut && !state.editingApps) { confirming = true }
                         .heightIn(min = 48.dp)
                         .wrapContentHeight(Alignment.CenterVertically)
                         .padding(horizontal = 8.dp),
                 )
             }
         }
-    }
-
-    // A switched-off tile has to be able to say what is wrong with it, or it is
-    // indistinguishable from a tile that is simply broken.
-    unavailable?.let { label ->
-        AlertDialog(
-            onDismissRequest = { unavailable = null },
-            title = { Text("$label isn't available") },
-            text = {
-                Text(
-                    "Jarvis isn't offering this app right now. It'll come back when " +
-                        "your agent reconnects.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { unavailable = null }) { Text("OK") }
-            },
-        )
     }
 
     if (confirming) {

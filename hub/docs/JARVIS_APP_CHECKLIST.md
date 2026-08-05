@@ -203,7 +203,7 @@ gets proven on glass.
 - [ ] **M8** Apps section + first app views — the client half
   - [x] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff. Six have no app behind them yet and wait outside the catalog
   - [x] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why. **First client ever to read the registry** — the real staging agent's manifest renders on glass, so `A6.1`'s last hop is closed. The dimmed *rendering* cannot be reached until a second app is catalogued (see the plan); the classification behind it is tested
-  - [ ] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local
+  - [x] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local, written on every drop. Done moved to the top bar per the design mock; the unreachable dimmed-app rendering was deleted rather than carried
   - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
 - [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled
   - [x] **B6.1** Declare a manifest — declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s, proven by restarting staging). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unread** — `M8.1` settles it by rendering it

@@ -2,6 +2,7 @@ package com.jarvis.app.ui.menu
 
 import com.jarvis.app.data.apps.AppDto
 import com.jarvis.app.data.apps.AppEntryDto
+import com.jarvis.app.data.apps.AppOrderStore
 import com.jarvis.app.data.apps.AppsApi
 import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.auth.SignInResult
@@ -10,6 +11,7 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import com.jarvis.app.ui.apps.AppCatalogEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -64,6 +66,20 @@ class MenuViewModelTest {
         }
     }
 
+    private class FakeAppOrderStore(private var saved: List<String> = emptyList()) : AppOrderStore {
+        var writes = 0
+            private set
+
+        override suspend fun order(): List<String> = saved
+
+        override suspend fun store(order: List<String>) {
+            saved = order
+            writes++
+        }
+
+        fun current(): List<String> = saved
+    }
+
     private val memory = AppDto(
         ns = "memory",
         name = "Memory",
@@ -85,7 +101,7 @@ class MenuViewModelTest {
 
     @Test
     fun `on init, displayName is loaded from currentSession`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory))
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), FakeAppOrderStore())
         advanceUntilIdle()
         assertEquals("Alex", vm.state.value.displayName)
     }
@@ -93,7 +109,7 @@ class MenuViewModelTest {
     @Test
     fun `signOut sets signingOut then signedOut, and signs out exactly once`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory))
+        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
         advanceUntilIdle()
 
         vm.signOut()
@@ -109,7 +125,7 @@ class MenuViewModelTest {
     @Test
     fun `a second signOut while signingOut is ignored`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory))
+        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
         advanceUntilIdle()
 
         vm.signOut()
@@ -121,39 +137,128 @@ class MenuViewModelTest {
     }
 
     @Test
-    fun `on init, the declared apps are read and drawn available`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory))
+    fun `on init, the declared apps are read and drawn`() = runTest {
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), FakeAppOrderStore())
         advanceUntilIdle()
 
         assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
-        assertTrue(vm.state.value.apps.single().available)
         assertTrue(vm.state.value.appsLoaded)
     }
 
     @Test
-    fun `an agent offering nothing leaves the catalogued app unavailable, not missing`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache())
+    fun `an agent offering nothing leaves no tiles, so the empty state stands in`() = runTest {
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(), FakeAppOrderStore())
         advanceUntilIdle()
 
-        assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
-        assertFalse(vm.state.value.apps.single().available)
+        assertEquals(emptyList<String>(), vm.state.value.apps.map { it.ns })
         assertTrue(vm.state.value.appsLoaded)
     }
 
     @Test
     fun `with no session the apps load settles instead of hanging`() = runTest {
         val api = FakeAppsApi(NetworkOutcome.Success(listOf(memory)))
-        val vm = MenuViewModel(FakeSessionRepository(null), AppsCache(api))
+        val vm = MenuViewModel(FakeSessionRepository(null), AppsCache(api), FakeAppOrderStore())
         advanceUntilIdle()
 
         assertTrue(vm.state.value.appsLoaded)
         assertEquals(0, api.calls)
     }
 
+    private val lists = AppDto("lists", "Lists", listOf(AppEntryDto("list", "GET")))
+    private val travel = AppDto("travel", "Travel", listOf(AppEntryDto("list", "GET")))
+
+    /** The shipped catalog holds one app, so a rearrange has to be posed against a stand-in. */
+    private val threeAppCatalog = linkedMapOf(
+        "memory" to AppCatalogEntry(icon = 0, screen = {}),
+        "lists" to AppCatalogEntry(icon = 0, screen = {}),
+        "travel" to AppCatalogEntry(icon = 0, screen = {}),
+    )
+
+    @Test
+    fun `edit mode is entered and left`() = runTest {
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), FakeAppOrderStore())
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.editingApps)
+        vm.enterEditMode()
+        assertTrue(vm.state.value.editingApps)
+        vm.exitEditMode()
+        assertFalse(vm.state.value.editingApps)
+    }
+
+    @Test
+    fun `a saved order is applied to what the agent declared`() = runTest {
+        val store = FakeAppOrderStore(listOf("lists", "memory"))
+        val vm = MenuViewModel(
+            FakeSessionRepository(activeSession("Alex")),
+            appsCache(memory, lists),
+            store,
+        )
+        advanceUntilIdle()
+
+        // Only `memory` is catalogued in this build, so `lists` never reaches the grid —
+        // but the saved order naming it must not disturb what does.
+        assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
+    }
+
+    @Test
+    fun `every drop is written out, not just the last one`() = runTest {
+        val store = FakeAppOrderStore()
+        val vm = MenuViewModel(
+            FakeSessionRepository(activeSession("Alex")),
+            appsCache(memory, lists, travel),
+            store,
+            threeAppCatalog,
+        )
+        advanceUntilIdle()
+
+        vm.moveApp(0, 2)
+        advanceUntilIdle()
+        assertEquals(listOf("lists", "travel", "memory"), store.current())
+
+        vm.moveApp(2, 0)
+        advanceUntilIdle()
+        assertEquals(listOf("memory", "lists", "travel"), store.current())
+
+        // Two drops, two writes. Persisting on Done instead would leave the first one
+        // unwritten until a control the owner may never press.
+        assertEquals(2, store.writes)
+    }
+
+    @Test
+    fun `a reorder is reflected in the tiles immediately, not only on reload`() = runTest {
+        val vm = MenuViewModel(
+            FakeSessionRepository(activeSession("Alex")),
+            appsCache(memory, lists, travel),
+            FakeAppOrderStore(),
+            threeAppCatalog,
+        )
+        advanceUntilIdle()
+        assertEquals(listOf("memory", "lists", "travel"), vm.state.value.apps.map { it.ns })
+
+        vm.moveApp(0, 2)
+
+        assertEquals(listOf("lists", "travel", "memory"), vm.state.value.apps.map { it.ns })
+    }
+
+    @Test
+    fun `a move that changes nothing does not touch the store`() = runTest {
+        val store = FakeAppOrderStore()
+        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), store)
+        advanceUntilIdle()
+
+        vm.moveApp(0, 5)
+        vm.moveApp(-1, 0)
+        advanceUntilIdle()
+
+        assertEquals(0, store.writes)
+        assertEquals(emptyList<String>(), store.current())
+    }
+
     @Test
     fun `a signOut after one already completed is ignored`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory))
+        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
         advanceUntilIdle()
 
         vm.signOut()
