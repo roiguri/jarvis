@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,14 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * component chat messages use, so a heading looks like a heading everywhere in the app.
  * The raw view exists because *"what exactly does this file say"* is a fair question about
  * a store an agent writes to on its own, and a rendered view cannot answer it.
+ *
+ * **Both views are selectable, and selection is bounded by two platform behaviours worth
+ * knowing before either is mistaken for a defect here.** A selection handle dragged past a
+ * container's edge does not scroll it, so a selection reaches about as far as the screen
+ * does — scrolling by hand and dragging again extends it. And where text scrolls sideways
+ * (the raw view, and code blocks), extending a selection past the visible width competes
+ * with that container's own scroll. Neither follows from anything in this file; both come
+ * from how Compose arbitrates selection against scrolling.
  */
 @Composable
 fun MemoryReaderScreen(args: AppScreenArgs) {
@@ -122,23 +131,28 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
                     )
                 }
 
-                is MemoryFileUiState.Loaded -> if (raw) {
-                    RawText(current.content)
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                    ) {
-                        RichText(
-                            text = current.content,
-                            // A file is not a message, and the parse cache is keyed by
-                            // message id. Negative ids can never be one: message ids are
-                            // row ids, which count up from one.
-                            localId = -(args.path.hashCode().toLong() and 0x7FFFFFFF) - 1,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                // Only the file's own text is selectable. The loading, timeout and error
+                // states above are the app talking about itself, and there is nothing in
+                // them worth lifting out.
+                is MemoryFileUiState.Loaded -> SelectionContainer {
+                    if (raw) {
+                        RawText(current.content)
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                        ) {
+                            RichText(
+                                text = current.content,
+                                // A file is not a message, and the parse cache is keyed by
+                                // message id. Negative ids can never be one: message ids are
+                                // row ids, which count up from one.
+                                localId = -(args.path.hashCode().toLong() and 0x7FFFFFFF) - 1,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
