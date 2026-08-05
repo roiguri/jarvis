@@ -19,7 +19,6 @@ into the sections further down.
 - **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Apps** — `A6` + `B6` + `M8` apps registry, query relay, and memory as the first app *(in progress)*
 - **Cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
 - **OS integrations** — `M11` share target
 - **Video** — `M12` fuller video support, end to end
@@ -186,31 +185,22 @@ Gemini integration. Each is a one-line intent; several depend on Gemini-side cap
 - [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
 
 ## Stage 25 — Apps
-Re-binned out of Stage 8, which now holds finding-things alone. Reasoning for the bin and for
-`P25.1`–`P25.4`: ARCH §9, Stage 25. Slices are on `phase/apps`, detailed in `docs/plans/apps.md`
-(scaffolding — deleted at close; **read its "Where this stands" first** — it holds what is proven,
-what is not, and the decisions settled with the agent author).
+Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants: `docs/design/apps.md`.
 
-**Ordering — the hub and agent halves are done; `M8` is what remains.** `A6.1` → `A6.2` are built
-and deployed to staging, and `B6.1`–`B6.3` are delivered. `M8.0` needs no hub work at all, `M8.1`
-needs `M8.0` and `A6.1`, `M8.3` needs `A6.2` as well. **`A6` ticks with `M8.3`, not before** — the relay's last hop is a client issuing a
-real query, and no client has yet; that is also where the requirement that apps never delay chat
-gets proven on glass.
-
-- [~] **A6** Apps registry + query relay — the hub half. Both slices built and **staging-deployed** (`phase/apps`); the agent declares and answers there. What is left is not hub work: **no client has ever issued a query**, so the last hop is untested and `M8.1`/`M8.3` are what close it. A device token would close it sooner and was deliberately not minted — the client work is the verification
-  - [x] **A6.1** The registry — agent declares, client reads. In memory on `app.state` like the command registry: **no table, no migration**
-  - [x] **A6.2** The query relay — park the request, enqueue `app_query`, return what `/results` brings. Hard timeout, cap on parked queries, closed agent-error map; param **values** carry a length cap and no interpretation, so sandboxing is wholly the agent's
-- [ ] **M8** Apps section + first app views — the client half
-  - [x] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff. Six have no app behind them yet and wait outside the catalog
-  - [x] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why. **First client ever to read the registry** — the real staging agent's manifest renders on glass, so `A6.1`'s last hop is closed. The dimmed *rendering* cannot be reached until a second app is catalogued (see the plan); the classification behind it is tested
-  - [x] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local, written on every drop. Done moved to the top bar per the design mock; the unreachable dimmed-app rendering was deleted rather than carried
-  - [x] **M8.3** The memory app — directory listing + markdown detail through the existing renderer. **Proven end to end against the real staging agent**; ships with placeholder pinned glyphs and the wrong preferences filename, both carried by `M8.4`
-  - [x] **M8.4** Memory app polish — real file/folder icons, compact pinned tiles, pills that stop being inflated by their own touch target, and folder navigation that happens *inside* the picker so the pinned row stays put
-- [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled
-  - [x] **B6.1** Declare a manifest — declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s, proven by restarting staging). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unread** — `M8.1` settles it by rendering it
-  - [x] **B6.2** `app_query` on its **own consumer**, below the LLM. **This is the item that keeps apps off chat's critical path** — measured agent-side at `t=0.00s` against a turn running to `t=3.00s`; the client half of that proof waits for `M8.3`
-  - [x] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox. Traversal, absolute paths and the checkpointer DB are all refused agent-side
-- [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
+- [x] **A6** Apps registry + query relay — the hub half
+  - [x] **A6.1** The registry — in memory on `app.state`, no table
+  - [x] **A6.2** The query relay — park, enqueue `app_query`, return what `/results` brings
+- [x] **M8** Apps section + first app views — the client half
+  - [x] **M8.0** The seven app icons + the extraction script
+  - [x] **M8.1** The icon grid in the menu panel body
+  - [x] **M8.2** Edit mode — long-press, drag to rearrange, order client-local
+  - [x] **M8.3** The memory app — directory listing + markdown detail
+  - [x] **M8.4** Memory app polish — real glyphs, compact pinned tiles, in-picker folder browsing
+- [x] **B6** Agent answers `app_query` *(Track B)*
+  - [x] **B6.1** Declare a manifest, and re-declare on reconnect
+  - [x] **B6.2** `app_query` on its own consumer, below the LLM — apps never delay chat, proven on glass
+  - [x] **B6.3** Memory `list`/`read` as structured JSON, inside the sandbox
+- [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
