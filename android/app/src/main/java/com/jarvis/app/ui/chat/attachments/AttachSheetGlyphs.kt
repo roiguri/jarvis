@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 /**
  * The stroke weight all three of the attach sheet's glyphs share, scaled off a 24-unit grid —
- * the same convention `AppsEmptyState`'s `GridGlyph` uses — so Photos/Camera/Files read as one
+ * the same convention `AppsEmptyContent`'s `GridGlyph` uses — so Photos/Camera/Files read as one
  * icon family rather than three unrelated drawings.
  */
 private const val GLYPH_STROKE_WIDTH_UNITS = 1.8f

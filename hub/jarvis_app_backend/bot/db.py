@@ -72,6 +72,34 @@ def enqueue_action_update(
     return cur.lastrowid
 
 
+def enqueue_app_query_update(
+    conn: sqlite3.Connection,
+    *,
+    query_id: str,
+    ns: str,
+    entry_id: str,
+    params: dict[str, str],
+) -> int:
+    """Queue an app data request for the agent, returning the new `update_id`.
+
+    Rides this queue rather than a side channel because the offset *is* the ack
+    protocol: one integer over one id space, so a second queue with its own
+    counter would either collide with these ids or break the rule that a poll
+    acks everything below it.
+
+    The consequence to be clear-eyed about is that this row is durable while the
+    request waiting on it is not — it lives in the hub's memory and dies with a
+    restart or a timeout. So the agent can fetch a question nobody is waiting
+    for any more; the `results` call for it is refused, which costs the agent a
+    wasted read and nothing else.
+    """
+    payload = json.dumps({"query_id": query_id, "ns": ns, "entry_id": entry_id, "params": params})
+    cur = conn.execute(
+        "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("app_query", payload)
+    )
+    return cur.lastrowid
+
+
 def fetch_and_ack(conn: sqlite3.Connection, offset: int) -> tuple[list[Message], list[sqlite3.Row]]:
     """Ack everything below `offset`, then return the batch at or above it.
 

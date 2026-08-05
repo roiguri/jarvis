@@ -24,6 +24,8 @@ import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.messaging.shouldAskNotificationPermission
+import com.jarvis.app.ui.apps.AppCatalog
+import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.menu.MenuPanelScreen
@@ -241,7 +243,13 @@ fun JarvisNavHost(
         }
         composable<Menu> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
-            val vm: MenuViewModel = viewModel(factory = MenuViewModel.factory(container.sessionRepository))
+            val vm: MenuViewModel = viewModel(
+                factory = MenuViewModel.factory(
+                    container.sessionRepository,
+                    container.appsCache,
+                    container.appOrderStore,
+                ),
+            )
             val state by vm.state.collectAsStateWithLifecycle()
 
             LaunchedEffect(state.signedOut) {
@@ -259,7 +267,43 @@ fun JarvisNavHost(
                 state = state,
                 onBack = { navController.popBackStack() },
                 onSignOut = vm::signOut,
+                onOpenApp = { ns -> navController.navigate(AppScreen(ns)) },
+                onEnterEditApps = vm::enterEditMode,
+                onExitEditApps = vm::exitEditMode,
+                onMoveApp = vm::moveApp,
             )
+        }
+        composable<AppScreen> { backStackEntry ->
+            val route = backStackEntry.toRoute<AppScreen>()
+            val entry = AppCatalog.entries[route.ns]
+            // The grid only ever navigates with a namespace it drew, so a miss here means
+            // a restored back stack naming an app this build no longer registers.
+            if (entry == null) {
+                LaunchedEffect(route.ns) { navController.popBackStack() }
+            } else {
+                val container = (LocalContext.current.applicationContext as JarvisApplication).container
+                entry.screen(
+                    AppScreenArgs(
+                        ns = route.ns,
+                        // The agent's own name for the app, which the grid is already
+                        // showing; the namespace is the only other name there is.
+                        name = container.appsCache.lastKnown()
+                            .firstOrNull { it.ns == route.ns }
+                            ?.name
+                            ?.takeIf { it.isNotBlank() }
+                            ?: route.ns,
+                        icon = entry.icon,
+                        tagline = entry.tagline,
+                        footer = entry.footer,
+                        path = route.path,
+                        isFile = route.file,
+                        onOpenFile = { path ->
+                            navController.navigate(AppScreen(route.ns, path, file = true))
+                        },
+                        onBack = { navController.popBackStack() },
+                    ),
+                )
+            }
         }
     }
 }

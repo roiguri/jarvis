@@ -30,6 +30,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import db
+from ..apps.models import AppManifests, AppQueryResult
 from ..attachments.db import get_attachments_by_ids, link_attachments_to_message
 from ..attachments.models import Attachment
 from ..auth.agent import require_agent
@@ -37,6 +38,7 @@ from ..auth.dependencies import auth_conn
 from ..bot import db as bot_db
 from ..bot.models import (
     ActionUpdate,
+    AppQueryUpdate,
     BotEvent,
     BotPatchRequest,
     BotSendRequest,
@@ -172,6 +174,10 @@ async def get_updates(
         if updates:
             result: list[BotUpdate] = []
             for row in updates:
+                # Dispatched by name rather than "message, else action": each
+                # queued type has its own payload shape, so a row whose type is
+                # not handled here must raise rather than be forced into the
+                # last branch's model.
                 if row["type"] == "message":
                     result.append(
                         MessageUpdate(
@@ -180,12 +186,20 @@ async def get_updates(
                             message=Message.model_validate_json(row["payload"]),
                         )
                     )
-                else:
+                elif row["type"] == "action":
                     result.append(
                         ActionUpdate(
                             update_id=row["id"], type="action", **json.loads(row["payload"])
                         )
                     )
+                elif row["type"] == "app_query":
+                    result.append(
+                        AppQueryUpdate(
+                            update_id=row["id"], type="app_query", **json.loads(row["payload"])
+                        )
+                    )
+                else:
+                    raise RuntimeError(f"unknown queued update type {row['type']!r}")
             return result
 
         remaining = deadline - loop.time()
@@ -331,3 +345,36 @@ async def declare_commands(
     # Replaces the whole menu: the agent posts its full command set, and a later
     # declaration supersedes this one.
     request.app.state.command_registry.declare(commands)
+
+
+@router.post("/apps", status_code=status.HTTP_204_NO_CONTENT)
+async def declare_apps(
+    apps: AppManifests,
+    request: Request,
+    _: None = Depends(require_agent),
+) -> None:
+    # Replaces the whole set, like the command menu above. The registry is held
+    # in memory only, so an agent that declares once and never reconnects leaves
+    # nothing behind a restart — re-declaring on every connect is what keeps the
+    # client's list true.
+    request.app.state.app_registry.declare(apps)
+
+
+@router.post("/apps/{query_id}/results", status_code=status.HTTP_204_NO_CONTENT)
+async def post_app_query_results(
+    query_id: str,
+    body: AppQueryResult,
+    request: Request,
+    _: None = Depends(require_agent),
+) -> None:
+    # Refused rather than absorbed when nobody is waiting: the id was never
+    # issued, was already answered, or its request has since timed out or hung
+    # up. An agent told its answer landed when it did not would have no way to
+    # tell a delivered result from a discarded one.
+    delivered = request.app.state.query_relay.resolve(query_id, body)
+    if not delivered:
+        raise ApiException(
+            404,
+            "unknown_query",
+            "No query is waiting for that id — it may have timed out.",
+        )

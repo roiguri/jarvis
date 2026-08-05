@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.menu
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.Icons
@@ -34,10 +36,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import com.jarvis.app.ui.apps.AppsGrid
+import com.jarvis.app.ui.apps.memory.CompactPill
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -60,21 +66,30 @@ internal val MENU_CONTENT_MARGIN = 16.dp
  * was rejected because Android's gesture navigation owns both screen edges, so it
  * could never actually be edge-swiped open.
  *
- * **Apps and Settings do not render yet, and that is the point.** The design draws
- * both; Apps arrives with the sub-app registry, Settings with the settings screens.
- * Shipping them now would mean two rows that do nothing — and a menu of dead rows
- * teaches the user not to open the menu. So this panel is a header, a deliberately
- * empty body, and the account footer that sign-out lives in.
+ * **Settings still does not render, and that is the point.** The design draws it, but
+ * shipping it now would mean a row that does nothing — and a menu of dead rows teaches
+ * the user not to open the menu. Apps has since earned its place in the body: it draws
+ * only what the agent is actually offering, and its card falls back to an explanation
+ * rather than to switched-off icons when there is nothing on offer.
  */
 @Composable
 fun MenuPanelScreen(
     state: MenuUiState,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    onOpenApp: (String) -> Unit,
+    onEnterEditApps: () -> Unit,
+    onExitEditApps: () -> Unit,
+    onMoveApp: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     var confirming by rememberSaveable { mutableStateOf(false) }
+
+    // Back leaves arranging before it leaves the panel — the same expectation any
+    // transient mode sets, and it means the owner is never one press from the chat while
+    // the icons are still wiggling.
+    BackHandler(enabled = state.editingApps, onBack = onExitEditApps)
 
     Scaffold(
         modifier = modifier,
@@ -132,21 +147,44 @@ fun MenuPanelScreen(
                     fontSize = TOP_BAR_TITLE_SIZE,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
                 )
+
+                // Leaving arranging is a screen-level action, so it sits in the screen's
+                // own bar rather than on the Apps heading — and quiet rather than accented,
+                // because it ends a mode instead of confirming anything.
+                if (state.editingApps) {
+                    // The 48dp minimum lives on the box, not the pill: put it on the pill
+                    // and the drawn shape inflates to 48dp tall around four characters.
+                    CompactPill(text = "Done", onClick = onExitEditApps, colors = colors)
+                }
             }
 
-            // Apps: empty, and saying so. Settings does NOT render — that one is a real
-            // dead row for now, and an empty state is an explanation, not an affordance.
+            // The grid appears once the agent is actually offering something this build
+            // can open; with nothing on offer the empty state explains itself instead.
+            // Settings does NOT render: that one is still a real dead row.
             //
             // MENU_CONTENT_MARGIN, not a number typed here: everything that lands in this
-            // body later (Settings, a populated Apps list) has to line up with it, and a
-            // margin that is a literal at three call sites is a margin that will be four
-            // different numbers later.
-            AppsEmptyState(
+            // body later has to line up with it, and a margin that is a literal at three
+            // call sites is a margin that will be four different numbers later.
+            AppsSection(
                 modifier = Modifier
                     .padding(horizontal = MENU_CONTENT_MARGIN)
                     .padding(top = 8.dp),
-            )
+                editing = state.editingApps,
+            ) {
+                if (state.apps.isNotEmpty()) {
+                    AppsGrid(
+                        tiles = state.apps,
+                        editing = state.editingApps,
+                        onOpen = onOpenApp,
+                        onEnterEdit = onEnterEditApps,
+                        onMove = onMoveApp,
+                    )
+                } else {
+                    AppsEmptyContent()
+                }
+            }
 
             Spacer(modifier = Modifier.weight(1f))
 
@@ -155,6 +193,11 @@ fun MenuPanelScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Faded and unreachable while arranging. Sign-out is the most
+                    // destructive thing on this screen and dragging happens with a finger
+                    // travelling across it, so it is taken out of reach for the duration
+                    // rather than left one stray release away.
+                    .alpha(if (state.editingApps) 0.35f else 1f)
                     // Colour FIRST, inset SECOND. The background is painted across the full
                     // height including the gesture-bar strip; only the contents are pushed
                     // up clear of it. Reverse the order and the strip goes back to page
@@ -185,7 +228,7 @@ fun MenuPanelScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textTertiary,
                     modifier = Modifier
-                        .clickable(enabled = !state.signingOut) { confirming = true }
+                        .clickable(enabled = !state.signingOut && !state.editingApps) { confirming = true }
                         .heightIn(min = 48.dp)
                         .wrapContentHeight(Alignment.CenterVertically)
                         .padding(horizontal = 8.dp),

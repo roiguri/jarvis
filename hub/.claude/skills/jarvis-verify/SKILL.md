@@ -11,7 +11,7 @@ Two modes, same job: prove the change is right before it lands. Blind — you ge
 
 1. Read the diff against its spec (the slice's done-when). Ignore how the builder says it works.
 2. Run the tests; **paste** the output.
-3. Check: does it meet the spec · overclaims (a test/docstring asserting more than it pins — the recurring defect) · dead code · plan coordinates in comments · host identifiers.
+3. Check: does it meet the spec · overclaims (a test/docstring asserting more than it pins — the recurring defect) · dead code · plan coordinates in comments · host identifiers · on a Compose diff, CLAUDE.md's Android quality bars, the touch-target/ripple pair included — nothing here has a test to fail.
 4. Verdict: **LAND** or **HOLD**, findings ranked, each with `file:line`.
 
 ## Branch mode — whole branch before merge (was the gate)

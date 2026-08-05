@@ -15,6 +15,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from . import db
+from .apps.registry import AppRegistry
+from .apps.relay import QueryRelay
 from .auth.ratelimit import MAX_IP_FAILURES, RateLimiter
 from .auth.throttle import HashThrottle
 from .bot.notifier import UpdateNotifier
@@ -24,7 +26,18 @@ from .errors import install_error_handlers
 from .events import EventHub
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
 from .push.sender import NoopSender, build_push_sender
-from .routes import actions, attachments, auth, bot, commands, events, health, messages, push
+from .routes import (
+    actions,
+    apps,
+    attachments,
+    auth,
+    bot,
+    commands,
+    events,
+    health,
+    messages,
+    push,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -106,6 +119,13 @@ def create_app() -> FastAPI:
     # And one command menu: what the agent declares on `/bot/v1/commands` is what
     # the client reads on `/v1/commands` — the same in-memory registry.
     app.state.command_registry = CommandRegistry()
+    # The apps the agent publishes, on the same terms: declared on
+    # `/bot/v1/apps`, read on `/v1/apps`, and gone on restart until re-declared.
+    app.state.app_registry = AppRegistry()
+    # And one relay: a parked client query and the agent's `results` POST that
+    # answers it are two different requests, so they can only meet on a shared
+    # object with the process's lifetime.
+    app.state.query_relay = QueryRelay()
     # A safe default so an `ASGITransport`-based test — which never runs the
     # lifespan above — still has a sender to read; `_lifespan` overrides it
     # with whatever `config.push_backend` names once one exists.
@@ -122,6 +142,7 @@ def create_app() -> FastAPI:
     app.include_router(actions.router, prefix="/v1", tags=["actions"])
     app.include_router(events.router, prefix="/v1", tags=["events"])
     app.include_router(commands.router, prefix="/v1", tags=["commands"])
+    app.include_router(apps.router, prefix="/v1", tags=["apps"])
     app.include_router(push.router, prefix="/v1", tags=["push"])
     app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])
     return app

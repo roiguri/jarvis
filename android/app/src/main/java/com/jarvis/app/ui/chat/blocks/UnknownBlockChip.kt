@@ -41,7 +41,7 @@ private val DASH_OFF = 5.dp
  * `summary` is not drawn here; the caller places that above, as the message's own plain-text
  * element, before this chip (see [com.jarvis.app.ui.chat.MessageRow]'s own doc). Deliberately
  * styled like the dashed "nothing here yet" placeholder
- * ([com.jarvis.app.ui.menu.AppsEmptyState]) rather than any of this app's ordinary surfaces, so
+ * ([com.jarvis.app.ui.menu.AppsSection]) rather than any of this app's ordinary surfaces, so
  * it reads as a gap in this build rather than a feature.
  *
  * **One line, not a label plus a second line explaining it** — a second line was built and cut
@@ -54,7 +54,7 @@ private val DASH_OFF = 5.dp
  * unrenderable block sits in the thread on the same surface as the block it stands in for,
  * rather than a surface of its own. What still marks it as a gap rather than a real card is the
  * dashed border, on `borderGhost` from [com.jarvis.app.ui.theme.LocalJarvisColors] — the same
- * near-miss token [com.jarvis.app.ui.menu.AppsEmptyState] already uses for its own dashed
+ * near-miss token [com.jarvis.app.ui.menu.AppsSection] already uses for its own dashed
  * placeholder — together with the muted label. The label text (`#6E655A`) reuses `textSecondary`
  * (`#8A8072`) — the same substitution [ConfirmationBlockCard] already makes for the same mock hex.
  */
@@ -75,7 +75,7 @@ fun UnknownBlockChip(modifier: Modifier = Modifier) {
     }
 }
 
-/** Compose has no `border(style = dashed)` — the same gap [com.jarvis.app.ui.menu.AppsEmptyState]'s
+/** Compose has no `border(style = dashed)` — the same gap [com.jarvis.app.ui.menu.AppsSection]'s
  * own identical extension already works around, duplicated here rather than shared across two
  * unrelated packages for one four-line primitive. */
 private fun Modifier.dashedChipBorder(color: Color, shape: RoundedCornerShape): Modifier =

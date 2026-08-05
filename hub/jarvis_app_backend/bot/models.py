@@ -61,7 +61,36 @@ class ActionUpdate(BaseModel):
     callback_id: str | None = None
 
 
-BotUpdate = Annotated[MessageUpdate | ActionUpdate, Field(discriminator="type")]
+@contract_model
+class AppQueryUpdate(BaseModel):
+    """A client asking an app for data, relayed to the agent that owns it.
+
+    Unlike the other variants this one has somebody waiting on it: a client
+    request is parked on the hub until `POST /bot/v1/apps/{query_id}/results`
+    answers it, and it is abandoned after a timeout. So it is the one update
+    kind that goes stale — an agent that answers a `query_id` nobody is holding
+    is told so rather than silently succeeding.
+
+    It must therefore be answered promptly, and never behind whatever else the
+    agent is doing: it names no thread and needs no model, so an agent that
+    serialises it behind a conversational turn turns a data read into a wait of
+    that turn's length.
+
+    `params` is only what the app's own manifest declared. The **values** are
+    uninterpreted — the hub bounds their length and nothing else, because
+    judging one would mean knowing what the app means by it. Whatever they
+    address, the agent validates.
+    """
+
+    update_id: int
+    type: Literal["app_query"]
+    query_id: str
+    ns: str
+    entry_id: str
+    params: dict[str, str]
+
+
+BotUpdate = Annotated[MessageUpdate | ActionUpdate | AppQueryUpdate, Field(discriminator="type")]
 
 
 @contract_model

@@ -19,7 +19,7 @@ into the sections further down.
 - **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Apps & cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
+- **Cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
 - **OS integrations** — `M11` share target
 - **Video** — `M12` fuller video support, end to end
 - **Appearance** — `P9.3` a visible "this is the staging build" indicator *(new)*
@@ -50,12 +50,9 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **B5** Streaming chips *(Track B)*
 - [ ] **M7** Tool-activity chips + "Jarvis is thinking" indicator
 
-## Stage 8 — Finding things & apps
+## Stage 8 — Finding things
 - [ ] **M6** Search + starred messages
 - [ ] **D31** Search / step to a date — **needs a contract addition** (a date→id lookup) *(promoted from Deferred)*
-- [ ] **A6** Apps registry + query relay
-- [ ] **B6** Agent answers `app_query` *(Track B)*
-- [ ] **M8** Apps section + first app views
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance
@@ -163,6 +160,8 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 ## Stage 22 — Hub reliability
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
 - [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
+- [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` is intermittently red with `database is locked` — measured ~2 in 8 on a baseline commit, so it is **not** a regression. Reasoning in ARCH §9, Stage 22
+- [ ] **P22.4** One-shot DB writes are not cancellation-safe — a candidate, not a confirmed defect: whether the codebase-wide bar should rise to `get_updates`'s wrapper is the question. Reasoning in ARCH §9, Stage 22
 
 ## Stage 23 — Future surfaces *(large, not yet scoped)*
 
@@ -184,6 +183,36 @@ Gemini integration. Each is a one-line intent; several depend on Gemini-side cap
 - [ ] **P24.2** Draft auto-complete + expansion
 - [ ] **P24.3** Let the Android Gemini assistant drive the jarvis app
 - [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
+
+## Stage 25 — Apps
+Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants: `docs/design/apps.md`.
+
+- [x] **A6** Apps registry + query relay — the hub half
+  - [x] **A6.1** The registry — in memory on `app.state`, no table
+  - [x] **A6.2** The query relay — park, enqueue `app_query`, return what `/results` brings
+- [x] **M8** Apps section + first app views — the client half
+  - [x] **M8.0** The seven app icons + the extraction script
+  - [x] **M8.1** The icon grid in the menu panel body
+  - [x] **M8.2** Edit mode — long-press, drag to rearrange, order client-local
+  - [x] **M8.3** The memory app — directory listing + markdown detail
+  - [x] **M8.4** Memory app polish — real glyphs, compact pinned tiles, in-picker folder browsing
+- [x] **B6** Agent answers `app_query` *(Track B)*
+  - [x] **B6.1** Declare a manifest, and re-declare on reconnect
+  - [x] **B6.2** `app_query` on its own consumer, below the LLM — apps never delay chat, proven on glass
+  - [x] **B6.3** Memory `list`/`read` as structured JSON, inside the sandbox
+- [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
+- [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
+
+**Memory app enhancements** *(the app exists now; these are what using it asked for)*
+- [ ] **P25.1** Search inside the memory app — *moved here from the bin's top level; it was always about this app*
+- [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it. **This is "let me edit my memory"** — the hard half is agent-side, and the item already carries it *(moved here)*
+- [ ] **P25.8** A loading state better than a bare spinner. **The remedy is deliberately not chosen here** — skeleton rows and keeping the previous listing under a refresh hint are both plausible, and which reads better is a judgement to make against the screen rather than in a checklist
+- [ ] **P25.9** Choose which files are pinned, rather than taking this build's list. **Sibling of `P25.5`** (hiding an app): both are the owner overriding a client-side default, both need somewhere to *un*-choose from, and both ask whether the choice is client-local like the app order or deserves to outlive a reinstall. Whoever builds one should read the other
+- [ ] **P25.10** Send context from an app into the chat composer — the design's **Ask** button and *discuss this selected text* are two entry points to one mechanism, so they are one item. Built apart they would become two ways to start a sentence from an app, with two answers to what happens when a turn is already running
+- [ ] **P25.6** `heartbeat_state.json` is not served usably — **agent-side**, so no pinned card appears for it. The client already refuses to draw a card for a file the listing does not carry, which is why this shows up as an absence rather than a broken tile *(Track B)*
+- [ ] **P25.7** A full breadcrumb trail in the memory picker — every ancestor tappable. `M8.4` ships the mock's back-pill instead, which is enough at two levels; **trigger is the tree getting deeper**, reasoning in ARCH §9, Stage 25
+
+- [ ] **P25.4** A `too_large` error code — an oversized memory file currently answers `invalid_request`/422, which is the least-wrong code in a closed set of two. **Trigger: the day it actually fires**; reasoning in ARCH §9, Stage 25
 
 ---
 

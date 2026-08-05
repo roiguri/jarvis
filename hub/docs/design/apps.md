@@ -1,0 +1,266 @@
+# Apps — invariants
+
+What A6 + M8 established: a surface where the **agent** owns the data, the **client** owns the
+screen, and the **hub** owns only the routing between them. Written as the rules a later change
+must not quietly break — a constraint, why it holds, and **what breaks if you change it**. Not a
+code walkthrough; the code is in `backend/jarvis_app_backend/apps/`, `routes/apps.py`, the apps
+half of `routes/bot.py`, `android/…/ui/apps/`, `android/…/data/apps/`, and `scripts/fake_agent.py`.
+
+Two facts under all of it. **One uvicorn worker, so the event loop *is* the server** (§4) — a
+parked query sits on that loop beside every SSE stream. And **the agent connects out** (§6): the
+hub holds no agent URL and no way to acquire one, so a relay over the long-poll the agent already
+holds is not a design choice so much as the only shape available (ARCH §9, Stage 25).
+
+---
+
+## Who owns what — the line the whole subsystem is built along
+
+**The hub owns the envelope and nothing inside it.** The manifest, the `app_query` update, the
+results body and the error mapping are hub-owned, enforced in Pydantic, and therefore land in the
+generated `docs/CONTRACT.md`. `AppQueryResult.data` is `Any` and deliberately un-modelled.
+
+**An app's own request and response payloads are the *agent's* contract, not this repo's.** The hub
+relays them opaquely and could only validate one by learning what a `memory` is — the exact
+coupling the relay exists to prevent. So this repo **tracks** those shapes (`data/apps/MemoryDto.kt`
+carries memory's) and does not define or enforce them. *Nothing will 422 a drift there.* A change
+on the agent's side surfaces as a screen that fails to render, never as a server error — which is
+why both repos hold the same written copy of a contract neither of them enforces.
+
+A later reader who finds payload shapes written down here will reasonably assume the hub is what
+enforces them. It is not, and that is the sentence this section exists to make unmissable.
+
+**Presentation is the client's.** The agent owns *what exists*; the client owns *how it reads* —
+which files are pinned, what order rows sort in, what an app's tagline says. The client re-sorts a
+listing rather than trusting the agent's order, so an app emitting a different order cannot change
+how a screen reads. Cheap, and it removes a cross-repo coupling.
+
+## The registry
+
+**In memory on `app.state`, never a table.** The agent re-declares its full set on every connect,
+so nothing needs to survive a restart, and an empty Apps screen until it does is the correct,
+honest state (§7b) — the same shape the command menu already had. A declare *replaces*; both the
+rebind and the read are single operations on the loop, so a read never sees a half-updated list.
+
+*Break it* — persist a row — and a stale row surviving a restart advertises an app the current
+agent no longer serves: a promise nothing can keep, which then has to be reconciled against a
+declare that supersedes it seconds later. A drafted `apps` table was refused on exactly this
+(`hub-foundations.md`).
+
+**The registry refills only on the agent's reconnect**, and that is what forbids caching the list
+client-side for the process: a fetch inside that window succeeds with an empty body, and a cached
+empty list leaves the screen blank until a force-quit. `AppsCache` therefore holds the last good
+list for instant redraw but re-reads on every menu open. A **failed** refresh keeps the previous
+list; an **empty success** replaces it, because that is the hub saying the registry really is
+empty. *A stale list cannot be honest* — "the agent is not offering this" is not something a list
+from ten minutes ago can speak to.
+
+## The relay
+
+**A query parks before its question is enqueued, never after.** The agent may be polling at that
+instant, and an answer arriving before there is a future to receive it would be refused as unknown.
+
+**The question is durable and the park is not, and that asymmetry is forced.** The agent's whole
+ack protocol is one integer offset over one id space, so an `app_query` has nowhere to come from
+but `bot_updates` — a second queue with its own counter would either collide with those ids or
+break the sentence *a poll at `offset` acks everything below it*. The consequence is that a hub
+restart, or any query that already timed out, leaves a row the agent may still fetch and answer
+into nothing. **`resolve` refusing an unknown id is what makes that harmless**: the work is wasted
+and nothing is corrupted. *Do not* "fix" it by deleting the row on resolve — that buys a saved read
+at the price of a second write racing `fetch_and_ack`.
+
+**Both bounds come from the single loop.** A park costs the loop nothing while it waits, but an
+agent that stopped answering would accumulate parks until the process died, so the count is capped
+(over it → **503** `busy`). And every park has a hard deadline, because a request that hangs
+forever is the failure §7b forbids — the phone would show a spinner that can never resolve. The
+timeout sits well under the agent's own long-poll cycle so a client hears something definite while
+it is still plausibly waiting.
+
+**Every path that leaves between the park and the wait must release the slot.** `wait` drops its
+own waiter in a `finally`; everything else — the client hanging up, a failed enqueue — goes through
+`discard`. `discard` is deliberately distinct from `resolve` so freeing a slot can never look like
+delivering a result. *Break it* and a wedged path leaks parks against the cap until the hub answers
+`busy` to everything.
+
+**Everything the hub can decide alone is decided before anything is enqueued** — that the app
+exists, that the entry does, that the verb matches, that the parameter names were declared. A
+request that was never going to work fails at once instead of after a round trip.
+
+## Failure has two owners, and the status codes keep them apart
+
+**A hub problem must never read as an app problem.** No answer inside the timeout → **504**
+`agent_timeout` · over the cap → **503** `busy` · unknown `ns`/`entry_id` → **404** · wrong verb for
+the entry → **405** · undeclared param → **422**.
+
+**The agent's error codes are a closed set the hub maps**: `not_found` → 404, `invalid_request` →
+422, anything else → **502**. Closed rather than passed through, because an open set hands an agent
+control of the hub's own status codes — including ones the client branches on, like 401. An
+unexpected agent-side fault is `internal_error`, deliberately *outside* the map so it falls through
+to 502 (*the upstream failed*); `invalid_request` was rejected for it, since 422 would blame the
+caller for the agent's own bug.
+
+**The results body carries `{"data": …}` or `{"error": …}`, and that wrapper exists only on the
+agent's leg.** A `POST …/results` has no status code of its own to carry the distinction — the HTTP
+result there says whether the *hub accepted the answer*, not whether the query succeeded. On the
+client's leg a status code already exists, so the app's payload is returned **raw**. A second
+envelope there would be a field nothing reads (§7c).
+
+**Absence is presence-of-key, not falsiness.** `data` is `Any`, so an app legitimately answering
+`null`, `0`, `[]` or `{}` is indistinguishable from an absent `data` by truthiness; the
+exactly-one-of check reads `model_fields_set`.
+
+## Two invariants that are easy to destroy by accident
+
+**A relayed param value is hostile, and the agent is the only thing standing between it and
+whatever it names.** The hub bounds a value's length and interprets nothing else — it cannot,
+without learning what a `path` means, which is the coupling the relay exists to avoid. The narrow
+identifier charset protects the *route*, not the *argument*. So sandboxing is **wholly the
+agent's**, and any handoff for a new app has to say so outright: the agent author found a symlink
+escape in their own path resolution while implementing memory's sandbox, and nothing on this side
+would have caught it.
+
+**Envelope validation runs before park lookup on `POST /bot/v1/apps/{query_id}/results`.** A 422
+means *your body is wrong*; a 404 means *your body was fine, the park is gone*. That split makes
+the entire result surface testable with no device token, no real query and no phone — the agent
+author used it to validate their envelope before any client existed. It falls out of FastAPI
+binding the model before the handler runs, so **moving the lookup earlier destroys it silently**.
+
+**A `results` POST for an unknown or already-answered id is refused, not absorbed.** An agent told
+its answer landed when it did not has no way to tell a delivered result from a discarded one.
+
+## The directory rule — adding app number seven
+
+**The registry is expected to grow, so the cost of adding an app is a design constraint, not an
+afterthought.**
+
+**Hub — nothing at all.** An app is agent-declared, so the hub gains no file, no route and no
+schema when one is added. That is the property the relay exists to preserve, and the reason the hub
+must never learn what a `memory` is.
+
+```
+backend/jarvis_app_backend/
+  apps/{models,registry,relay}.py    the manifest contract · what was declared · the query path
+  routes/apps.py                     GET /v1/apps, and the query route
+  routes/bot.py                      the agent's declare, and the results POST
+```
+
+**Client — one folder, one line, and one DTO file.**
+
+```
+android/…/ui/apps/
+  AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
+  AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
+  memory/                            ← the one folder
+android/…/data/apps/
+  AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
+  MemoryDto.kt                       ← memory's payload shapes
+```
+
+**The DTO file is a departure from "one folder", and it is recorded rather than hidden.** The app's
+own screen and models live in `ui/apps/memory/`, but its wire shapes sit in the data layer with
+every other DTO, because that is where this client puts them. So adding an app is a folder, a line,
+and a DTO file — three places, one of which is mechanical. If a fourth ever appears, the rule is
+being lost.
+
+**`AppCatalog.kt` maps a namespace to the icon *and* the screen, and splitting it is the failure it
+exists to prevent.** A drawable registered in one place, a screen in a `when` somewhere else and a
+label in a third gives three registration points that must agree, no compiler check that they do,
+and a failure mode of an app that draws with the wrong icon or an icon that opens nothing. One map
+makes a half-registered app unrepresentable.
+
+**Navigation carries one route parameterised by namespace, not one per app**, and resolves the
+screen through the catalog. Without this, registering an app means a catalog line *and* a
+destination *and* a `composable<…>` block — the same three-way drift, reintroduced through the back
+door. `AppScreenArgs` is one object rather than a widening parameter list, for the same reason.
+
+## What is drawn, and what is not
+
+**A tile needs both halves — catalogued *and* declared.** Declared but uncatalogued is not drawn:
+there is no icon and no screen to give it, so a client too old for an app the agent offers simply
+does not show it. Catalogued but undeclared is not drawn either, and the section's empty state
+stands in when nothing is.
+
+**A disabled rendering for the catalogued-but-undeclared case was built and then deleted**, because
+at a catalog of size one it is unreachable: an agent not offering the one app leaves nothing
+available, so the empty state fires before any tile is drawn. Two rules that are each right,
+interacting only at size one. **Restoring it belongs to whoever adds the second app**, who will be
+able to see it — along with `available` on the tile model and the catalog's fallback label, which
+went with it.
+
+**Known cost, accepted: an agent that is away reads as *"no apps yet"*, not *"your agent is
+away"*.** That is a real honest-UX complaint, and it survives the deletion above. It is tolerable
+only because the same screen is one panel away from the chat, where an absent agent is obvious. It
+stops being tolerable the moment a second app makes the distinction visible again.
+
+**The label comes from the manifest when the app is on offer.** The agent owns what its app is
+called; a blank name is the one thing it cannot be trusted for, and the namespace is the only other
+name there is. This is also what keeps `name` from being a contract field nothing reads.
+
+**Tile order is the catalog's, so the grid does not reshuffle when an agent goes away and comes
+back.** The owner's arrangement persists client-local in DataStore, **written on every drop, never
+on Done** — Done is only a way to leave, so backing out or dying mid-arrangement loses nothing. A
+newly declared app **appends**, after everything the owner placed; slotting it into catalog position
+would push their tiles sideways, which is what arranging them was meant to stop. An app that stops
+being declared is forgotten and leaves no gap, because the order is rebuilt by walking what exists
+rather than by indexing into remembered places.
+
+**Dragging is owned by the grid, not by the tiles.** A tile that owns its own drag listens for
+moves while the reorder it just caused slides it elsewhere, so every position arrives measured from
+a different origin — which costs an accumulated offset, a correction per swap, and a gesture
+detector torn down mid-drag. One listener on a container that never moves has one coordinate space
+for the whole gesture: the dragged tile is hidden and a **ghost drawn at the finger's raw position**
+is what the eye follows.
+
+## The memory app, as the first one
+
+**A file is pinned because the *client* gave it an icon** — the agent owns what exists, the client
+owns how it reads. **A pinned card is drawn only if that file is in the real listing**, so no card
+can fail to open and nothing claims a file exists because the APK expected it to. *Accepted cost: a
+file that disappears leaves no trace* — right when it was never expected, wrong if its absence is
+itself the news.
+
+**Pinned files do not also appear in the listing below.** One file, one row; a listing that repeats
+what is pinned directly above it makes the pinned row read as decoration rather than as a shortcut.
+
+**A folder row shows its name and nothing else.** The agent returns no child count, and the only
+ways to have one are to invent it or to spend a relayed query per folder on every open — a parked
+request and a long-poll round trip, to render a number nobody asked for. Silence is the honest row.
+
+**Browsing a folder happens inside the picker; a file is a pushed destination.** The header, the
+pinned row and the app identity stay put while only the list changes — forced by the pinned row,
+which is built from the *root* listing, so keeping it visible across a per-folder destination would
+cost either a second query per folder or a listing carried between destinations. **The price is
+that back is ours**: a `BackHandler` pops one path segment and only leaves the app at the root,
+re-implementing what the platform would otherwise have done. The path survives process death via
+`SavedStateHandle`. A file stays a real destination, so back from a file returns to the folder that
+opened it.
+
+**The reader opens Formatted and flips to Raw, through the existing `ui/richtext` renderer** — no
+second markdown path. Raw exists because *"what exactly does this file say"* is a real question
+about a memory store and a rendered view cannot answer it. `RichText` keys its parse cache on a
+message id, so a file needs a key that cannot collide with one.
+
+**Loading, empty-folder, error and timeout each say something true (§7b).** A relay timeout must
+read as *the agent did not answer*, never as *there is nothing here* — the two are one branch apart
+and only one of them is honest.
+
+## Verifying a grid that ships one app
+
+**The multi-app behaviour is covered permanently, because the logic is pure.** The reorder function
+and the saved-order↔declared-set merge are pure over namespace strings, so their tests take as many
+apps as they like with no icons, no Compose and no agent.
+
+**Only the on-glass feel needs real tiles** — wiggle, drag, the ghost — and that is a scratchpad
+patch seeding the catalog with the rest of the roster, applied for a walkthrough and reverted
+before any commit. It lives as a patch file outside the repo, never a stash or a branch, because
+anything that looks like work-in-progress eventually gets committed by someone tidying up.
+
+**`AppCatalogTest` pins the shipped catalog to exactly `memory`, and that pin is the guard** — a
+build carrying the extra entries cannot go green. This was found by it firing rather than designed,
+and it is better than the intended grep because it cannot be forgotten.
+
+**A `src/debug/` source set was considered and refused.** It would compile the extra apps into
+debug builds only, which sounds tidier — but it needs an injection seam in the catalog, and a seam
+whose only caller is a test is the dead configuration §7c refuses. Worse, the grid proven on glass
+would not be the grid that ships.
+
+**The Compose half of every screen here has no tests**: this repo has no Compose harness.

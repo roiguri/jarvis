@@ -93,7 +93,7 @@ fun AttachSheet(
 
 /**
  * One tile: a full-width icon square (accent tinted at 10% — the same derivation
- * `AppsEmptyState`'s own accent tile already uses) above a bold, muted-token label. The whole
+ * `AppsEmptyContent`'s own accent tile already uses) above a bold, muted-token label. The whole
  * column is the tap target, well past the 48dp floor at this size.
  */
 @Composable
