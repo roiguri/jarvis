@@ -88,18 +88,10 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
                 onBack = args.onBack,
                 trailing = {
                     if (state is MemoryFileUiState.Loaded) {
-                        Text(
+                        CompactPill(
                             text = if (raw) "Formatted" else "Raw",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textSecondary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.chipBackground)
-                                .clickable(onClick = vm::toggleRaw)
-                                .heightIn(min = 48.dp)
-                                .wrapContentHeight(Alignment.CenterVertically)
-                                .padding(horizontal = 13.dp),
+                            onClick = vm::toggleRaw,
+                            colors = colors,
                         )
                     }
                 },

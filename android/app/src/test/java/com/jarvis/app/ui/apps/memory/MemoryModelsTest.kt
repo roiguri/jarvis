@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.memory
 
 import com.jarvis.app.data.apps.MemoryEntryDto
+import com.jarvis.app.ui.apps.AppGlyph
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,27 +26,44 @@ class MemoryModelsTest {
         rowsFrom(entries, pinnedFrom(entries, atRoot)) { "meta" }
 
     @Test
-    fun `a labelled file present in the listing is pinned`() {
+    fun `a file with a glyph, present in the listing, is pinned`() {
         assertEquals(
-            listOf("MEMORY.md", "SOUL.md"),
+            listOf("MEMORY.md", "SOUL.md", "USER.md"),
             pinnedFrom(root, atRoot = true).map { it.name },
         )
     }
 
     @Test
-    fun `pins follow the catalog's order, not the listing's`() {
+    fun `pins follow this build's order, not the listing's`() {
         // The listing has SOUL before MEMORY; the pinned row must not inherit that.
         val pinned = pinnedFrom(root, atRoot = true)
 
-        assertEquals(listOf("MEMORY.md", "SOUL.md"), pinned.map { it.name })
-        assertEquals("Knowledge Base", pinned.first().label)
+        assertEquals(listOf("MEMORY.md", "SOUL.md", "USER.md"), pinned.map { it.name })
+        assertEquals(AppGlyph.KNOWLEDGE, pinned.first().glyph)
     }
 
     @Test
-    fun `a labelled file the agent did not list gets no card`() {
-        val pinned = pinnedFrom(listOf(file("USER.md")), atRoot = true)
+    fun `the preferences file is USER_md, which the agent actually has`() {
+        // PREFERENCES.md does not exist on the real agent: pinning that name drew no card
+        // while USER.md, which holds the preferences, sank into the listing below.
+        assertTrue("USER.md" in PINNED_GLYPHS)
+        assertTrue("PREFERENCES.md" !in PINNED_GLYPHS)
+    }
+
+    @Test
+    fun `a file with a glyph the agent did not list gets no card`() {
+        val pinned = pinnedFrom(listOf(file("nothing-pinned.md")), atRoot = true)
 
         assertTrue(pinned.isEmpty())
+    }
+
+    @Test
+    fun `a folder row is drawn with the folder glyph, a file row with the file glyph`() {
+        // Every file in `root` is pinned now, so the listing there is folders only.
+        val drawn = rows(listOf(dir("daily"), file("notes.md")))
+
+        assertEquals(AppGlyph.FOLDER, drawn.first { it.isDirectory }.glyph)
+        assertEquals(AppGlyph.FILE, drawn.first { !it.isDirectory }.glyph)
     }
 
     @Test
@@ -66,7 +84,7 @@ class MemoryModelsTest {
 
         assertTrue("MEMORY.md" !in names)
         assertTrue("SOUL.md" !in names)
-        assertTrue("USER.md" in names)
+        assertTrue("USER.md" !in names)
     }
 
     @Test
@@ -78,10 +96,7 @@ class MemoryModelsTest {
 
     @Test
     fun `directories come first, then files, each alphabetical`() {
-        assertEquals(
-            listOf("daily", "heartbeat", "USER.md"),
-            rows(root).map { it.name },
-        )
+        assertEquals(listOf("daily", "heartbeat"), rows(root).map { it.name })
     }
 
     @Test

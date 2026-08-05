@@ -297,9 +297,6 @@ fun JarvisNavHost(
                         footer = entry.footer,
                         path = route.path,
                         isFile = route.file,
-                        onOpenFolder = { path ->
-                            navController.navigate(AppScreen(route.ns, path, file = false))
-                        },
                         onOpenFile = { path ->
                             navController.navigate(AppScreen(route.ns, path, file = true))
                         },

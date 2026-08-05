@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.DeserializationStrategy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -86,18 +87,19 @@ class MemoryViewModelTest {
 
     private fun vm(
         client: FakeQueryClient,
-        path: String = "",
         repo: SessionRepository = FakeSession(session),
-    ) = MemoryViewModel(repo, client, ns = "memory", path = path, now = { Instant.EPOCH })
+    ) = MemoryViewModel(repo, client, ns = "memory", now = { Instant.EPOCH })
 
     @Test
     fun `a listing loads into pinned and listed rows`() = runTest {
-        val model = vm(FakeQueryClient(listing(file("MEMORY.md"), file("USER.md"))))
+        val model = vm(FakeQueryClient(listing(file("MEMORY.md"), file("notes.md"))))
         advanceUntilIdle()
 
-        val state = model.state.value as MemoryUiState.Loaded
-        assertEquals(listOf("MEMORY.md"), state.pinned.map { it.name })
-        assertEquals(listOf("USER.md"), state.rows.map { it.name })
+        assertEquals(listOf("MEMORY.md"), model.pinned.value.map { it.name })
+        assertEquals(
+            listOf("notes.md"),
+            (model.state.value as MemoryUiState.Loaded).rows.map { it.name },
+        )
     }
 
     @Test
@@ -110,13 +112,114 @@ class MemoryViewModelTest {
     }
 
     @Test
-    fun `a folder asks for that path`() = runTest {
+    fun `opening a folder asks for that path, and nesting appends to it`() = runTest {
         val client = FakeQueryClient(listing())
-        vm(client, path = "daily")
+        val model = vm(client)
         advanceUntilIdle()
 
-        assertEquals("list" to mapOf("path" to "daily"), client.calls.single())
+        model.open("daily")
+        advanceUntilIdle()
+        assertEquals("daily", model.path.value)
+        assertEquals("list" to mapOf("path" to "daily"), client.calls[1])
+
+        model.open("archive")
+        advanceUntilIdle()
+        assertEquals("daily/archive", model.path.value)
+        assertEquals("list" to mapOf("path" to "daily/archive"), client.calls[2])
     }
+
+    @Test
+    fun `up walks out one level at a time and refuses at the root`() = runTest {
+        val model = vm(FakeQueryClient(listing()))
+        advanceUntilIdle()
+        model.open("daily")
+        advanceUntilIdle()
+        model.open("archive")
+        advanceUntilIdle()
+
+        assertTrue(model.up())
+        advanceUntilIdle()
+        assertEquals("daily", model.path.value)
+
+        assertTrue(model.up())
+        advanceUntilIdle()
+        assertEquals("", model.path.value)
+
+        // At the root there is nothing to pop, and saying so is what lets the gesture
+        // leave the app instead of being swallowed.
+        assertFalse(model.up())
+    }
+
+    @Test
+    fun `the pinned row survives descending into a folder`() = runTest {
+        val client = FakeQueryClient(
+            listing(file("MEMORY.md"), file("notes.md")),
+            listing(file("inside.md")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        assertEquals(listOf("MEMORY.md"), model.pinned.value.map { it.name })
+
+        model.open("daily")
+        advanceUntilIdle()
+
+        // The folder's own listing holds no pinned file, and the row must not empty out.
+        assertEquals(listOf("MEMORY.md"), model.pinned.value.map { it.name })
+        assertEquals(
+            listOf("inside.md"),
+            (model.state.value as MemoryUiState.Loaded).rows.map { it.name },
+        )
+    }
+
+    @Test
+    fun `a pinned name deeper in the tree still lists, because it is another file`() = runTest {
+        val client = FakeQueryClient(
+            listing(file("MEMORY.md")),
+            listing(file("MEMORY.md")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.open("daily")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("MEMORY.md"),
+            (model.state.value as MemoryUiState.Loaded).rows.map { it.name },
+        )
+    }
+
+    @Test
+    fun `goToRoot returns in one step from any depth`() = runTest {
+        val model = vm(FakeQueryClient(listing()))
+        advanceUntilIdle()
+        model.open("daily")
+        advanceUntilIdle()
+        model.open("archive")
+        advanceUntilIdle()
+
+        model.goToRoot()
+        advanceUntilIdle()
+
+        assertEquals("", model.path.value)
+    }
+
+    @Test
+    fun `restore re-enters a saved folder, and costs nothing when it names where we are`() =
+        runTest {
+            val client = FakeQueryClient(listing())
+            val model = vm(client)
+            advanceUntilIdle()
+            val afterInit = client.calls.size
+
+            model.restore("")
+            advanceUntilIdle()
+            assertEquals(afterInit, client.calls.size)
+
+            model.restore("daily/archive")
+            advanceUntilIdle()
+            assertEquals("daily/archive", model.path.value)
+            assertEquals(afterInit + 1, client.calls.size)
+        }
 
     @Test
     fun `a silent agent reads as a timeout, never as an empty folder`() = runTest {
@@ -143,8 +246,7 @@ class MemoryViewModelTest {
         val model = vm(FakeQueryClient(listing()))
         advanceUntilIdle()
 
-        val state = model.state.value as MemoryUiState.Loaded
-        assertTrue(state.isEmpty)
+        assertTrue((model.state.value as MemoryUiState.Loaded).isEmpty)
     }
 
     @Test

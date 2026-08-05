@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import com.jarvis.app.ui.apps.AppsGrid
+import com.jarvis.app.ui.apps.memory.CompactPill
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -153,21 +154,9 @@ fun MenuPanelScreen(
                 // own bar rather than on the Apps heading — and quiet rather than accented,
                 // because it ends a mode instead of confirming anything.
                 if (state.editingApps) {
-                    Text(
-                        text = "Done",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colors.textSecondary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(colors.chipBackground)
-                            .clickable(onClick = onExitEditApps)
-                            // The pill stays small; the 48dp target is invisible padding
-                            // around it rather than a bigger label.
-                            .heightIn(min = 48.dp)
-                            .wrapContentHeight(Alignment.CenterVertically)
-                            .padding(horizontal = 16.dp),
-                    )
+                    // The 48dp minimum lives on the box, not the pill: put it on the pill
+                    // and the drawn shape inflates to 48dp tall around four characters.
+                    CompactPill(text = "Done", onClick = onExitEditApps, colors = colors)
                 }
             }
 

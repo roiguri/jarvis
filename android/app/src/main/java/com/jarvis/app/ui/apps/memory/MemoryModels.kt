@@ -1,28 +1,33 @@
 package com.jarvis.app.ui.apps.memory
 
 import com.jarvis.app.data.apps.MemoryEntryDto
+import com.jarvis.app.ui.apps.AppGlyph
 
 /**
- * The files this app surfaces above the listing, and the names it shows them under.
+ * The files this app surfaces above the listing, and the glyph each is drawn with.
  *
- * **A file is pinned because there is a label for it here** — the agent says what exists,
+ * **A file is pinned because there is a glyph for it here** — the agent says what exists,
  * this says how it reads. It is the same split the app catalog draws, one level down.
+ *
+ * There is deliberately no second *name* here. The card shows the filename, and a human
+ * label above it — *Knowledge Base* over `MEMORY.md` — is two names for one file, which is
+ * also what forced the card wide enough to need one.
  *
  * Order is the order they appear in; a `LinkedHashMap` rather than a plain map because
  * that is the whole point of it.
  */
-val PINNED_LABELS: Map<String, String> = linkedMapOf(
-    "MEMORY.md" to "Knowledge Base",
-    "SOUL.md" to "Soul & Identity",
-    "HEARTBEAT.md" to "Heartbeat Manifest",
-    "heartbeat_state.json" to "Live State",
-    "PREFERENCES.md" to "Preferences",
+val PINNED_GLYPHS: Map<String, AppGlyph> = linkedMapOf(
+    "MEMORY.md" to AppGlyph.KNOWLEDGE,
+    "SOUL.md" to AppGlyph.SOUL,
+    "HEARTBEAT.md" to AppGlyph.HEARTBEAT,
+    "heartbeat_state.json" to AppGlyph.PULSE,
+    "USER.md" to AppGlyph.PERSON,
 )
 
 /** One card in the pinned row. */
 data class PinnedFile(
     val name: String,
-    val label: String,
+    val glyph: AppGlyph,
 )
 
 /** One row in the listing — a folder to descend into, or a file to open. */
@@ -30,7 +35,9 @@ data class MemoryRow(
     val name: String,
     val isDirectory: Boolean,
     val meta: String,
-)
+) {
+    val glyph: AppGlyph get() = if (isDirectory) AppGlyph.FOLDER else AppGlyph.FILE
+}
 
 /**
  * Splits one directory listing into the pinned row and the rows below it.
@@ -47,8 +54,8 @@ data class MemoryRow(
 fun pinnedFrom(entries: List<MemoryEntryDto>, atRoot: Boolean): List<PinnedFile> {
     if (!atRoot) return emptyList()
     val present = entries.filterNot { it.isDirectory }.mapTo(mutableSetOf()) { it.name }
-    return PINNED_LABELS.mapNotNull { (name, label) ->
-        if (name in present) PinnedFile(name = name, label = label) else null
+    return PINNED_GLYPHS.mapNotNull { (name, glyph) ->
+        if (name in present) PinnedFile(name = name, glyph = glyph) else null
     }
 }
 

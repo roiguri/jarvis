@@ -40,7 +40,10 @@ data class AppScreenArgs(
     /** The directory being listed, or the file being read. `""` is the app's root. */
     val path: String,
     val isFile: Boolean,
-    val onOpenFolder: (String) -> Unit,
+    /**
+     * Opens a file as its own screen. There is no folder equivalent: an app that browses a
+     * tree walks it inside its own screen, so only a file is a destination.
+     */
     val onOpenFile: (String) -> Unit,
     val onBack: () -> Unit,
 )

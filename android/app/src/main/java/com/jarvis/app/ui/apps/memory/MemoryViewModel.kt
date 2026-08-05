@@ -8,6 +8,7 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.MemoryListingDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,11 +26,8 @@ import java.time.Instant
 sealed interface MemoryUiState {
     data object Loading : MemoryUiState
 
-    data class Loaded(
-        val pinned: List<PinnedFile>,
-        val rows: List<MemoryRow>,
-    ) : MemoryUiState {
-        val isEmpty: Boolean get() = pinned.isEmpty() && rows.isEmpty()
+    data class Loaded(val rows: List<MemoryRow>) : MemoryUiState {
+        val isEmpty: Boolean get() = rows.isEmpty()
     }
 
     /** The agent never answered. Distinct from [Failed] so the screen can say which. */
@@ -39,37 +37,84 @@ sealed interface MemoryUiState {
 }
 
 /**
- * One directory of the agent's memory.
+ * The memory app's file picker: where you are in the tree, and what is there.
  *
- * The path is fixed for the lifetime of this ViewModel — descending into a folder is a
- * new destination with a new instance, so there is no "go up" here. Back is the platform's
- * job, and duplicating it in state is how the two get out of step.
+ * **One instance spans the whole tree**, rather than one per folder. The pinned row is
+ * built from the *root* listing and stays on screen while you browse, so a folder that was
+ * its own destination would need either its own copy of that listing or a second query to
+ * rebuild it. Holding both here costs one object and removes the question.
+ *
+ * The price is that walking back out is this class's job rather than the platform's, and
+ * [up] is the whole of it.
  */
 class MemoryViewModel(
     private val sessionRepository: SessionRepository,
     private val queryClient: AppQueryClient,
     private val ns: String,
-    private val path: String,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<MemoryUiState>(MemoryUiState.Loading)
     val state: StateFlow<MemoryUiState> = _state.asStateFlow()
 
-    val atRoot: Boolean get() = path.isEmpty()
+    /** `""` is the root. Segments are joined with `/`, as the agent addresses them. */
+    private val _path = MutableStateFlow("")
+    val path: StateFlow<String> = _path.asStateFlow()
+
+    /**
+     * The pinned row, from the root listing alone — which is why it survives descending
+     * into a folder, and why this class owns the whole tree instead of one level of it.
+     */
+    private val _pinned = MutableStateFlow<List<PinnedFile>>(emptyList())
+    val pinned: StateFlow<List<PinnedFile>> = _pinned.asStateFlow()
+
+    private var inFlight: Job? = null
 
     init {
-        load()
+        load("")
+    }
+
+    /** Descends into [name], relative to wherever we are now. */
+    fun open(name: String) {
+        load(if (_path.value.isEmpty()) name else "${_path.value}/$name")
+    }
+
+    /**
+     * Walks out one level. Returns false at the root, where there is nothing to pop and
+     * the caller should let the gesture do whatever it would have done anyway.
+     */
+    fun up(): Boolean {
+        val current = _path.value
+        if (current.isEmpty()) return false
+        load(current.substringBeforeLast('/', missingDelimiterValue = ""))
+        return true
+    }
+
+    /** Straight back to the top, which is the one jump the back-pill offers. */
+    fun goToRoot() {
+        if (_path.value.isNotEmpty()) load("")
     }
 
     fun retry() {
         if (_state.value is MemoryUiState.Loading) return
-        load()
+        load(_path.value)
     }
 
-    private fun load() {
+    /**
+     * Re-enters a folder the screen remembered across process death. A no-op when it names
+     * where we already are, so a rotation does not cost a second query.
+     */
+    fun restore(path: String) {
+        if (path != _path.value) load(path)
+    }
+
+    private fun load(path: String) {
+        // A folder tapped while another listing is still arriving would otherwise race it,
+        // and the slower answer would win by landing last.
+        inFlight?.cancel()
+        _path.value = path
         _state.value = MemoryUiState.Loading
-        viewModelScope.launch {
+        inFlight = viewModelScope.launch {
             val session = sessionRepository.currentSession()
             if (session == null) {
                 _state.value = MemoryUiState.Failed("You are not signed in.")
@@ -85,32 +130,40 @@ class MemoryViewModel(
                 params = if (path.isEmpty()) emptyMap() else mapOf(PARAM_PATH to path),
                 deserializer = MemoryListingDto.serializer(),
             )
-            _state.value = toState(outcome)
+            if (outcome is NetworkOutcome.Success && path.isEmpty()) {
+                _pinned.value = pinnedFrom(outcome.body.entries, atRoot = true)
+            }
+            _state.value = toState(outcome, path)
         }
     }
 
-    private fun toState(outcome: NetworkOutcome<MemoryListingDto>): MemoryUiState = when (outcome) {
-        is NetworkOutcome.Success -> {
-            val pinned = pinnedFrom(outcome.body.entries, atRoot)
-            MemoryUiState.Loaded(
-                pinned = pinned,
-                rows = rowsFrom(outcome.body.entries, pinned) { fileMeta(it.size, it.modified, now()) },
+    private fun toState(outcome: NetworkOutcome<MemoryListingDto>, path: String): MemoryUiState =
+        when (outcome) {
+            is NetworkOutcome.Success -> MemoryUiState.Loaded(
+                rows = rowsFrom(
+                    entries = outcome.body.entries,
+                    // Only the root hides its pinned files: the same filename deeper in the
+                    // tree is a different file, and hiding it from its own folder is a lie.
+                    pinned = if (path.isEmpty()) _pinned.value else emptyList(),
+                    formatMeta = { fileMeta(it.size, it.modified, now()) },
+                ),
             )
+            // The hub's own timeout and the socket's are the same news to a reader: the
+            // agent did not answer. They differ only in whose patience ran out first.
+            NetworkOutcome.Timeout -> MemoryUiState.TimedOut
+            is NetworkOutcome.HttpFailure ->
+                if (outcome.error?.code == CODE_AGENT_TIMEOUT) {
+                    MemoryUiState.TimedOut
+                } else {
+                    MemoryUiState.Failed(
+                        outcome.error?.message ?: "Jarvis could not read its memory.",
+                    )
+                }
+            NetworkOutcome.Offline -> MemoryUiState.Failed("You are offline.")
+            NetworkOutcome.Unreachable -> MemoryUiState.Failed("Jarvis is unreachable.")
+            NetworkOutcome.UnexpectedBody ->
+                MemoryUiState.Failed("Jarvis sent something this app could not read.")
         }
-        // The hub's own timeout and the socket's are the same news to a reader: the agent
-        // did not answer. They are only different in whose patience ran out first.
-        NetworkOutcome.Timeout -> MemoryUiState.TimedOut
-        is NetworkOutcome.HttpFailure ->
-            if (outcome.error?.code == CODE_AGENT_TIMEOUT) {
-                MemoryUiState.TimedOut
-            } else {
-                MemoryUiState.Failed(outcome.error?.message ?: "Jarvis could not read its memory.")
-            }
-        NetworkOutcome.Offline -> MemoryUiState.Failed("You are offline.")
-        NetworkOutcome.Unreachable -> MemoryUiState.Failed("Jarvis is unreachable.")
-        NetworkOutcome.UnexpectedBody ->
-            MemoryUiState.Failed("Jarvis sent something this app could not read.")
-    }
 
     companion object {
         const val ENTRY_LIST = "list"
@@ -121,9 +174,8 @@ class MemoryViewModel(
             sessionRepository: SessionRepository,
             queryClient: AppQueryClient,
             ns: String,
-            path: String,
         ) = viewModelFactory {
-            initializer { MemoryViewModel(sessionRepository, queryClient, ns, path) }
+            initializer { MemoryViewModel(sessionRepository, queryClient, ns) }
         }
     }
 }

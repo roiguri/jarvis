@@ -1,23 +1,30 @@
 package com.jarvis.app.ui.apps.memory
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,10 +34,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,21 +51,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.platform.LocalContext
 import com.jarvis.app.JarvisApplication
+import com.jarvis.app.ui.apps.AppGlyphIcon
 import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
-private val PINNED_CARD_WIDTH = 128.dp
+private val PINNED_CARD_WIDTH = 158.dp
+
+/**
+ * Two rows of pinned cards, scrolling as one.
+ *
+ * A single row wide enough for the longest filename wastes that width on every shorter
+ * one; two rows fill the same strip with twice as many cards and let the long names sit
+ * beside the short ones rather than setting the width for all of them.
+ */
+private const val PINNED_ROWS = 2
+private val PINNED_CARD_HEIGHT = 46.dp
+private val PINNED_ROW_GAP = 9.dp
+
 private val SECTION_MARGIN = 16.dp
 
 /**
  * The memory app: a folder listing, or one file being read.
  *
- * Both are the same destination as far as the app catalog is concerned — which of the two
- * is showing depends only on whether the path names a file, and that is decided by the row
- * that was tapped rather than guessed from the name here.
+ * Which of the two is showing depends only on whether the path names a file, and that is
+ * decided by the row that was tapped rather than guessed from the name here.
  */
 @Composable
 fun MemoryApp(args: AppScreenArgs) {
@@ -64,16 +88,27 @@ fun MemoryApp(args: AppScreenArgs) {
 private fun MemoryListScreen(args: AppScreenArgs) {
     val container = (LocalContext.current.applicationContext as JarvisApplication).container
     val vm: MemoryViewModel = viewModel(
-        key = "memory:${args.path}",
+        key = "memory:${args.ns}",
         factory = MemoryViewModel.factory(
             container.sessionRepository,
             container.appQueryClient,
             args.ns,
-            args.path,
         ),
     )
     val state by vm.state.collectAsStateWithLifecycle()
+    val pinned by vm.pinned.collectAsStateWithLifecycle()
+    val path by vm.path.collectAsStateWithLifecycle()
     val colors = LocalJarvisColors.current
+
+    // The folder is the screen's own state now, so the platform no longer restores it for
+    // us. Saved here and replayed into the model, which is the whole cost of browsing in
+    // place rather than pushing a destination per folder.
+    var savedPath by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.restore(savedPath) }
+    LaunchedEffect(path) { savedPath = path }
+
+    // Inside a folder, back walks out one level instead of leaving the app.
+    BackHandler(enabled = path.isNotEmpty()) { vm.up() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -89,189 +124,242 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                     ),
                 ),
         ) {
+            // Fixed for the whole app, at every depth: the identity of where you are does
+            // not change just because you opened a folder inside it.
             AppHeader(
                 icon = args.icon,
                 name = args.name,
-                // The tagline at the root, and where you are once you are deeper in.
-                subtitle = if (args.path.isEmpty()) args.tagline else args.path,
+                subtitle = args.tagline,
                 onBack = args.onBack,
             )
 
-            when (val current = state) {
-                MemoryUiState.Loading -> CentredNotice { Spinner() }
-
-                MemoryUiState.TimedOut -> CentredNotice {
-                    Notice(
-                        // Never "nothing here": the agent's silence is not an empty folder,
-                        // and reading it as one would invent a fact about the memory store.
-                        title = "Jarvis didn't answer",
-                        body = "It may be busy or offline. The files are still there.",
-                        onRetry = vm::retry,
-                    )
-                }
-
-                is MemoryUiState.Failed -> CentredNotice {
-                    Notice(
-                        title = "Couldn't open memory",
-                        body = current.message,
-                        onRetry = vm::retry,
-                    )
-                }
-
-                is MemoryUiState.Loaded -> if (current.isEmpty) {
-                    CentredNotice {
-                        Notice(
-                            title = "Nothing in here",
-                            body = "This folder is empty.",
-                            onRetry = null,
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                if (pinned.isNotEmpty()) {
+                    item {
+                        SectionLabel(
+                            "Pinned",
+                            Modifier.padding(start = SECTION_MARGIN, top = 14.dp, bottom = 9.dp),
                         )
                     }
-                } else {
-                    Listing(
-                        state = current,
-                        atRoot = args.path.isEmpty(),
-                        footer = args.footer,
-                        onOpenFolder = args.onOpenFolder,
-                        onOpenFile = args.onOpenFile,
-                        currentPath = args.path,
+                    item {
+                        LazyHorizontalGrid(
+                            rows = GridCells.Fixed(PINNED_ROWS),
+                            // Fixed, because a horizontal grid has no height of its own and
+                            // this one lives inside a vertical list that must measure it.
+                            modifier = Modifier.height(
+                                PINNED_CARD_HEIGHT * PINNED_ROWS +
+                                    PINNED_ROW_GAP * (PINNED_ROWS - 1),
+                            ),
+                            contentPadding = PaddingValues(horizontal = SECTION_MARGIN),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(PINNED_ROW_GAP),
+                        ) {
+                            gridItems(pinned, key = { it.name }) { pin ->
+                                PinnedCard(
+                                    pin = pin,
+                                    onOpen = { args.onOpenFile(pin.name) },
+                                    colors = colors,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    PickerHeader(
+                        path = path,
+                        count = (state as? MemoryUiState.Loaded)?.rows?.size,
+                        onUp = vm::goToRoot,
                         colors = colors,
                     )
                 }
-            }
-        }
-    }
-}
+                item { HorizontalDivider(color = colors.borderDivider) }
 
-@Composable
-private fun Listing(
-    state: MemoryUiState.Loaded,
-    atRoot: Boolean,
-    footer: String,
-    currentPath: String,
-    onOpenFolder: (String) -> Unit,
-    onOpenFile: (String) -> Unit,
-    colors: com.jarvis.app.ui.theme.JarvisColors,
-) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        if (state.pinned.isNotEmpty()) {
-            item {
-                SectionLabel("Pinned", modifier = Modifier.padding(start = SECTION_MARGIN, top = 14.dp, bottom = 9.dp))
-            }
-            item {
-                LazyRow(
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = SECTION_MARGIN),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(state.pinned, key = { it.name }) { pin ->
-                        PinnedCard(pin = pin, onOpen = { onOpenFile(pin.name) }, colors = colors)
+                when (val current = state) {
+                    MemoryUiState.Loading -> item { Centred { Spinner() } }
+
+                    MemoryUiState.TimedOut -> item {
+                        Centred {
+                            Notice(
+                                // Never "nothing here": the agent's silence is not an empty
+                                // folder, and reading it as one invents a fact about the
+                                // memory store.
+                                title = "Jarvis didn't answer",
+                                body = "It may be busy or offline. The files are still there.",
+                                onRetry = vm::retry,
+                            )
+                        }
                     }
+
+                    is MemoryUiState.Failed -> item {
+                        Centred {
+                            Notice(
+                                title = "Couldn't open memory",
+                                body = current.message,
+                                onRetry = vm::retry,
+                            )
+                        }
+                    }
+
+                    is MemoryUiState.Loaded -> if (current.isEmpty) {
+                        item {
+                            Centred {
+                                Notice(
+                                    title = "Nothing in here",
+                                    body = "This folder is empty.",
+                                    onRetry = null,
+                                )
+                            }
+                        }
+                    } else {
+                        items(current.rows, key = { it.name }) { row ->
+                            FileRow(
+                                row = row,
+                                onClick = {
+                                    if (row.isDirectory) vm.open(row.name) else {
+                                        val child =
+                                            if (path.isEmpty()) row.name else "$path/${row.name}"
+                                        args.onOpenFile(child)
+                                    }
+                                },
+                                colors = colors,
+                            )
+                            HorizontalDivider(color = colors.borderDivider)
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = args.footer,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 26.dp, vertical = 20.dp),
+                    )
                 }
             }
         }
+    }
+}
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = SECTION_MARGIN, end = SECTION_MARGIN, top = 18.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                SectionLabel(
-                    text = if (atRoot) "All files" else "$currentPath/",
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${state.rows.size} ${if (state.rows.size == 1) "item" else "items"}",
-                    fontSize = 11.5.sp,
-                    color = colors.textTertiary,
-                )
-            }
+/**
+ * Where you are in the tree, and the one jump out of it.
+ *
+ * A single "All files" pill rather than a trail of every ancestor: at the depths this tree
+ * actually reaches, the only places worth going are here and the top.
+ */
+@Composable
+private fun PickerHeader(
+    path: String,
+    count: Int?,
+    onUp: () -> Unit,
+    colors: JarvisColors,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = SECTION_MARGIN, end = SECTION_MARGIN, top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (path.isNotEmpty()) {
+            CompactPill(text = "‹ All files", onClick = onUp, colors = colors)
         }
-
-        item { HorizontalDivider(color = colors.borderDivider) }
-
-        items(state.rows, key = { it.name }) { row ->
-            FileRow(
-                row = row,
-                onClick = {
-                    val childPath = if (currentPath.isEmpty()) row.name else "$currentPath/${row.name}"
-                    if (row.isDirectory) onOpenFolder(childPath) else onOpenFile(childPath)
-                },
-                colors = colors,
-            )
-            HorizontalDivider(color = colors.borderDivider)
-        }
-
-        item {
+        SectionLabel(
+            text = if (path.isEmpty()) "All files" else "$path/",
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = if (path.isEmpty()) 0.dp else 8.dp),
+        )
+        if (count != null) {
             Text(
-                text = footer,
-                fontSize = 12.5.sp,
-                lineHeight = 19.sp,
+                text = "$count ${if (count == 1) "item" else "items"}",
+                fontSize = 11.5.sp,
                 color = colors.textTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 26.dp, vertical = 20.dp),
             )
         }
     }
 }
 
+/**
+ * A small pill with a full-size touch target around it.
+ *
+ * **The minimum height goes on the box, never on the pill.** Put it on the pill and the
+ * drawn shape inflates to 48dp tall around a couple of words, which at a fully rounded
+ * corner reads as a blob rather than a control.
+ */
 @Composable
-private fun PinnedCard(
-    pin: PinnedFile,
-    onOpen: () -> Unit,
-    colors: com.jarvis.app.ui.theme.JarvisColors,
+fun CompactPill(
+    text: String,
+    onClick: () -> Unit,
+    colors: JarvisColors,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
+    Box(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .wrapContentHeight(Alignment.CenterVertically),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.chipBackground)
+                .padding(horizontal = 13.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun PinnedCard(pin: PinnedFile, onOpen: () -> Unit, colors: JarvisColors) {
+    // Glyph and filename on one line: stacked, the card had to be as tall as two rows of
+    // content and as wide as the longest name, which is what made a single row of these
+    // take the whole strip.
+    Row(
         modifier = Modifier
             .width(PINNED_CARD_WIDTH)
-            .clip(RoundedCornerShape(16.dp))
+            .height(PINNED_CARD_HEIGHT)
+            .clip(RoundedCornerShape(14.dp))
             .background(colors.emptyStateSurface)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 11.dp, vertical = 10.dp),
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(28.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = pin.label.take(1),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            AppGlyphIcon(glyph = pin.glyph, tint = MaterialTheme.colorScheme.primary, size = 16.dp)
         }
-        Text(
-            text = pin.label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 7.dp),
-        )
+        // The filename alone. A human label beside it would be a second name for one file.
         Text(
             text = pin.name,
-            fontSize = 10.5.sp,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
             fontFamily = FontFamily.Monospace,
-            color = colors.textTertiary,
-            maxLines = 1,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 9.dp),
         )
     }
 }
 
 @Composable
-private fun FileRow(
-    row: MemoryRow,
-    onClick: () -> Unit,
-    colors: com.jarvis.app.ui.theme.JarvisColors,
-) {
+private fun FileRow(row: MemoryRow, onClick: () -> Unit, colors: JarvisColors) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -279,10 +367,16 @@ private fun FileRow(
             .padding(horizontal = SECTION_MARGIN, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Shape carries the kind, so the name does not have to be read to know whether
+        // tapping it opens something or goes somewhere.
+        AppGlyphIcon(
+            glyph = row.glyph,
+            tint = if (row.isDirectory) MaterialTheme.colorScheme.primary else colors.iconPrimary,
+            size = 19.dp,
+            modifier = Modifier.padding(end = 12.dp),
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                // A trailing slash already says "folder", so there is no badge beside it
-                // repeating the fact in three more characters.
                 text = if (row.isDirectory) "${row.name}/" else row.name,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -324,9 +418,11 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CentredNotice(content: @Composable () -> Unit) {
+private fun Centred(content: @Composable () -> Unit) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 56.dp),
         contentAlignment = Alignment.Center,
         content = { content() },
     )
