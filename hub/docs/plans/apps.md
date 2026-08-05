@@ -576,6 +576,55 @@ proven, and nothing here asks Track B for anything new.
 
 ---
 
+## M8.4 — Memory app polish *(after M8.3)*
+
+**Goal.** The memory app as the mock draws it, and folder browsing that leaves the screen alone.
+
+**Why it is separate.** `M8.3` is proven end to end against the real agent and is worth banking
+before this touches it. Two of the items below are `M8.3` defects rather than polish — placeholder
+pinned glyphs and a pinned filename that does not exist — and they are carried here because they
+are the same work as the icon system this slice builds anyway.
+
+**Files.** `android/.../ui/apps/memory/{MemoryModels,MemoryScreen,MemoryViewModel}.kt` ·
+`ui/apps/{AppHeader,AppIcons}.kt` · `ui/menu/MenuPanelScreen.kt` ·
+`android/.../test/.../MemoryModelsTest.kt`
+
+**Done when.**
+- **Pinned tiles are a glyph and a filename, nothing else.** The human label goes: with the
+  filename already shown, *Knowledge Base* above `MEMORY.md` is two names for one file, and it is
+  what forces the tile wide. This also removes the label map — a pinned file needs an icon, not a
+  second name.
+- **The glyphs are real.** `M8.3` shipped a placeholder — the label's first letter in a tinted box —
+  which is why nothing looked like an icon. Drawn as vectors, since these are UI glyphs and not the
+  photographic app-icon artwork.
+- **File rows and folder rows carry distinct icons**, so the two kinds are told apart by shape
+  rather than by reading a trailing slash.
+- **The preferences file is `USER.md`.** `PREFERENCES.md` does not exist on the real agent, so it
+  drew no card while the file that *is* preferences fell into the listing below — the pin-only-what-
+  is-listed rule working correctly on a wrong input.
+- **A pill is not stretched by its own touch target.** The Raw/Formatted and Done pills put the
+  48dp minimum on the *pill*, so the drawn shape inflated to 48dp tall around three characters and
+  read as a blob rather than the mock's compact pill. The target belongs on an invisible box around
+  it — the pattern the account footer's sign-out link already uses.
+- **Entering a folder happens inside the picker.** The header, the pinned row and the app identity
+  stay put; only the list changes. **This reverses `M8.3`'s "one destination per folder"**, and the
+  reason is the pinned row: it is built from the *root* listing, so keeping it visible while
+  browsing a subfolder would otherwise cost a second query per folder or a listing carried between
+  destinations. One screen holding both is what the layout actually wants.
+  - The cost is that **back is ours to implement** — a `BackHandler` pops one path segment and
+    only leaves the app at the root. That is the platform behaviour `M8.3` chose not to
+    re-implement, and it is the price of the layout.
+  - The path survives process death via `SavedStateHandle`, which is nearly free once the state
+    lives in one place.
+  - **The reader stays a pushed destination.** A file is a different screen, not a state of the
+    picker, so back from a file returns to the folder that opened it.
+- **The picker's header is the mock's back-pill and the current folder**, not a full trail. Enough
+  at two levels, where the only places to go are *here* and *the top*; the full trail is `P25.7`
+  and its trigger is the tree getting deeper.
+- Tests: the pinned set against the real filenames, and the path push/pop that replaces navigation.
+
+---
+
 ## Close — whole-bin proof on staging *(after M8.3, B6.1–B6.3 all returned)*
 
 **Goal.** The three handoffs meet the three slices, end to end, on the real agent.

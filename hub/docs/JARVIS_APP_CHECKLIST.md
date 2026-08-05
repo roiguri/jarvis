@@ -204,7 +204,8 @@ gets proven on glass.
   - [x] **M8.0** The icons — extraction script + the seven assets; split out of `M8.1` so a binary drop is not in the grid's diff. Six have no app behind them yet and wait outside the catalog
   - [x] **M8.1** The icon grid fills the menu panel body; a catalogued app the agent has not declared is dimmed and says why. **First client ever to read the registry** — the real staging agent's manifest renders on glass, so `A6.1`'s last hop is closed. The dimmed *rendering* cannot be reached until a second app is catalogued (see the plan); the classification behind it is tested
   - [x] **M8.2** Edit mode — long-press, wiggle, drag to rearrange; order is client-local, written on every drop. Done moved to the top bar per the design mock; the unreachable dimmed-app rendering was deleted rather than carried
-  - [ ] **M8.3** The memory app — directory listing + markdown detail through the existing renderer
+  - [~] **M8.3** The memory app — directory listing + markdown detail through the existing renderer. **Proven end to end against the real staging agent**; ships with placeholder pinned glyphs and the wrong preferences filename, both carried by `M8.4`
+  - [ ] **M8.4** Memory app polish — real file/folder icons, compact pinned tiles, pills that stop being inflated by their own touch target, and folder navigation that happens *inside* the picker so the pinned row stays put
 - [x] **B6** Agent answers `app_query` *(Track B)* — all three delivered, each handed off before the slice that needed it rather than bundled
   - [x] **B6.1** Declare a manifest — declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s, proven by restarting staging). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unread** — `M8.1` settles it by rendering it
   - [x] **B6.2** `app_query` on its **own consumer**, below the LLM. **This is the item that keeps apps off chat's critical path** — measured agent-side at `t=0.00s` against a turn running to `t=3.00s`; the client half of that proof waits for `M8.3`
@@ -213,6 +214,11 @@ gets proven on glass.
 - [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it
 - [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
+
+**Memory app enhancements** *(the app exists now; these are what using it asked for)*
+- [ ] **P25.6** `heartbeat_state.json` is not served usably — **agent-side**, so no pinned card appears for it. The client already refuses to draw a card for a file the listing does not carry, which is why this shows up as an absence rather than a broken tile *(Track B)*
+- [ ] **P25.7** A full breadcrumb trail in the memory picker — every ancestor tappable. `M8.4` ships the mock's back-pill instead, which is enough at two levels; **trigger is the tree getting deeper**, reasoning in ARCH §9, Stage 25
+
 - [ ] **P25.4** A `too_large` error code — an oversized memory file currently answers `invalid_request`/422, which is the least-wrong code in a closed set of two. **Trigger: the day it actually fires**; reasoning in ARCH §9, Stage 25
 
 ---
