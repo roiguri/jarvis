@@ -175,8 +175,12 @@ Words are drawn from the one pool throughout and are not tiered.
 
 ### B7 — The real agent beats, on staging · *after M7.4* · **Track B**
 
-The handoff prompt goes out **as soon as M7.1 lands the contract** — that is
-when the agent side knows what to build — not bundled here at the end.
+The handoff prompt goes out **once the animation slices are done** (`M7.4`),
+not when `M7.1` landed the contract — the agent repo is busy with unrelated
+work, so an earlier handoff would only sit in its queue. This still keeps the
+handoff *before* the slice that needs new agent behaviour rather than bundled
+at the end; only its timing moved, and nothing about `M7.2`–`M7.4` depends on
+it, since `fake_agent` already produces the beat.
 
 **Goal** — the real agent emits the beat around a real turn, and the whole
 feature is proven against it on staging.
