@@ -707,6 +707,7 @@ fun ChatScreen(
     // (which updates on the merge, ahead of Paging's reload).
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
+    val isThinking by viewModel.isThinking.collectAsState()
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
     // Keyed by serverId — the confirmation tap this row's own block is mid-flight on, timed out
     // on, or failed to send, per `ChatViewModel.tapConfirmation`'s own doc.
@@ -878,6 +879,13 @@ fun ChatScreen(
         buildThreadRows(messages.asReversed(), today, zone, readSnapshot = readSnapshot)
     }
     val reversedRows = remember(rows) { rows.asReversed() }
+
+    // The newest row, which is the one the thinking indicator draws beneath. Index 0 is a
+    // message, never a divider: `buildThreadRows` places a day divider ABOVE its day's first
+    // message in natural order, so reversing puts every divider after the messages it heads.
+    val newestMessageLocalId = remember(reversedRows) {
+        (reversedRows.firstOrNull() as? ThreadRow.Message)?.message?.localId
+    }
     val dayLabels = remember(rows) {
         rows.filterIsInstance<ThreadRow.DayDivider>().associate { it.epochDay to it.label }
     }
@@ -1377,6 +1385,25 @@ fun ChatScreen(
                             )
                             is ThreadRow.Message -> {
                                 val runEdges = selectionRunEdges[row.message.localId]
+                                // The indicator rides on the newest row instead of taking a list
+                                // item of its own. An item here would renumber every index the
+                                // scroll anchoring, the unread landing, the sticky pill and the
+                                // read cursor are derived from, and would insert and resize at the
+                                // reverse layout's anchor edge. Riding an existing, keyed row costs
+                                // none of that.
+                                //
+                                // Gated on the row being the user's own: when the reply lands it
+                                // becomes the newest row, so the indicator stops being drawn in the
+                                // SAME composition that draws the reply — one layout change, with
+                                // no timing to coordinate between the two. The cost is that an
+                                // agent still working after sending a message shows nothing; it
+                                // under-claims rather than over-claims (§7b).
+                                val showThinkingUnder = isThinking &&
+                                    row.message.localId == newestMessageLocalId &&
+                                    row.message.role == "user"
+                                val thinkingFade =
+                                    if (rememberReducedMotion()) 0 else MESSAGE_FADE_MILLIS
+                                Column(modifier = itemModifier) {
                                 MessageRow(
                                     role = row.message.role,
                                     text = row.message.text,
@@ -1408,8 +1435,23 @@ fun ChatScreen(
                                     onConfirmationTap = row.message.serverId?.let { messageId ->
                                         { actionId: String -> viewModel.tapConfirmation(messageId, actionId) }
                                     },
-                                    modifier = itemModifier,
                                 )
+                                AnimatedVisibility(
+                                    visible = showThinkingUnder,
+                                    enter = fadeIn(tween(thinkingFade)) +
+                                        expandVertically(tween(thinkingFade)),
+                                    exit = fadeOut(tween(thinkingFade)) +
+                                        shrinkVertically(tween(thinkingFade)),
+                                ) {
+                                    Text(
+                                        text = "Jarvis is thinking…",
+                                        modifier = Modifier.padding(
+                                            horizontal = 16.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                    )
+                                }
+                                }
                             }
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
                         }

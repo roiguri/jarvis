@@ -169,6 +169,67 @@ class ChatViewModel internal constructor(
      * one-shot event flows below (e.g. [voiceHapticEvents]), for the chat screen to collect. */
     val reconnected: SharedFlow<Unit> = eventStream.reconnected
 
+    private val thinkingFlow = MutableStateFlow(false)
+
+    /**
+     * True while the "Jarvis is thinking" row should show. Driven by [EventStream.thinking]'s
+     * heartbeat through [onThinkingBeat] and retired by [onMessageArrived] — see `chat.md`'s own
+     * invariants for the full reasoning. This is a permission to draw, not a position: the row
+     * rides whichever row is newest, so nothing here has to agree with Paging about *when* the
+     * reply reached the screen.
+     *
+     * [onThinkingBeat]'s own `ttl_ms` countdown is the backstop that closes this when the agent
+     * dies mid-turn with no reply ever coming — [onMessageArrived] is never reachable in that
+     * case, because the message that would trigger it never arrives.
+     */
+    val isThinking: StateFlow<Boolean> = thinkingFlow.asStateFlow()
+
+    private var thinkingShowJob: Job? = null
+    private var thinkingExpiryJob: Job? = null
+
+    /**
+     * A beat just arrived, carrying [ttlMs]. Restarts the countdown that hides the row if no
+     * further beat follows — a dead turn is discovered by the beat simply stopping, not by any
+     * message on the wire announcing it. The first beat of a fresh burst also arms
+     * [thinkingShowJob], which delays the actual show by [THINKING_SHOW_GRACE_MS] — the same
+     * fast-resolve guard [CONFIRMATION_AWAITING_GRACE_MS] gives a confirmation tap's dots, so an
+     * effectively-instant turn's own single beat never flashes the row before [onMessageArrived]
+     * cancels it. `internal` so a test can drive this directly, without a real stream — the same
+     * reason [onReconnectHealthCheck] is.
+     */
+    internal fun onThinkingBeat(ttlMs: Long) {
+        thinkingExpiryJob?.cancel()
+        thinkingExpiryJob = viewModelScope.launch {
+            delay(ttlMs)
+            thinkingShowJob?.cancel()
+            thinkingFlow.value = false
+        }
+        if (!thinkingFlow.value && thinkingShowJob?.isActive != true) {
+            thinkingShowJob = viewModelScope.launch {
+                delay(THINKING_SHOW_GRACE_MS)
+                thinkingFlow.value = true
+            }
+        }
+    }
+
+    /**
+     * A `message_created` frame just arrived over SSE — cancels a pending grace-delayed show, and
+     * retires a showing one. This can hide off the SSE event rather than waiting for the reply to
+     * be rendered because nothing here decides *where* the indicator is drawn: it rides the newest
+     * row, and stops being drawn the moment a reply becomes the newest row. Retiring the state a
+     * few frames before that costs nothing visible, and leaving it set would let the next send
+     * skip its own grace window.
+     *
+     * Safe against the turn's own opening echo: a turn is single-flight, and the update that starts
+     * it — so this device's own `message_created` echo of it — is always relayed to the agent, and
+     * hence always precedes the agent's first beat.
+     */
+    internal fun onMessageArrived() {
+        thinkingShowJob?.cancel()
+        thinkingExpiryJob?.cancel()
+        thinkingFlow.value = false
+    }
+
     private val contractGuard = ContractGuard(healthApi, session, historyEpochStore)
 
     /**
@@ -184,6 +245,8 @@ class ChatViewModel internal constructor(
         // installed APK — so re-check on every (re)attach. Collected here rather than inside
         // [EventStream.listen] so a slow health call never delays the stream attach itself.
         viewModelScope.launch { reconnected.collect { onReconnectHealthCheck() } }
+        viewModelScope.launch { eventStream.thinking.collect(::onThinkingBeat) }
+        viewModelScope.launch { eventStream.messageArrived.collect { onMessageArrived() } }
     }
 
     /**
@@ -418,6 +481,13 @@ class ChatViewModel internal constructor(
         eventStream.setForeground(false)
         streamJob?.cancel()
         streamJob = null
+        // No beats can arrive while disconnected, so a stale `true` here would only be corrected
+        // by the countdown [onThinkingBeat] already has running — dropping it now instead means a
+        // turn still going when the chat returns to the foreground shows again off its next beat,
+        // within one cadence, rather than however long was left on the old countdown.
+        thinkingShowJob?.cancel()
+        thinkingExpiryJob?.cancel()
+        thinkingFlow.value = false
     }
 
     /**
@@ -1060,3 +1130,10 @@ private const val CONFIRMATION_AWAITING_GRACE_MS = 250L
 /** [ChatViewModel.startAwaitingTimeout]'s own patience — see that function's KDoc for the
  * reasoning against the hub's long-poll window. */
 private const val CONFIRMATION_AWAITING_TIMEOUT_MS = 45_000L
+
+/** [ChatViewModel.onThinkingBeat]'s own patience before showing the row — the same fast-resolve
+ * guard [CONFIRMATION_AWAITING_GRACE_MS] gives a confirmation tap's dots, sized for the same
+ * reason: short enough a genuinely slow turn still reads as "working" almost immediately, long
+ * enough that an effectively-instant turn's reply cancels it via [ChatViewModel.onMessageArrived]
+ * before anything is ever shown. */
+private const val THINKING_SHOW_GRACE_MS = 400L

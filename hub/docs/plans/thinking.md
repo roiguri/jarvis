@@ -32,8 +32,16 @@ nothing beyond "working" — which the beat proves.
    a field nothing reads.
 4. **The indicator is not a `ThreadRow`.** `ThreadRows.kt` exists to keep
    furniture out of the cache and the cursor; transient chrome has even less
-   business there. It renders as a plain `item {}` ahead of the rows —
-   `reverseLayout` puts index 0 at the bottom.
+   business there.
+
+   *Its second half — "renders as a plain `item {}` ahead of the rows" —* was
+   **built and abandoned.** An extra item renumbers every index this screen
+   derives scroll anchoring, the unread landing, the jump targets, the sticky
+   pill, the Paging hint and the **read cursor** from. It shipped as nine
+   conversion sites, one of which silently advanced the read cursor onto the
+   wrong message, and it put a resizing phantom at the `reverseLayout` anchor.
+   The indicator now draws **inside the newest message row**, gated on that row
+   being the user's own. `docs/design/chat.md` owns the reasoning.
 5. **The beat surfaces off `EventStream`, not `ChatEventHandler`** — the
    `reconnected` pattern. The handler is cache-only and decodes every frame
    as a `MessageDto`, which a beat is not.
@@ -89,7 +97,8 @@ and leaves when it ends.
 - `scripts/fake_agent.py` — beat on a cadence for the life of a simulated turn
 - `android/.../data/events/EventStream.kt` — a beat `SharedFlow`
 - `android/.../ui/chat/ChatViewModel.kt` — TTL-expiring thinking state
-- `android/.../ui/chat/ChatScreen.kt` — the row, at list index 0
+- `android/.../ui/chat/ChatScreen.kt` — drawn inside the newest message row
+  (see Decision 4: a list item of its own was built, then abandoned)
 
 **Done-when**
 - Local dev loop: a send raises the row; the reply clears it

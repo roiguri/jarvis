@@ -111,11 +111,30 @@ async def test_bot_event_persists_no_message(client, agent_headers, db_path):
 
 
 @pytest.mark.parametrize(
-    "kind", ["tool_call_started", "tool_call_result", "agent_stream_delta", "agent_message_final"]
+    "kind",
+    [
+        "tool_call_started",
+        "tool_call_result",
+        "agent_stream_delta",
+        "agent_message_final",
+        "agent_thinking",
+    ],
 )
 async def test_bot_event_admits_the_whole_catalog(client, agent_headers, kind):
     r = await client.post("/bot/v1/events", json={"type": kind, "data": {}}, headers=agent_headers)
     assert r.status_code == 204
+
+
+async def test_bot_event_relays_a_thinking_beat_with_its_ttl(client, agent_headers, monkeypatch):
+    published: list[dict] = []
+    monkeypatch.setattr(app.state.event_hub, "publish", published.append)
+    r = await client.post(
+        "/bot/v1/events",
+        json={"type": "agent_thinking", "data": {"ttl_ms": 10_000}},
+        headers=agent_headers,
+    )
+    assert r.status_code == 204
+    assert published == [{"type": "agent_thinking", "data": {"ttl_ms": 10_000}}]
 
 
 async def test_bot_event_rejects_an_unknown_type(client, agent_headers):

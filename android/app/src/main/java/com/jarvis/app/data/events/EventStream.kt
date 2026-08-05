@@ -3,6 +3,7 @@ package com.jarvis.app.data.events
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.protocolJson
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import com.launchdarkly.eventsource.ConnectStrategy
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
@@ -94,6 +97,40 @@ class EventStream(
      * is never meant to queue more than the one most recent attach.
      */
     val reconnected: SharedFlow<Unit> = _reconnected.asSharedFlow()
+
+    private val _thinking = MutableSharedFlow<Long>(replay = 0, extraBufferCapacity = 1)
+
+    /**
+     * Carries `ttl_ms` off each `agent_thinking` frame, straight from [listen] — never through
+     * [handler], which decodes every frame as a [com.jarvis.app.data.chat.MessageDto] before
+     * dispatching and would silently drop this one on the failed decode. A `SharedFlow`, not a
+     * `StateFlow`: like [reconnected], every beat is its own edge, not a level — a repeat of the
+     * same `ttl_ms` is still a fresh "still working" signal, and collapsing equal consecutive
+     * values (a `StateFlow`'s conflation) would silently drop a heartbeat whose entire job is to
+     * keep restating itself. A frame that fails to parse is dropped, not thrown — one malformed
+     * beat must not tear down the stream.
+     */
+    val thinking: SharedFlow<Long> = _thinking.asSharedFlow()
+
+    private val _messageArrived = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
+
+    /**
+     * Fires once per persisted `message_created` frame, alongside [handler]'s own ordinary
+     * cache write for it. `ChatViewModel.onMessageArrived` retires the thinking indicator's flag
+     * on it — both a still-pending grace-delayed show (which is what keeps a sub-second turn from
+     * ever drawing anything) and one already set.
+     *
+     * That this can fire ahead of the reply actually being on screen does not matter: the Room
+     * write behind the frame is done by the time it fires, but Paging still has to invalidate,
+     * reload and recompose before the reply appears — and the indicator is drawn inside whichever
+     * row is newest rather than as a row of its own, so what it *looks* like is settled by the
+     * rows, not by this flag. Clearing a few frames early costs nothing visible. See
+     * `ChatViewModel.isThinking` and `chat.md` for why that separation is the point.
+     *
+     * The wire still carries no dedicated "turn ended" event — [thinking]'s own `ttl_ms` is what
+     * closes the indicator when no reply ever comes (a killed agent).
+     */
+    val messageArrived: SharedFlow<Unit> = _messageArrived.asSharedFlow()
 
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
@@ -211,7 +248,14 @@ class EventStream(
                 _reconnected.tryEmit(Unit)
                 while (isActive) {
                     val event = eventSource.readMessage() // skips comments/keepalives; throws on fault
-                    handler.handle(event.eventName, event.data)
+                    when (event.eventName) {
+                        EVENT_AGENT_THINKING -> parseThinkingBeat(event.data)?.let { _thinking.tryEmit(it) }
+                        ChatEventHandler.EVENT_MESSAGE_CREATED -> {
+                            handler.handle(event.eventName, event.data)
+                            _messageArrived.tryEmit(Unit)
+                        }
+                        else -> handler.handle(event.eventName, event.data)
+                    }
                 }
             }
         } finally {
@@ -223,5 +267,12 @@ class EventStream(
     companion object {
         private const val RECONNECT_DELAY_MS = 3_000L
         private const val READ_TIMEOUT_S = 30L
+        private const val EVENT_AGENT_THINKING = "agent_thinking"
     }
 }
+
+@Serializable
+private data class ThinkingBeatDto(@SerialName("ttl_ms") val ttlMs: Long)
+
+private fun parseThinkingBeat(data: String): Long? =
+    runCatching { protocolJson.decodeFromString(ThinkingBeatDto.serializer(), data).ttlMs }.getOrNull()

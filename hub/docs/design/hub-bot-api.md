@@ -75,18 +75,19 @@ notify.
 
 **The frame branches on whether the event carries an `id`.** A persistent event (`message_created`/
 `message_updated`) carries the message id as the SSE `id:` — the resume cursor. An ephemeral event
-(`tool_call_started`/`tool_call_result`/`agent_stream_delta`/`agent_message_final`) carries none and
-is framed without an `id:` line, because there is nothing to resume from — reconnect is
-refetch-then-attach (§6), and an ephemeral event is never persisted, so it is simply gone. A nested
+(`tool_call_started`/`tool_call_result`/`agent_stream_delta`/`agent_message_final`/`agent_thinking`)
+carries none and is framed without an `id:` line, because there is nothing to resume from — reconnect
+is refetch-then-attach (§6), and an ephemeral event is never persisted, so it is simply gone. A nested
 `id` inside `data` cannot be mistaken for the cursor: the frame inspects only the top-level dict.
 
-**The relay accepts all four catalog types; `bot_updates.type` accepts only `"message"`. This
+**The relay accepts all five catalog types; `bot_updates.type` accepts only `"message"`. This
 asymmetry is deliberate, and the axis is who produces the value.** `bot_updates.type` is *hub-set* —
 the hub enqueues nothing but `"message"` today, so `action`/`app_query` would be values nothing
-produces. The relay's `type` is *agent-chosen* from the documented §5 catalog, and each of the four
+produces. The relay's `type` is *agent-chosen* from the documented §5 catalog, and each of the five
 is a working end-to-end relay (a `curl -N` cashes any of them); the only thing absent for the stream
-deltas is a producer and a renderer, not the mechanism. Restricting the relay would make it narrower
-than the contract it carries, for no honesty gain.
+deltas is a producer and a renderer, not the mechanism — `agent_thinking` is the one exception, with
+both a producer (`fake_agent`) and a renderer (the chat indicator) from the day it landed. Restricting
+the relay would make it narrower than the contract it carries, for no honesty gain.
 
 ## Commands
 

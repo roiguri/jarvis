@@ -154,20 +154,25 @@ class BotPatchRequest(BaseModel):
 
 @contract_model
 class BotEvent(BaseModel):
-    """An ephemeral event the agent relays to the client's stream — a tool chip
-    or a stream delta (architecture §5 SSE catalog). Never persisted and carries
-    no cursor, so the stream frames it without an `id:` line.
+    """An ephemeral event the agent relays to the client's stream — a tool chip,
+    a stream delta, or the "thinking" heartbeat (architecture §5 SSE catalog).
+    Never persisted and carries no cursor, so the stream frames it without an
+    `id:` line.
 
     `type` is strict: an unknown one is a 422, not a mystery event relayed to the
     phone. It admits the whole catalog, not only the two tool-chip kinds a first
     agent sends — the agent, not the hub, chooses which to emit, and each is a
     working relay end to end. `data` is opaque: the hub carries the chip's shape,
-    it does not interpret it.
+    it does not interpret it — `agent_thinking`'s own `ttl_ms` included.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     type: Literal[
-        "tool_call_started", "tool_call_result", "agent_stream_delta", "agent_message_final"
+        "tool_call_started",
+        "tool_call_result",
+        "agent_stream_delta",
+        "agent_message_final",
+        "agent_thinking",
     ]
     data: dict[str, Any]
