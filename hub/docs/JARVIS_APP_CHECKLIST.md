@@ -48,7 +48,13 @@ the A7 phase (so it could close) to become the first post-MVP work.
 
 ## Stage 7 — Streaming
 - [ ] **B5** Streaming chips *(Track B)*
-- [ ] **M7** Tool-activity chips + "Jarvis is thinking" indicator
+- [ ] **M7** The "Jarvis is thinking" indicator — design variant `5g`. **Tool-activity chips left this item** and stay with `B5`: dropping the design's gloss removed the only thing that needed a tool label, so the indicator no longer waits on a producer. Reasoning in ARCH §9, Stage 7
+  - [ ] **M7.1** The beat arrives, and something shows — `agent_thinking` on the SSE catalog *(contract change)*, the `fake_agent` producer, the client's TTL state, an unstyled row
+  - [ ] **M7.2** The Orbit Core glyph — standalone in `ui/components/`, hue + speed as parameters, reduce-motion honoured
+  - [ ] **M7.3** The spellbook, settling — a random spell per cycle from one flat pool, landing character by character
+  - [ ] **M7.4** The tiers escalate — elapsed time drives hue and speed; words are not tiered
+  - [ ] **B7** The real agent beats, on staging *(Track B)* — `post_event` + a keep-alive around the turn, mirroring the Telegram router's `keep_typing`. `M7.1`–`M7.4` are proven against `fake_agent`; this is the first real agent, and the reason the task cannot skip staging
+  - [ ] **M7.5** Ship — branch-mode verify, merge, promote to prod
 
 ## Stage 8 — Finding things
 - [ ] **M6** Search + starred messages
