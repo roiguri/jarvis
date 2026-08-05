@@ -204,6 +204,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
+- [x] **P25.11** Select and copy text in the file reader — both views
 - [ ] **P25.1** Search inside the memory app — *moved here from the bin's top level; it was always about this app*
 - [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it. **This is "let me edit my memory"** — the hard half is agent-side, and the item already carries it *(moved here)*
 - [ ] **P25.8** A loading state better than a bare spinner. **The remedy is deliberately not chosen here** — skeleton rows and keeping the previous listing under a refresh hint are both plausible, and which reads better is a judgement to make against the screen rather than in a checklist
