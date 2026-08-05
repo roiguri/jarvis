@@ -3,6 +3,8 @@ package com.jarvis.app.ui.apps.memory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,10 +35,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -290,6 +294,13 @@ private fun PickerHeader(
  * **The minimum height goes on the box, never on the pill.** Put it on the pill and the
  * drawn shape inflates to 48dp tall around a couple of words, which at a fully rounded
  * corner reads as a blob rather than a control.
+ *
+ * **The press feedback has to be moved back onto the pill by hand, or it inherits the
+ * target's bounds instead.** A touch target larger than its control is only half the
+ * pattern: `clickable` draws its indication over whatever it is attached to, so leaving
+ * the default here paints a 48dp rectangle around a 30dp pill — the same blob the height
+ * rule exists to prevent, appearing only on press. The interaction source is shared so
+ * the box still owns the gesture, while `indication` renders on the clipped shape.
  */
 @Composable
 fun CompactPill(
@@ -298,9 +309,15 @@ fun CompactPill(
     colors: JarvisColors,
     modifier: Modifier = Modifier,
 ) {
+    val interactions = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                onClick = onClick,
+            )
             .heightIn(min = 48.dp)
             .wrapContentHeight(Alignment.CenterVertically),
         contentAlignment = Alignment.Center,
@@ -313,6 +330,7 @@ fun CompactPill(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(colors.chipBackground)
+                .indication(interactions, ripple())
                 .padding(horizontal = 13.dp, vertical = 7.dp),
         )
     }
