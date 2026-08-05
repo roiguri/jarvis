@@ -33,7 +33,7 @@ governs the shape of the slices themselves.
 | `B6.1` · `B6.2` · `B6.3` | **done** — all three delivered and verified by the agent author |
 | `M8.0` icons · `M8.1` grid | **done** — `M8.1` is the first client ever to read the registry, so the manifest's content is proven |
 | `M8.2` edit mode | **built, awaiting review + on-glass sign-off** |
-| `M8.3` memory app | **not started — resume here** |
+| `M8.3` memory app | **not started — resume here.** Slice rewritten against the updated design mock; see it for what was deferred |
 
 **Staging already runs this branch** (`phase/apps`, `contract_version b124f103398748df`) and the
 debug APK on the phone matches it. No redeploy is needed to continue; one *is* needed the moment
@@ -508,26 +508,71 @@ only reviewable artifact (the script) is the smallest part of it.
 
 ---
 
-## M8.3 — The memory app *(after A6.2 and M8.1)*
+## M8.3 — The memory app *(after A6.2 and M8.2)*
 
-**Goal.** The first real app: browse the agent's memory, read a file.
+**Goal.** The first real app: browse the agent's memory file store, read a file.
 
-**Files.** `android/.../ui/apps/memory/{MemoryScreen,MemoryViewModel}.kt` ·
-`android/.../data/apps/AppQueryClient.kt` · `ui/apps/AppCatalog.kt` (one entry) ·
-`scripts/fake_agent.py` · `android/.../test/.../MemoryViewModelTest.kt`
+**Rewritten against the design mock**, which grew a memory-specific screen after `M8.2` landed.
+The mock is the final design; where this slice departs from it, the departure is stated and
+argued. What the agent serves is unchanged — `B6.3`'s `list`/`read` are already shipped and
+proven, and nothing here asks Track B for anything new.
+
+**Files.** `android/.../ui/apps/memory/{MemoryScreen,MemoryViewModel,MemoryReaderScreen}.kt` ·
+`android/.../data/apps/{AppQueryClient,MemoryDto}.kt` · `ui/apps/AppCatalog.kt` ·
+`ui/navigation/{Destinations,JarvisNavHost}.kt` · `scripts/fake_agent.py` ·
+`android/.../test/.../MemoryViewModelTest.kt`
 
 **Done when.**
 - Two GET entries, `list` and `read`. **Read-only** — no writes in v1.
-- The listing **carries directories**: `/app/jarvis_memory/` has real `daily/` and `heartbeat/`
-  subdirectories, so a flat list would hide most of what is there. Navigating into a directory and
-  back works, including the system back gesture.
-- A file opens into its markdown, rendered by the **existing `ui/richtext` renderer** — no second
-  markdown path.
-- Loading, empty-directory, error and **timeout** states each say something true (§7b). A relay
+- **Header: the app's icon and name stay put; the line beneath them is the tagline at the root and
+  the current path inside a folder.** One slot, two jobs — the app identity never leaves the screen,
+  and the subtitle is where a location belongs. Tagline and footer copy live in `AppCatalog`
+  beside the icon and screen: they are presentation, presentation is the client's, and putting them
+  there keeps the directory rule intact (adding an app stays one folder and one line).
+- **A pinned row above the list**, horizontally scrolling: `MEMORY.md`, `SOUL.md`, `HEARTBEAT.md`,
+  `heartbeat_state.json`, `PREFERENCES.md`, each a card with a glyph, a human label
+  (*Knowledge Base*, *Soul & Identity*, …) and the filename beneath it. **A file is pinned because
+  the client gave it a label** — the same rule the mock uses, and the same principle as the app
+  catalog: the agent owns what exists, the client owns how it reads.
+- **A pinned card is drawn only if that file is in the real listing.** No card can fail to open, and
+  nothing claims a file exists because the APK expected it to. **Accepted cost: a file that
+  disappears leaves no trace** — right when it was never expected, wrong if its absence is itself
+  the news. Revisit if a pinned file ever goes missing in practice.
+- **Pinned files do not also appear in the list below — a deliberate departure from the mock**,
+  which draws them twice. One file, one row; a listing that repeats what is pinned directly above it
+  makes the pinned row look like decoration rather than a shortcut.
+- **The listing carries directories**, and a folder row shows **its name and nothing else**. The
+  agent returns no child count, and the only ways to have one are to invent it or to spend a relayed
+  query per folder on every open — a parked request and a long-poll round trip, to render a number
+  nobody asked for. Silence is the honest row.
+- **A row shows the whole filename and no type badge — a departure from the mock**, which draws
+  `MEMORY.md` beside an `MD` chip and `daily/` beside a `DIR` chip. The badge restates the last
+  three characters of the name it sits next to; a trailing slash already says *folder* and an
+  extension already says *markdown*. Monospace does the rest of the work.
+- **Navigation is real destinations, one per folder and one for the reader**, so the system back
+  gesture unwinds file → folder → root → menu with no back logic of our own, and the place survives
+  process death. The route carries the namespace and path, so it stays one route for every app
+  rather than one per app.
+- **The reader opens Formatted and can be flipped to Raw.** Formatted is the existing `ui/richtext`
+  renderer — no second markdown path. Raw is the file's own text, unstyled, because *"what exactly
+  does this file say"* is a real question about a memory store and a rendered view cannot answer it.
+  The mock's structured `blocks` rendering is **not** built: our renderer already has house style.
+  **`RichText` keys its parse cache on a message id**, so a file needs a key that cannot collide
+  with one.
+- Loading, empty-folder, error and **timeout** states each say something true (§7b). A relay
   timeout must read as *the agent did not answer*, never as *there is nothing here*.
-- `fake_agent` serves a memory tree with nested directories so all of the above is provable
-  locally.
-- Tests: the ViewModel's navigation and state transitions, including timeout→error.
+- `fake_agent` serves a memory tree with nested directories and the pinned files, so all of the
+  above is provable locally.
+- Tests: the ViewModel's navigation and state transitions including timeout→error, the pinned/listed
+  split, and the sort. Compose half has none — this repo has no Compose harness.
+
+**Deliberately not built here.**
+- **The filter box** the mock draws above the list — that is `P25.1`, and it is the same open
+  question that item already carries: whether it shares a surface with `M6`'s message search.
+- **The stat card and the Ask button** from the generic app screen. Ask is cheap and has no
+  contract, but it is an app→chat handoff and belongs with whatever else crosses that way.
+- **The mock's generic app screen** — the stat/section/rows layout with checkboxes and status dots.
+  It is the design for apps that do not exist yet, and its checkboxes are writes (`P25.2`).
 
 ---
 
