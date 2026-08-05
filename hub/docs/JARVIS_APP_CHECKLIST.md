@@ -210,12 +210,15 @@ gets proven on glass.
   - [x] **B6.1** Declare a manifest — declares at agent startup **and re-declares on reconnect**, so a hub restart's wiped registry refills itself (~26 s, proven by restarting staging). That closes the one gap the in-memory registry depends on. **Manifest *content* is still unread** — `M8.1` settles it by rendering it
   - [x] **B6.2** `app_query` on its **own consumer**, below the LLM. **This is the item that keeps apps off chat's critical path** — measured agent-side at `t=0.00s` against a turn running to `t=3.00s`; the client half of that proof waits for `M8.3`
   - [x] **B6.3** Memory `list`/`read` as structured JSON, with directories, inside the existing sandbox. Traversal, absolute paths and the checkpointer DB are all refused agent-side
-- [ ] **P25.1** Search inside the memory app
-- [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it
 - [ ] **P25.3** An apps response cache — **trigger is a measurement**, taken on staging when A6 lands, never a guess
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
+- [ ] **P25.1** Search inside the memory app — *moved here from the bin's top level; it was always about this app*
+- [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it. **This is "let me edit my memory"** — the hard half is agent-side, and the item already carries it *(moved here)*
+- [ ] **P25.8** A loading state better than a bare spinner. **The remedy is deliberately not chosen here** — skeleton rows and keeping the previous listing under a refresh hint are both plausible, and which reads better is a judgement to make against the screen rather than in a checklist
+- [ ] **P25.9** Choose which files are pinned, rather than taking this build's list. **Sibling of `P25.5`** (hiding an app): both are the owner overriding a client-side default, both need somewhere to *un*-choose from, and both ask whether the choice is client-local like the app order or deserves to outlive a reinstall. Whoever builds one should read the other
+- [ ] **P25.10** Send context from an app into the chat composer — the design's **Ask** button and *discuss this selected text* are two entry points to one mechanism, so they are one item. Built apart they would become two ways to start a sentence from an app, with two answers to what happens when a turn is already running
 - [ ] **P25.6** `heartbeat_state.json` is not served usably — **agent-side**, so no pinned card appears for it. The client already refuses to draw a card for a file the listing does not carry, which is why this shows up as an absence rather than a broken tile *(Track B)*
 - [ ] **P25.7** A full breadcrumb trail in the memory picker — every ancestor tappable. `M8.4` ships the mock's back-pill instead, which is enough at two levels; **trigger is the tree getting deeper**, reasoning in ARCH §9, Stage 25
 
