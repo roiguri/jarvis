@@ -206,8 +206,32 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **B6.1** Declare a manifest, and re-declare on reconnect
   - [x] **B6.2** `app_query` on its own consumer, below the LLM — apps never delay chat, proven on glass
   - [x] **B6.3** Memory `list`/`read` as structured JSON, inside the sandbox
+- [ ] **M14** The travel app — the second app on the grid, read-only over `GET tile`. Reasoning in ARCH §9, Stage 25; slice detail in `docs/plans/travel.md`. **A parallel design track runs alongside it** — the mock draws one populated trip mid-flight and none of the states the payload can produce, so each unmocked state is designed before the slice that draws it; they are enumerated in the plan
+  - [ ] **M14.0** Shared app chrome, before travel needs it — the loading / didn't-answer / error notices **and `CompactPill`** lifted out of memory into `ui/apps/`, with both memory screens migrated onto them. Two callers is the evidence; it also deletes a privately duplicated `Centred`, and travel inherits the pill's already-correct 48 dp box + moved-ripple rather than rewriting it
+  - [ ] **M14.1** The tile appears and the trip is real — the catalog entry, the DTO, the trip card, **the three failure states** (from `M14.0`'s shared notices, so the first screen can already fail honestly), and **`fake_agent`'s travel fixture**, without which no later slice can be verified locally *(after `M14.0`)*
+  - [ ] **M14.2** The view switch, the date strip, and the day ordered as a schedule — rows deliberately minimal, so the ordering is provable before any card exists. **A compact toggle rather than segmented tabs**, and it is `M14.0`'s shared chrome, not travel's *(after `M14.1`)*
+  - [ ] **M14.3** The place card — the card **both tabs use**, built once, plus the category icon and the role-driven time column *(after `M14.2`)*
+  - [ ] **M14.4** The Maps action — the only action a card gets *(after `M14.3`)*
+  - [ ] **M14.5** The transit and note cards — content variants inside the one card; branching on `item_type` only, which is the proof it stayed separate from `role` *(after `M14.3`)*
+  - [ ] **M14.6** The day's pinned frame — a stay **and an all-day continuation** are the day's frame, never slots; the same argument moves both *(after `M14.3`)*
+  - [ ] **M14.7** The wishlist tab — one list narrowed by category in place, reusing `M14.3`'s card unchanged. **The mock's two-hop bucket grid is not built**: it was drawn for a pile spanning three trips, and ours arrives scoped to one *(after `M14.3`, `M14.4`)*
+  - [ ] **M14.8** The two states only travel has — no trip, and undated. **Loading/timeout/error ship in `M14.1`**, so no slice ever draws a screen that blanks while the relay is silent *(after `M14.2`)*
+  - [ ] **M14.9** Time grounding — refresh on resume, "in X days" from the payload's own today, and a "now" line converted through the **trip's** timezone, never the device's *(after `M14.3`)*
+  - [ ] **M14.10** Untimed items — the `N with no time` pill and its drawer, landing together. Supersedes "untimed sort last": an item with no time is not late in the day, it is not on the clock *(after `M14.3`)*
+- [x] **B8** Agent answers travel `tile` *(Track B)* — **shipped ahead of this bin**: `travel` is declared in the manifest and `GET tile` answers today, which is why `M14.1` can open against the real agent from its first slice
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
+- [ ] **P25.19** A better shared app-state notice — `M14.0` lifts memory's spinner / didn't-answer / error notices into `ui/apps/` **unchanged by design**, so improving them is its own work and now improves every app at once. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
+
+**Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
+**Five of the seven are one unbuilt mechanism wearing five different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all five and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
+- [ ] **P25.12** Schedule a wishlist place into the trip — the mock's **Schedule to trip**; a write, so it needs `P25.2`'s POST entry first
+- [ ] **P25.13** Modify an itinerary item from its card — the mock's **Modify in chat**
+- [ ] **P25.14** "Add something" on an empty day — the empty day is **designed with it and ships without it**
+- [ ] **P25.15** "Find stays" on a day with no lodging — and **whether the "No stay booked" placeholder should exist at all**: an empty lodging list can mean staying with friends, not a gap
+- [ ] **P25.16** "Set a time in chat" on an untimed item — the family's most defensible member, since the drawer's items are defined by the thing it would fix
+- [ ] **P25.17** Rank the wishlist by `priority` — **blocked on a question, not on effort**: sorting by it is only honest if it is the owner's own ranking rather than something inferred. `M14.7` orders by title; the field is not carried
+- [ ] **P25.18** Filter the wishlist by city — one row that switches axis, never two chip rows. `city` is null in the only sample, on the very destination shape the filter exists for, and free text would split one city across several chips
 
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
 - [x] **P25.11** Select and copy text in the file reader — both views

@@ -191,6 +191,18 @@ away"*.** That is a real honest-UX complaint, and it survives the deletion above
 only because the same screen is one panel away from the chat, where an absent agent is obvious. It
 stops being tolerable the moment a second app makes the distinction visible again.
 
+**Both triggers above have fired, and both were put to the owner and declined.** `M14` — the travel
+app — is the second app, and it restores none of the three deletions and does not reword the empty
+state, so that adding an app stays an app-sized change (ARCH §9, Stage 25). Recorded at the moment
+the decision was taken rather than at the moment code lands, because the two paragraphs above
+otherwise read as promises waiting to be kept.
+
+**What that leaves standing, stated plainly since it is now reachable:** an app this build
+catalogues that the agent does not declare is drawn nowhere and explained nowhere. And with no
+liveness signal on the wire — the hub holds the long-poll but never reports it — an agent that is
+away is still indistinguishable from an agent with nothing to offer, so both read as *"No apps
+yet"*. **A third app is not a new trigger — it is this one, older.**
+
 **The label comes from the manifest when the app is on offer.** The agent owns what its app is
 called; a blank name is the one thing it cannot be trusted for, and the namespace is the only other
 name there is. This is also what keeps `name` from being a contract field nothing reads.

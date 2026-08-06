@@ -1,0 +1,485 @@
+# travel — the second app
+
+Scaffolding for one bin. Deleted at close; the commits are the record. **Progress is tracked in
+the checklist under `M14`, not here** — this file holds only the *how*.
+
+**Spec:** the agent's handoff (payload shapes + nullability table) and `Jarvis Travel.dc.html` in
+Claude Design. **Invariants:** `docs/design/apps.md`. **Reasoning:** ARCH §9, Stage 25.
+
+**The division that settles most questions: the mock owns style, the agent owns data.** Stated in
+full in ARCH §9, Stage 25 — not restated here. Its standing consequences: eleven categories, not the
+mock's four; `maps_url` from the payload, not the mock's constructed search URL; `Ask` /
+`Modify in chat` / `Schedule to trip` not built (`P25.10`, `P25.12`, `P25.13`); and the wishlist rebuilt as
+one filtered list rather than the mock's two hops.
+
+`role` is `"stay"` on `lodging` entries and both arrays carry the same item shape, so **one Kotlin
+type reads `days[].items` and `lodging`**.
+
+**The mock deliberately runs ahead of the build, and that is a standing rule for reading it.** It
+keeps every Jarvis-action button — `Ask`, `Modify in chat`, `Schedule to trip`, `Add something`,
+`Find stays`, `Set a time in chat` (`P25.10`, `P25.12`–`P25.16`) — so the full intent survives in one
+place for the day they can be built. **None of them ship.** The consequence every affected slice
+carries: *the shipped state must read as complete with the button removed*, never as a layout with a
+hole where a control was drawn.
+
+**One thing in the mock is not deferred but unbuildable**, and must not be mistaken for the above:
+the wishlist's *"N saves for Rome stay hidden"* note. No client work reaches it — the payload carries
+only the current trip's wishlist, so the count does not exist on this side at all. It would need an
+agent-side change first.
+
+**Quality bars are a done-when on every UI slice, never a slice of their own** (CLAUDE.md: applied
+to a file as it is written) — theme tokens, `sp` type, 48 dp targets *and* the press-feedback half
+of that rule, landscape, StrictMode.
+
+---
+
+## Answered — the payload's shape
+
+**`item_type` is `place | lodging | transit | note`**, closed and enforced agent-side by both a
+constant and a `CHECK` constraint, so a fallback is unreachable rather than merely unlikely. **The
+two vocabularies overlap on purpose:** `lodging` and `transit` are category values *and* item types,
+so a saved hotel and a lodging row wear the same label.
+
+**`unsorted` is a synthetic wishlist heading, never a stored value.** It cannot appear in
+`place.category`; a place a classifier could not place carries **null**. **A null category draws no
+chip at all.** The two tabs are deliberately unlike each other here, and the reason is worth keeping
+so nobody later "fixes" it: **a heading is compulsory and a chip is not.** The wishlist must file
+every place under something; the timeline has no such obligation and stays silent rather than guess.
+
+```kotlin
+val badge: String? = place?.category   // the eleven, or null
+    ?: when (itemType) {
+        "transit", "lodging" -> itemType   // already category values
+        else -> null                       // an unclassified place draws no chip
+    }
+```
+
+**Days outside the trip window are not shown**, so the two documents' disagreement over whether
+`day_number` is null or ≤ 0 there stops mattering. **This does not drop their items** — an item
+appears on every day it touches, so a flight leaving the evening before Day 1 still lands on Day 1 as
+an arrival. **Accepted cost:** an item touching *only* out-of-window days has no in-window day to
+appear on and is not shown. `day_number` is still read for the `Day N` label; if it is ever absent on
+an in-window day the chip falls back to its date alone — a guard, not a design case.
+
+## Open — none
+
+**`priority` and `city` were the last two, and both are now planned-not-now** (`P25.17`, `P25.18`) rather
+than answered. Nothing orders or groups by either, so **neither field enters the DTO** — the rule against
+carrying what nothing reads applies to them exactly as it did to the seven others this bin trimmed.
+**The wishlist orders by title**, which needs no question asked of anyone and is explainable on
+sight.
+
+---
+
+## Components — what is shared, and with what
+
+**Written down because the sharing is the part that goes wrong.** `P15.2` is this repo's own
+precedent: a second copy of a card's geometry is how two surfaces drifted apart once already.
+
+**Free — already exists, travel adds nothing.** `AppHeader` is the entire top bar (back at 48 dp,
+icon, name, subtitle, trailing slot) · `guardedUriHandler` behind `LocalUriHandler` for the Maps tap
+· `LocalJarvisColors` · the catalog's single parameterised route.
+
+**Shared across both tabs — one implementation, two callers.**
+
+| Component | Itinerary | Wishlist |
+|---|---|---|
+| `TravelPlaceCard` — title, category icon, `type_label`, notes, address, Maps | in a timeline row | full width |
+| `TravelCategoryIcon` | the card's badge | the card's badge, **and** the filter chips (icon + text) |
+| `TravelChipStrip` — horizontal, single-select, scrolls the selection into view | the day strip | the filter strip |
+| `TravelMaps` — the predicate, the `geo:` fallback, the button | on cards | on cards |
+
+**`TravelChipStrip` shares mechanics, not appearance.** A day chip marks *where you are*; a filter
+chip marks *what you are excluding*. Same scroll-and-select behaviour, two chip renderings passed in.
+
+**Itinerary only.** `TravelTimeColumn` (role-driven) · the connector's dot and line ·
+`TravelLodgingCard` · the day meta line.
+
+**Screen level.** The trip card and its status pill · the segmented tabs.
+
+**Two independent axes, and conflating them is the mistake this section exists to prevent:**
+
+- **`item_type` decides the card's content** — `place` is the ordinary card; `transit` has
+  `from_location → to_location` and no address; `note` has no address and **no Maps action**.
+- **`role` decides *placement first*, then the time column.** `stay` and `continuation` have no
+  moment, so they go to the day's pinned frame and never take a slot; `single`, `start` and `end`
+  take slots, and only then does the 46 dp column ask which of them it is. **Placement before
+  presentation** — reading it the other way round produces a time column with a case meaning "not
+  actually on the timeline".
+
+A single `when` over the pair is twenty branches for what is two small decisions, and every new
+`item_type` or `role` would multiply it again.
+
+**Promoted to `ui/apps/` — app-agnostic, and each has real evidence for it.**
+
+- **`AppViewSwitch`** — a switch between views of *one app*. Travel is trying a **compact toggle in
+  place of segmented tabs**, which turns memory's Formatted/Raw pill from a *latent* second caller
+  into the actual one: `CompactPill` (`MemoryScreen.kt:306`) is already a two-state switch, public,
+  and living in an app folder rather than shared chrome. **It also already implements CLAUDE.md's
+  two-part touch-target rule correctly** — an invisible 48 dp box, `indication = null`, a shared
+  `MutableInteractionSource`, and the ripple moved back onto the clipped shape. Travel writing its own
+  would reimplement exactly the rule this repo has half-missed twice. **So this is a promotion, not a
+  new component.**
+- **The state notices** — the centred spinner, the "didn't answer" notice, the error-with-retry.
+  **Two callers already exist**: memory has them private, travel needs all three. Promoting also
+  deletes a real duplication — `Centred` is defined privately *twice* today
+  (`MemoryReaderScreen.kt:189` and `MemoryScreen.kt:439`). Extracted and migrated in `M14.0`.
+
+**Everything else stays in `ui/apps/travel/`**, because its vocabulary or its content is travel's:
+the place card, category chip, trip card, status pill, time column, connector, lodging card.
+
+**`TravelChipStrip` stays local, deliberately, and the reasoning is worth keeping.** Its mechanics
+are generic and it has two callers — but both are travel's. *Two uses inside one app is evidence it
+is well factored, not that it is shared vocabulary.* Promoting on that basis is how `AppCatalog`'s
+three-way-drift failure gets reintroduced. It moves the day a second app wants a strip.
+
+**Nothing goes to `ui/components/`.** That layer holds whole-app primitives (`StatusChip`,
+`MonoDetailChip`, `InlineBanner`), and neither chip fits — `StatusChip` is hardwired to connection
+semantics, `MonoDetailChip` is chipped where travel's address is plain.
+
+---
+
+## Design gaps — parallel track, owned by the user
+
+The mock draws one trip, mid-flight, fully populated, with no failures. Everything below is a state
+the payload can produce that the mock does not show. **Each is designed before the build slice that
+draws it.** Detail is given so each can be designed without re-reading the payload.
+
+- **DG1 · Untimed and multi-day items — designed, bar the case that left.** `role` is `single` ·
+  `start` · `end` · `continuation`, and `start_time` may be null on any of them. **`continuation` is
+  no longer a time-column case at all**: it has no moment, so by the same argument that took lodging
+  out of the slots it joins the day's pinned frame (DG3). The 46 dp column therefore answers four
+  cases, not five. *Blocks `M14.3`.*
+- **DG2 · The category system — now icons, and they are assets we do not have.** Eleven values —
+  `restaurant · cafe · dessert · bar · market · sights · outdoors · shopping · lodging · transit ·
+  other`. **Decided: a drawn icon replaces the text chip on the timeline**, shrinking it and
+  distinguishing types faster; the wishlist keeps the word *with* the icon beside it. **`other` and
+  `unsorted` merge into one `Other` group** — both mean "don't know" and no user can tell which
+  applies — so it is eleven, not twelve.
+
+  **The dependency is the constraint.** `app/build.gradle.kts` pulls `material-icons-core` only
+  (~40 UI glyphs); `Restaurant`, `LocalCafe`, `Hotel` and the rest live in `material-icons-extended`,
+  which this repo deliberately refuses — `D28` and the staged-chip work both record it. **So the
+  eleven icons are drawn and shipped as vector XML in `res/drawable/`**, the way `M8.0` brought in
+  the app icons. Drawn *for* 12–16 dp, not scaled down from 24.
+
+  Needs: the eleven icons, plus a foreground/background pair (~12 %) each — noting `#5F8455` and
+  `#5B7893` are already the `Success` and `Accent` tokens and carry app-wide meaning. **Two rulings
+  come with it:** what a card with *no* chip looks like — an unclassified place draws none, and it
+  sits inline with the title, so its absence is a layout case — and whether a `note` gets one of its
+  own. *Blocks `M14.3`, `M14.7`.*
+- **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
+  time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
+  day, from `days[].items`). Decided: they share the frame; a continuation says `day 2 of 3`, derived
+  client-side from `start_date`/`end_date` against the day, which is the one thing it can say that a
+  stay cannot. **Placement settled by the v2 mock: fixed chrome under the date strip, not inside the
+  scroll** — so it never scrolls away, reversing an earlier call in favour of the hotel address being
+  reachable at any scroll position. **Settled: a continuation uses the stay's own card**, told apart by its category icon, and
+  **detail degrades with count** — one item keeps the full card (icon, name, sub-line, action), two or
+  more collapse to one line each. Forced by the arithmetic: the fixed chrome above the scroll is
+  already ~330 dp of 908, and each extra card costs ~54 more. Available: `title`, `start_date`, `end_date`, `confirmation_code`, `place`.
+  *Blocks `M14.6`.*
+- **DG4 · ~~The date strip's edge chips~~ — cut, not designed.** Out-of-window days are not shown,
+  so the strip holds only numbered trip days. Kept numbered so the others do not shift.
+- **DG5 · ~~The status pill~~ — settled.** Four states, text only: `during` → `Day 3 of 8` ·
+  `before` → `in X days` (singular at 1; X is never 0, since a trip starting today reports `during`)
+  · `after` → `Finished` · `undated` → `Someday`. **The dot is dropped**, on both this pill and
+  anywhere it would have followed: with four states it would have to carry three meanings or none,
+  and green-for-live was the only reading it had. **Pairs with DG6:** the pill carries the *state*,
+  the header carries the *facts*, so an undated trip shows `Someday` here and simply no date range
+  there — never the same absence stated twice.
+- **DG6 · The undated trip.** `start_date`/`end_date` null, `days: []`, `lodging: []`, `wishlist`
+  populated; scheduling into it is refused agent-side, so this is long-lived, not transitional.
+  Opens on the wishlist. Needs: the trip card without a date range, and what the itinerary tab says
+  when reached — *this trip needs dates*, without reading as an error, because nothing is wrong.
+  **Designed at its slice, not now** (owner's call). *Blocks `M14.8`.*
+- **DG7 · No trip, and the failure states.** `trip: null` is legitimate and empty, not an error.
+  Separately loading, agent-did-not-answer, and error. Needs: which of the three fixed elements —
+  top bar, trip card, tab row — survive each, since travel stacks three where memory had one. **The
+  trap: "the agent did not answer" must never read as "you have no trip."** **Designed at its slice,
+  not now** (owner's call). *Blocks `M14.8`.*
+- **DG8 · An empty day.** Every in-window day is on the strip, including ones with `items: []`. Must
+  read as *nothing planned*, not *failed to load* — a blank space cannot tell those apart, and one of
+  them is a lie. **The day-meta line has nothing to say either**, since it is derived from the items,
+  so it needs an answer too. **Two cases, not one:** a day empty of everything, and a day whose only
+  content is a pinned stay — empty of *stops* but not of content, so presumably not an empty state at
+  all. **Being designed with an "Add something" button that ships without it (`P25.14`)** — so the
+  shipped state must read as complete on its own, not as a layout with a control removed.
+  *Blocks `M14.2`.*
+- **DG9 · The card — its note line, and the three shapes.**
+
+  **The note line: tap to expand, one-line truncation collapsed.** Decided. Three rulings come with
+  it. **The tap is offered only where it does something** — a note that already fits has nothing to
+  expand, and Compose can tell us via `hasVisualOverflow`, so a dead affordance is avoidable and
+  therefore not allowed (§7b). **A `note` item is the awkward case**: its whole content *is* the
+  note, so collapsed to one line the card is nearly blank — it may want to start expanded or never
+  truncate. And the card now carries **two tap targets**, body-to-expand and the Maps icon, so the
+  icon must consume its own tap.
+
+  **The three shapes.** `place` is the ordinary card. `transit` swaps the mono address line for a
+  `from_location → to_location` pair — **the one genuinely new element**, drawn nowhere in the mock
+  or the repo. `note` is title and text alone. **And an action only exists on `place`:** `maps_url`,
+  `lat` and `lng` all hang off `place`, which is null on transit and note, so those two have no Maps
+  button rather than a hidden one. Also `confirmation_code`, which is in the payload and appears
+  nowhere in the mock — undrawn, it leaves the DTO. *Blocks `M14.5`.*
+- **DG10 · The wishlist as one filtered list.** The mock's bucket grid was drawn for a pile spanning
+  three trips; ours arrives scoped to one, where eleven categories over ~5–25 places leaves most
+  buckets holding one. **Decided: one flat list under a horizontal category filter strip** — the
+  itinerary's own skeleton, so both tabs read alike. Needs: the filter chip in both states (sibling
+  of the day chip, but the day strip's solid `#1C1815` selection may be too heavy for a filter), and
+  the card, which gains `type_label` under the title. *Blocks `M14.7`.*
+- **DG11 · The wishlist empty state.** The mock has one, but its copy leans on the "hidden saves"
+  concept, which is unbuildable — the payload carries only this trip's wishlist. Needs new copy.
+  *Blocks `M14.7`.*
+- **DG12 · ~~The filter strip's second axis — city~~ — cut with the slice** (`P25.18`). Kept numbered so
+  the others do not shift. Original note:** For a country destination holding several
+  cities, *where* beats *what kind*. **Two stacked chip rows is the failure mode**; the suggested
+  shape is one row with a leading control switching its axis, present only when two or more distinct
+  cities exist. *Blocks `M14.9`.*
+- **DG15 · The "now" line in today's timeline.** A marker showing where in the day you currently
+  are, drawn between rows. Only ever on the day that `is_today`. Needs: its form, and what it does at
+  the ends — before the first item, after the last, and on a day whose items are all untimed and so
+  have no clock positions to sit between. **Designed at its slice, not now** (owner's call).
+  *Blocks `M14.9`.*
+- **DG14 · Marking *today* in the day strip.** The mock uses a 5 dp dot at the chip's top-right —
+  `#5F8455` normally, `#DCAF5E` when that chip is selected. **Two problems.** One dot carries two
+  unrelated facts (which day is today, which day you are looking at) and changes colour to do it. And
+  the dot device was dropped from the status pill (DG5), so keeping it here alone is inconsistent.
+  Needs: how today reads on a chip that may be selected or not, without colour doing the work alone.
+  *Blocks `M14.2`.*
+- **DG13 · ~~The shared state notice~~ — settled: unchanged.** `M14.0` is a **pure move**. Memory's
+  spinner, "didn't answer" notice and error-with-retry are lifted as they are, and any visual
+  difference in memory afterwards is a defect, not an improvement. `P25.8`'s better-loading-state
+  complaint stays memory's own later work, and stays unbundled from this: its skeleton-rows remedy
+  assumes a file listing, which a shared component cannot have without becoming a thing each app
+  configures.
+
+---
+
+## Slices
+
+### T0 · The docs, before the code — `independent`, scope `docs`
+
+**No checklist box of its own**, because what it produces *is* the `M14` entry.
+
+**Goal.** Record the bin where the docs own it, so no code lands against an unwritten plan.
+
+**Files.** `docs/JARVIS_APP_CHECKLIST.md` · `docs/JARVIS_APP_ARCHITECTURE.md` ·
+`docs/design/apps.md`
+
+**Done when.** `M14.0`–`M14.10` and `B8` sit under Stage 25. `P25.12`–`P25.19` sit under Stage 25 with their reasoning in **§9**, not §10 —
+they are planned work, not "may never be built". ARCH §9, Stage 25 carries the bin's reasoning. `apps.md` no longer claims the
+second app restores the three deletions, since it does not.
+
+### M14.0 · Shared app chrome, before travel needs it — `after T0`
+
+**Goal.** Lift the state notices out of memory so travel does not become a fourth copy.
+
+**Files.** `ui/apps/AppNotice.kt` · `ui/apps/AppViewSwitch.kt` · `ui/apps/memory/MemoryScreen.kt` ·
+`ui/apps/memory/MemoryReaderScreen.kt`
+
+**Done when.** The centred spinner, the "didn't answer" notice and the error-with-retry live in
+`ui/apps/`, and **both** memory screens use them — deleting the duplicated private `Centred` that
+exists today. **`CompactPill` moves too**, out of `MemoryScreen.kt` and into `ui/apps/` as the
+app-agnostic view switch: it is already public, already a two-state toggle, and already carries the
+correct 48 dp box + moved-ripple implementation, so travel inherits that rather than rewriting it. **Memory's behaviour is unchanged**; this is a move, and the only permitted visual
+difference is whatever DG13 deliberately asks for. Verified on glass in the memory app, since that
+is the app this slice can break. DG13 first — and *declining* DG13 is a valid answer that makes this
+a pure refactor.
+
+### M14.1 · The tile appears and the trip is real — `after M14.0`
+
+**Goal.** The whole path end to end at its smallest: catalogued, declared, tapped, queried,
+rendered. Proves the relay works for a second namespace before any of the screen exists.
+
+**Files.** `ui/apps/AppCatalog.kt` · `data/apps/TravelDto.kt` · `ui/apps/travel/TravelScreen.kt` ·
+`ui/apps/travel/TravelViewModel.kt` · `scripts/fake_agent.py` · `test/…/ui/apps/AppCatalogTest.kt`
+
+**Done when.** A travel tile draws when the agent declares it, and opens on a screen with the
+`AppHeader` and the trip card, from the real payload. **The card's two lines are `destination` as
+the title, then `dates · duration · destination_name`** — narrow name over broad context, which
+inverts the mock's order because the payload has no trip name and `destination` is already doing that
+job. **`destination_name` is suppressed when it equals `destination`**, since an untitled trip
+carries the destination's name in both and would otherwise say "Portugal / 2–5 May · 4 days ·
+Portugal". Duration is kept though derivable, because it is the one thing the dates do not say at a
+glance.
+**`fake_agent` declares `travel` and answers `tile`**, with a fixture carrying what a real trip will
+not: an undated trip, a null trip, an item crossing midnight, an empty day, a place with no
+`maps_url` — *this is what makes every later slice verifiable locally, and nothing else supplies it.*
+**The three failure states land here, not later** — loading, agent-timeout and error, drawn with
+`M14.0`'s shared notices. They cost this slice almost nothing and they are what makes it *shippable*:
+the relay not answering is the likeliest thing to happen in local development, and a screen with no
+branch for it blanks. A timeout must already be distinguishable from an empty answer on the first day
+there is a screen at all.
+`AppCatalogTest`'s shipped-catalog pin reads `{memory, travel}` deliberately. The DTO declares **only
+fields something reads**. `AppCatalog.kt`'s comment about restoring the disabled rendering is
+corrected to match ARCH's decision, since this is the slice that makes it stale. DG5 first.
+
+### M14.2 · The view switch, the strip, and the day — `after M14.1`
+
+**Goal.** The skeleton both views hang from, and the ordering that makes a day a schedule.
+
+**Files.** `ui/apps/travel/TravelScreen.kt` ·
+`ui/apps/travel/TravelChipStrip.kt` · `ui/apps/travel/TravelModels.kt` ·
+`test/…/ui/apps/travel/TravelScheduleTest.kt`
+
+**Done when.** The view switch is `M14.0`'s shared `AppViewSwitch`, not a travel control — **a
+compact toggle rather than segmented tabs**, to buy back fixed height on a screen that already spends
+~330 dp of 908 above the scroll. `TravelChipStrip` lists every in-window day —
+`outside_window` filtered out — and scrolls the selection into view. The day opens on `is_today` when
+`position` is `during`, otherwise the first. Items are ordered **as a schedule** — by the time each
+occupies *that* day (an `end` at its arrival, a `start` at its departure),
+**untimed items excluded entirely** — by a pure function unit-tested with no Compose. *(The v2 mock
+moved untimed items off the timeline into a drawer, superseding the earlier "untimed sort last"
+rule: an item with no time is not late in the day, it is not on the clock at all. The drawer itself
+is `M14.10`.)* Selected day survives rotation and
+process death. **Rows are deliberately minimal here — time and title** — so the ordering is provable
+before any card exists. DG8 first.
+
+### M14.3 · The place card — `after M14.2`
+
+**Goal.** The card both tabs will use, built once.
+
+**Files.** `ui/apps/travel/TravelPlaceCard.kt` · `ui/apps/travel/TravelCategoryIcon.kt` ·
+`ui/apps/travel/TravelTimeColumn.kt` · `test/…/ui/apps/travel/TravelBadgeTest.kt`
+
+**Done when.** The timeline draws real cards: title, category icon, `type_label`, notes and address.
+**The icon is the card's own, in both tabs** — no slot, no flag — so the card is literally identical
+wherever it is placed. The icon resolves through the documented fallback, and an unclassified place
+draws **none** without leaving a hole. `TravelTimeColumn` renders all four role cases. **The card takes no
+itinerary-specific parameter** — the timeline supplies the time column and connector *around* it, so
+`M14.7` can place the same card full-width with nothing to strip out. Badge resolution and the
+role→time mapping are pure and unit-tested. DG1, DG2 first.
+
+### M14.4 · The Maps action — `after M14.3`
+
+**Goal.** The one action a card gets.
+
+**Files.** `ui/apps/travel/TravelMaps.kt` · `test/…/ui/apps/travel/TravelMapsTest.kt`
+
+**Done when.** `maps_url` opens through `LocalUriHandler`, so `guardedUriHandler` covers a missing
+handler. A pure predicate admits `https` only; the `geo:` fallback is **constructed** from `lat`/
+`lng` with `Locale.ROOT`, never parsed from a string. The button is absent — not disabled — when
+neither is available, **which is every `transit` and `note` item**, since both have a null `place`
+and the URL hangs off it. **Icon only**, so: a content description, and the 48 dp target on an
+invisible box with the ripple moved back onto the icon — *both* halves of CLAUDE.md's rule, which has
+been half-missed twice before. The truth table is unit-tested off-device. `ui/richtext`'s allowlist
+is not touched.
+
+### M14.5 · The transit and note cards, and the expanding note — `after M14.4`
+
+**Goal.** The two content variants, and the note that opens.
+
+**Files.** `ui/apps/travel/TravelPlaceCard.kt` · `test/…/ui/apps/travel/TravelCardTest.kt`
+
+**Done when.** `transit` shows `from_location → to_location` where the address goes; `note` shows
+neither address nor Maps — **which is why this lands after `M14.4`**, since "no Maps button" asserts
+nothing until some card has one. **Branching is on `item_type` only** — the time column is untouched, which
+is the proof the two axes stayed separate. The note line truncates to one and expands on tap, **the
+tap offered only when the text actually overflows**, with the Maps icon consuming its own. Expanded
+state survives recomposition and list recycling. `confirmation_code` is drawn or dropped from the
+DTO, not carried unread. DG9 first.
+
+### M14.6 · The day's pinned frame — `after M14.3`
+
+**Goal.** What has no moment reads as the day's frame, not as its first stop.
+
+**Files.** `ui/apps/travel/TravelDayFrame.kt`
+
+**Done when.** A stay (`role = "stay"`, from `lodging`) and a continuation (`role = "continuation"`,
+from `days[].items`) both draw in **fixed chrome under the date strip** — outside the scroll, so they
+stay reachable at any position — with no time, no dot and no connector, on every day they cover, and
+**neither ever appears as a slot**. A continuation shows `day 2 of 3`,
+derived here rather than sent. A day with neither shows no frame; a day with several draws them all.
+**The day-meta line counts stops, so nothing in the frame is counted** — a rest day under a hotel and
+a festival still reads as having no stops, which is true. DG3 first.
+
+### M14.7 · The wishlist tab — `after M14.3, M14.4`
+
+**Goal.** One list of saved places, narrowed by category in place.
+
+**Files.** `ui/apps/travel/TravelWishlist.kt` · `test/…/ui/apps/travel/TravelWishlistTest.kt`
+
+**Done when.** A single scrolling list under a `TravelChipStrip` of `All` plus one chip per category
+present, with counts; tapping filters **in place**, so there is no second destination, no back
+control of ours, and back still leaves the app. **Cards are `TravelPlaceCard` with no parameter at all** — same card, same icon, only the
+surrounding timeline removed. If it needs one to work here, `M14.3` got the seam wrong. **Order is by title** — not the payload's order, and not
+`priority`, which waits for `P25.17` because nothing yet establishes it means the owner's own
+ranking rather than something inferred. Filtering and ordering are pure and unit-tested. DG2, DG10,
+DG11 first.
+
+### M14.8 · The two states only travel has — `after M14.2`
+
+**Goal.** The two empty states the payload can produce, neither of which is an error (§7b).
+
+**Files.** `ui/apps/travel/TravelScreen.kt` · `ui/apps/travel/TravelViewModel.kt` ·
+`test/…/ui/apps/travel/TravelUiStateTest.kt`
+
+**Done when.** `trip: null` and `undated` each render distinctly, and **neither can be confused with
+the agent-timeout `M14.1` already draws** — "nobody answered" and "you have no trip" are one branch
+apart and only one of them is ever true. Undated opens on the wishlist rather than an itinerary it
+cannot have. The full state mapping is unit tested, including that no failure path can reach an empty
+state. DG6, DG7 first.
+
+### M14.9 · Time grounding — `after M14.3`
+
+**Goal.** The screen stays true as time passes, and gets its clock from the right place.
+
+**Files.** `ui/apps/travel/TravelViewModel.kt` · `ui/apps/travel/TravelItinerary.kt` ·
+`test/…/ui/apps/travel/TravelTimeTest.kt`
+
+**Done when.** **Three sources of time are kept straight, and conflating them is the whole risk.**
+*Which day is today* is the agent's, computed in the trip's timezone — `is_today`, `day_number`,
+`position`, `trip.today` — and is never recomputed here. *"In X days"* is arithmetic over
+`start_date` and `trip.today`, both in the payload, so it needs no clock at all. *The "now" line*
+does need the device clock, and **must convert through `trip.timezone`** or it is hours wrong exactly
+when you are abroad, which is when it is read.
+
+**The payload is a snapshot**, so the screen re-fetches on resume; left open across midnight in the
+trip's timezone, today would otherwise point at yesterday and the strip would open on the wrong chip.
+The date arithmetic is pure and unit-tested, including the rollover. DG15 first.
+
+### M14.10 · Untimed items — the pill and the drawer — `after M14.3`
+
+**Goal.** The items with no clock position, off the timeline and reachable.
+
+**Files.** `ui/apps/travel/TravelUntimedSheet.kt`
+
+**Done when.** A `N with no time` pill sits beside the day-meta line when the day has any, and opens
+a bottom sheet listing them. **The pill and the sheet land together** — neither ships without the
+other. `dayEmpty` is false when a day has untimed items and nothing else, so such a day shows the
+pill rather than the empty state. **The rows reuse `TravelPlaceCard`**; the v2 mock draws them
+slightly smaller with a leading dot, and *if that difference is kept it is a parameter on the shared
+card, never a third card* — a third rendering of title/notes/address is exactly what `P15.2` warns
+about. DG9's card work covers it.
+
+---
+
+## Verification
+
+Local against `fake_agent` for every slice, which is why its travel fixture lands in `M14.1` rather
+than at the end.
+
+**Staging is required before merge.** The real agent is the only place the payload's actual shape is
+proven, and this bin is built entirely against a contract neither repo enforces.
+
+---
+
+## At close — what must outlive this file
+
+This plan is deleted at close, and three things in it are **invariants, not scaffolding**. They go
+to `docs/design/apps.md` as *"The travel app, as the second one"*, beside the memory section — the
+same move every prior phase made:
+
+- **`item_type` decides content; `role` decides placement, and only then the time column.** The
+  thing a later reader would otherwise collapse back into one `when`.
+- **What has no moment is the day's frame, not a slot** — and that covers *both* a stay and an
+  all-day continuation. It arrived as a rule about lodging and turned out to be a rule about time.
+- **One card, two tabs** — and the seam that keeps it true: the timeline supplies the time column
+  and connector *around* the card rather than inside it.
+- **A null category draws no chip, while the wishlist files the same place under `unsorted`** —
+  because a heading is compulsory and a chip is not. This looks like an inconsistency and is not.
+
+And one line belongs in that doc's **directory rule** section instead: `ui/apps/` grew by two —
+`AppTabs` and the state notices — **on a second caller's evidence, never on the first's**, which is
+the test the chip strip was kept local by.
