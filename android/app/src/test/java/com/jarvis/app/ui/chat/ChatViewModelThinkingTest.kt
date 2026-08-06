@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,7 +53,9 @@ import java.io.File
  * suite — see [EventStream]'s own test for why the SSE attach itself is integration, not unit).
  * Every `delay` here runs on [mainDispatcher]'s virtual scheduler — the `voiceIoDispatcher` lesson
  * ([ChatViewModelTest]'s own note): a real dispatcher would leave a live timer running for the
- * rest of the JVM process.
+ * rest of the JVM process. [ChatViewModel.tier]'s own escalation clock is driven the same way,
+ * which is what lets its boundaries below be asserted on schedule rather than approximated with
+ * a real sleep.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -219,5 +222,95 @@ class ChatViewModelThinkingTest {
         advanceTimeBy(400L)
         runCurrent()
         assertTrue(vm.isThinking.value)
+    }
+
+    @Test
+    fun `the tier clock counts from the turn's first beat, not from the grace-delayed show`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        runCurrent()
+        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+
+        // Grace passes and the row shows, but that is not what the ladder counts from — advancing
+        // to just past 4s of TOTAL elapsed time since the beat (not since the show) is what tips
+        // it, whether or not the row happened to already be visible.
+        advanceTimeBy(THINKING_TIER_WORKING_AT_MS - 1)
+        runCurrent()
+        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+    }
+
+    @Test
+    fun `the tier reaches Stuck 12s after the turn's first beat`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        runCurrent()
+
+        advanceTimeBy(THINKING_TIER_STUCK_AT_MS - 1)
+        runCurrent()
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(ThinkingTier.STUCK, vm.tier.value)
+    }
+
+    @Test
+    fun `onMessageArrived resets the tier along with the row`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        advanceTimeBy(THINKING_TIER_STUCK_AT_MS)
+        runCurrent()
+        assertEquals(ThinkingTier.STUCK, vm.tier.value)
+
+        vm.onMessageArrived()
+        runCurrent()
+
+        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+    }
+
+    @Test
+    fun `a dead turn's ttl expiry resets the tier, not just the row`() = runTest {
+        vm.onThinkingBeat(5_000L)
+        advanceTimeBy(4_500L) // past the 4s Working boundary, short of the 5s ttl
+        runCurrent()
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+
+        advanceTimeBy(600L) // past the ttl — the agent never beat again
+        runCurrent()
+
+        assertFalse(vm.isThinking.value)
+        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+    }
+
+    @Test
+    fun `a fresh burst starts the ladder over rather than carrying the last turn's tier`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        advanceTimeBy(THINKING_TIER_STUCK_AT_MS)
+        runCurrent()
+        vm.onMessageArrived()
+        runCurrent()
+
+        vm.onThinkingBeat(100_000L)
+        runCurrent()
+
+        assertEquals(
+            "a new turn must not inherit the previous one's tier",
+            ThinkingTier.PLAIN,
+            vm.tier.value,
+        )
+    }
+
+    @Test
+    fun `disconnect resets the tier along with the row`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        advanceTimeBy(THINKING_TIER_WORKING_AT_MS)
+        runCurrent()
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+
+        vm.disconnect()
+        runCurrent()
+
+        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
     }
 }

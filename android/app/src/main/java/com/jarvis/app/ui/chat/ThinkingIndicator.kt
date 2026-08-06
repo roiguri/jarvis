@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.ui.components.OrbitCore
@@ -31,18 +32,20 @@ import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
- * The row shown in place of a reply while a turn is running: [OrbitCore] at the resting hue and
- * rate, beside a weighted-random spell from [HarryPotterSpellbook] that rotates every
- * [SPELL_CYCLE_MS] and lands character by character. The elapsed-time tiers this glyph is built
- * to take have no clock feeding them yet, so every turn draws at the same hue and speed
- * regardless of how long it runs.
+ * The row shown in place of a reply while a turn is running: [OrbitCore] at the tier's own hue
+ * and rate, beside a weighted-random spell from [HarryPotterSpellbook] that rotates every
+ * [SPELL_CYCLE_MS] and lands character by character.
+ *
+ * [tier] drives the hue of the whole row, glyph and word alike, so the two escalate as one object
+ * rather than the word sitting at a colour the glyph has already left. What the tier does *not*
+ * touch is which spell is drawn: the pool and its weighting are the same at every tier.
  *
  * The glyph sits first in the row and never changes layout size (Compose's `scale`/`graphicsLayer`
  * transforms affect drawing, not measurement), so the word growing from 3 characters (`Nox`) to
  * 21 (`Peskipiksi Pesternomi`) cannot shove it sideways.
  */
 @Composable
-fun ThinkingIndicator(modifier: Modifier = Modifier) {
+fun ThinkingIndicator(tier: ThinkingTier = ThinkingTier.PLAIN, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
     val random = remember { Random(System.nanoTime()) }
     var spell by remember { mutableStateOf(HarryPotterSpellbook.pickWeighted(random)) }
@@ -63,11 +66,21 @@ fun ThinkingIndicator(modifier: Modifier = Modifier) {
         .padding(horizontal = 16.dp, vertical = 8.dp)
         .let { if (reduced) it else it.riseRowEntrance() }
 
+    val colors = LocalJarvisColors.current
+    val (hue, speed) = when (tier) {
+        ThinkingTier.PLAIN -> colors.thinkingPlain to PLAIN_SPEED
+        ThinkingTier.WORKING -> colors.thinkingWorking to WORKING_SPEED
+        ThinkingTier.STUCK -> colors.thinkingStuck to STUCK_SPEED
+    }
+
     Row(verticalAlignment = Alignment.CenterVertically, modifier = rowModifier) {
-        OrbitCore(hue = LocalJarvisColors.current.thinkingPlain, speed = 1f)
+        // OrbitCore applies hue unconditionally, reduce-motion included — a static glyph still
+        // needs to say which tier it is frozen at, only its speed has nothing left to mean.
+        OrbitCore(hue = hue, speed = speed)
         Spacer(modifier = Modifier.width(8.dp))
         SettlingWord(
             word = spell,
+            hue = hue,
             reduced = reduced,
             // Only the very first spell waits behind the row's own arrival; every later rotation
             // lands on the plain per-character stagger.
@@ -75,6 +88,12 @@ fun ThinkingIndicator(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** [OrbitCore.speed] at each tier. Lower is faster ([OrbitCore]'s own `scaledMillis` multiplies
+ * every duration by it), so the ladder's numbers count down as a turn runs longer. */
+private const val PLAIN_SPEED = 1f
+private const val WORKING_SPEED = 0.72f
+private const val STUCK_SPEED = 0.5f
 
 /** How long one spell holds the floor before the next is drawn. */
 private const val SPELL_CYCLE_MS = 1900L
@@ -119,12 +138,19 @@ private val CHAR_BLUR_DP = 4.dp
  * rather than only the ones that happen to differ from the previous spell.
  */
 @Composable
-private fun SettlingWord(word: String, reduced: Boolean, baseDelayMs: Long, modifier: Modifier = Modifier) {
+private fun SettlingWord(
+    word: String,
+    hue: Color,
+    reduced: Boolean,
+    baseDelayMs: Long,
+    modifier: Modifier = Modifier,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         word.forEachIndexed { index, char ->
             key(word, index) {
                 SettlingChar(
                     char = char,
+                    hue = hue,
                     reduced = reduced,
                     delayMs = baseDelayMs + index * CHAR_STAGGER_MS,
                 )
@@ -135,7 +161,7 @@ private fun SettlingWord(word: String, reduced: Boolean, baseDelayMs: Long, modi
 
 /** One character's ~500ms fade-rise-deblur, delayed [delayMs] behind the word's own start. */
 @Composable
-private fun SettlingChar(char: Char, reduced: Boolean, delayMs: Long) {
+private fun SettlingChar(char: Char, hue: Color, reduced: Boolean, delayMs: Long) {
     var settled by remember { mutableStateOf(reduced) }
     LaunchedEffect(Unit) {
         if (!reduced) {
@@ -165,7 +191,7 @@ private fun SettlingChar(char: Char, reduced: Boolean, delayMs: Long) {
     Text(
         text = char.toString(),
         style = MaterialTheme.typography.bodyMedium,
-        color = LocalJarvisColors.current.thinkingPlain,
+        color = hue,
         modifier = Modifier
             .graphicsLayer { translationY = rise.toPx() }
             .blur(blurRadius)

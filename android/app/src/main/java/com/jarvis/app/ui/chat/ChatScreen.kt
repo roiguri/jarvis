@@ -708,6 +708,7 @@ fun ChatScreen(
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
     val isThinking by viewModel.isThinking.collectAsState()
+    val thinkingTier by viewModel.tier.collectAsState()
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
     // Keyed by serverId — the confirmation tap this row's own block is mid-flight on, timed out
     // on, or failed to send, per `ChatViewModel.tapConfirmation`'s own doc.
@@ -1443,7 +1444,7 @@ fun ChatScreen(
                                     exit = fadeOut(tween(thinkingFade)) +
                                         shrinkVertically(tween(thinkingFade)),
                                 ) {
-                                    ThinkingIndicator()
+                                    ThinkingIndicator(tier = thinkingTier)
                                 }
                                 }
                             }

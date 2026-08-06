@@ -187,6 +187,33 @@ class ChatViewModel internal constructor(
     private var thinkingShowJob: Job? = null
     private var thinkingExpiryJob: Job? = null
 
+    private val tierFlow = MutableStateFlow(ThinkingTier.PLAIN)
+
+    /**
+     * Where the current turn sits on the escalation ladder — [ThinkingTier.PLAIN] whenever no
+     * turn is running. Lives here, not in the composable, for the same reason [isThinking] does:
+     * a rotation recreates `ChatScreen` from scratch, and only a ViewModel-held value survives
+     * that to keep showing the right tier rather than resetting to [ThinkingTier.PLAIN] on every
+     * config change.
+     *
+     * The clock behind this is [tierJob], armed at the same instant as [thinkingShowJob] — the
+     * first beat of a fresh burst, not the grace-delayed show — because that beat is the earliest
+     * instant this device knows the turn is running; waiting for the row to actually draw would
+     * throw away up to [THINKING_SHOW_GRACE_MS] of real elapsed time before ever starting the
+     * count.
+     */
+    val tier: StateFlow<ThinkingTier> = tierFlow.asStateFlow()
+
+    private var tierJob: Job? = null
+
+    /** [onMessageArrived], the TTL branch of [onThinkingBeat], and [disconnect] all call this —
+     * every one of them ends this device's knowledge of the current burst, so the ladder must not
+     * carry a rung into whatever comes next. */
+    private fun resetTier() {
+        tierJob?.cancel()
+        tierFlow.value = ThinkingTier.PLAIN
+    }
+
     /**
      * A beat just arrived, carrying [ttlMs]. Restarts the countdown that hides the row if no
      * further beat follows — a dead turn is discovered by the beat simply stopping, not by any
@@ -203,11 +230,23 @@ class ChatViewModel internal constructor(
             delay(ttlMs)
             thinkingShowJob?.cancel()
             thinkingFlow.value = false
+            resetTier()
         }
         if (!thinkingFlow.value && thinkingShowJob?.isActive != true) {
             thinkingShowJob = viewModelScope.launch {
                 delay(THINKING_SHOW_GRACE_MS)
                 thinkingFlow.value = true
+            }
+            // Armed alongside the show job, not inside it: the ladder counts from this beat,
+            // the earliest instant a turn is known to be running, regardless of when — or
+            // whether — the row itself ever draws.
+            tierJob?.cancel()
+            tierFlow.value = ThinkingTier.PLAIN
+            tierJob = viewModelScope.launch {
+                delay(THINKING_TIER_WORKING_AT_MS)
+                tierFlow.value = tierFor(THINKING_TIER_WORKING_AT_MS)
+                delay(THINKING_TIER_STUCK_AT_MS - THINKING_TIER_WORKING_AT_MS)
+                tierFlow.value = tierFor(THINKING_TIER_STUCK_AT_MS)
             }
         }
     }
@@ -228,6 +267,7 @@ class ChatViewModel internal constructor(
         thinkingShowJob?.cancel()
         thinkingExpiryJob?.cancel()
         thinkingFlow.value = false
+        resetTier()
     }
 
     private val contractGuard = ContractGuard(healthApi, session, historyEpochStore)
@@ -488,6 +528,7 @@ class ChatViewModel internal constructor(
         thinkingShowJob?.cancel()
         thinkingExpiryJob?.cancel()
         thinkingFlow.value = false
+        resetTier()
     }
 
     /**
@@ -1137,3 +1178,27 @@ private const val CONFIRMATION_AWAITING_TIMEOUT_MS = 45_000L
  * enough that an effectively-instant turn's reply cancels it via [ChatViewModel.onMessageArrived]
  * before anything is ever shown. */
 private const val THINKING_SHOW_GRACE_MS = 400L
+
+/**
+ * Where elapsed time since a turn started falls against the escalation ladder — the presentation
+ * (hue, speed) is [ThinkingIndicator]'s business; this is only ever which rung it is on. The
+ * spell word itself never reads this: only the glyph escalates.
+ */
+enum class ThinkingTier { PLAIN, WORKING, STUCK }
+
+/** [ThinkingTier.WORKING] begins here. */
+internal const val THINKING_TIER_WORKING_AT_MS = 4_000L
+
+/** [ThinkingTier.STUCK] begins here. */
+internal const val THINKING_TIER_STUCK_AT_MS = 12_000L
+
+/**
+ * A boundary belongs to the tier it enters, not the one it leaves — a turn exactly
+ * [THINKING_TIER_WORKING_AT_MS] old already reads as [ThinkingTier.WORKING]. Pure and independent
+ * of any clock, so a boundary can be asserted directly rather than through a running countdown.
+ */
+internal fun tierFor(elapsedMs: Long): ThinkingTier = when {
+    elapsedMs < THINKING_TIER_WORKING_AT_MS -> ThinkingTier.PLAIN
+    elapsedMs < THINKING_TIER_STUCK_AT_MS -> ThinkingTier.WORKING
+    else -> ThinkingTier.STUCK
+}
