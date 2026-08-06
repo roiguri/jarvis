@@ -9,9 +9,12 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.jarvis.app.ui.richtext.guardedUriHandler
 
 /**
  * Colors Material3 has no slot for. Accessed via [LocalJarvisColors].
@@ -153,7 +156,15 @@ fun JarvisTheme(
         else -> LightColors
     }
 
-    CompositionLocalProvider(LocalJarvisColors provides warmColors) {
+    // Wrapping the ambient handler here, at the one composable every screen is inside, is what
+    // makes a missing handler survivable for every link in the app at once (see its KDoc).
+    val platformUriHandler = LocalUriHandler.current
+    val linkOpener = remember(platformUriHandler) { guardedUriHandler(platformUriHandler) }
+
+    CompositionLocalProvider(
+        LocalJarvisColors provides warmColors,
+        LocalUriHandler provides linkOpener,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = JarvisTypography,
