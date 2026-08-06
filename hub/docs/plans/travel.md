@@ -257,14 +257,37 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   **The dependency is the constraint.** `app/build.gradle.kts` pulls `material-icons-core` only
   (~40 UI glyphs); `Restaurant`, `LocalCafe`, `Hotel` and the rest live in `material-icons-extended`,
   which this repo deliberately refuses — `D28` and the staged-chip work both record it. **So the
-  eleven icons are drawn and shipped as vector XML in `res/drawable/`**, the way `M8.0` brought in
-  the app icons. Drawn *for* 12–16 dp, not scaled down from 24.
+  icons ship as vector XML in `res/drawable/`**, the way `M8.0` brought in the app icons.
 
-  Needs: the eleven icons, plus a foreground/background pair (~12 %) each — noting `#5F8455` and
-  `#5B7893` are already the `Success` and `Accent` tokens and carry app-wide meaning. **Two rulings
-  come with it:** what a card with *no* chip looks like — an unclassified place draws none, and it
-  sits inline with the title, so its absence is a layout case — and whether a `note` gets one of its
-  own. *Blocks `M14.3`, `M14.7`.*
+  **The mock supplies nine of the eleven, and translating them is mechanical rather than a redraw.**
+  Each is stroke-only `<path>` data in a `0 0 24 24` box — `M L H V C A z` only, no fills,
+  gradients, masks or clip paths — which maps one-for-one onto `VectorDrawable` `pathData` with
+  `strokeWidth 1.9`, round caps and joins. The nine: `restaurant · cafe · dessert · bar · market ·
+  sights · outdoors · shopping · transit`.
+
+  **Colour is four families, not eleven tints**, and two are already ours: `outdoors` is `#5F8455` =
+  **`Success`**, `transit` is `#5B7893` = **`Accent`**. The other two are new pairs — amber
+  `#A6603A` over five food-and-drink categories (`restaurant · cafe · dessert · bar · market`), and
+  purple `#8A6291` over `sights · shopping`. Backgrounds are the foreground at ~11–13 %.
+
+  **The two the mock does not supply are decided:**
+  - **`other` draws a pin**, authored, in **neutral grey with no colour family**. It is a real value
+    meaning *classified and none of these*, so it earns a mark — but not one that implies a kind.
+  - **`lodging` reuses the mock's own `stay` glyph and its neutral grey**, exactly as the mock draws
+    it in the pinned frame. It is the one category with no tint, deliberately.
+
+  **Sizes and slots differ by surface, and the difference is real.** On a card the glyph is 15 dp
+  inside its own 26 dp rounded-square chip (radius 8) filled with the category's tint, in a slot
+  left of the title. On the wishlist's filter chips (`M14.7`) it is the same 15 dp but **inline with
+  the label, with no chip**, and dimmed to ~72 % when that filter is inactive.
+
+  **Do not copy the mock's fallback.** Its lookup silently resolves an unknown category to
+  `transit`, so a mis-keyed value would render as a blue bus rather than failing visibly. That is an
+  accident of its code, not a rule.
+
+  **One ruling still open:** whether a `note` item gets a glyph of its own — undecided, and `M14.5`
+  owns it. A **null** category still draws no chip at all, which stays a layout case.
+  *Blocks `M14.3`, `M14.7`.*
 - **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
   time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
   day, from `days[].items`). Decided: they share the frame; a continuation says `day 2 of 3`, derived
@@ -309,14 +332,24 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   top bar, trip card, tab row — survive each, since travel stacks three where memory had one. **The
   trap: "the agent did not answer" must never read as "you have no trip."** **Designed at its slice,
   not now** (owner's call). *Blocks `M14.8`.*
-- **DG8 · An empty day.** Every in-window day is on the strip, including ones with `items: []`. Must
-  read as *nothing planned*, not *failed to load* — a blank space cannot tell those apart, and one of
-  them is a lie. **The day-meta line has nothing to say either**, since it is derived from the items,
-  so it needs an answer too. **Two cases, not one:** a day empty of everything, and a day whose only
-  content is a pinned stay — empty of *stops* but not of content, so presumably not an empty state at
-  all. **Being designed with an "Add something" button that ships without it (`P25.14`)** — so the
-  shipped state must read as complete on its own, not as a layout with a control removed.
-  *Blocks `M14.2`.*
+- **DG8 · ~~An empty day~~ — settled from the mock.** Every in-window day is on the strip, including
+  ones with `items: []`, and such a day draws a **dashed-border panel**, centred: an outline icon, a
+  title, a subtitle. **The copy turns on whether the day is today** — `Nothing planned for today` /
+  `The day is wide open.` against `Nothing planned for 16 Apr` / `A free day — ask Jarvis to fill it
+  in.` (the weekday is stripped there, unlike the day-meta line).
+
+  **The day-meta line gets its own answer**, since it is derived from the items and would otherwise
+  have nothing to say: it reads `Tue 14 Apr · 4 stops` normally, singular at one, and
+  `Thu 16 Apr · nothing planned` when empty. It carries the **full** date including the weekday,
+  where the chip carries only `Day 3` and `14 Apr`.
+
+  **The dashed border is the state's whole argument** — it says *deliberately empty* where a blank
+  space could not tell *nothing planned* from *failed to load*, and one of those would be a lie.
+
+  **The mock's "Add something" button does not ship** (`P25.14`), and the state reads complete
+  without it — **on the mock's own evidence**, not our assertion: the wishlist's empty state in the
+  same file is title-and-subtitle with no control at all. The icon, title and subtitle are the
+  finished state; the button was additive.
 - **DG9 · The card — its note line, and the three shapes.**
 
   **The note line: tap to expand, one-line truncation collapsed.** Decided. Three rulings come with
@@ -352,12 +385,22 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   the ends — before the first item, after the last, and on a day whose items are all untimed and so
   have no clock positions to sit between. **Designed at its slice, not now** (owner's call).
   *Blocks `M14.9`.*
-- **DG14 · Marking *today* in the day strip.** The mock uses a 5 dp dot at the chip's top-right —
-  `#5F8455` normally, `#DCAF5E` when that chip is selected. **Two problems.** One dot carries two
-  unrelated facts (which day is today, which day you are looking at) and changes colour to do it.
-  And the dot device is dropped from the status pill (DG5) — against the mock, deliberately — so
-  keeping it here alone is inconsistent. Needs: how today reads on a chip that may be selected or
-  not, without colour doing the work alone. *Blocks `M14.2`.*
+- **DG14 · ~~Marking *today* in the day strip~~ — settled from the mock, and the objection recorded
+  here was based on a misreading.** It is **not** a dot at the chip's corner that changes colour. It
+  is a **concentric ring around the whole chip**: a 2 dp gap in the page colour, then a ~1.5 dp ring
+  of the ink at 46 %, and **the ring is identical whether the chip is selected or not**.
+
+  **That dissolves the objection rather than answering it.** The complaint was that one dot carried
+  two unrelated facts and changed colour to do it. In fact **selection is the fill** and **today is
+  the ring's presence** — two marks, one fact each, and neither borrows the other's channel. The
+  mock's own note says why the gap is what does the work: a darker border would vanish into the dark
+  selected fill, and a ring without a gap would read as the unselected chip's own hairline.
+
+  All three combinations therefore draw cleanly: today-and-selected is dark fill plus ring,
+  today-unselected is light fill plus ring, selected-not-today is dark fill and no ring.
+  **This does not reopen DG5** — the status pill still carries no mark, because there the four
+  strings already say the state and a mark would be a second voice. Here the chip's text says only
+  which day it is, so *today* has nothing else saying it.
 - **DG13 · ~~The shared state notice~~ — settled: unchanged.** `M14.0` is a **pure move**. Memory's
   spinner, "didn't answer" notice and error-with-retry are lifted as they are, and any visual
   difference in memory afterwards is a defect, not an improvement. `P25.8`'s better-loading-state
@@ -455,9 +498,15 @@ corrected to match ARCH's decision, since this is the slice that makes it stale.
 `ui/apps/travel/TravelChipStrip.kt` · `ui/apps/travel/TravelModels.kt` ·
 `test/…/ui/apps/travel/TravelScheduleTest.kt`
 
-**Done when.** The view switch is built from `M14.0`'s shared `CompactPill`, not a travel control of
-its own — **a compact toggle rather than segmented tabs**, to buy back fixed height on a screen that
-already spends ~330 dp of 908 above the scroll. `TravelChipStrip` lists every in-window day —
+**Done when.** The view switch is **the mock's own two-label track, not `M14.0`'s `CompactPill`** —
+this reverses an earlier call. `CompactPill` shows one word and flips on tap (memory's Formatted/Raw);
+the mock shows *both* words at once with the active one lifted on a pale track, so the inactive
+destination is always legible. A one-word pill would hide half the control's meaning, and on a
+two-tab screen that is the wrong trade. **`M14.0`'s promotion is unaffected** — it stood on
+`MenuPanelScreen` already importing the pill across from `ui/apps/memory/`, which was a real second
+caller regardless of what travel does. It still buys back fixed height on a screen already spending
+~330 dp of 908 above the scroll, and **it sits on the trip card's second row**, which `M14.1` built
+as a Row for exactly this. `TravelChipStrip` lists every in-window day —
 `outside_window` filtered out — and scrolls the selection into view. The day opens on `is_today` when
 `position` is `during`, otherwise the first. Items are ordered **as a schedule** — by the time each
 occupies *that* day (an `end` at its arrival, a `start` at its departure),
