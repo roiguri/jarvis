@@ -34,8 +34,8 @@ ksp = "2.3.10"
 googleServices = "4.5.0"
 firebaseBom = "34.17.0"
 # The only off-the-shelf piece of the markdown renderer — we own the AST walk and the
-# styling; this just hands us the parsed Document. gfm-tables and gfm-strikethrough
-# are separate artifacts from the core module, both pinned to the same release.
+# styling; this just hands us the parsed Document. gfm-tables, gfm-strikethrough and
+# autolink are separate artifacts from the core module, all pinned to the same release.
 commonmark = "0.29.0"
 # Coil 3 (io.coil-kt.coil3, not the old io.coil-kt). The network engine is a separate
 # artifact from core specifically so a caller supplies its own OkHttpClient — this app's
@@ -79,6 +79,10 @@ okhttp-eventsource = { group = "com.launchdarkly", name = "okhttp-eventsource", 
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+# Unlike its siblings this one is not self-contained: it pulls org.nibor.autolink, the only
+# non-org.commonmark artifact the renderer depends on. Accepted deliberately — hand-rolling
+# URL-boundary detection (trailing punctuation, nested parens, IDN) is the part that is hard.
+commonmark-ext-autolink = { group = "org.commonmark", name = "commonmark-ext-autolink", version.ref = "commonmark" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }

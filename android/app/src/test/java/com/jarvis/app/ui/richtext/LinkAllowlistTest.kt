@@ -48,15 +48,17 @@ class LinkAllowlistTest {
     // --- the pure predicate ---
 
     @Test
-    fun `http and https are the only allowed schemes`() {
+    fun `http, https and mailto are the only allowed schemes`() {
         assertTrue(isAllowedLinkScheme("http://example.com"))
         assertTrue(isAllowedLinkScheme("https://example.com"))
+        assertTrue(isAllowedLinkScheme("mailto:me@example.com"))
     }
 
     @Test
     fun `the scheme test is case-insensitive`() {
         assertTrue(isAllowedLinkScheme("HTTPS://example.com"))
         assertTrue(isAllowedLinkScheme("HtTp://example.com"))
+        assertTrue(isAllowedLinkScheme("MAILTO:me@example.com"))
     }
 
     @Test
@@ -64,8 +66,8 @@ class LinkAllowlistTest {
         assertFalse(isAllowedLinkScheme("javascript:alert(1)"))
         assertFalse(isAllowedLinkScheme("file:///etc/passwd"))
         assertFalse(isAllowedLinkScheme("data:text/html,<script>"))
-        assertFalse(isAllowedLinkScheme("mailto:me@example.com"))
         assertFalse(isAllowedLinkScheme("tel:+15551234"))
+        assertFalse(isAllowedLinkScheme("ftp://example.com/file"))
         // Deferred, not allowed yet (architecture §10/§5).
         assertFalse(isAllowedLinkScheme("jarvisapp://connect"))
     }
@@ -159,5 +161,107 @@ class LinkAllowlistTest {
         val annotated = style(blocks[0], fakePalette)
         assertTrue(annotated.text.contains("(javascript:x)"))
         assertTrue(linkAnnotations(annotated).isEmpty())
+    }
+
+    // --- bare autolinks: no [](…) brackets, which is how an LLM usually emits a link ---
+
+    private fun soleLinkUrl(markdown: String): String =
+        linkAnnotations(style(parseMessageBlocks(markdown)[0], fakePalette)).single().url
+
+    @Test
+    fun `a bare https URL in prose is a live tap, and the prose is otherwise untouched`() {
+        val annotated = style(parseMessageBlocks("Check https://example.com/docs for details")[0], fakePalette)
+        assertEquals("Check https://example.com/docs for details", annotated.text)
+        assertEquals("https://example.com/docs", linkAnnotations(annotated).single().url)
+    }
+
+    @Test
+    fun `a bare www host is a live tap, upgraded to https - the parser's http was never typed`() {
+        val annotated = style(parseMessageBlocks("Go to www.example.com now")[0], fakePalette)
+        // The visible text keeps what the author wrote; only the target gains a scheme.
+        assertEquals("Go to www.example.com now", annotated.text)
+        assertEquals("https://www.example.com", linkAnnotations(annotated).single().url)
+    }
+
+    @Test
+    fun `an explicitly typed http link keeps http - the author chose it, we did not`() {
+        assertEquals("http://example.com", soleLinkUrl("Go to http://example.com now"))
+        assertEquals("http://www.example.com", soleLinkUrl("[the site](http://www.example.com)"))
+    }
+
+    @Test
+    fun `a bare email is a live mailto tap, with no scheme echoed into the visible text`() {
+        val annotated = style(parseMessageBlocks("Mail me at me@example.com please")[0], fakePalette)
+        assertEquals("Mail me at me@example.com please", annotated.text)
+        assertEquals("mailto:me@example.com", linkAnnotations(annotated).single().url)
+    }
+
+    @Test
+    fun `URL boundaries follow the surrounding punctuation, not the whitespace`() {
+        // A sentence's full stop is not part of its URL; a wrapping paren is not either;
+        // but parens *inside* a path are, which is the case that makes this non-trivial.
+        assertEquals("https://example.com", soleLinkUrl("Trailing: https://example.com. Next sentence."))
+        assertEquals("https://example.com", soleLinkUrl("Paren (https://example.com) here"))
+        assertEquals(
+            "https://en.wikipedia.org/wiki/Foo_(bar)",
+            soleLinkUrl("Wiki: https://en.wikipedia.org/wiki/Foo_(bar) end"),
+        )
+        assertEquals("https://example.com/a;b,c", soleLinkUrl("Semi: https://example.com/a;b,c"))
+    }
+
+    @Test
+    fun `code is never linkified - a URL in code is a string, not a destination`() {
+        assertTrue(linkAnnotations(style(parseMessageBlocks("`https://example.com` in code")[0], fakePalette)).isEmpty())
+        val fenced = parseMessageBlocks("```\nhttps://example.com\n```")
+        assertTrue(fenced.flatMap { it.runs }.none { it.linkUrl != null })
+    }
+
+    @Test
+    fun `a bare javascript target is not autolinked at all`() {
+        val annotated = style(parseMessageBlocks("JS: javascript:alert(1)")[0], fakePalette)
+        assertEquals("JS: javascript:alert(1)", annotated.text)
+        assertTrue(linkAnnotations(annotated).isEmpty())
+    }
+
+    @Test
+    fun `the angle-bracket form still works, and is not double-handled now that it has a rival`() {
+        // The core parser has always produced this one; the extension now matches the same text
+        // by a second route. Two link nodes over one span would show the URL twice.
+        val annotated = style(parseMessageBlocks("See <https://example.com> now")[0], fakePalette)
+        assertEquals("See https://example.com now", annotated.text)
+        assertEquals("https://example.com", linkAnnotations(annotated).single().url)
+    }
+
+    @Test
+    fun `a bare autolink on a rejected scheme shows its target once, muted, never doubled`() {
+        for (markdown in listOf("Scheme: ftp://example.com/file", "Local: file://example.com/etc")) {
+            val annotated = style(parseMessageBlocks(markdown)[0], fakePalette)
+            // Not "ftp://example.com/file (ftp://example.com/file)".
+            assertEquals(markdown, annotated.text)
+            assertTrue(linkAnnotations(annotated).isEmpty())
+            val targetAt = annotated.text.indexOf("://") - 1
+            assertTrue(stylesCovering(annotated, targetAt).any { it.color == fakePalette.mutedColor })
+        }
+    }
+
+    @Test
+    fun `the rejection dedup stays exact, so a chosen label is never swapped for the target`() {
+        // Display text and target differ only by the scheme, which is the case the Copy/Share
+        // reducer deliberately treats as "the same target". This branch must not: it prints the
+        // destination when it dedups, so agreeing here would render the bare
+        // "javascript://example.com" and throw away the label the author wrote.
+        val annotated = style(parseMessageBlocks("[example.com](javascript://example.com)")[0], fakePalette)
+        assertEquals("example.com (javascript://example.com)", annotated.text)
+        assertTrue(linkAnnotations(annotated).isEmpty())
+    }
+
+    // --- withoutScheme: not a security test, a "same target?" test ---
+
+    @Test
+    fun `withoutScheme strips a scheme and its slashes, and tolerates having neither`() {
+        assertEquals("me@example.com", withoutScheme("mailto:me@example.com"))
+        assertEquals("www.example.com", withoutScheme("https://www.example.com"))
+        assertEquals("example.com", withoutScheme("example.com"))
+        assertEquals("", withoutScheme(""))
     }
 }

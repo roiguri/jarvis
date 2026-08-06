@@ -21,6 +21,56 @@ class PlainTextTest {
         assertEquals("Plain paragraph.", markdownToPlainText("Plain paragraph."))
     }
 
+    // --- autolinks must be invisible here ---
+    //
+    // The notification body and the render path share one parser configuration on purpose, so
+    // registering an extension for the renderer's benefit silently reaches notifications too.
+    // A link reduces to its label text (architecture §5), and a bare autolink's label IS the
+    // text the author typed — so a notification must read exactly as it did before autolinks
+    // existed, including for the two cases where the parser invents a scheme.
+
+    @Test
+    fun `a bare URL reduces to itself, with no scheme or target added`() {
+        assertEquals(
+            "Check https://example.com/docs for details",
+            markdownToPlainText("Check https://example.com/docs for details"),
+        )
+    }
+
+    @Test
+    fun `a bare www host reduces to what was typed, not to the https target`() {
+        assertEquals("Go to www.example.com now", markdownToPlainText("Go to www.example.com now"))
+    }
+
+    @Test
+    fun `a bare email reduces to the address, never with its mailto prefix`() {
+        assertEquals("Mail me at me@example.com please", markdownToPlainText("Mail me at me@example.com please"))
+    }
+
+    @Test
+    fun `a bare autolink on a rejected scheme still reduces to itself, undoubled`() {
+        assertEquals("Scheme: ftp://example.com/file", markdownToPlainText("Scheme: ftp://example.com/file"))
+    }
+
+    // --- the Copy/Share reducer keeps the target, but not a scheme nobody typed ---
+
+    private fun exported(markdown: String): String =
+        plainTextOfBlocks(parseMessageBlocks(markdown), LABEL_AND_URL)
+
+    @Test
+    fun `an export carries the destination of a link whose label hides it`() {
+        assertEquals("docs (https://example.com)", exported("[docs](https://example.com)"))
+    }
+
+    @Test
+    fun `an export does not append a target that only differs by an invented scheme`() {
+        // Pasting "me@example.com (mailto:me@example.com)" echoes a prefix the user never
+        // wrote and adds nothing recoverable.
+        assertEquals("Mail me at me@example.com please", exported("Mail me at me@example.com please"))
+        assertEquals("Go to www.example.com now", exported("Go to www.example.com now"))
+        assertEquals("Check https://example.com/docs", exported("Check https://example.com/docs"))
+    }
+
     @Test
     fun `a heading loses its marker but keeps its text`() {
         assertEquals("A Heading", markdownToPlainText("### A Heading"))

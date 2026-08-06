@@ -145,9 +145,10 @@ Reasoning for the pre-existing two: ARCH §9, Stage 18.
 - [ ] **D21** Save composer draft state in the background — `SavedStateHandle` already covers survival while in recents; the work is true cross-reboot persistence *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
-Reasoning for all three: ARCH §9, Stage 19.
+Reasoning for all of these: ARCH §9, Stage 19.
 
-- [ ] **P19.1** Extended markdown coverage — bare autolinks · thematic breaks · task lists · indented code
+- [x] **P19.1a** Bare autolinks — and `mailto:` into the link-scheme allowlist
+- [ ] **P19.1b** Extended markdown coverage — thematic breaks · task lists · indented code
 - [ ] **P19.2** Syntax highlighting in fenced code — **needs a new dependency or a hand-rolled tokenizer**, so stop-and-ask
 - [ ] **P19.3** Inline-code chip — rounded, padded, drawn rather than a `SpanStyle` background
 

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -1071,7 +1072,7 @@ private const val MAX_INPUT_LENGTH = 20_000
 private const val MAX_NODE_DEPTH = 64
 
 private val MARKDOWN_PARSER: Parser = Parser.builder()
-    .extensions(listOf(StrikethroughExtension.create(), TablesExtension.create()))
+    .extensions(listOf(StrikethroughExtension.create(), TablesExtension.create(), AutolinkExtension.create()))
     .build()
 
 /** Parses [text] to [RenderableBlock]s, degrading to a single plain-text block over the guard. */
@@ -1433,25 +1434,31 @@ private fun appendRun(node: Node, activeStyles: Set<InlineStyle>, runs: MutableL
  *
  * **Dedup:** an autolink (`<https://x>`, or any link whose visible text already *is* its
  * target) would otherwise print the URL twice — `url (url)`. When the display text equals
- * the destination, the parenthetical is dropped and the target shows once, muted.
+ * the destination, the parenthetical is dropped and the target shows once, muted. The test is
+ * deliberately *exact* equality, not the scheme-insensitive one `LABEL_AND_URL` uses. It would
+ * buy nothing here — a rejected autolink's target is always textually identical to its own
+ * display text, so plain equality already collapses it — and it would cost the author's label:
+ * `[example.com](javascript://example.com)` would render as the bare target
+ * `javascript://example.com`, discarding the `example.com` they chose to show. The two branches
+ * answer different questions, so they do not share a test.
  *
  * No manual bidi isolates: inside an RTL paragraph, Compose's native bidi lays the Latin
  * URL run out LTR on its own — a manual isolate character flips the whole block's direction
  * instead (observed on device, not asserted), which is the opposite of what is wanted.
  */
 private fun appendLink(node: Link, activeStyles: Set<InlineStyle>, runs: MutableList<Run>) {
-    val destination = node.destination
     // Built under the inherited activeStyles, not from scratch, so a link nested inside
     // emphasis (**[x](url)**) keeps that emphasis on its display text.
     val textRuns = mutableListOf<Run>()
     appendChildRuns(node, activeStyles, textRuns)
+    val displayText = plainTextOf(textRuns)
+    val destination = bareHostToHttps(node.destination, displayText)
     if (isAllowedLinkScheme(destination)) {
         for (run in textRuns) {
             runs += run.copy(styles = run.styles + InlineStyle.Link, linkUrl = destination)
         }
         return
     }
-    val displayText = plainTextOf(textRuns)
     if (displayText == destination) {
         runs += Run(destination, activeStyles + InlineStyle.Muted)
     } else {
@@ -1459,6 +1466,27 @@ private fun appendLink(node: Link, activeStyles: Set<InlineStyle>, runs: Mutable
         runs += Run(" ($destination)", activeStyles + InlineStyle.Muted)
     }
 }
+
+/**
+ * A bare `www.` host, autolinked to a cleartext `http://` target, upgraded to `https`.
+ *
+ * The parser invents that `http://` — the author typed `www.example.com` and no scheme at all,
+ * so the scheme is this renderer's choice rather than theirs, and choosing cleartext on
+ * someone's behalf is not a default worth keeping. Narrow on purpose: it fires only when the
+ * destination is exactly the display text with `http://` prepended, which is the shape the
+ * parser produces and nothing else. An explicitly typed `http://example.com` — whose author
+ * did choose — and any `[label](http://…)` link are both left alone, and `http` stays on the
+ * allowlist so neither stops working.
+ *
+ * Matching `www.` in lowercase only is exact, not a gap: the parser recognises a bare host in
+ * that spelling alone, so an uppercase `WWW.example.com` never becomes a link for this to miss.
+ */
+private fun bareHostToHttps(destination: String, displayText: String): String =
+    if (displayText.startsWith("www.") && destination == "http://$displayText") {
+        "https://$displayText"
+    } else {
+        destination
+    }
 
 private fun appendChildRuns(node: Node, activeStyles: Set<InlineStyle>, runs: MutableList<Run>) {
     var child = node.firstChild

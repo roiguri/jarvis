@@ -17,13 +17,20 @@ internal val DISPLAY_TEXT_ONLY = LinkPlainText { it.text }
 /**
  * A Copy/Share export's own choice: `display (url)`, so a plain-text paste still carries the
  * destination a rendered link would otherwise only show as an underline. Deduped to the url
- * alone when the display text already IS the url — a bare autolink — the same dedup
- * [appendLink] already applies to a rejected link's own parenthetical, so an autolink never
+ * alone when the display text already IS the url — a bare autolink — so an autolink never
  * doubles up as `url (url)`.
+ *
+ * The dedup ignores a scheme the author never typed ([withoutScheme]): a bare `me@example.com`
+ * is autolinked to `mailto:me@example.com` and a bare `www.x.com` to `https://www.x.com`, and
+ * pasting either back as `me@example.com (mailto:me@example.com)` echoes a prefix the user
+ * never wrote and gains them nothing. Only *allowed* links reach this at all — a rejected one
+ * carries no [Run.linkUrl], its target having already been resolved into a visible
+ * parenthetical at parse time — so loosening the test here cannot hide a scheme the way it
+ * would in [appendLink]'s rejection branch.
  */
 internal val LABEL_AND_URL = LinkPlainText { run ->
     val url = run.linkUrl
-    if (url == null || run.text == url) run.text else "${run.text} ($url)"
+    if (url == null || run.text == url || run.text == withoutScheme(url)) run.text else "${run.text} ($url)"
 }
 
 /**

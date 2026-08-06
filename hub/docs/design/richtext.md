@@ -77,14 +77,38 @@ would blank every other section.
 
 ## The link scheme allowlist is the milestone's one trust boundary
 
-Only `http`/`https` targets are live taps, drawn in the accent **and underlined** so link-ness
-never rests on colour alone. A rejected scheme is **never a live tap** and renders
+Only `http`, `https` and `mailto` targets are live taps, drawn in the accent **and underlined**
+so link-ness never rests on colour alone. A rejected scheme is **never a live tap** and renders
 transparently: the link text as ordinary body text, then the raw target in a muted
 parenthetical — `text (scheme:rest)`. Neutral, no warning icon, because "rejected" serves two
 cases identically — dangerous (`javascript:`, `file:`, `data:`) and merely unsupported
-(`mailto:`, `tel:`); a ⚠ on a `mailto:` cries wolf. Growing the allowlist (e.g. `jarvisapp://`
+(`tel:`, `jarvisapp:`); a ⚠ on a `tel:` cries wolf. Growing the allowlist (e.g. `jarvisapp://`
 when deep links land) is the one place to change this. The accent and muted colours are
 `RenderPalette` tokens read at render, like every other colour.
+
+**There are two dedups, and they must not be the same test.** A link whose visible text already
+*is* its target would otherwise print twice — `url (url)`. Autolinks complicate this because the
+parser *invents* schemes it did not read: a bare `me@example.com` arrives as
+`mailto:me@example.com`, a bare `www.x.com` as an `http://` target the author never typed.
+
+`LABEL_AND_URL` (the Copy/Share reducer in `PlainText.kt`) therefore ignores the scheme when
+deduping — pasting `me@example.com (mailto:me@example.com)` echoes a prefix the user never
+wrote. It is safe there precisely because **only allowed links reach it**: a rejected link
+carries no `Run.linkUrl`, its target having been resolved into a visible parenthetical at parse
+time.
+
+`appendLink`'s rejection branch keeps **exact** equality. It gains nothing from the looser test —
+a rejected autolink's destination is always textually identical to its display text, so plain
+equality already collapses every case that reaches it — and it would lose something: the branch
+prints the *destination* when it dedups, so `[example.com](javascript://example.com)` would
+render as the bare target `javascript://example.com`, discarding the label the author chose to
+show. Two branches, two questions, two tests.
+
+**`mailto` is allowed but not guaranteed.** Unlike a browser, a mail handler can be absent, and
+the platform open path throws when nothing receives a target. A `UriHandler` wrapper provided
+at the theme root swallows exactly that, so no link tap anywhere in the app can crash it; the
+cost is a tap that silently does nothing on such a device, which architecture §5 records as a
+knowingly-taken debt rather than an oversight.
 
 ## Wide content scrolls inside its own block
 
@@ -127,6 +151,10 @@ than M-push reaching into these internals later.
 `commonmark-java` (the project's first dependency) is the parser and nothing more — we own
 everything from AST to pixels. It tolerates incomplete input (an unclosed fence, a half-written
 table) for free, which is what lets streaming arrive later without a renderer rewrite. GFM
-tables and strikethrough are extensions on the same parser; bare autolinks, task lists, and
-thematic breaks are **not** registered (post-MVP — see the checklist), so a bare URL is not a
-live tap and a `---` renders nothing today.
+tables, strikethrough and autolinks are extensions on the same parser; task lists and thematic
+breaks are **not** registered (post-MVP — see the checklist), so a `---` renders nothing today.
+
+The autolink extension carries the parser's one third-party transitive (`org.nibor.autolink`) —
+every other artifact here is `org.commonmark` on a single pinned version. It has no options: it
+detects URLs, `www.` hosts and emails together or not at all, which is why admitting bare URLs
+forced a decision about the other two rather than allowing them to be deferred.
