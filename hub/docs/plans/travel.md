@@ -112,18 +112,24 @@ A single `when` over the pair is twenty branches for what is two small decisions
 
 **Promoted to `ui/apps/` — app-agnostic, and each has real evidence for it.**
 
-- **`AppViewSwitch`** — a switch between views of *one app*. Travel is trying a **compact toggle in
-  place of segmented tabs**, which turns memory's Formatted/Raw pill from a *latent* second caller
-  into the actual one: `CompactPill` (`MemoryScreen.kt:306`) is already a two-state switch, public,
-  and living in an app folder rather than shared chrome. **It also already implements CLAUDE.md's
-  two-part touch-target rule correctly** — an invisible 48 dp box, `indication = null`, a shared
-  `MutableInteractionSource`, and the ripple moved back onto the clipped shape. Travel writing its own
-  would reimplement exactly the rule this repo has half-missed twice. **So this is a promotion, not a
-  new component.**
+- **`CompactPill`** — the small pill with a full-size touch target, moved to `ui/apps/AppPill.kt`
+  **under its own name**. Travel is trying a **compact toggle in place of segmented tabs**, which
+  turns memory's Formatted/Raw pill from a *latent* second caller into the actual one. **It already
+  implements CLAUDE.md's two-part touch-target rule correctly** — an invisible 48 dp box,
+  `indication = null`, a shared `MutableInteractionSource`, and the ripple moved back onto the
+  clipped shape. Travel writing its own would reimplement exactly the rule this repo has half-missed
+  twice. **So this is a promotion, not a new component**, and travel's view switch is *built from* the
+  pill rather than being it. **Deliberately not named `AppViewSwitch`:** of its three callers only one
+  is a view switch — the others draw a back pill (`‹ All files`) and a `Done` button, and
+  `AppViewSwitch(text = "Done")` would be a name that lies. `MenuPanelScreen` already imports it
+  across from `ui/apps/memory/`, which is a third caller's worth of evidence for the move.
 - **The state notices** — the centred spinner, the "didn't answer" notice, the error-with-retry.
-  **Two callers already exist**: memory has them private, travel needs all three. Promoting also
-  deletes a real duplication — `Centred` is defined privately *twice* today
-  (`MemoryReaderScreen.kt:189` and `MemoryScreen.kt:439`). Extracted and migrated in `M14.0`.
+  **Two callers already exist**: memory has them private, travel needs all three. Extracted and
+  migrated in `M14.0`. **The `Centred` duplication is a duplication of the name, not of the box**:
+  memory's is `fillMaxWidth()` with 56 dp of vertical padding because it sits inside a `LazyColumn`
+  item, the reader's is `fillMaxSize()` below the header, and each is right where it is. Collapsing
+  them into one shared box would move a screen, which DG13 calls a defect — so **the shared notices
+  take a `Modifier` and each caller passes its own centring**. Both private helpers still go.
 
 **Everything else stays in `ui/apps/travel/`**, because its vocabulary or its content is travel's:
 the place card, category chip, trip card, status pill, time column, connector, lodging card.
@@ -275,14 +281,16 @@ second app restores the three deletions, since it does not.
 
 **Goal.** Lift the state notices out of memory so travel does not become a fourth copy.
 
-**Files.** `ui/apps/AppNotice.kt` · `ui/apps/AppViewSwitch.kt` · `ui/apps/memory/MemoryScreen.kt` ·
-`ui/apps/memory/MemoryReaderScreen.kt`
+**Files.** `ui/apps/AppNotice.kt` · `ui/apps/AppPill.kt` · `ui/apps/memory/MemoryScreen.kt` ·
+`ui/apps/memory/MemoryReaderScreen.kt` · `ui/menu/MenuPanelScreen.kt`
 
 **Done when.** The centred spinner, the "didn't answer" notice and the error-with-retry live in
-`ui/apps/`, and **both** memory screens use them — deleting the duplicated private `Centred` that
-exists today. **`CompactPill` moves too**, out of `MemoryScreen.kt` and into `ui/apps/` as the
-app-agnostic view switch: it is already public, already a two-state toggle, and already carries the
-correct 48 dp box + moved-ripple implementation, so travel inherits that rather than rewriting it. **Memory's behaviour is unchanged**; this is a move, and the only permitted visual
+`ui/apps/`, and **both** memory screens use them — deleting both private `Centred` helpers, whose
+two different boxes become a `Modifier` each caller passes. **`CompactPill` moves too**, out of
+`MemoryScreen.kt` and into `ui/apps/AppPill.kt` **under its own name**: it is already public and
+already carries the correct 48 dp box + moved-ripple implementation, so travel inherits that rather
+than rewriting it, and `MenuPanelScreen` stops importing across into `ui/apps/memory/` to get it.
+**Memory's behaviour is unchanged**; this is a move, and the only permitted visual
 difference is whatever DG13 deliberately asks for. Verified on glass in the memory app, since that
 is the app this slice can break. DG13 first — and *declining* DG13 is a valid answer that makes this
 a pure refactor.
@@ -323,9 +331,9 @@ corrected to match ARCH's decision, since this is the slice that makes it stale.
 `ui/apps/travel/TravelChipStrip.kt` · `ui/apps/travel/TravelModels.kt` ·
 `test/…/ui/apps/travel/TravelScheduleTest.kt`
 
-**Done when.** The view switch is `M14.0`'s shared `AppViewSwitch`, not a travel control — **a
-compact toggle rather than segmented tabs**, to buy back fixed height on a screen that already spends
-~330 dp of 908 above the scroll. `TravelChipStrip` lists every in-window day —
+**Done when.** The view switch is built from `M14.0`'s shared `CompactPill`, not a travel control of
+its own — **a compact toggle rather than segmented tabs**, to buy back fixed height on a screen that
+already spends ~330 dp of 908 above the scroll. `TravelChipStrip` lists every in-window day —
 `outside_window` filtered out — and scrolls the selection into view. The day opens on `is_today` when
 `position` is `during`, otherwise the first. Items are ordered **as a schedule** — by the time each
 occupies *that* day (an `end` at its arrival, a `start` at its departure),
@@ -481,5 +489,5 @@ same move every prior phase made:
   because a heading is compulsory and a chip is not. This looks like an inconsistency and is not.
 
 And one line belongs in that doc's **directory rule** section instead: `ui/apps/` grew by two —
-`AppTabs` and the state notices — **on a second caller's evidence, never on the first's**, which is
-the test the chip strip was kept local by.
+`CompactPill` and the state notices — **on a second caller's evidence, never on the first's**, which
+is the test the chip strip was kept local by.
