@@ -70,6 +70,16 @@ POLL_ERROR_BACKOFF_S = 1.0
 # itself, which is the CLI's to set.
 CONFIRM_SWEEP_INTERVAL_S = 1.0
 
+# The "Jarvis is thinking" heartbeat: how often a beat goes out for the life of a
+# turn, and the `ttl_ms` each one carries — matching `keep_typing()`'s own cadence
+# in the agent repo's Telegram router. The ttl is ~2.5x the cadence, not 1x: the
+# client hides the row once `ttl_ms` passes since the last beat, and a ttl equal to
+# the cadence would retire the indicator on the ordinary jitter of a single slow or
+# dropped beat, not just a genuinely dead turn. Two repos, no shared code, so the
+# client reads `ttl_ms` off the wire rather than hardcoding a matching constant.
+THINKING_BEAT_INTERVAL_S = 4.0
+THINKING_BEAT_TTL_MS = 10_000
+
 # `seed N` emits this many messages so a thread runs several pages deep on demand.
 # The default is past the hub's 50-row page, so a bare `seed` already spans pages;
 # the ceiling bounds an explicit count, so a fat-fingered number cannot flood the
@@ -699,6 +709,18 @@ async def _emit_chip(client: httpx.AsyncClient, chip_type: str, data: dict) -> N
     r.raise_for_status()
 
 
+async def _thinking_beat_loop(client: httpx.AsyncClient) -> None:
+    """Re-assert "working" on a cadence for the life of a turn — mirrors `keep_typing()`
+    in the agent repo's Telegram router. Self-retiring: nothing here ever posts a "done",
+    so a turn's own end is left to speak for itself — the loop simply stops (cancelled by
+    its caller) and the client discovers that the same way it discovers a killed agent,
+    by the beat not coming back.
+    """
+    while True:
+        await _emit_chip(client, "agent_thinking", {"ttl_ms": THINKING_BEAT_TTL_MS})
+        await asyncio.sleep(THINKING_BEAT_INTERVAL_S)
+
+
 async def _declare_commands(client: httpx.AsyncClient) -> None:
     r = await client.post("/bot/v1/commands", json=COMMANDS)
     r.raise_for_status()
@@ -1037,7 +1059,16 @@ async def _consume_loop(
             if update["type"] == "action":
                 await _resolve_action(client, update, confirmations)
             else:
-                await _run_turn(client, update, think_delay, confirmations)
+                # The beat runs alongside the turn, not inside it — cancelled the moment
+                # `_run_turn` returns or raises, so a turn that finishes (or dies) never
+                # leaves a heartbeat ticking behind it for the next one to inherit.
+                beat = asyncio.create_task(_thinking_beat_loop(client))
+                try:
+                    await _run_turn(client, update, think_delay, confirmations)
+                finally:
+                    beat.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await beat
         except Exception as exc:  # one bad turn must not take the agent down
             print(f"fake_agent: turn failed: {exc}", file=sys.stderr)
         finally:

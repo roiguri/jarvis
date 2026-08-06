@@ -55,6 +55,28 @@ val WarningSurface = Color(0xFFFBF4E4)
 val WarningBorder = Color(0xFFDCAF5E)
 val OnWarningSurface = Color(0xFF8A6D2E)      // warning banner text
 
+/**
+ * The thinking indicator at rest. How long a turn has been running is neither a warning nor a
+ * destructive signal, so this is its own token rather than a borrowed [Warning] or [Destructive] —
+ * and the hues that escalate from it are deliberate near-misses of those two, not reuse.
+ */
+val ThinkingPlain = Color(0xFF3F8FA8)
+
+/**
+ * The thinking indicator once a turn has run long enough to read as still working rather than
+ * instant. Its blue byte alone separates it from [Warning] — a deliberate near-miss, not reuse:
+ * how long a turn has run is neither a warning nor a destructive signal, so the escalation gets
+ * its own tokens throughout.
+ */
+val ThinkingWorking = Color(0xFFC79A3E)
+
+/**
+ * The thinking indicator once a turn has run long enough to read as stuck. The same hex as
+ * [Destructive], again a near-miss rather than reuse: this escalates a tier, it does not report
+ * an error, so it keeps its own token even where the value happens to coincide.
+ */
+val ThinkingStuck = Color(0xFFB0563F)
+
 /** The menu panel's account footer — a shade down from Background, to sit it back. */
 val MenuFooter = Color(0xFFF5F1E9)
 

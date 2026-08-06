@@ -170,6 +170,32 @@ async def test_a_user_message_round_trips_to_an_echoed_reply(agent_client, devic
         assert reply["text"] == "You said: hello jarvis"
 
 
+async def test_a_turn_emits_thinking_beats_that_stop_once_it_ends(
+    agent_client, device_client, monkeypatch
+):
+    """The heartbeat behind the "Jarvis is thinking" indicator: at least one beat
+    goes out while a turn is running, each carrying the module's own `ttl_ms`, and
+    the beat loop is cancelled the moment the turn's reply is sent — not left
+    ticking into the gap after, which would be indistinguishable from a second
+    turn's own beats starting early."""
+    monkeypatch.setattr(fake_agent, "THINKING_BEAT_INTERVAL_S", 0.05)
+    published: list[dict] = []
+    monkeypatch.setattr(app.state.event_hub, "publish", published.append)
+    async with _running(agent_client, think_delay=0.2):
+        await device_client.post("/v1/messages", json=USER_MSG)
+        await _wait_for(device_client, _assistant, timeout=3.0)
+        count_at_reply = len([e for e in published if e["type"] == "agent_thinking"])
+        # Several more beat intervals' worth of time — long enough to catch a loop
+        # that kept ticking past the turn it belonged to.
+        await asyncio.sleep(0.2)
+        count_after_wait = len([e for e in published if e["type"] == "agent_thinking"])
+
+    assert count_at_reply > 0
+    assert count_after_wait == count_at_reply, "the beat kept ticking past the turn's own end"
+    beats = [e for e in published if e["type"] == "agent_thinking"]
+    assert all(b["data"] == {"ttl_ms": fake_agent.THINKING_BEAT_TTL_MS} for b in beats)
+
+
 async def test_a_keyword_sends_a_card_and_relays_chips(agent_client, device_client, monkeypatch):
     published: list[dict] = []
     monkeypatch.setattr(app.state.event_hub, "publish", published.append)

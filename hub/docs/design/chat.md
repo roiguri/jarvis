@@ -111,6 +111,124 @@ finally close() }`) does. Without it, `disconnect()` returns but the socket stay
 every foreground cycle leaks another connection. This was a real bug caught in review and
 verified fixed on-device (connection count returns to baseline on background).
 
+## The "Jarvis is thinking" indicator rides the newest row — it is not a list item
+
+The indicator is sourced from `EventStream.thinking` — a `SharedFlow<Long>` of `ttl_ms`, one value
+per `agent_thinking` frame, parsed and emitted straight off the wire inside `listen()`. It bypasses
+`ChatEventHandler` on purpose: the handler decodes every frame as a `MessageDto` before dispatching,
+and a beat is not one — routing it through there would have the frame silently dropped on the failed
+decode rather than reaching the indicator at all.
+
+**Beat-driven, TTL-retired.** The agent re-asserts "working" on a cadence for the life of a turn;
+nothing on the wire announces the end. `ChatViewModel.onThinkingBeat` restarts a `ttl_ms` countdown
+on every beat it sees, and lets the flag drop when that countdown lapses with no next beat — this is
+what clears it within `ttl_ms` when the agent is killed mid-turn, with no timeout to guess and
+nothing hub-side to notice the death.
+
+**It is drawn inside the newest message row, not as a row of its own, and that is load-bearing.**
+`ChatScreen` renders it beneath the bubble of whichever row is newest, gated on that row being the
+user's own. The obvious alternative — an `item {}` of its own ahead of the thread rows — was built
+and abandoned: this screen derives scroll anchoring, the unread-divider landing, the jump-to-newest
+targets, the sticky day pill, the Paging backfill hint **and the read cursor** from list indices, so
+an extra item renumbers all of them at once. That cost a full set of row-space/list-space conversions
+at nine sites, and missing one silently advanced the read cursor onto the wrong message. Riding an
+existing, already-keyed row costs none of it: there is no index to shift, and nothing is inserted or
+removed at the edge `reverseLayout` anchors against.
+
+**`isThinking` is a permission to draw, not a position.** Because the indicator follows whichever row
+is newest, nothing has to agree with Paging about *when* a reply reached the screen. When the reply
+lands it becomes the newest row, so the indicator stops being drawn in the *same composition* that
+draws the reply — one layout change, with no timing coordinated between two systems. An earlier
+version hid the row off the `message_created` event instead, which over-corrected: the Room write is
+done by then, but Paging still has to invalidate, reload and recompose before the reply is on screen,
+so the row vanished and the message appeared a moment later — two separate shifts on the phone.
+That is now structural rather than synchronised, and `ChatViewModel.onMessageArrived` can retire the
+flag straight off the SSE event again: clearing it a few frames early costs nothing visible, and
+leaving it set would let the next send skip its own grace window.
+
+**The cost is that an agent still working after sending a message shows nothing**, because the newest
+row is no longer the user's. It under-claims rather than over-claims, which is the side of §7b to err
+on. A second, unrelated inbound `message_created` mid-turn still retires the flag early — the client
+cannot ask which turn a message belongs to, the missing correlation key §5 records as deliberately
+absent (`meta.turn_id`) — but the turn's next beat re-raises it within one cadence, so the row hides
+something true rather than ever showing something false. Sending a *second* message mid-turn is not
+affected: that row is the user's own and the newest, so the indicator simply follows it.
+
+**A sub-second turn must not flash the row**, the same problem `ChatViewModel`'s confirmation tap
+already solves with `CONFIRMATION_AWAITING_GRACE_MS`: `onThinkingBeat` delays the visible show by
+`THINKING_SHOW_GRACE_MS`, and `onMessageArrived` cancels that pending show outright if the reply
+beats the grace window, so an effectively-instant turn shows nothing at all rather than a one-frame
+flicker.
+
+**Foreground-only, never persisted, never a `ThreadRow`.** The indicator lives only while `connect()`
+holds the stream open — `disconnect()` cancels its jobs and drops the flag, so a backgrounded chat
+never carries a stale "thinking" into its next foreground session; a still-running turn's next beat
+re-raises it within one cadence of returning. It is never written to `MessageCache` or Room — there
+is no row to persist, no cursor, nothing a reconnect's refetch-then-attach needs to recover, because
+the beat itself is the recovery. It is not a `ThreadRow` either (see that type's own KDoc on why
+furniture stays out of the cache and the cursor): it is chrome drawn inside a row, not a row.
+
+## What the thinking indicator draws, and what must stay true of it
+
+The indicator is an `OrbitCore` glyph beside a rotating spell. The numbers live in
+`ui/components/OrbitCore.kt` and `ui/chat/ThinkingIndicator.kt`, where they read as
+what they are; the rules below are the part that a future edit can break without
+breaking a test, and they came from a design the repo no longer contains — variant
+`5g` of the owner's `Jarvis Thinking` design file, staged in-thread by a companion
+file whose glyph matched it keyframe for keyframe.
+
+**Reduce-motion freezes the glyph; it never merely slows it.** This is the most
+animation-heavy thing in the app and the only one that never stops on its own, so a
+slowed version keeps exactly the perpetual motion the setting exists to remove.
+`Motion.kt` already commits to "every entrance here degrades to *just appear*", and
+this is the strictest reading of that. The frozen frame holds every dot at full
+presence rather than wherever its pulse happened to be — a glyph caught mid-fade
+reads as broken rather than as stopped. The word still rotates when motion is
+reduced: it is the movement that is unwanted, not the content.
+
+**`speed` is one clock for the whole glyph, the pulse stagger included.** Every
+duration multiplies by it. Scaling the rings but leaving the stagger at its raw
+value drifts the orbiting dots out of step with the ring carrying them, and the
+drift grows for as long as the turn runs. **Lower is faster** — the ladder's numbers
+count *down* as a turn runs longer.
+
+**Elapsed time drives hue and speed together, and the whole row escalates as one.**
+The word takes the tier's hue alongside the glyph. What the tier does *not* touch is
+*which* spell is drawn: the pool and its weighting are identical at every tier. A
+word left at the resting hue beside an escalated glyph reads as a state half-finished
+rather than one chosen.
+
+**The tier outlives the burst that produced it, deliberately.** Clearing `isThinking`
+only *starts* the row's exit animation — the glyph keeps drawing for the length of
+that fade, and resetting the tier in the same breath repaints an escalated turn back
+down the ladder in front of the user. It is worst on a turn that died, where the top
+rung is the one thing worth showing. The clock stops on teardown; the rung stands.
+Nothing reads the value while no turn runs, and arming the next burst sets it back to
+the resting tier before the row is drawn again. *(Three unit tests once asserted the
+reset, so every run agreed with the bug — it took a look at a real turn to catch.)*
+
+**The elapsed clock lives in the ViewModel, and starts at the turn's first beat.**
+Not in the composable, or a rotation mid-turn restarts the ladder at the bottom. Not
+at the grace-delayed show either: the beat is the earliest instant the client has any
+evidence a turn is running, and counting from the show discards the whole grace
+window — worse after a reconnect delays it further.
+
+**The spell pool is a curated list, not the corpus.** It is `dariusk/corpora`'s
+spell list (CC0) minus rows dropped for four different reasons, recorded per row in
+`ThinkingSpellbook.kt` rather than as one blanket note. Two of the drops are the
+owner's taste with no rule behind them, and are pinned by a test precisely because
+they are the ones that cannot be re-derived from a reason. Two real English words
+were ruled *in* and are pinned for the same reason, so a later reader does not "fix"
+them to match the ones cut for being ordinary English. The pick is weighted by set
+membership, never a number per row, so the list stays a list.
+
+**The row must never jump as the word changes.** Spells run from three characters to
+twenty-one. The glyph sits first in the row and the word after it, and Compose
+transforms affect drawing rather than measurement — so nothing the word does to
+itself can move the glyph. Each character is its own composable rather than the word
+being one `Text`, which is what lets a multi-word spell keep its spaces while every
+character still carries its own staggered settle.
+
 ## A thread is scoped to (server, account), together
 
 The identity that owns a thread is the pair `(baseUrl, userId)` — **not** `deviceId`, not
