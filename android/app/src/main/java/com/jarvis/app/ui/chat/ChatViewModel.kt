@@ -190,28 +190,36 @@ class ChatViewModel internal constructor(
     private val tierFlow = MutableStateFlow(ThinkingTier.PLAIN)
 
     /**
-     * Where the current turn sits on the escalation ladder — [ThinkingTier.PLAIN] whenever no
-     * turn is running. Lives here, not in the composable, for the same reason [isThinking] does:
-     * a rotation recreates `ChatScreen` from scratch, and only a ViewModel-held value survives
-     * that to keep showing the right tier rather than resetting to [ThinkingTier.PLAIN] on every
-     * config change.
+     * Where the current turn sits on the escalation ladder. Lives here, not in the composable, for
+     * the same reason [isThinking] does: a rotation recreates `ChatScreen` from scratch, and only a
+     * ViewModel-held value survives that to keep showing the right tier rather than resetting to
+     * [ThinkingTier.PLAIN] on every config change.
      *
      * The clock behind this is [tierJob], armed at the same instant as [thinkingShowJob] — the
      * first beat of a fresh burst, not the grace-delayed show — because that beat is the earliest
      * instant this device knows the turn is running; waiting for the row to actually draw would
      * throw away up to [THINKING_SHOW_GRACE_MS] of real elapsed time before ever starting the
      * count.
+     *
+     * **This value outlives the burst that produced it, deliberately.** Clearing [isThinking] only
+     * *starts* the row's exit animation; the glyph keeps drawing for the length of that fade, and
+     * a tier reset landing in the same breath repaints it back down the ladder while the user is
+     * still looking at it — an escalated turn visibly snapping back to the resting hue just before
+     * its reply appears. Worse on a turn that died: the one moment the top rung is the whole point
+     * is the moment it would be thrown away. Nothing reads this while no turn is running, and
+     * [onThinkingBeat] sets it back to [ThinkingTier.PLAIN] when it arms the next burst, so the
+     * stale rung is never seen.
      */
     val tier: StateFlow<ThinkingTier> = tierFlow.asStateFlow()
 
     private var tierJob: Job? = null
 
     /** [onMessageArrived], the TTL branch of [onThinkingBeat], and [disconnect] all call this —
-     * every one of them ends this device's knowledge of the current burst, so the ladder must not
-     * carry a rung into whatever comes next. */
-    private fun resetTier() {
+     * every one of them ends this device's knowledge of the current burst, so the ladder must stop
+     * climbing. It stops the clock and leaves the rung standing: see [tier] for why the value has
+     * to survive the row's exit animation rather than resetting with it. */
+    private fun stopTierClock() {
         tierJob?.cancel()
-        tierFlow.value = ThinkingTier.PLAIN
     }
 
     /**
@@ -230,7 +238,7 @@ class ChatViewModel internal constructor(
             delay(ttlMs)
             thinkingShowJob?.cancel()
             thinkingFlow.value = false
-            resetTier()
+            stopTierClock()
         }
         if (!thinkingFlow.value && thinkingShowJob?.isActive != true) {
             thinkingShowJob = viewModelScope.launch {
@@ -267,7 +275,7 @@ class ChatViewModel internal constructor(
         thinkingShowJob?.cancel()
         thinkingExpiryJob?.cancel()
         thinkingFlow.value = false
-        resetTier()
+        stopTierClock()
     }
 
     private val contractGuard = ContractGuard(healthApi, session, historyEpochStore)
@@ -528,7 +536,7 @@ class ChatViewModel internal constructor(
         thinkingShowJob?.cancel()
         thinkingExpiryJob?.cancel()
         thinkingFlow.value = false
-        resetTier()
+        stopTierClock()
     }
 
     /**

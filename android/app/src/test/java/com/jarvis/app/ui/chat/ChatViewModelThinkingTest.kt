@@ -257,7 +257,7 @@ class ChatViewModelThinkingTest {
     }
 
     @Test
-    fun `onMessageArrived resets the tier along with the row`() = runTest {
+    fun `onMessageArrived hides the row but leaves the rung standing for the fade`() = runTest {
         vm.onThinkingBeat(100_000L)
         advanceTimeBy(THINKING_TIER_STUCK_AT_MS)
         runCurrent()
@@ -266,11 +266,30 @@ class ChatViewModelThinkingTest {
         vm.onMessageArrived()
         runCurrent()
 
-        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+        // Clearing isThinking only STARTS the row's exit animation — the glyph is still on screen
+        // for the length of that fade. Resetting the tier here repainted an escalated turn back to
+        // the resting hue in front of the user, moments before its reply landed.
+        assertFalse(vm.isThinking.value)
+        assertEquals(ThinkingTier.STUCK, vm.tier.value)
     }
 
     @Test
-    fun `a dead turn's ttl expiry resets the tier, not just the row`() = runTest {
+    fun `the ladder stops climbing once the row is retired`() = runTest {
+        vm.onThinkingBeat(100_000L)
+        advanceTimeBy(THINKING_TIER_WORKING_AT_MS)
+        runCurrent()
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+
+        vm.onMessageArrived()
+        // Long past the Stuck boundary had the clock survived its turn.
+        advanceTimeBy(THINKING_TIER_STUCK_AT_MS)
+        runCurrent()
+
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
+    }
+
+    @Test
+    fun `a dead turn's ttl expiry hides the row and keeps the rung it died on`() = runTest {
         vm.onThinkingBeat(5_000L)
         advanceTimeBy(4_500L) // past the 4s Working boundary, short of the 5s ttl
         runCurrent()
@@ -279,8 +298,10 @@ class ChatViewModelThinkingTest {
         advanceTimeBy(600L) // past the ttl — the agent never beat again
         runCurrent()
 
+        // The rung a turn died on is the one moment the escalation is worth anything, so it is the
+        // last thing that should be thrown away as the row fades out.
         assertFalse(vm.isThinking.value)
-        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
     }
 
     @Test
@@ -302,15 +323,21 @@ class ChatViewModelThinkingTest {
     }
 
     @Test
-    fun `disconnect resets the tier along with the row`() = runTest {
+    fun `disconnect stops the ladder without repainting the row on its way out`() = runTest {
         vm.onThinkingBeat(100_000L)
         advanceTimeBy(THINKING_TIER_WORKING_AT_MS)
         runCurrent()
         assertEquals(ThinkingTier.WORKING, vm.tier.value)
 
         vm.disconnect()
+        // Long past Stuck, had disconnect left the clock running.
+        advanceTimeBy(THINKING_TIER_STUCK_AT_MS)
         runCurrent()
 
-        assertEquals(ThinkingTier.PLAIN, vm.tier.value)
+        // Held, not reset — the same reason as the other two teardown paths. A returning
+        // foreground never shows this: the next burst's first beat sets the ladder back to PLAIN
+        // before the row is drawn again.
+        assertFalse(vm.isThinking.value)
+        assertEquals(ThinkingTier.WORKING, vm.tier.value)
     }
 }
