@@ -169,9 +169,9 @@ class MenuViewModelTest {
 
     /** The shipped catalog holds one app, so a rearrange has to be posed against a stand-in. */
     private val threeAppCatalog = linkedMapOf(
-        "memory" to AppCatalogEntry(icon = 0, tagline = "", footer = "", screen = {}),
-        "lists" to AppCatalogEntry(icon = 0, tagline = "", footer = "", screen = {}),
-        "travel" to AppCatalogEntry(icon = 0, tagline = "", footer = "", screen = {}),
+        "memory" to AppCatalogEntry(icon = 0, tagline = "", screen = {}),
+        "lists" to AppCatalogEntry(icon = 0, tagline = "", screen = {}),
+        "travel" to AppCatalogEntry(icon = 0, tagline = "", screen = {}),
     )
 
     @Test

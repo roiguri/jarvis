@@ -294,7 +294,6 @@ fun JarvisNavHost(
                             ?: route.ns,
                         icon = entry.icon,
                         tagline = entry.tagline,
-                        footer = entry.footer,
                         path = route.path,
                         isFile = route.file,
                         onOpenFile = { path ->

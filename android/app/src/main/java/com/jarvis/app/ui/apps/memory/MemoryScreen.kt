@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,12 +154,10 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 MemoryStateNotice(
                     state = current,
                     onRetry = vm::retry,
-                    // Weighted rather than filling: the footer below is fixed chrome, and a
-                    // child that takes the whole column pushes it off the screen.
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else if (current is MemoryUiState.Loaded && !current.isEmpty) {
-                LazyColumn(modifier = Modifier.weight(1f)) {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
                     item { chrome() }
                     items(current.rows, key = { it.name }) { row ->
                         FileRow(
@@ -184,7 +181,7 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 // No rows to scroll, so the chrome is fixed and the notice takes everything
                 // under it. A list would leave the glyph pinned just below the divider with
                 // the space it should be centred in sitting empty beneath it.
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     chrome()
                     MemoryStateNotice(
                         state = current,
@@ -193,20 +190,6 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                     )
                 }
             }
-
-            // Outside the list, so it sits on the screen's bottom edge whatever the listing's
-            // length — a short folder used to pull it up under the last row, where a standing
-            // tip reads as a remark about that row.
-            Text(
-                text = "Tip: ${args.footer}",
-                fontSize = 12.5.sp,
-                lineHeight = 19.sp,
-                color = colors.textTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 26.dp, vertical = 20.dp),
-            )
         }
     }
 }

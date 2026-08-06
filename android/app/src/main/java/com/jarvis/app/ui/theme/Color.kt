@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * The palette.
@@ -85,6 +86,42 @@ val EmptyStateSurface = Color(0xFFFBF8F1)
 
 /** The chat top bar's bottom edge. The faintest line in the system, by design. */
 val BorderHairline = Color(0x0D1C1815)
+
+/**
+ * The trip status pill's two dated fills — Success and Accent at 13% alpha, the mock's own
+ * figure for the pill's "during" and "before" states, following [SelectionTint]'s own
+ * precedent of deriving a tint from an existing token rather than adding a hex. 13% is
+ * higher than [SuccessSurface]'s own alpha because a pill reads as a tinted badge, not a
+ * card surface, and wants more of the colour to show through.
+ *
+ * The one deliberate exception to this file's "the accent is reserved for actions" rule
+ * above: the mock ties this exact hue to the "before" pill, and deriving from the token
+ * keeps that borrowed meaning traceable instead of adding a fifth hex to carry it.
+ */
+val TravelDuringSurface = Success.copy(alpha = 0.13f)
+val TravelBeforeSurface = Accent.copy(alpha = 0.13f)
+
+/**
+ * Foreground for the "before" pill's tinted fill. Mid-tone ink on a pale wash of itself is
+ * low-contrast — worst in light mode, where the wash is palest — so the pill's text needs
+ * to sit darker than the raw [Accent] hue, the same problem [OnSuccessSurface] solves for
+ * [Success] above. There is no existing "on-accent-surface" token to reuse, so this one is
+ * new: [Accent] mixed toward [Ink] by the same rough proportion [OnSuccessSurface] sits at
+ * relative to [Success], rather than a hand-picked hex.
+ */
+val OnAccentSurface = lerp(Accent, Ink, 0.4f)
+
+/**
+ * The trip status pill's two neutral states, `after` (Finished) and `undated` (Someday) —
+ * alphas of [TextSecondary], the same hue both already use for their own pill text, rather
+ * than a second neutral derived from [Ink]. They are deliberately not the same treatment:
+ * one trip is over, the other was never scheduled at all, and a subtle *filled* chip with a
+ * solid hairline reads differently from an unfilled one with a *dashed* hairline — the dash
+ * is what carries "provisional".
+ */
+val TravelAfterSurface = TextSecondary.copy(alpha = 0.055f)
+val TravelAfterBorder = TextSecondary.copy(alpha = 0.09f)
+val TravelUndatedBorder = TextSecondary.copy(alpha = 0.26f)
 
 /**
  * The file chip's type-tinted icon square (design "G · document") — a closed, per-category

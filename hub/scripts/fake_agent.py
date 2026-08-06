@@ -19,6 +19,14 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
+App queries (memory's `list`/`read`, travel's `tile`) are answered on their own
+path and are instant by default, which is its own problem: a screen's loading
+state — the one place a client's honesty about "the agent hasn't answered yet"
+actually shows — flashes past too fast to look at. `--query-delay` adds the
+same kind of beat there, independently of `--think-delay`: a slow query and a
+slow chat turn are different demos, and asking for one rarely means wanting
+the other.
+
 The `/confirm` demo sends a `confirmation` block and no message `text` of its
 own — the question lives in the block's `payload.body`, not any
 channel-native widget. A tap on it comes back as its own update kind (`type:
@@ -123,6 +131,13 @@ APPS = [
             {"id": "read", "method": "GET", "params": ["path"]},
         ],
     },
+    {
+        "ns": "travel",
+        "name": "Travel",
+        "entries": [
+            {"id": "tile", "method": "GET", "params": ["trip_id"]},
+        ],
+    },
 ]
 
 # A stand-in for the agent's memory directory, with nesting, so the client's
@@ -168,6 +183,232 @@ MEMORY_TREE: dict = {
     },
     # An empty folder, so the "nothing in here" state can be reached on purpose.
     "scratch": {},
+}
+
+# ---------------------------------------------------------------- travel fixtures
+#
+# One trip per status-pill state, plus the null trip, keyed by name and switched at
+# runtime with the `travel <name>` chat command (see `_travel_trip_name`).
+# The whole payload shape — days/lodging/wishlist included — is wired in now even
+# though this build only draws the trip card, so every later slice has something real
+# to render against without staging. `before` carries the detail the others do not:
+# an item crossing midnight, an empty day, and a place with no `maps_url`.
+
+_TRAVEL_PLACE_RAMIRO = {
+    "place_id": 1,
+    "title": "Cervejaria Ramiro",
+    "address": "Av. Alm. Reis 1 H, Lisboa",
+    "maps_url": "https://maps.google.com/?cid=1",
+    "lat": None,
+    "lng": None,
+    "category": "restaurant",
+    "type_label": None,
+}
+
+# No `maps_url` — the case a card must render with no Maps action at all.
+_TRAVEL_PLACE_MERCADO = {
+    "place_id": 2,
+    "title": "Mercado da Ribeira",
+    "address": "Av. 24 de Julho, Lisboa",
+    "maps_url": None,
+    "lat": None,
+    "lng": None,
+    "category": "market",
+    "type_label": None,
+}
+
+_TRAVEL_TRIP_BEFORE = {
+    "trip": {
+        "trip_id": "portugal_2027",
+        "destination": "Lisbon & Porto",
+        "destination_name": "Portugal",
+        "country": "Portugal",
+        "start_date": "2027-05-02",
+        "end_date": "2027-05-05",
+        "timezone": "Europe/Lisbon",
+        "status": "draft",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "before",
+    },
+    "days": [
+        {
+            "date": "2027-05-01", "day_number": 0, "outside_window": True, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 1, "item_type": "transit", "title": "Night flight in",
+                    "start_date": "2027-05-01", "end_date": "2027-05-02",
+                    "start_time": "22:40", "end_time": "06:10",
+                    "from_location": "Tel Aviv", "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988", "notes": None,
+                    "crosses_midnight": True, "place": None, "role": "start",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-02", "day_number": 1, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 1, "item_type": "transit", "title": "Night flight in",
+                    "start_date": "2027-05-01", "end_date": "2027-05-02",
+                    "start_time": "22:40", "end_time": "06:10",
+                    "from_location": "Tel Aviv", "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988", "notes": None,
+                    "crosses_midnight": True, "place": None, "role": "end",
+                },
+                {
+                    "entry_id": 3, "item_type": "place", "title": "Cervejaria Ramiro",
+                    "start_date": "2027-05-02", "end_date": None,
+                    "start_time": "20:00", "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None, "notes": None,
+                    "crosses_midnight": False, "place": _TRAVEL_PLACE_RAMIRO, "role": "single",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-03", "day_number": 2, "outside_window": False, "is_today": False,
+            # Empty on purpose: must read as "nothing planned", never as "failed to load".
+            "items": [],
+        },
+        {
+            "date": "2027-05-04", "day_number": 3, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 4, "item_type": "place", "title": "Mercado da Ribeira",
+                    "start_date": "2027-05-04", "end_date": None,
+                    "start_time": "11:00", "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None, "notes": None,
+                    "crosses_midnight": False, "place": _TRAVEL_PLACE_MERCADO, "role": "single",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-05", "day_number": 4, "outside_window": False, "is_today": False,
+            "items": [],
+        },
+    ],
+    "lodging": [
+        {
+            "entry_id": 2, "item_type": "lodging", "title": "Hotel do Chiado",
+            "start_date": "2027-05-02", "end_date": "2027-05-05",
+            "confirmation_code": "BK-9", "place": None,
+        },
+    ],
+    "wishlist": [
+        {
+            "category": "restaurant",
+            "items": [
+                {
+                    "wishlist_id": 1, "place_id": 1, "title": "Cervejaria Ramiro",
+                    "city": None, "address": "Av. Alm. Reis 1 H, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=1", "lat": None, "lng": None,
+                    "type_label": None, "notes": "go early", "priority": 2,
+                },
+            ],
+        },
+        {
+            "category": "market",
+            "items": [
+                {
+                    "wishlist_id": 2, "place_id": 2, "title": "Mercado da Ribeira",
+                    "city": None, "address": "Av. 24 de Julho, Lisboa",
+                    "maps_url": None, "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
+                },
+            ],
+        },
+    ],
+}
+
+# "Day 3 of 8" — an 8-day trip, today is day 3, not a round number so an off-by-one in the
+# pill's arithmetic would actually show up. `destination_name` deliberately repeats
+# `destination`: an untitled trip.
+_TRAVEL_TRIP_DURING = {
+    "trip": {
+        "trip_id": "kyoto_2026",
+        "destination": "Kyoto",
+        "destination_name": "Kyoto",
+        "country": "Japan",
+        "start_date": "2026-08-04",
+        "end_date": "2026-08-11",
+        "timezone": "Asia/Tokyo",
+        "status": "confirmed",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "during",
+    },
+    "days": [],
+    "lodging": [],
+    "wishlist": [],
+}
+
+_TRAVEL_TRIP_AFTER = {
+    "trip": {
+        "trip_id": "iceland_2026",
+        "destination": "Reykjavik",
+        "destination_name": "Iceland",
+        "country": "Iceland",
+        "start_date": "2026-01-10",
+        "end_date": "2026-01-15",
+        "timezone": "Atlantic/Reykjavik",
+        "status": "confirmed",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "after",
+    },
+    "days": [],
+    "lodging": [],
+    "wishlist": [],
+}
+
+_TRAVEL_TRIP_UNDATED = {
+    "trip": {
+        "trip_id": "someday_bucket",
+        "destination": "New Zealand",
+        "destination_name": "New Zealand",
+        "country": "New Zealand",
+        "start_date": None,
+        "end_date": None,
+        "timezone": "Pacific/Auckland",
+        "status": "draft",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "undated",
+    },
+    "days": [],
+    "lodging": [],
+    # An undated trip opens on the wishlist, so it is never truly empty even though it
+    # has no days at all.
+    "wishlist": [
+        {
+            "category": "sights",
+            "items": [
+                {
+                    "wishlist_id": 3, "place_id": None, "title": "Milford Sound",
+                    "city": "Fiordland", "address": None, "maps_url": None,
+                    "lat": None, "lng": None, "type_label": None, "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+    ],
+}
+
+# No trip pinned — legitimate and empty, not an error.
+_TRAVEL_TRIP_NONE: dict = {"trip": None, "days": [], "lodging": [], "wishlist": []}
+
+TRAVEL_TRIPS: dict[str, dict] = {
+    "before": _TRAVEL_TRIP_BEFORE,
+    "during": _TRAVEL_TRIP_DURING,
+    "after": _TRAVEL_TRIP_AFTER,
+    "undated": _TRAVEL_TRIP_UNDATED,
+    "none": _TRAVEL_TRIP_NONE,
 }
 
 CARD_BLOCK = {
@@ -780,26 +1021,43 @@ class _AppError(Exception):
         self.message = message
 
 
-async def _answer_app_query(client: httpx.AsyncClient, update: dict) -> None:
+async def _answer_app_query(
+    client: httpx.AsyncClient, update: dict, travel_state: dict[str, str], query_delay: float
+) -> None:
     """Answer one `app_query` and post the result.
 
     Runs on its own consumer, never the one that runs turns: a data read names
     no conversation and needs no model, so queueing it behind a turn would make
     opening an app take as long as whatever the agent happened to be saying.
+
+    [query_delay] stands in for that "a real agent takes a moment" gap — zero by
+    default, since most of this fixture's own tests and demos want an instant
+    answer, and raised with `--query-delay` when a screen's loading state needs
+    to sit still long enough to actually look at. Applied uniformly, success or
+    error, the same way `--think-delay` covers every reply a turn can send.
     """
+    if query_delay:
+        await asyncio.sleep(query_delay)
+
     params = update.get("params") or {}
     try:
-        if update["ns"] != "memory":
-            raise _AppError("not_found", f"No such app: {update['ns']}")
-        if update["entry_id"] == "list":
-            body = {"data": _memory_list(params.get("path", ""))}
-        elif update["entry_id"] == "read":
-            path = params.get("path")
-            if not path:
-                raise _AppError("invalid_request", "`path` is required.")
-            body = {"data": _memory_read(path)}
+        if update["ns"] == "memory":
+            if update["entry_id"] == "list":
+                body = {"data": _memory_list(params.get("path", ""))}
+            elif update["entry_id"] == "read":
+                path = params.get("path")
+                if not path:
+                    raise _AppError("invalid_request", "`path` is required.")
+                body = {"data": _memory_read(path)}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+        elif update["ns"] == "travel":
+            if update["entry_id"] == "tile":
+                body = {"data": TRAVEL_TRIPS[travel_state["trip"]]}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
-            raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+            raise _AppError("not_found", f"No such app: {update['ns']}")
     except _AppError as exc:
         body = {"error": {"code": exc.code, "message": exc.message}}
 
@@ -810,13 +1068,21 @@ async def _answer_app_query(client: httpx.AsyncClient, update: dict) -> None:
         r.raise_for_status()
 
 
-async def _app_query_loop(client: httpx.AsyncClient, queue: asyncio.Queue) -> None:
+async def _app_query_loop(
+    client: httpx.AsyncClient,
+    queue: asyncio.Queue,
+    travel_state: dict[str, str],
+    query_delay: float,
+) -> None:
     """Drains app queries only. Separate from the turn consumer so a query is
-    never stuck behind a turn — the property the whole relay depends on."""
+    never stuck behind a turn — the property the whole relay depends on. The
+    `await asyncio.sleep` inside `_answer_app_query` costs this loop nothing
+    else on the event loop while it waits — the poll loop, the turn consumer
+    and the sweep all keep running underneath it."""
     while True:
         update = await queue.get()
         try:
-            await _answer_app_query(client, update)
+            await _answer_app_query(client, update, travel_state, query_delay)
         except Exception as exc:  # noqa: BLE001 — one bad query must not kill the loop
             print(f"[fake-agent] app query failed: {exc}", file=sys.stderr)
         finally:
@@ -863,14 +1129,39 @@ def _gallery_count(text: str) -> int | None:
     return max(GALLERY_MIN, min(n, GALLERY_MAX))
 
 
+def _travel_trip_name(text: str) -> str | None:
+    """If `text` is the `travel <name>` command naming a known [TRAVEL_TRIPS] fixture,
+    that name; else None. Mirrors `_seed_count`: the leading word decides, so `travel
+    agency` is a sentence, not the command, and an unknown name falls through to the
+    ordinary echo rather than switching to nothing."""
+    parts = text.split()
+    if len(parts) != 2 or parts[0].lower() != "travel":
+        return None
+    name = parts[1].lower()
+    return name if name in TRAVEL_TRIPS else None
+
+
 async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
     confirmations: dict[str, dict],
+    travel_state: dict[str, str],
 ) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
+
+    travel_name = _travel_trip_name(text)
+    if travel_name is not None:
+        # A dev-only knob, not a demo block: switches which fixture `tile` answers
+        # with, so every travel pill state and the null trip are reachable without
+        # staging. Not declared as a slash command — this is for whoever is driving
+        # `fake_agent` locally, not for the app's own menu.
+        travel_state["trip"] = travel_name
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Travel trip set to: {travel_name}"})
+        return
 
     seed_n = _seed_count(text)
     if seed_n is not None:
@@ -1052,6 +1343,7 @@ async def _consume_loop(
     queue: asyncio.Queue,
     think_delay: float,
     confirmations: dict[str, dict],
+    travel_state: dict[str, str],
 ) -> None:
     while True:
         update = await queue.get()
@@ -1064,7 +1356,7 @@ async def _consume_loop(
                 # leaves a heartbeat ticking behind it for the next one to inherit.
                 beat = asyncio.create_task(_thinking_beat_loop(client))
                 try:
-                    await _run_turn(client, update, think_delay, confirmations)
+                    await _run_turn(client, update, think_delay, confirmations, travel_state)
                 finally:
                     beat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -1124,7 +1416,12 @@ async def _sweep_loop(
 
 
 async def run(
-    client: httpx.AsyncClient, *, think_delay: float, confirm_ttl_s: float, stop: asyncio.Event
+    client: httpx.AsyncClient,
+    *,
+    think_delay: float,
+    query_delay: float = 0.0,
+    confirm_ttl_s: float,
+    stop: asyncio.Event,
 ) -> None:
     """Declare commands and apps, then poll, answer, and sweep until `stop` is set.
 
@@ -1140,9 +1437,17 @@ async def run(
     queue: asyncio.Queue = asyncio.Queue()
     app_queue: asyncio.Queue = asyncio.Queue()
     confirmations: dict[str, dict] = {}
+    # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
+    # the same reason `confirmations` is: the turn consumer writes it and the query
+    # consumer reads it, and threading it explicitly avoids a module-level global.
+    travel_state: dict[str, str] = {"trip": "before"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
-    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, confirmations))
-    app_consumer = asyncio.create_task(_app_query_loop(client, app_queue))
+    consumer = asyncio.create_task(
+        _consume_loop(client, queue, think_delay, confirmations, travel_state)
+    )
+    app_consumer = asyncio.create_task(
+        _app_query_loop(client, app_queue, travel_state, query_delay)
+    )
     sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
@@ -1176,6 +1481,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="seconds each turn spends 'thinking'; raise it for a slow-turn demo",
     )
     parser.add_argument(
+        "--query-delay",
+        type=float,
+        default=float(os.environ.get("FAKE_AGENT_QUERY_DELAY", "0")),
+        help="seconds each app query (memory list/read, travel tile) takes to answer; "
+        "raise it to see a screen's loading state instead of an instant flash",
+    )
+    parser.add_argument(
         "--confirm-ttl",
         type=float,
         default=float(os.environ.get("FAKE_AGENT_CONFIRM_TTL", "300")),
@@ -1194,9 +1506,16 @@ async def _main_async(args: argparse.Namespace) -> None:
     async with httpx.AsyncClient(base_url=args.base_url, headers=headers, timeout=None) as client:
         print(
             f"fake_agent: polling {args.base_url} "
-            f"(think-delay {args.think_delay}s, confirm-ttl {args.confirm_ttl}s)"
+            f"(think-delay {args.think_delay}s, query-delay {args.query_delay}s, "
+            f"confirm-ttl {args.confirm_ttl}s)"
         )
-        await run(client, think_delay=args.think_delay, confirm_ttl_s=args.confirm_ttl, stop=stop)
+        await run(
+            client,
+            think_delay=args.think_delay,
+            query_delay=args.query_delay,
+            confirm_ttl_s=args.confirm_ttl,
+            stop=stop,
+        )
     print("fake_agent: drained and stopped")
 
 
