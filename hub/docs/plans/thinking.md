@@ -297,7 +297,17 @@ Words are drawn from the one pool throughout and are not tiered.
   outlive the composable lives in the ViewModel)
 - Red-then-green: `tierFor(elapsed)` at and around both boundaries
 
-### M7.5 — The changeover · *after M7.4* · **a question, not a commitment**
+### M7.5 — The changeover · **CLOSED, nothing built**
+
+**Ruled by the owner: no change to how a message appears.** The indicator
+fades out and the reply lands exactly as every other message does, which is
+what it already did — so this slice ships an empty diff and that is the
+outcome it was written to allow.
+
+The reasoning below is kept as written, because the *cost* it describes is
+what makes the ruling worth having: closing this question is what keeps
+`ChatScreen` free of per-row arrival state. Anyone reopening it is taking on
+that cost, not a small animation.
 
 The source calls this the *handoff*; this plan does not, because `B7` already
 spends that word on the agent-repo prompt and one file cannot carry both.
@@ -335,10 +345,9 @@ the likeliest.
 `B7` prompt goes out on `M7.4` as planned and the agent repo works its queue
 while this is judged. Nothing here blocks the ship.
 
-**Done-when** — the owner has seen the reply land as it does today, on glass,
-and ruled: build one variant, or close the question. If closed, this section
-is deleted with the rest of the plan file and the checklist item is struck
-with the ruling, so it is not silently re-raised.
+**Done-when** — *met.* The owner saw the reply land as it does today, on
+glass, and closed the question. The checklist carries the ruling so it is not
+silently re-raised once this file is deleted at the bin's close.
 
 ### B7 — The real agent beats, on staging · *after M7.4* · **Track B**
 
