@@ -72,10 +72,6 @@ private val PINNED_ROW_GAP = 9.dp
 
 private val SECTION_MARGIN = 16.dp
 
-// A notice sits inside a LazyColumn item here, not below a fixed header, so it needs a
-// bounded box of its own rather than filling the space AppSpinner/AppNotice were handed.
-private val NOTICE_MODIFIER = Modifier.fillMaxWidth().padding(vertical = 56.dp)
-
 /**
  * The memory app: a folder listing, or one file being read.
  *
@@ -100,6 +96,7 @@ private fun MemoryListScreen(args: AppScreenArgs) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val pinned by vm.pinned.collectAsStateWithLifecycle()
+    val everLoaded by vm.everLoaded.collectAsStateWithLifecycle()
     val path by vm.path.collectAsStateWithLifecycle()
     val colors = LocalJarvisColors.current
 
@@ -136,112 +133,176 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 onBack = args.onBack,
             )
 
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                if (pinned.isNotEmpty()) {
-                    item {
-                        SectionLabel(
-                            "Pinned",
-                            Modifier.padding(start = SECTION_MARGIN, top = 14.dp, bottom = 9.dp),
-                        )
-                    }
-                    item {
-                        LazyHorizontalGrid(
-                            rows = GridCells.Fixed(PINNED_ROWS),
-                            // Fixed, because a horizontal grid has no height of its own and
-                            // this one lives inside a vertical list that must measure it.
-                            modifier = Modifier.height(
-                                PINNED_CARD_HEIGHT * PINNED_ROWS +
-                                    PINNED_ROW_GAP * (PINNED_ROWS - 1),
-                            ),
-                            contentPadding = PaddingValues(horizontal = SECTION_MARGIN),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                            verticalArrangement = Arrangement.spacedBy(PINNED_ROW_GAP),
-                        ) {
-                            gridItems(pinned, key = { it.name }) { pin ->
-                                PinnedCard(
-                                    pin = pin,
-                                    onOpen = { args.onOpenFile(pin.name) },
-                                    colors = colors,
-                                )
-                            }
-                        }
-                    }
-                }
+            // Until a listing has arrived once, waiting and failing both take everything
+            // below the header: a pinned row and a folder header drawn above them are the
+            // furniture of a listing that never came, and reading them as one that came back
+            // empty is the lie this screen must not tell. The header itself stays, and with
+            // it the way out — either state can end in a timeout, and a screen that cannot
+            // be left is a trap.
+            val current = state
+            val chrome: @Composable () -> Unit = {
+                PickerChrome(
+                    pinned = pinned,
+                    path = path,
+                    count = (current as? MemoryUiState.Loaded)?.rows?.size,
+                    onUp = vm::goToRoot,
+                    onOpenPinned = args.onOpenFile,
+                    colors = colors,
+                )
+            }
 
-                item {
-                    PickerHeader(
-                        path = path,
-                        count = (state as? MemoryUiState.Loaded)?.rows?.size,
-                        onUp = vm::goToRoot,
-                        colors = colors,
-                    )
-                }
-                item { HorizontalDivider(color = colors.borderDivider) }
-
-                when (val current = state) {
-                    MemoryUiState.Loading -> item { AppSpinner(modifier = NOTICE_MODIFIER) }
-
-                    MemoryUiState.TimedOut -> item {
-                        AppNotice(
-                            // Never "nothing here": the agent's silence is not an empty
-                            // folder, and reading it as one invents a fact about the
-                            // memory store.
-                            title = "Jarvis didn't answer",
-                            body = "It may be busy or offline. The files are still there.",
-                            onRetry = vm::retry,
-                            modifier = NOTICE_MODIFIER,
-                        )
-                    }
-
-                    is MemoryUiState.Failed -> item {
-                        AppNotice(
-                            title = "Couldn't open memory",
-                            body = current.message,
-                            onRetry = vm::retry,
-                            modifier = NOTICE_MODIFIER,
-                        )
-                    }
-
-                    is MemoryUiState.Loaded -> if (current.isEmpty) {
-                        item {
-                            AppNotice(
-                                title = "Nothing in here",
-                                body = "This folder is empty.",
-                                onRetry = null,
-                                modifier = NOTICE_MODIFIER,
-                            )
-                        }
-                    } else {
-                        items(current.rows, key = { it.name }) { row ->
-                            FileRow(
-                                row = row,
-                                onClick = {
-                                    if (row.isDirectory) vm.open(row.name) else {
-                                        val child =
-                                            if (path.isEmpty()) row.name else "$path/${row.name}"
-                                        args.onOpenFile(child)
+            if (!everLoaded) {
+                MemoryStateNotice(
+                    state = current,
+                    onRetry = vm::retry,
+                    // Weighted rather than filling: the footer below is fixed chrome, and a
+                    // child that takes the whole column pushes it off the screen.
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (current is MemoryUiState.Loaded && !current.isEmpty) {
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    item { chrome() }
+                    items(current.rows, key = { it.name }) { row ->
+                        FileRow(
+                            row = row,
+                            onClick = {
+                                if (row.isDirectory) vm.open(row.name) else {
+                                    val child = if (path.isEmpty()) {
+                                        row.name
+                                    } else {
+                                        "$path/${row.name}"
                                     }
-                                },
-                                colors = colors,
-                            )
-                            HorizontalDivider(color = colors.borderDivider)
-                        }
+                                    args.onOpenFile(child)
+                                }
+                            },
+                            colors = colors,
+                        )
+                        HorizontalDivider(color = colors.borderDivider)
                     }
                 }
-
-                item {
-                    Text(
-                        text = args.footer,
-                        fontSize = 12.5.sp,
-                        lineHeight = 19.sp,
-                        color = colors.textTertiary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 26.dp, vertical = 20.dp),
+            } else {
+                // No rows to scroll, so the chrome is fixed and the notice takes everything
+                // under it. A list would leave the glyph pinned just below the divider with
+                // the space it should be centred in sitting empty beneath it.
+                Column(modifier = Modifier.weight(1f)) {
+                    chrome()
+                    MemoryStateNotice(
+                        state = current,
+                        onRetry = vm::retry,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
+
+            // Outside the list, so it sits on the screen's bottom edge whatever the listing's
+            // length — a short folder used to pull it up under the last row, where a standing
+            // tip reads as a remark about that row.
+            Text(
+                text = "Tip: ${args.footer}",
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
+                color = colors.textTertiary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The pinned row, where you are, and the rule under it — everything above the listing.
+ *
+ * Composed once and placed two ways: inside the list when there are rows, so it scrolls off
+ * with them, and fixed above the notice when there are none, so what is left can be centred
+ * in. Drawing it separately for each would be two copies of the same header to drift.
+ */
+@Composable
+private fun PickerChrome(
+    pinned: List<PinnedFile>,
+    path: String,
+    count: Int?,
+    onUp: () -> Unit,
+    onOpenPinned: (String) -> Unit,
+    colors: JarvisColors,
+) {
+    Column {
+        if (pinned.isNotEmpty()) {
+            SectionLabel(
+                "Pinned",
+                Modifier.padding(start = SECTION_MARGIN, top = 14.dp, bottom = 9.dp),
+            )
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(PINNED_ROWS),
+                // Fixed, because a horizontal grid has no height of its own and whatever
+                // holds this one has to measure it.
+                modifier = Modifier.height(
+                    PINNED_CARD_HEIGHT * PINNED_ROWS + PINNED_ROW_GAP * (PINNED_ROWS - 1),
+                ),
+                contentPadding = PaddingValues(horizontal = SECTION_MARGIN),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(PINNED_ROW_GAP),
+            ) {
+                gridItems(pinned, key = { it.name }) { pin ->
+                    PinnedCard(
+                        pin = pin,
+                        onOpen = { onOpenPinned(pin.name) },
+                        colors = colors,
+                    )
+                }
+            }
+        }
+
+        PickerHeader(path = path, count = count, onUp = onUp, colors = colors)
+        HorizontalDivider(color = colors.borderDivider)
+    }
+}
+
+/**
+ * What the picker says when it has no rows to show — waiting, silence, failure, or a folder
+ * that really is empty.
+ *
+ * One mapping, two placements: the caller's [modifier] decides whether it fills the screen
+ * (nothing has ever loaded, so there is no chrome to sit under) or a bounded box inside the
+ * list (a later load, whose chrome is true and stays). Splitting it in two is how the same
+ * four strings would come to differ by placement.
+ */
+@Composable
+private fun MemoryStateNotice(
+    state: MemoryUiState,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        MemoryUiState.Loading -> AppSpinner(modifier = modifier)
+
+        MemoryUiState.TimedOut -> AppNotice(
+            // Never "nothing here": the agent's silence is not an empty folder, and reading
+            // it as one invents a fact about the memory store.
+            title = "Jarvis didn't answer",
+            body = "It may be busy or offline. The files are still there.",
+            onRetry = onRetry,
+            modifier = modifier,
+        )
+
+        is MemoryUiState.Failed -> AppNotice(
+            title = "Couldn't open memory",
+            body = state.message,
+            onRetry = onRetry,
+            modifier = modifier,
+        )
+
+        // A loaded folder with rows in it draws nothing here — the caller lists them
+        // instead. Guarded rather than assumed, so a new caller cannot land rows on a
+        // notice that says the folder is empty.
+        is MemoryUiState.Loaded -> if (state.isEmpty) {
+            AppNotice(
+                title = "Nothing in here",
+                body = "This folder is empty.",
+                onRetry = null,
+                modifier = modifier,
+            )
         }
     }
 }

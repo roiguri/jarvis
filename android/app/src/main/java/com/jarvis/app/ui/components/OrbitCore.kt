@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.ui.theme.JarvisTheme
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -32,10 +33,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The Orbit Core — five concentric layers in a 22x22dp box: a pulsing halo, a still rim, four
+ * The Orbit Core — five concentric layers in a square box: a pulsing halo, a still rim, four
  * orbiting dots that pulse in their own stagger, two counter-orbiting dots, and a breathing
  * centre. [hue] tints every layer; [speed] multiplies every duration here, the pulse stagger
  * included, so the whole glyph runs off one clock rather than its parts drifting against it.
+ * [diameter] scales the whole drawing, defaulting to the [ORBIT_CORE_DIAMETER] it was drawn at.
  *
  * Knows nothing of turns, spells, or chat — a caller supplies a colour and a rate, nothing else.
  *
@@ -48,6 +50,7 @@ fun OrbitCore(
     hue: Color,
     speed: Float,
     modifier: Modifier = Modifier,
+    diameter: Dp = ORBIT_CORE_DIAMETER,
 ) {
     val frame = if (rememberReducedMotion()) {
         ORBIT_CORE_STATIC_FRAME
@@ -55,7 +58,13 @@ fun OrbitCore(
         animatedOrbitCoreFrame(speed)
     }
 
-    Canvas(modifier = modifier.size(GLYPH_SIZE_DP.dp)) {
+    // Every layer below is placed by an absolute dp constant, not a fraction of the box, so
+    // a bigger box alone would leave the same small glyph adrift in it — only the halo, which
+    // is drawn off the radius, would grow. Scaling the constants is what makes [diameter] mean
+    // a bigger glyph rather than more space around one.
+    val scale = diameter / ORBIT_CORE_DIAMETER
+
+    Canvas(modifier = modifier.size(diameter)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val boxRadius = size.minDimension / 2f
 
@@ -69,15 +78,15 @@ fun OrbitCore(
         // Rim — the one still layer, inset from the box edge.
         drawCircle(
             color = hue.copy(alpha = RIM_ALPHA),
-            radius = boxRadius - RIM_INSET_DP.dp.toPx(),
+            radius = boxRadius - RIM_INSET_DP.dp.toPx() * scale,
             center = center,
-            style = Stroke(width = RIM_STROKE_DP.dp.toPx()),
+            style = Stroke(width = RIM_STROKE_DP.dp.toPx() * scale),
         )
 
         // Orbit ring — four dots seated on the ring, the ring itself turning; each dot pulses
         // on its own stagger rather than all four brightening together.
-        val orbitRadiusPx = ORBIT_RADIUS_DP.dp.toPx()
-        val orbitDotBaseRadiusPx = (ORBIT_DOT_DIAMETER_DP / 2f).dp.toPx()
+        val orbitRadiusPx = ORBIT_RADIUS_DP.dp.toPx() * scale
+        val orbitDotBaseRadiusPx = (ORBIT_DOT_DIAMETER_DP / 2f).dp.toPx() * scale
         ORBIT_SEATS_DEG.forEachIndexed { k, seatDeg ->
             val angleRad = Math.toRadians((seatDeg + frame.orbitRingAngle).toDouble())
             val dotCenter = Offset(
@@ -94,8 +103,8 @@ fun OrbitCore(
         // Counter ring — two dots turning the opposite way at a different period, so the two
         // rings beat against each other rather than reading as one spinner. Flat opacity: these
         // dots never pulse.
-        val counterRadiusPx = COUNTER_RADIUS_DP.dp.toPx()
-        val counterDotRadiusPx = (COUNTER_DOT_DIAMETER_DP / 2f).dp.toPx()
+        val counterRadiusPx = COUNTER_RADIUS_DP.dp.toPx() * scale
+        val counterDotRadiusPx = (COUNTER_DOT_DIAMETER_DP / 2f).dp.toPx() * scale
         COUNTER_SEATS_DEG.forEach { seatDeg ->
             val angleRad = Math.toRadians((seatDeg + frame.counterRingAngle).toDouble())
             val dotCenter = Offset(
@@ -112,8 +121,8 @@ fun OrbitCore(
         // Heart — the breathing centre. A radial-gradient glow stands in for a literal blur:
         // Modifier.blur no-ops below API 31, and this glyph has to look right on every
         // supported device (minSdk 29), not just the newest ones.
-        val heartRadiusPx = (HEART_DIAMETER_DP / 2f).dp.toPx() * frame.heartScale
-        val glowRadiusPx = HEART_GLOW_DP.dp.toPx() + heartRadiusPx
+        val heartRadiusPx = (HEART_DIAMETER_DP / 2f).dp.toPx() * scale * frame.heartScale
+        val glowRadiusPx = HEART_GLOW_DP.dp.toPx() * scale + heartRadiusPx
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -134,8 +143,8 @@ fun OrbitCore(
     }
 }
 
-/** The 22x22dp box every layer is centred in. */
-private const val GLYPH_SIZE_DP = 22
+/** The box every layer is centred in, and the size every constant below is drawn for. */
+val ORBIT_CORE_DIAMETER = 22.dp
 
 private const val HALO_DURATION_MS = 2400
 private const val HALO_SCALE_FROM = 0.45f

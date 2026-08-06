@@ -220,7 +220,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [ ] **M14.10** Untimed items — the `N with no time` pill and its drawer, landing together. Supersedes "untimed sort last": an item with no time is not late in the day, it is not on the clock *(after `M14.3`)*
 - [x] **B8** Agent answers travel `tile` *(Track B)* — **shipped ahead of this bin**: `travel` is declared in the manifest and `GET tile` answers today, which is why `M14.1` can open against the real agent from its first slice
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
-- [ ] **P25.19** A better shared app-state notice — `M14.0` lifts memory's spinner / didn't-answer / error notices into `ui/apps/` **unchanged by design**, so improving them is its own work and now improves every app at once. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
+- [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 
 **Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
@@ -235,6 +235,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
 - [x] **P25.11** Select and copy text in the file reader — both views
+- [x] **P25.20** The picker's footer tip — pinned to the screen's bottom edge as fixed chrome instead of trailing the listing, where a short folder pulled it up under the last row and it read as a remark about that row; prefixed `Tip:` to say what it is
 - [ ] **P25.1** Search inside the memory app — *moved here from the bin's top level; it was always about this app*
 - [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it. **This is "let me edit my memory"** — the hard half is agent-side, and the item already carries it *(moved here)*
 - [ ] **P25.8** A loading state better than a bare spinner. **The remedy is deliberately not chosen here** — skeleton rows and keeping the previous listing under a refresh hint are both plausible, and which reads better is a judgement to make against the screen rather than in a checklist

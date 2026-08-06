@@ -237,10 +237,13 @@ what is pinned directly above it makes the pinned row read as decoration rather 
 ways to have one are to invent it or to spend a relayed query per folder on every open — a parked
 request and a long-poll round trip, to render a number nobody asked for. Silence is the honest row.
 
-**Browsing a folder happens inside the picker; a file is a pushed destination.** The header, the
-pinned row and the app identity stay put while only the list changes — forced by the pinned row,
-which is built from the *root* listing, so keeping it visible across a per-folder destination would
-cost either a second query per folder or a listing carried between destinations. **The price is
+**Browsing a folder happens inside the picker; a file is a pushed destination.** Once a listing has
+arrived, the header, the pinned row and the app identity stay put while only the list changes —
+**before that there is no pinned row to keep**, and drawing one above a wait would be the furniture
+of a listing that has not come, so the first load and a failure on arrival take the whole area under
+the app header instead. The staying-put is forced by the pinned row, which is built from the *root*
+listing, so keeping it visible across a per-folder destination would cost either a second query per
+folder or a listing carried between destinations. **The price is
 that back is ours**: a `BackHandler` pops one path segment and only leaves the app at the root,
 re-implementing what the platform would otherwise have done. The path survives process death via
 `SavedStateHandle`. A file stays a real destination, so back from a file returns to the folder that
