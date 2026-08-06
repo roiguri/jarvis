@@ -16,9 +16,9 @@ by keyframe, so it is a faithful staging rather than a fork — which is what
 lets Decision 11 promote its numbers to spec.
 
 The owner's amendments, which win over both source files wherever they
-disagree: **no gloss** (the spell alone), **no Literal tier**, **one flat pool
-of spells** rather than the sources' per-tier collections, and a **random**
-pick rather than their fixed sequences.
+disagree: **no gloss** (the spell alone), **no Literal tier**, **one pool of
+spells** rather than the sources' per-tier collections, and a **weighted
+random** pick rather than their fixed sequences.
 
 Dropping the gloss is what makes the feature honest under §7b: a gloss
 describes activity the client cannot verify, where a bare incantation claims
@@ -78,13 +78,39 @@ re-litigate it from the pixels.
    the only one that never stops, so it degrades to a **static** glyph — not
    a slower one. Slowing it would keep exactly the perpetual motion the
    setting asks to remove.
-9. **One flat pool of 91 spells, not per-tier collections.** Elapsed time
-   still drives hue and speed; it no longer drives word choice. Source:
+9. **One pool of 86 spells, not per-tier collections.** Elapsed time still
+   drives hue and speed; it no longer drives word choice. Source:
    `dariusk/corpora` `data/words/spells.json` — **CC0, no attribution
    required** (recorded in the file's KDoc so the provenance isn't lost).
    Only `incantation` is taken; the corpus's `effect` field is the gloss
    by another name and is not carried.
-10. **The list is a Kotlin constant, not an asset.** 91 short strings need
+
+   **Five of the corpus's 91 are dropped**, and the reason differs by row,
+   so the file records it per row rather than as one blanket note:
+
+   - `Pack` and `Point Me` are ordinary English. An incantation that reads as
+     a UI label defeats the point of using incantations at all.
+   - `Scruge` is not a spell in anything — a corrupt row for `Scourgify`.
+   - `Ennervate` and `Prior Incantato` are the same two spells as
+     `Rennervate` and `Priori Incantatem`. Kept once each, on the canonical
+     spelling: the no-repeat rule compares strings, so a near-duplicate pair
+     could land back to back and read as a bug it cannot catch.
+
+   `Conjunctivitis` and `Stupefy` are real English words and **stay** — ruled
+   on by the owner, who saw the same list. Noted because they look exactly
+   like the two that were cut, and the next reader will otherwise assume
+   they were missed.
+
+   **The pick is weighted, not uniform.** Seventeen well-known spells draw at
+   **2×** the rest: `Lumos`, `Nox`, `Accio`, `Alohomora`, `Expelliarmus`,
+   `Expecto Patronum`, `Wingardium Leviosa`, `Riddikulus`, `Obliviate`,
+   `Protego`, `Reparo`, `Sectumsempra`, `Petrificus Totalus`, `Incendio`,
+   and the three Unforgivables. At 2× a familiar spell lands about a third of
+   the time — enough that the feature reads as deliberate rather than as a
+   dictionary being sampled, without the long tail becoming filler nobody
+   sees. The weight is a set membership test, not a per-spell number, so the
+   list stays a list.
+10. **The list is a Kotlin constant, not an asset.** 86 short strings need
     no parsing and no file read — and an asset read would be I/O on the
     composition path, which StrictMode exists to catch.
 11. **`Jarvis Thinking in Chat.dc.html`'s numbers are the glyph's spec**, not
@@ -110,11 +136,10 @@ re-litigate it from the pixels.
     (an instant turn's reply cancels the row before it ever draws). The two
     agree on intent; no change, and no second timer.
 
-**Open, deliberately deferred to M7.3:** whether the pool keeps the
-Unforgivables (`Avada Kedavra`, `Crucio`, `Imperio`) and their neighbours
-(`Sectumsempra`, `Morsmorde`, `Obliviate`). Raised with the owner and left
-to be judged on glass, where it can actually be seen, rather than in a list.
-Ship all 91 until told otherwise; a denylist is a one-line change.
+**Closed.** The Unforgivables (`Avada Kedavra`, `Crucio`, `Imperio`) and their
+neighbours (`Sectumsempra`, `Morsmorde`, `Obliviate`) **stay**, ruled on by
+the owner. Two of them are in the 2× set. Recorded rather than deleted so the
+question is not raised a third time.
 
 ## Slices
 
@@ -195,8 +220,9 @@ they beat against each other rather than reading as one spinner.
 
 ### M7.3 — The spellbook, settling, and the entrance · *after M7.2*
 
-**Goal** — the word. A random spell from the pool, rotating every 1900ms,
-each character landing on its own 26ms-staggered fade-rise-deblur. No gloss.
+**Goal** — the word. A weighted-random spell from the pool of 86, rotating
+every 1900ms, each character landing on its own 26ms-staggered
+fade-rise-deblur. No gloss.
 **And the entrance** — how glyph and word take the floor together once
 `THINKING_SHOW_GRACE_MS` has passed (Decision 12).
 
@@ -239,9 +265,9 @@ phone shows.
 - The longest spell fully lands inside one cycle — 21 chars × 26ms stagger
   plus the 0.5s landing is ~1.05s against a 1.9s cycle, so it fits, but it
   is the case to watch
-- The owner has seen the pool on glass and ruled on the Unforgivables
-- Red-then-green: the pure pick seam — drawing from the pool, and the
-  no-repeat rule
+- Red-then-green: the pure pick seam — the weighting (a 2× spell is drawn
+  about twice as often as a 1× one, asserted over a seeded run rather than
+  a live one), the five dropped rows being absent, and the no-repeat rule
 
 ### M7.4 — The tiers escalate · *after M7.3*
 
