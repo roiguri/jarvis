@@ -363,7 +363,18 @@ feature is proven against it on staging.
 
 **Files** — `jarvis-agent` repo: `gateway/channels/jarvis_app/client.py`
 (a `post_event`, which the client has never had) and `router.py` (a keep-alive
-task wrapping `_on_message`, copied from the Telegram router's `keep_typing`).
+task wrapping `_on_message`, modelled on the Telegram router's `keep_typing`).
+
+**The Telegram helper is a shape to copy, not an error policy.** This plan
+previously said it *"swallows its own"* failures. **It does not** — `keep_typing`
+has no `try`/`except` at all. A failed `send_chat_action` kills the beat task
+outright, and the turn survives only because nothing ever awaits that task:
+the protection is task **isolation**, not swallowing. Copied faithfully that
+gives a beat which dies silently on one transient failure and never returns,
+which on the phone is indistinguishable from the agent having died — the exact
+thing this feature exists to report. So the app's beat catches **per iteration**
+and keeps going, and the first beat fires **before** the first sleep rather than
+one cadence into the turn.
 
 **Done-when**
 - `jarvis-deploy-stage`: the branch is on the staging hub against the real
@@ -371,7 +382,8 @@ task wrapping `_on_message`, copied from the Telegram router's `keep_typing`).
 - A real turn drives the indicator start to finish
 - A long real turn reaches the Working tier on its own, unforced
 - Killing the agent mid-turn clears the indicator within `ttl_ms`
-- A failed beat never breaks a turn (the Telegram helper swallows its own)
+- **One failed beat neither breaks the turn nor ends the beat** — the next
+  cadence still goes out. Isolation alone is not enough here
 - The contract round-trip holds against the real agent — the thing
   `fake_agent` cannot prove
 
