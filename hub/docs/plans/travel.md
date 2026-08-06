@@ -3,8 +3,8 @@
 Scaffolding for one bin. Deleted at close; the commits are the record. **Progress is tracked in
 the checklist under `M14`, not here** — this file holds only the *how*.
 
-**Spec:** the agent's handoff (payload shapes + nullability table) and `Jarvis Travel.dc.html` in
-Claude Design. **Invariants:** `docs/design/apps.md`. **Reasoning:** ARCH §9, Stage 25.
+**Spec:** the payload is mirrored below, from the agent's handoff; `Jarvis Travel.dc.html` in Claude
+Design is the mock. **Invariants:** `docs/design/apps.md`. **Reasoning:** ARCH §9, Stage 25.
 
 **The division that settles most questions: the mock owns style, the agent owns data.** Stated in
 full in ARCH §9, Stage 25 — not restated here. Its standing consequences: eleven categories, not the
@@ -30,6 +30,97 @@ agent-side change first.
 **Quality bars are a done-when on every UI slice, never a slice of their own** (CLAUDE.md: applied
 to a file as it is written) — theme tokens, `sp` type, 48 dp targets *and* the press-feedback half
 of that rule, landscape, StrictMode.
+
+---
+
+## The payload, as it actually ships
+
+**Mirrored here so no slice has to go fetch it again, and deliberately *here* rather than in
+`docs/design/`.** `apps.md` forbids that: a payload shape written into a design doc reads as
+something this repo enforces, and nothing does — a drift surfaces as a screen that will not render,
+never as a `422`. This file is scaffolding, it says on its first line that it is deleted at close,
+and what survives it is `data/apps/TravelDto.kt`, which is where `apps.md` says the shape belongs.
+
+**Source of truth is `gateway/apps/travel.py` in `roiguri/jarvis-agent`. If this and the payload
+disagree, the payload is right.** Taken from that repo's `TRAVEL_APP_HANDOFF.md`, itself written
+from a real response rather than a sketch.
+
+```json
+{
+  "trip": {
+    "trip_id": "portugal_2027",
+    "destination": "Lisbon & Porto",
+    "destination_name": "Portugal",
+    "country": "Portugal",
+    "start_date": "2027-05-02", "end_date": "2027-05-05",
+    "timezone": "Europe/Lisbon",
+    "status": "draft", "is_current": true, "notes": null,
+    "today": "2026-08-06", "position": "before"
+  },
+  "days": [
+    { "date": "2027-05-01", "day_number": 0, "outside_window": true, "is_today": false,
+      "items": [
+        { "entry_id": 1, "item_type": "transit", "title": "Night flight in",
+          "start_date": "2027-05-01", "end_date": "2027-05-02",
+          "start_time": "22:40", "end_time": "06:10",
+          "from_location": "Tel Aviv", "to_location": "Lisbon",
+          "confirmation_code": "XY-9988", "notes": null,
+          "crosses_midnight": true, "place": null, "role": "start" }
+      ] },
+    { "date": "2027-05-02", "day_number": 1, "outside_window": false, "is_today": false,
+      "items": [
+        { "entry_id": 1, "role": "end", "title": "Night flight in", "…": "…" },
+        { "entry_id": 3, "role": "single", "title": "Cervejaria Ramiro",
+          "start_time": "20:00", "end_time": null,
+          "place": { "place_id": 1, "title": "Cervejaria Ramiro",
+                     "address": "Av. Alm. Reis 1 H, Lisboa",
+                     "maps_url": "https://maps.google.com/?cid=1",
+                     "lat": null, "lng": null,
+                     "category": "restaurant", "type_label": null } }
+      ] },
+    { "date": "2027-05-03", "day_number": 2, "outside_window": false,
+      "is_today": false, "items": [] }
+  ],
+  "lodging": [
+    { "entry_id": 2, "item_type": "lodging", "title": "Hotel do Chiado",
+      "start_date": "2027-05-02", "end_date": "2027-05-05",
+      "confirmation_code": "BK-9", "place": null }
+  ],
+  "wishlist": [
+    { "category": "restaurant",
+      "items": [ { "wishlist_id": 1, "place_id": 1, "title": "Cervejaria Ramiro",
+                   "city": null, "address": "Av. Alm. Reis 1 H, Lisboa",
+                   "maps_url": "…", "lat": null, "lng": null,
+                   "type_label": null, "notes": "go early", "priority": 2 } ] }
+  ]
+}
+```
+
+**Nullability — anything not in the right column is always present and non-null.** Arrays are always
+present and may be empty.
+
+| Always present | Nullable |
+|---|---|
+| `trip.trip_id` · `destination` · `destination_name` · `timezone` · `status` · `is_current` · `today` · `position` | `trip.country` · `notes` · `start_date` · `end_date` |
+| `days[].date` · `outside_window` · `is_today` · `items` | `days[].day_number` |
+| item `entry_id` · `item_type` · `title` · `start_date` · `crosses_midnight` · `role` | item `end_date` · `start_time` · `end_time` · `from_location` · `to_location` · `confirmation_code` · `notes` · `place` |
+| `place.place_id` · `title` | `place.address` · `maps_url` · `lat` · `lng` · `category` · `type_label` |
+| wishlist group `category` · `items`; item `wishlist_id` · `title` · `priority` | wishlist item `place_id` · `city` · `address` · `maps_url` · `lat` · `lng` · `type_label` · `notes` |
+
+**Three things the table does not say.**
+
+- **`trip` itself may be `null`** — no trip is pinned. Legitimate and empty, not an error (DG7).
+- **`trip.destination` is never null**, and it is *the trip's own title* when it has one — the
+  destination's name otherwise. `destination_name` is the destination it belongs to, which may be a
+  country while the trip is titled after its cities. **So the mock's name/region pair maps onto
+  these two exactly**, and the card's rule needs no substitution.
+- **`wishlist` arrives grouped by category**, `[{category, items[]}]`, pre-sorted. `M14.7` flattens
+  it client-side; that is a client decision, not the payload's shape.
+
+**Entry and errors.** `GET /v1/apps/travel/q/tile`, optionally `?trip_id=`; omit it for the current
+trip, which is what this screen does. `not_found` for a `trip_id` that does not exist,
+`invalid_request` for an undeclared param — both caller mistakes. Anything else is an internal
+fault and reads as one.
 
 ---
 
@@ -187,13 +278,27 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   *Blocks `M14.6`.*
 - **DG4 · ~~The date strip's edge chips~~ — cut, not designed.** Out-of-window days are not shown,
   so the strip holds only numbered trip days. Kept numbered so the others do not shift.
-- **DG5 · ~~The status pill~~ — settled.** Four states, text only: `during` → `Day 3 of 8` ·
+- **DG5 · ~~The status pill~~ — settled, from the mock.** Four states: `during` → `Day 3 of 8` ·
   `before` → `in X days` (singular at 1; X is never 0, since a trip starting today reports `during`)
-  · `after` → `Finished` · `undated` → `Someday`. **The dot is dropped**, on both this pill and
-  anywhere it would have followed: with four states it would have to carry three meanings or none,
-  and green-for-live was the only reading it had. **Pairs with DG6:** the pill carries the *state*,
-  the header carries the *facts*, so an undated trip shows `Someday` here and simply no date range
-  there — never the same absence stated twice.
+  · `after` → `Finished` · `undated` → `Someday`.
+
+  **The mock's 7 dp mark is dropped — the owner's call, against the mock.** It draws a filled dot
+  for `during` and a hollow ring for `before`; both go, and with them the dot device anywhere it
+  would have followed. The four strings already say which state it is, and a mark that appears on
+  two states out of four is a second, weaker way of saying it.
+
+  **A finished trip fades in its badge alone.** The mock dims the whole card — surface, title and
+  subtitle together — and that is **overruled**: the title reads exactly like every other title,
+  and the muted pill is the only thing carrying that the trip is over.
+
+  **Colours are derived, never fresh hexes**: the mock's `#5F8455` and `#5B7893` are already the
+  `Success` and `Accent` tokens, so the pill's fills are those at 13 %, and both themes follow
+  whatever the tokens do. **The mock is light-only**, which is why its exact foregrounds are not
+  reproduced.
+
+  **Pairs with DG6:** the pill carries the *state*, the card's subtitle carries the *facts*, so an
+  undated trip shows `Someday` here and `No dates yet` there — never the same absence stated twice.
+  The undated subtitle names no duration at all, rather than `0 days`.
 - **DG6 · The undated trip.** `start_date`/`end_date` null, `days: []`, `lodging: []`, `wishlist`
   populated; scheduling into it is refused agent-side, so this is long-lived, not transitional.
   Opens on the wishlist. Needs: the trip card without a date range, and what the itinerary tab says
@@ -249,10 +354,10 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   *Blocks `M14.9`.*
 - **DG14 · Marking *today* in the day strip.** The mock uses a 5 dp dot at the chip's top-right —
   `#5F8455` normally, `#DCAF5E` when that chip is selected. **Two problems.** One dot carries two
-  unrelated facts (which day is today, which day you are looking at) and changes colour to do it. And
-  the dot device was dropped from the status pill (DG5), so keeping it here alone is inconsistent.
-  Needs: how today reads on a chip that may be selected or not, without colour doing the work alone.
-  *Blocks `M14.2`.*
+  unrelated facts (which day is today, which day you are looking at) and changes colour to do it.
+  And the dot device is dropped from the status pill (DG5) — against the mock, deliberately — so
+  keeping it here alone is inconsistent. Needs: how today reads on a chip that may be selected or
+  not, without colour doing the work alone. *Blocks `M14.2`.*
 - **DG13 · ~~The shared state notice~~ — settled: unchanged.** `M14.0` is a **pure move**. Memory's
   spinner, "didn't answer" notice and error-with-retry are lifted as they are, and any visual
   difference in memory afterwards is a defect, not an improvement. `P25.8`'s better-loading-state
@@ -305,12 +410,31 @@ rendered. Proves the relay works for a second namespace before any of the screen
 
 **Done when.** A travel tile draws when the agent declares it, and opens on a screen with the
 `AppHeader` and the trip card, from the real payload. **The card's two lines are `destination` as
-the title, then `dates · duration · destination_name`** — narrow name over broad context, which
-inverts the mock's order because the payload has no trip name and `destination` is already doing that
-job. **`destination_name` is suppressed when it equals `destination`**, since an untitled trip
-carries the destination's name in both and would otherwise say "Portugal / 2–5 May · 4 days ·
-Portugal". Duration is kept though derivable, because it is the one thing the dates do not say at a
-glance.
+the title, then `dates · duration · destination_name`** — narrow name over broad context. The mock
+draws a trip *name* on that first line, which the payload has no field for; `destination` takes its
+place, and the mock's own subtitle rule survives intact, since it already drops the region when it
+repeats the title. **`destination_name` is suppressed when it equals `destination`**, since an
+untitled trip carries the destination's name in both and would otherwise say "Portugal / 2–5 May ·
+4 days · Portugal". Duration is kept though derivable, because it is the one thing the dates do not
+say at a glance. **An undated trip's subtitle is `No dates yet`** and names no duration.
+
+**Two deliberate departures from the mock, both the owner's, both recorded so nobody restores them.**
+The app bar's subtitle is the catalog's static **"Everything Jarvis planned for you"**, not the
+mock's `Tokyo 2026 · 12–19 April` — trip facts there would state twice what the card beneath states
+once, and a line about *data* would be a claim there is a trip when `trip: null` is legitimate. And
+the status pill's dot is dropped in every state (DG5).
+
+**The subtitle line is a row, not a `Text`.** The mock puts the Itinerary/Wishlist toggle on it,
+beside the dates; `M14.2` builds that toggle, so this slice lays the row out to receive it rather
+than leaving `M14.2` to restructure the card.
+**The card reads dates but never a clock, which is what keeps `M14.9` separate.** `Day 3 of 8` is
+`position` and `day_number`, computed agent-side in the trip's timezone; `in X days` is arithmetic
+over `start_date` and **`trip.today`, both of which are in the payload**. So this slice needs no
+device clock at all, and `M14.9` is left owning the things that do: the "now" line, the conversion
+through `trip.timezone`, and the re-fetch on resume. **Accepted until then:** the payload is a
+snapshot, so an app left open across midnight in the trip's timezone keeps reporting the old
+`in X days`. Bounded — it needs the app open across a date boundary — and `M14.9` is the fix.
+
 **`fake_agent` declares `travel` and answers `tile`**, with a fixture carrying what a real trip will
 not: an undated trip, a null trip, an item crossing midnight, an empty day, a place with no
 `maps_url` — *this is what makes every later slice verifiable locally, and nothing else supplies it.*
@@ -470,6 +594,22 @@ than at the end.
 
 **Staging is required before merge.** The real agent is the only place the payload's actual shape is
 proven, and this bin is built entirely against a contract neither repo enforces.
+
+**Staging can walk the trip-level states, and that was not obvious.** `GET tile` answers with the
+*active* trip, and which trip is active is one instruction to Jarvis away — so `during`, `before`,
+`after` and `undated` are all reachable there rather than only in `fake_agent`. Staging therefore
+holds **four trips**: a dense mid-flight one, an undated one, one not yet started, and one finished.
+
+**The mid-flight trip is deliberately awkward**, because it is the one payload that has to exercise
+most of what the client parses: two lodgings that overlap a multi-day continuation (so the day's
+frame draws more than one card), an overnight flight landing on Day 1 from outside the window, a day
+with `items: []`, untimed items, a transit and a note, a place with no `maps_url`, a place with a
+null `category`, and a wishlist spanning several categories including a null one. **Its destination
+is deliberately far off the device's timezone** — a small offset lets a client that ignores
+`trip.timezone` pass by eye, which is the exact bug `M14.9` exists to prevent.
+
+`fake_agent` keeps its own fixture regardless: it is fast, offline and deterministic, and a slice
+should not need staging to be in a particular state to be built.
 
 ---
 
