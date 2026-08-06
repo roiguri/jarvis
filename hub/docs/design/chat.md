@@ -168,6 +168,67 @@ is no row to persist, no cursor, nothing a reconnect's refetch-then-attach needs
 the beat itself is the recovery. It is not a `ThreadRow` either (see that type's own KDoc on why
 furniture stays out of the cache and the cursor): it is chrome drawn inside a row, not a row.
 
+## What the thinking indicator draws, and what must stay true of it
+
+The indicator is an `OrbitCore` glyph beside a rotating spell. The numbers live in
+`ui/components/OrbitCore.kt` and `ui/chat/ThinkingIndicator.kt`, where they read as
+what they are; the rules below are the part that a future edit can break without
+breaking a test, and they came from a design the repo no longer contains — variant
+`5g` of the owner's `Jarvis Thinking` design file, staged in-thread by a companion
+file whose glyph matched it keyframe for keyframe.
+
+**Reduce-motion freezes the glyph; it never merely slows it.** This is the most
+animation-heavy thing in the app and the only one that never stops on its own, so a
+slowed version keeps exactly the perpetual motion the setting exists to remove.
+`Motion.kt` already commits to "every entrance here degrades to *just appear*", and
+this is the strictest reading of that. The frozen frame holds every dot at full
+presence rather than wherever its pulse happened to be — a glyph caught mid-fade
+reads as broken rather than as stopped. The word still rotates when motion is
+reduced: it is the movement that is unwanted, not the content.
+
+**`speed` is one clock for the whole glyph, the pulse stagger included.** Every
+duration multiplies by it. Scaling the rings but leaving the stagger at its raw
+value drifts the orbiting dots out of step with the ring carrying them, and the
+drift grows for as long as the turn runs. **Lower is faster** — the ladder's numbers
+count *down* as a turn runs longer.
+
+**Elapsed time drives hue and speed together, and the whole row escalates as one.**
+The word takes the tier's hue alongside the glyph. What the tier does *not* touch is
+*which* spell is drawn: the pool and its weighting are identical at every tier. A
+word left at the resting hue beside an escalated glyph reads as a state half-finished
+rather than one chosen.
+
+**The tier outlives the burst that produced it, deliberately.** Clearing `isThinking`
+only *starts* the row's exit animation — the glyph keeps drawing for the length of
+that fade, and resetting the tier in the same breath repaints an escalated turn back
+down the ladder in front of the user. It is worst on a turn that died, where the top
+rung is the one thing worth showing. The clock stops on teardown; the rung stands.
+Nothing reads the value while no turn runs, and arming the next burst sets it back to
+the resting tier before the row is drawn again. *(Three unit tests once asserted the
+reset, so every run agreed with the bug — it took a look at a real turn to catch.)*
+
+**The elapsed clock lives in the ViewModel, and starts at the turn's first beat.**
+Not in the composable, or a rotation mid-turn restarts the ladder at the bottom. Not
+at the grace-delayed show either: the beat is the earliest instant the client has any
+evidence a turn is running, and counting from the show discards the whole grace
+window — worse after a reconnect delays it further.
+
+**The spell pool is a curated list, not the corpus.** It is `dariusk/corpora`'s
+spell list (CC0) minus rows dropped for four different reasons, recorded per row in
+`ThinkingSpellbook.kt` rather than as one blanket note. Two of the drops are the
+owner's taste with no rule behind them, and are pinned by a test precisely because
+they are the ones that cannot be re-derived from a reason. Two real English words
+were ruled *in* and are pinned for the same reason, so a later reader does not "fix"
+them to match the ones cut for being ordinary English. The pick is weighted by set
+membership, never a number per row, so the list stays a list.
+
+**The row must never jump as the word changes.** Spells run from three characters to
+twenty-one. The glyph sits first in the row and the word after it, and Compose
+transforms affect drawing rather than measurement — so nothing the word does to
+itself can move the glyph. Each character is its own composable rather than the word
+being one `Text`, which is what lets a multi-word spell keep its spaces while every
+character still carries its own staggered settle.
+
 ## A thread is scoped to (server, account), together
 
 The identity that owns a thread is the pair `(baseUrl, userId)` — **not** `deviceId`, not
