@@ -1443,13 +1443,7 @@ fun ChatScreen(
                                     exit = fadeOut(tween(thinkingFade)) +
                                         shrinkVertically(tween(thinkingFade)),
                                 ) {
-                                    Text(
-                                        text = "Jarvis is thinking…",
-                                        modifier = Modifier.padding(
-                                            horizontal = 16.dp,
-                                            vertical = 8.dp,
-                                        ),
-                                    )
+                                    ThinkingIndicator()
                                 }
                                 }
                             }
