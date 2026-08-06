@@ -13,34 +13,30 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -107,29 +103,21 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
             )
 
             when (val current = state) {
-                MemoryFileUiState.Loading -> Centred {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
+                MemoryFileUiState.Loading -> AppSpinner(modifier = Modifier.fillMaxSize())
 
-                MemoryFileUiState.TimedOut -> Centred {
-                    ReaderNotice(
-                        title = "Jarvis didn't answer",
-                        body = "It may be busy or offline. The file is still there.",
-                        onRetry = vm::retry,
-                    )
-                }
+                MemoryFileUiState.TimedOut -> AppNotice(
+                    title = "Jarvis didn't answer",
+                    body = "It may be busy or offline. The file is still there.",
+                    onRetry = vm::retry,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                is MemoryFileUiState.Failed -> Centred {
-                    ReaderNotice(
-                        title = "Couldn't open this file",
-                        body = current.message,
-                        onRetry = vm::retry,
-                    )
-                }
+                is MemoryFileUiState.Failed -> AppNotice(
+                    title = "Couldn't open this file",
+                    body = current.message,
+                    onRetry = vm::retry,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
                 // Only the file's own text is selectable. The loading, timeout and error
                 // states above are the app talking about itself, and there is nothing in
@@ -182,41 +170,5 @@ private fun RawText(content: String) {
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         )
-    }
-}
-
-@Composable
-private fun Centred(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-        content = { content() },
-    )
-}
-
-@Composable
-private fun ReaderNotice(title: String, body: String, onRetry: () -> Unit) {
-    val colors = LocalJarvisColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 34.dp),
-    ) {
-        Text(
-            text = title,
-            fontSize = 16.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-            text = body,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
-            color = colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        TextButton(onClick = onRetry, modifier = Modifier.padding(top = 6.dp)) {
-            Text("Try again", fontWeight = FontWeight.ExtraBold)
-        }
     }
 }

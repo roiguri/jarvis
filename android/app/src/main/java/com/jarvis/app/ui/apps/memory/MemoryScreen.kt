@@ -3,8 +3,6 @@ package com.jarvis.app.ui.apps.memory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,32 +13,26 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +50,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppGlyphIcon
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -76,6 +71,10 @@ private val PINNED_CARD_HEIGHT = 46.dp
 private val PINNED_ROW_GAP = 9.dp
 
 private val SECTION_MARGIN = 16.dp
+
+// A notice sits inside a LazyColumn item here, not below a fixed header, so it needs a
+// bounded box of its own rather than filling the space AppSpinner/AppNotice were handed.
+private val NOTICE_MODIFIER = Modifier.fillMaxWidth().padding(vertical = 56.dp)
 
 /**
  * The memory app: a folder listing, or one file being read.
@@ -180,40 +179,37 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 item { HorizontalDivider(color = colors.borderDivider) }
 
                 when (val current = state) {
-                    MemoryUiState.Loading -> item { Centred { Spinner() } }
+                    MemoryUiState.Loading -> item { AppSpinner(modifier = NOTICE_MODIFIER) }
 
                     MemoryUiState.TimedOut -> item {
-                        Centred {
-                            Notice(
-                                // Never "nothing here": the agent's silence is not an empty
-                                // folder, and reading it as one invents a fact about the
-                                // memory store.
-                                title = "Jarvis didn't answer",
-                                body = "It may be busy or offline. The files are still there.",
-                                onRetry = vm::retry,
-                            )
-                        }
+                        AppNotice(
+                            // Never "nothing here": the agent's silence is not an empty
+                            // folder, and reading it as one invents a fact about the
+                            // memory store.
+                            title = "Jarvis didn't answer",
+                            body = "It may be busy or offline. The files are still there.",
+                            onRetry = vm::retry,
+                            modifier = NOTICE_MODIFIER,
+                        )
                     }
 
                     is MemoryUiState.Failed -> item {
-                        Centred {
-                            Notice(
-                                title = "Couldn't open memory",
-                                body = current.message,
-                                onRetry = vm::retry,
-                            )
-                        }
+                        AppNotice(
+                            title = "Couldn't open memory",
+                            body = current.message,
+                            onRetry = vm::retry,
+                            modifier = NOTICE_MODIFIER,
+                        )
                     }
 
                     is MemoryUiState.Loaded -> if (current.isEmpty) {
                         item {
-                            Centred {
-                                Notice(
-                                    title = "Nothing in here",
-                                    body = "This folder is empty.",
-                                    onRetry = null,
-                                )
-                            }
+                            AppNotice(
+                                title = "Nothing in here",
+                                body = "This folder is empty.",
+                                onRetry = null,
+                                modifier = NOTICE_MODIFIER,
+                            )
                         }
                     } else {
                         items(current.rows, key = { it.name }) { row ->
@@ -285,54 +281,6 @@ private fun PickerHeader(
                 color = colors.textTertiary,
             )
         }
-    }
-}
-
-/**
- * A small pill with a full-size touch target around it.
- *
- * **The minimum height goes on the box, never on the pill.** Put it on the pill and the
- * drawn shape inflates to 48dp tall around a couple of words, which at a fully rounded
- * corner reads as a blob rather than a control.
- *
- * **The press feedback has to be moved back onto the pill by hand, or it inherits the
- * target's bounds instead.** A touch target larger than its control is only half the
- * pattern: `clickable` draws its indication over whatever it is attached to, so leaving
- * the default here paints a 48dp rectangle around a 30dp pill — the same blob the height
- * rule exists to prevent, appearing only on press. The interaction source is shared so
- * the box still owns the gesture, while `indication` renders on the clipped shape.
- */
-@Composable
-fun CompactPill(
-    text: String,
-    onClick: () -> Unit,
-    colors: JarvisColors,
-    modifier: Modifier = Modifier,
-) {
-    val interactions = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = modifier
-            .clickable(
-                interactionSource = interactions,
-                indication = null,
-                onClick = onClick,
-            )
-            .heightIn(min = 48.dp)
-            .wrapContentHeight(Alignment.CenterVertically),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = colors.textSecondary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.chipBackground)
-                .indication(interactions, ripple())
-                .padding(horizontal = 13.dp, vertical = 7.dp),
-        )
     }
 }
 
@@ -433,53 +381,4 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
-}
-
-@Composable
-private fun Centred(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 56.dp),
-        contentAlignment = Alignment.Center,
-        content = { content() },
-    )
-}
-
-@Composable
-private fun Spinner() {
-    CircularProgressIndicator(
-        color = MaterialTheme.colorScheme.primary,
-        strokeWidth = 2.5.dp,
-        modifier = Modifier.size(28.dp),
-    )
-}
-
-@Composable
-private fun Notice(title: String, body: String, onRetry: (() -> Unit)?) {
-    val colors = LocalJarvisColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 34.dp),
-    ) {
-        Text(
-            text = title,
-            fontSize = 16.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-            text = body,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
-            color = colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        if (onRetry != null) {
-            TextButton(onClick = onRetry, modifier = Modifier.padding(top = 6.dp)) {
-                Text("Try again", fontWeight = FontWeight.ExtraBold)
-            }
-        }
-    }
 }
