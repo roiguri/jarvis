@@ -178,7 +178,10 @@ they beat against each other rather than reading as one spinner.
 **Files**
 - `android/.../ui/components/OrbitCore.kt` *(new)* — the reusable glyph
 - `android/.../ui/chat/ThinkingIndicator.kt` *(new)* — the chat-side host
-- `android/.../ui/theme/Color.kt`, `Theme.kt` — the three tier tokens
+- `android/.../ui/theme/Color.kt`, `Theme.kt` — `ThinkingPlain` **and only that one**.
+  `Working` and `Stuck` land in M7.4 with the `tierFor` that reads them: a token
+  nothing reads is a field nothing reads, and on `JarvisColors` it is literally
+  one. Naming all three here was this plan's own slip, caught in M7.2's review
 
 **Done-when**
 - On glass, the five layers read as the spec's table above
@@ -247,6 +250,9 @@ Plain 0–4s teal 1.0× · Working 4–12s amber 0.72× · Stuck 12s+ rust 0.5×
 Words are drawn from the one pool throughout and are not tiered.
 
 **Files**
+- `android/.../ui/theme/Color.kt`, `Theme.kt` — `ThinkingWorking` and
+  `ThinkingStuck`, arriving with the `tierFor` that is the first thing to read
+  them (see M7.2's file list for why they are not already there)
 - `android/.../ui/chat/ThinkingSpellbook.kt`, `ThinkingIndicator.kt`
 - `android/.../ui/chat/ChatViewModel.kt` — the elapsed clock, surviving rotation
 
