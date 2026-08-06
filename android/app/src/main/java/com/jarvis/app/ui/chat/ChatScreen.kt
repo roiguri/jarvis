@@ -1405,47 +1405,47 @@ fun ChatScreen(
                                 val thinkingFade =
                                     if (rememberReducedMotion()) 0 else MESSAGE_FADE_MILLIS
                                 Column(modifier = itemModifier) {
-                                MessageRow(
-                                    role = row.message.role,
-                                    text = row.message.text,
-                                    localId = row.message.localId,
-                                    imageLoader = imageLoader,
-                                    fileDownloader = fileDownloader,
-                                    audioPlayback = audioPlayback,
-                                    time = formatMessageTime(row.message.createdAt, is24Hour),
-                                    sendState = row.message.uiSendState(),
-                                    onRetry = { viewModel.retry(row.message) },
-                                    onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
-                                    isSelected = row.message.localId in selectedIds,
-                                    selectionActive = selectedIds.isNotEmpty(),
-                                    mergeAbove = runEdges?.mergeAbove ?: false,
-                                    mergeBelow = runEdges?.mergeBelow ?: false,
-                                    onLongPress = { enterSelection(row.message.localId) },
-                                    onTap = { toggleSelection(row.message.localId) },
-                                    attachments = row.message.attachments,
-                                    pendingAttachments = row.message.pendingAttachments,
-                                    blocks = row.message.blocks,
-                                    baseUrl = baseUrl,
-                                    onImageTap = { images, startIndex ->
-                                        galleryTarget = GalleryTarget(images, startIndex)
-                                    },
-                                    // Both null for an unsynced (serverId-less) row — a block only
-                                    // ever arrives on a message the hub has already seen, so a
-                                    // still-QUEUED row never has one to tap.
-                                    confirmationTapState = row.message.serverId?.let { confirmationTaps[it] },
-                                    onConfirmationTap = row.message.serverId?.let { messageId ->
-                                        { actionId: String -> viewModel.tapConfirmation(messageId, actionId) }
-                                    },
-                                )
-                                AnimatedVisibility(
-                                    visible = showThinkingUnder,
-                                    enter = fadeIn(tween(thinkingFade)) +
-                                        expandVertically(tween(thinkingFade)),
-                                    exit = fadeOut(tween(thinkingFade)) +
-                                        shrinkVertically(tween(thinkingFade)),
-                                ) {
-                                    ThinkingIndicator(tier = thinkingTier)
-                                }
+                                    MessageRow(
+                                        role = row.message.role,
+                                        text = row.message.text,
+                                        localId = row.message.localId,
+                                        imageLoader = imageLoader,
+                                        fileDownloader = fileDownloader,
+                                        audioPlayback = audioPlayback,
+                                        time = formatMessageTime(row.message.createdAt, is24Hour),
+                                        sendState = row.message.uiSendState(),
+                                        onRetry = { viewModel.retry(row.message) },
+                                        onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
+                                        isSelected = row.message.localId in selectedIds,
+                                        selectionActive = selectedIds.isNotEmpty(),
+                                        mergeAbove = runEdges?.mergeAbove ?: false,
+                                        mergeBelow = runEdges?.mergeBelow ?: false,
+                                        onLongPress = { enterSelection(row.message.localId) },
+                                        onTap = { toggleSelection(row.message.localId) },
+                                        attachments = row.message.attachments,
+                                        pendingAttachments = row.message.pendingAttachments,
+                                        blocks = row.message.blocks,
+                                        baseUrl = baseUrl,
+                                        onImageTap = { images, startIndex ->
+                                            galleryTarget = GalleryTarget(images, startIndex)
+                                        },
+                                        // Both null for an unsynced (serverId-less) row — a block only
+                                        // ever arrives on a message the hub has already seen, so a
+                                        // still-QUEUED row never has one to tap.
+                                        confirmationTapState = row.message.serverId?.let { confirmationTaps[it] },
+                                        onConfirmationTap = row.message.serverId?.let { messageId ->
+                                            { actionId: String -> viewModel.tapConfirmation(messageId, actionId) }
+                                        },
+                                    )
+                                    AnimatedVisibility(
+                                        visible = showThinkingUnder,
+                                        enter = fadeIn(tween(thinkingFade)) +
+                                            expandVertically(tween(thinkingFade)),
+                                        exit = fadeOut(tween(thinkingFade)) +
+                                            shrinkVertically(tween(thinkingFade)),
+                                    ) {
+                                        ThinkingIndicator(tier = thinkingTier)
+                                    }
                                 }
                             }
                             is ThreadRow.UnreadDivider -> UnreadDivider(modifier = itemModifier)
