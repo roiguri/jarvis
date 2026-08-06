@@ -14,8 +14,6 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down.
 
-- **Streaming** — `M7` "Jarvis is thinking" indicator. *Settle first: does the thinking state
-  need B5's streaming events, or can it stand alone?*
 - **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
@@ -54,7 +52,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [x] **M7.3** The spellbook, settling, and the entrance — a weighted-random spell per cycle from one pool of 84, landing character by character; plus how glyph and word take the floor together — three variants judged on glass, `Rise` chosen, the other two deleted. **The entrance sits here, not with the glyph**, because each variant times the word against the core and `M7.2` has only the core to show. **Reduce-motion is code-verified, not glass-verified** — the three branches were read, not seen
   - [x] **M7.4** The tiers escalate — elapsed time drives hue and speed; **which spell is drawn** is not tiered, but its colour is: the word takes the tier hue alongside the glyph, so the row escalates as one object. The clock lives in the ViewModel (survives rotation) and is armed on the turn's first beat, not the grace-delayed show
   - [x] **M7.5** The changeover — **closed with nothing built.** Asked whether the swap from indicator to reply needed choreographing; the owner ruled **no change to how a message appears**, so the reply keeps landing exactly as every other message does. Kept as a decision, not a gap: the three variants would have needed `ChatScreen` to know a row is *new* rather than merely composed, which the read cursor and scroll anchoring both key off — reopening this buys that cost, not a small animation
-  - [ ] **B7** The real agent beats, on staging *(Track B)* — `post_event` + a keep-alive around the turn, mirroring the Telegram router's `keep_typing`. `M7.1`–`M7.4` are proven against `fake_agent`; this is the first real agent, and the reason the task cannot skip staging
+  - [x] **B7** The real agent beats, on staging *(Track B)* — `post_event` + a keep-alive around the turn, mirroring the Telegram router's `keep_typing`. `M7.1`–`M7.4` were proven against `fake_agent`; the staging agent is the first real one, and the reason the task could not skip staging. **Ticked on what this repo can see**: the real staging agent beats, and the whole feature was driven start to finish against it — including the tier flash that only a real turn exposed. The agent-side code lives in `jarvis-agent` and is that repo's to vouch for. **The prod agent is a separate question** — if it has no beat, the indicator silently never appears there
   - [ ] **M7.6** Ship — branch-mode verify, merge, promote to prod
 
 ## Stage 8 — Finding things
