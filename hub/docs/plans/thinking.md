@@ -78,14 +78,14 @@ re-litigate it from the pixels.
    the only one that never stops, so it degrades to a **static** glyph — not
    a slower one. Slowing it would keep exactly the perpetual motion the
    setting asks to remove.
-9. **One pool of 86 spells, not per-tier collections.** Elapsed time still
+9. **One pool of 84 spells, not per-tier collections.** Elapsed time still
    drives hue and speed; it no longer drives word choice. Source:
    `dariusk/corpora` `data/words/spells.json` — **CC0, no attribution
    required** (recorded in the file's KDoc so the provenance isn't lost).
    Only `incantation` is taken; the corpus's `effect` field is the gloss
    by another name and is not carried.
 
-   **Five of the corpus's 91 are dropped**, and the reason differs by row,
+   **Seven of the corpus's 91 are dropped**, and the reason differs by row,
    so the file records it per row rather than as one blanket note:
 
    - `Pack` and `Point Me` are ordinary English. An incantation that reads as
@@ -95,6 +95,12 @@ re-litigate it from the pixels.
      `Rennervate` and `Priori Incantatem`. Kept once each, on the canonical
      spelling: the no-repeat rule compares strings, so a near-duplicate pair
      could land back to back and read as a bug it cannot catch.
+   - `Avis` and `Flagrate` were cut by the owner on taste, from the pool
+     running on a real device. **No rule produced them and none is invented
+     here** — writing a plausible-sounding criterion would be worse than the
+     bare fact, because it would imply other rows should be tested against it.
+     They are pinned by a test for the same reason: the other five can be
+     re-derived from their reasons, and these two cannot.
 
    `Conjunctivitis` and `Stupefy` are real English words and **stay** — ruled
    on by the owner, who saw the same list. Noted because they look exactly
@@ -110,7 +116,7 @@ re-litigate it from the pixels.
    dictionary being sampled, without the long tail becoming filler nobody
    sees. The weight is a set membership test, not a per-spell number, so the
    list stays a list.
-10. **The list is a Kotlin constant, not an asset.** 86 short strings need
+10. **The list is a Kotlin constant, not an asset.** 84 short strings need
     no parsing and no file read — and an asset read would be I/O on the
     composition path, which StrictMode exists to catch.
 11. **`Jarvis Thinking in Chat.dc.html`'s numbers are the glyph's spec**, not
@@ -220,7 +226,7 @@ they beat against each other rather than reading as one spinner.
 
 ### M7.3 — The spellbook, settling, and the entrance · *after M7.2*
 
-**Goal** — the word. A weighted-random spell from the pool of 86, rotating
+**Goal** — the word. A weighted-random spell from the pool of 84, rotating
 every 1900ms, each character landing on its own 26ms-staggered
 fade-rise-deblur. No gloss.
 **And the entrance** — how glyph and word take the floor together once
@@ -245,9 +251,12 @@ a word that never finishes settling before it is replaced, which only the
 phone shows.
 
 **Files**
-- `android/.../ui/chat/ThinkingSpellbook.kt` *(new)* — one *named* spellbook:
-  a name plus its word list, so a second one later is data plus a settings
-  toggle. Settings itself is **not** built — nothing would read it yet
+- `android/.../ui/chat/ThinkingSpellbook.kt` *(new)* — one spellbook: a word
+  list bound to the draw that picks from it, so a second one later is another
+  instance rather than a fork. **It carries no name** — this plan asked for one
+  ("so a second one later is data plus a settings toggle") and that is the
+  anticipatory structure §7c forbids, the same slip M7.2's tier tokens made.
+  A label lands the day something displays it
 - `android/.../ui/chat/ThinkingIndicator.kt` — the word, and the entrance
 
 **Done-when**
