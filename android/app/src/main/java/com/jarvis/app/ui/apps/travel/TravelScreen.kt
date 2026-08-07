@@ -1,8 +1,34 @@
 package com.jarvis.app.ui.apps.travel
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
+import com.jarvis.app.R
+import com.jarvis.app.data.apps.TravelDayDto
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -42,6 +68,7 @@ import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_SHAPE = RoundedCornerShape(20.dp)
@@ -50,6 +77,22 @@ private val PILL_SHAPE = RoundedCornerShape(50)
 private val PILL_BORDER_WIDTH = 1.dp
 private val PILL_DASH_LENGTH = 3.dp
 private val PILL_DASH_GAP = 2.dp
+private val CHIP_RADIUS = 12.dp
+private val EMPTY_DAY_RADIUS = 18.dp
+
+/**
+ * Today's ring stands off the chip rather than hugging it. The gap is what makes it read:
+ * tight to the edge it would vanish into the selected fill, and without the offset it would
+ * be mistaken for the unselected chip's own hairline.
+ */
+private val TODAY_RING_WIDTH = 1.5.dp
+private val TODAY_RING_GAP = 2.dp
+
+private val ROW_GAP = 10.dp
+private val TIMELINE_BOTTOM_SPACE = 24.dp
+private val STRIP_PADDING = PaddingValues(horizontal = 14.dp)
+
+private val TAB_LABELS = listOf("Itinerary", "Wishlist")
 
 /**
  * The travel app: the current trip, as `tile` answers it.
@@ -96,6 +139,22 @@ fun TravelApp(args: AppScreenArgs) {
                 onBack = args.onBack,
             )
 
+            val days = (state as? TravelUiState.Loaded)
+                ?.let { inWindowDays(it.tile.days) }
+                .orEmpty()
+
+            var tab by rememberSaveable { mutableStateOf(TravelTab.ITINERARY) }
+
+            // Keyed on the days themselves, not on first composition: a refetch that changes
+            // the trip must not leave the strip pointing at a day index from the old one.
+            var selectedDay by rememberSaveable(days.size) {
+                mutableIntStateOf(
+                    (state as? TravelUiState.Loaded)?.tile?.trip
+                        ?.let { defaultDayIndex(days, it.position) }
+                        ?: 0,
+                )
+            }
+
             // Until a tile has arrived once, waiting and failing both take everything below
             // the header — there is no card yet to keep on screen around the notice, the
             // same reasoning MemoryListScreen applies to its own pinned row and folder
@@ -111,7 +170,32 @@ fun TravelApp(args: AppScreenArgs) {
                         // no-trip state should say is a real design question, not one to
                         // invent inline.
                         loaded.tile.trip?.let { trip ->
-                            TripCard(trip, modifier = Modifier.padding(16.dp))
+                            TripCard(
+                                trip = trip,
+                                tab = tab,
+                                onTabChange = { tab = it },
+                                modifier = Modifier.padding(
+                                    start = 14.dp,
+                                    top = 12.dp,
+                                    end = 14.dp,
+                                ),
+                            )
+                            when (tab) {
+                                TravelTab.ITINERARY -> Itinerary(
+                                    days = days,
+                                    selectedDay = selectedDay,
+                                    onSelectDay = { selectedDay = it },
+                                )
+                                // Saying so outright rather than drawing an empty wishlist:
+                                // the payload carries saved places, so a "nothing saved"
+                                // state here would be a claim about the trip that is false.
+                                TravelTab.WISHLIST -> AppNotice(
+                                    title = "Not in this build",
+                                    body = "Saved places aren't shown here yet.",
+                                    onRetry = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     } else {
                         TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
@@ -119,6 +203,193 @@ fun TravelApp(args: AppScreenArgs) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The day strip, the day's own line, and what that day holds.
+ *
+ * The strip is every day *inside* the trip window; a day an item merely touches from outside
+ * is filtered out upstream, so nothing here has to reason about a `Day 0`.
+ */
+@Composable
+private fun Itinerary(
+    days: List<TravelDayDto>,
+    selectedDay: Int,
+    onSelectDay: (Int) -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    val day = days.getOrNull(selectedDay) ?: return
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TravelChipStrip(
+            items = days,
+            selectedIndex = selectedDay,
+            modifier = Modifier.padding(top = 6.dp),
+            contentPadding = STRIP_PADDING,
+        ) { chipDay, index, selected ->
+            DayChip(
+                day = chipDay,
+                selected = selected,
+                onClick = { onSelectDay(index) },
+            )
+        }
+
+        Text(
+            text = dayMetaText(day),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.06.em,
+            color = colors.textTertiary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        )
+
+        if (isDayEmpty(day)) {
+            EmptyDay(day, modifier = Modifier.padding(horizontal = 14.dp))
+        } else {
+            val items = remember(day) { scheduleOrder(day.items) }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                // The last card would otherwise stop flush at the window's edge, which reads as
+                // the day being cut off rather than finished.
+                contentPadding = PaddingValues(bottom = TIMELINE_BOTTOM_SPACE),
+            ) {
+                itemsIndexed(items, key = { _, it -> it.entryId }) { index, item ->
+                    Row(
+                        // The column draws the connector down to the next row, so it has to
+                        // know its own height — which only exists once the card beside it has
+                        // set one. Min-intrinsic is what makes that height available here.
+                        modifier = Modifier
+                            .height(IntrinsicSize.Min)
+                            .padding(horizontal = 14.dp),
+                    ) {
+                        TravelTimeColumn(
+                            role = item.role,
+                            startTime = item.startTime,
+                            endTime = item.endTime,
+                            drawLineBelow = index < items.lastIndex,
+                            drawLineAbove = index > 0,
+                            dotColor = categoryColors(
+                                categoryGlyph(
+                                    resolveBadge(item.itemType, item.place?.category),
+                                )?.family,
+                            ).first,
+                        )
+                        TravelPlaceCard(
+                            itemType = item.itemType,
+                            title = item.title,
+                            notes = item.notes,
+                            place = item.place,
+                            modifier = Modifier.padding(start = 10.dp, bottom = ROW_GAP),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A day in the strip: which day of the trip, and its date.
+ *
+ * **Two marks, one fact each.** Selection is the fill; *today* is a ring standing off the
+ * chip's edge, and the ring is the same ink whether or not the chip is selected. The gap
+ * between chip and ring is what makes it read — a border tight to the edge would vanish
+ * into the selected fill, and without the gap it would look like the unselected chip's own
+ * hairline.
+ */
+@Composable
+private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    val background = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface
+
+    Column(
+        modifier = Modifier
+            .then(
+                if (day.isToday) {
+                    Modifier.border(
+                        width = TODAY_RING_WIDTH,
+                        color = colors.travelTodayRing,
+                        shape = RoundedCornerShape(CHIP_RADIUS + TODAY_RING_GAP),
+                    ).padding(TODAY_RING_GAP)
+                } else {
+                    Modifier
+                },
+            )
+            .clip(RoundedCornerShape(CHIP_RADIUS))
+            .background(background)
+            .border(
+                CARD_BORDER_WIDTH,
+                if (selected) MaterialTheme.colorScheme.onBackground else colors.borderCard,
+                RoundedCornerShape(CHIP_RADIUS),
+            )
+            .clickable(onClick = onClick)
+            .widthIn(min = 64.dp)
+            .padding(start = 11.dp, top = 7.dp, end = 11.dp, bottom = 8.dp),
+    ) {
+        Text(
+            text = dayChipLabel(day),
+            fontSize = 13.sp,
+            lineHeight = 16.25.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.2).sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.surface
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            },
+        )
+        Text(
+            text = shortDate(day.date),
+            fontSize = 10.5.sp,
+            lineHeight = 13.65.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.travelChipSelectedDateText else colors.textTertiary,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * A day with nothing on it.
+ *
+ * The dashed edge is the whole argument: blank space cannot tell *nothing planned* from
+ * *failed to load*, and one of those would be a lie about the trip.
+ */
+@Composable
+private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .dashedBorder(colors.travelEmptyDayBorder, CARD_BORDER_WIDTH, EMPTY_DAY_RADIUS)
+            .padding(start = 22.dp, top = 34.dp, end = 22.dp, bottom = 30.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_travel_empty_day),
+            contentDescription = null,
+            tint = colors.travelEmptyDayIcon,
+            modifier = Modifier.size(26.dp),
+        )
+        Text(
+            text = emptyDayTitle(day),
+            fontSize = 16.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.25).sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        Text(
+            text = emptyDaySubtitle(day),
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -161,7 +432,12 @@ private fun TravelStateNotice(
  * [statusPillText]/[tripSubtitle]).
  */
 @Composable
-private fun TripCard(trip: TravelTripDto, modifier: Modifier = Modifier) {
+private fun TripCard(
+    trip: TravelTripDto,
+    tab: TravelTab,
+    onTabChange: (TravelTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
     Column(
         modifier = modifier
@@ -197,6 +473,11 @@ private fun TripCard(trip: TravelTripDto, modifier: Modifier = Modifier) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+            )
+            SegmentedSwitch(
+                options = TAB_LABELS,
+                selectedIndex = TravelTab.entries.indexOf(tab),
+                onSelect = { onTabChange(TravelTab.entries[it]) },
             )
         }
     }
@@ -256,6 +537,24 @@ private fun StatusPill(trip: TravelTripDto, modifier: Modifier = Modifier) {
  * the same computation [RoundedCornerShape]'s own `percent` form does. Inset by half the
  * stroke width so the dash sits fully inside the pill's bounds instead of being clipped.
  */
+private fun Modifier.dashedBorder(color: Color, width: Dp, radius: Dp): Modifier = drawBehind {
+    val strokeWidthPx = width.toPx()
+    val inset = strokeWidthPx / 2f
+    val r = radius.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(
+            width = strokeWidthPx,
+            pathEffect = PathEffect.dashPathEffect(
+                floatArrayOf(PILL_DASH_LENGTH.toPx(), PILL_DASH_GAP.toPx()),
+            ),
+        ),
+    )
+}
+
 private fun Modifier.dashedPillBorder(color: Color, width: Dp): Modifier = drawBehind {
     val strokeWidthPx = width.toPx()
     val inset = strokeWidthPx / 2f

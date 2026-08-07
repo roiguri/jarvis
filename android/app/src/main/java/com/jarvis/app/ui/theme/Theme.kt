@@ -65,6 +65,17 @@ data class JarvisColors(
     val travelAfterSurface: Color,
     val travelAfterBorder: Color,
     val travelUndatedBorder: Color,
+    val travelChipBorder: Color,
+    val travelTodayRing: Color,
+    val travelChipSelectedDateText: Color,
+    val travelEmptyDayBorder: Color,
+    val travelEmptyDayIcon: Color,
+    val travelCategoryFoodFg: Color,
+    val travelCategoryFoodSurface: Color,
+    val travelCategorySightsFg: Color,
+    val travelCategorySightsSurface: Color,
+    val travelCategoryOutdoorsSurface: Color,
+    val travelCategoryTransitSurface: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -112,6 +123,17 @@ private val warmColors = JarvisColors(
     travelAfterSurface = TravelAfterSurface,
     travelAfterBorder = TravelAfterBorder,
     travelUndatedBorder = TravelUndatedBorder,
+    travelChipBorder = TravelChipBorder,
+    travelTodayRing = TravelTodayRing,
+    travelChipSelectedDateText = TravelChipSelectedDateText,
+    travelEmptyDayBorder = TravelEmptyDayBorder,
+    travelEmptyDayIcon = TravelEmptyDayIcon,
+    travelCategoryFoodFg = TravelCategoryFoodFg,
+    travelCategoryFoodSurface = TravelCategoryFoodSurface,
+    travelCategorySightsFg = TravelCategorySightsFg,
+    travelCategorySightsSurface = TravelCategorySightsSurface,
+    travelCategoryOutdoorsSurface = TravelCategoryOutdoorsSurface,
+    travelCategoryTransitSurface = TravelCategoryTransitSurface,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }

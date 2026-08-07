@@ -7,16 +7,78 @@ import kotlinx.serialization.Serializable
  * What the travel app answers `tile` with. **These shapes belong to the agent, not the
  * hub** — see [MemoryEntryDto]'s own note; the same relay carries both.
  *
- * **Only the fields the trip card reads.** The full payload also carries `days`, `lodging`
- * and `wishlist`, each arriving in the slice that draws it — `ignoreUnknownKeys` on the
- * wire format means leaving them out here costs nothing today and widens later without a
- * migration on either side.
+ * **Only the fields something on this screen reads.** The full payload also carries
+ * `lodging` and `wishlist`, arriving in the slice that draws each — `ignoreUnknownKeys` on
+ * the wire format means leaving them out here costs nothing today and widens later without
+ * a migration on either side.
  *
  * `trip` is nullable: no trip pinned is a legitimate, empty answer, not an error.
  */
 @Serializable
 data class TravelTileDto(
     val trip: TravelTripDto? = null,
+    val days: List<TravelDayDto> = emptyList(),
+)
+
+/**
+ * One day of the trip window. `dayNumber` is nullable on the wire for a day outside it —
+ * `outsideWindow` is what this screen filters on, so a null number there never has to be
+ * read as a fallback.
+ */
+@Serializable
+data class TravelDayDto(
+    val date: String,
+    @SerialName("day_number") val dayNumber: Int? = null,
+    @SerialName("outside_window") val outsideWindow: Boolean,
+    @SerialName("is_today") val isToday: Boolean,
+    val items: List<TravelItemDto> = emptyList(),
+)
+
+/**
+ * One entry on a day. **Only what the timeline and the place card read**: `fromLocation`,
+ * `toLocation` and `confirmationCode` draw nowhere yet, and arrive with the transit/note
+ * cards that read them.
+ *
+ * `role` decides placement, then which of [TravelTimeColumn]'s cases a timed item takes —
+ * `"single" | "start" | "end" | "continuation"`. `startTime`/`endTime` are what a card is
+ * ordered and drawn by; an item with neither is untimed and does not reach the timeline.
+ */
+@Serializable
+data class TravelItemDto(
+    @SerialName("entry_id") val entryId: Int,
+    @SerialName("item_type") val itemType: String,
+    val title: String,
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    val notes: String? = null,
+    val place: TravelPlaceDto? = null,
+    val role: String,
+) {
+    companion object {
+        const val ROLE_SINGLE = "single"
+        const val ROLE_START = "start"
+        const val ROLE_END = "end"
+        const val ROLE_CONTINUATION = "continuation"
+
+        const val TYPE_TRANSIT = "transit"
+        const val TYPE_LODGING = "lodging"
+        const val TYPE_NOTE = "note"
+    }
+}
+
+/**
+ * The place an item or a wishlist save points at. **Only what the card and the Maps action
+ * read** — `placeId` and the place's own `title` draw nowhere on this screen, since the
+ * item's own title is what the card shows.
+ */
+@Serializable
+data class TravelPlaceDto(
+    val address: String? = null,
+    @SerialName("maps_url") val mapsUrl: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val category: String? = null,
+    @SerialName("type_label") val typeLabel: String? = null,
 )
 
 /**

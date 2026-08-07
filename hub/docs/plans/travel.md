@@ -132,9 +132,9 @@ two vocabularies overlap on purpose:** `lodging` and `transit` are category valu
 so a saved hotel and a lodging row wear the same label.
 
 **`unsorted` is a synthetic wishlist heading, never a stored value.** It cannot appear in
-`place.category`; a place a classifier could not place carries **null**. **A null category draws no
-chip at all.** The two tabs are deliberately unlike each other here, and the reason is worth keeping
-so nobody later "fixes" it: **a heading is compulsory and a chip is not.** The wishlist must file
+`place.category`; a place a classifier could not place carries **null**. **A null category draws the
+same neutral chip as `other`** — see DG2; the earlier rule that it drew nothing was reversed, because
+the two mean the same thing and no reader can separate them. The wishlist must file
 every place under something; the timeline has no such obligation and stays silent rather than guess.
 
 ```kotlin
@@ -225,6 +225,13 @@ A single `when` over the pair is twenty branches for what is two small decisions
 **Everything else stays in `ui/apps/travel/`**, because its vocabulary or its content is travel's:
 the place card, category chip, trip card, status pill, time column, connector, lodging card.
 
+**One thing did go to `ui/components/`, against this plan's own rule, and it was the owner's
+call: `SegmentedSwitch`.** The rule is to promote on a second caller's evidence and travel is the
+first — so this is a deliberate exception, not the rule quietly bending. **Its highlight slides
+between segments, which the mock does not do** (the mock cross-fades each label's background in
+place, with no moving element at all); that too is the owner's call over the mock. Both are
+recorded here so a later reader with the mock open does not "restore" either.
+
 **`TravelChipStrip` stays local, deliberately, and the reasoning is worth keeping.** Its mechanics
 are generic and it has two callers — but both are travel's. *Two uses inside one app is evidence it
 is well factored, not that it is shared vocabulary.* Promoting on that basis is how `AppCatalog`'s
@@ -285,8 +292,12 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   `transit`, so a mis-keyed value would render as a blue bus rather than failing visibly. That is an
   accident of its code, not a rule.
 
-  **One ruling still open:** whether a `note` item gets a glyph of its own — undecided, and `M14.5`
-  owns it. A **null** category still draws no chip at all, which stays a layout case.
+  **A null category draws the neutral pin, not nothing** — reversing an earlier call. `other` and
+  a null category say the same thing, and no reader can tell *looked and gave up* from *never
+  looked*; drawing one of them as a hole in the row was a distinction the payload does not
+  support. **A `note` still carries no badge**, because it is not a place and has no kind to
+  name — so the absent-badge layout case survives, with one occupant instead of two. Whether a
+  note earns a glyph of its own stays open, and `M14.5` owns it.
   *Blocks `M14.3`, `M14.7`.*
 - **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
   time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
@@ -546,6 +557,31 @@ and the URL hangs off it. **Icon only**, so: a content description, and the 48 d
 invisible box with the ripple moved back onto the icon — *both* halves of CLAUDE.md's rule, which has
 been half-missed twice before. The truth table is unit-tested off-device. `ui/richtext`'s allowlist
 is not touched.
+
+### M14.4b · The card that runs off the day — `after M14.4`
+
+**Goal.** A journey spanning midnight looks like one thing crossing two days, not two things.
+
+**Files.** `ui/apps/travel/TravelPlaceCard.kt` · `ui/apps/travel/TravelTimeColumn.kt`
+
+**Done when.** An item's card says which edge of the day it continues past. From the mock: an
+**arrival** (`role = end`) loses its **top** border and fades in from above, with the extra top
+padding that makes room for the fade; a **departure** (`role = start`) loses its **bottom** border
+and fades out below. A `single` is unchanged, bordered on all four sides.
+
+**Why it is its own slice rather than part of `M14.4`.** The time column and the rail already carry
+the cross-day story — the `±1` marks and the stub of line above an arrival's dot — and they were
+provable without touching the card. The container is the same story told a third way, and it is the
+only part that changes a card's *shape*: the seam `M14.3` protects, where the timeline supplies the
+time column and connector **around** an unmodified card, is the thing most at risk here. **A fade
+that reaches into the card is the first thing in this bin that would make the card know it is on a
+timeline** — and `M14.7` puts that same card in a flat list, where a top border missing for a
+reason that does not exist would be a defect. Whatever this slice does must therefore be supplied
+from outside the card, or be a parameter the wishlist can leave alone.
+
+**Not deferred, and it was never assigned.** It is written down here because it fell between
+`M14.5`'s content variants and `M14.6`'s pinned frame and belonged to neither, which is how a
+drawn thing silently never ships.
 
 ### M14.5 · The transit and note cards, and the expanding note — `after M14.4`
 

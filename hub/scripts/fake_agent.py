@@ -333,7 +333,7 @@ _TRAVEL_TRIP_DURING = {
         "destination_name": "Kyoto",
         "country": "Japan",
         "start_date": "2026-08-04",
-        "end_date": "2026-08-11",
+        "end_date": "2026-08-16",
         "timezone": "Asia/Tokyo",
         "status": "confirmed",
         "is_current": True,
@@ -341,8 +341,904 @@ _TRAVEL_TRIP_DURING = {
         "today": "2026-08-06",
         "position": "during",
     },
-    "days": [],
-    "lodging": [],
+    "days": [
+        {
+            "date": "2026-08-03",
+            "day_number": 0,
+            "outside_window": True,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "role": "start",
+                    "start_date": "2026-08-03",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Tokyo",
+                    "confirmation_code": "LY-8801",
+                    "crosses_midnight": True,
+                    "place": None
+                }
+            ]
+        },
+        {
+            "date": "2026-08-04",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "role": "end",
+                    "start_date": "2026-08-04",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Tokyo",
+                    "confirmation_code": "LY-8801",
+                    "crosses_midnight": True,
+                    "place": None
+                },
+                {
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Ryumeikan check-in",
+                    "role": "single",
+                    "start_date": "2026-08-04",
+                    "start_time": "17:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 101,
+                        "title": "Ryumeikan Tokyo",
+                        "address": "1-3-22 Yaesu, Chuo City",
+                        "maps_url": "https://maps.google.com/?cid=101",
+                        "lat": None,
+                        "lng": None,
+                        "category": "lodging",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 31,
+                    "item_type": "place",
+                    "title": "Tonkatsu Maisen",
+                    "role": "single",
+                    "start_date": "2026-08-04",
+                    "start_time": "19:30",
+                    "end_time": None,
+                    "notes": "Ask for the hire katsu, not the rosu.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 102,
+                        "title": "Tonkatsu Maisen",
+                        "address": "4-8-5 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=102",
+                        "lat": None,
+                        "lng": None,
+                        "category": "restaurant",
+                        "type_label": "Tonkatsu restaurant"
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-05",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 32,
+                    "item_type": "place",
+                    "title": "Koffee Mameya",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "08:30",
+                    "end_time": None,
+                    "notes": "No seating, standing counter only.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 103,
+                        "title": "Koffee Mameya",
+                        "address": "4-15-3 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=103",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 33,
+                    "item_type": "place",
+                    "title": "teamLab Borderless",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "10:00",
+                    "end_time": "12:30",
+                    "notes": "Timed entry \u2014 the 10:00 slot is on the booking.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 104,
+                        "title": "teamLab Borderless",
+                        "address": "1-2-4 Azabudai, Minato City",
+                        "maps_url": "https://maps.google.com/?cid=104",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 34,
+                    "item_type": "place",
+                    "title": "Tsukiji Outer Market",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "13:00",
+                    "end_time": None,
+                    "notes": "Cash only at most stalls.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 105,
+                        "title": "Tsukiji Outer Market",
+                        "address": "4-16-2 Tsukiji, Chuo City",
+                        "maps_url": "https://maps.google.com/?cid=105",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 35,
+                    "item_type": "place",
+                    "title": "Nakamise street",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 106,
+                        "title": "Nakamise",
+                        "address": "1-36-3 Asakusa, Taito City",
+                        "maps_url": "https://maps.google.com/?cid=106",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 36,
+                    "item_type": "place",
+                    "title": "Sakurai Tea",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "16:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 107,
+                        "title": "Sakurai",
+                        "address": "5-6-23 Minamiaoyama, Minato City",
+                        "maps_url": "https://maps.google.com/?cid=107",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 37,
+                    "item_type": "place",
+                    "title": "Yoyogi Park walk",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "18:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 108,
+                        "title": "Yoyogi Park",
+                        "address": "2-1 Yoyogikamizonocho, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=108",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 38,
+                    "item_type": "place",
+                    "title": "Bar Benfiddich",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "21:00",
+                    "end_time": None,
+                    "notes": "No menu; tell them what you like.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 109,
+                        "title": "Bar Benfiddich",
+                        "address": "1-13-7 Nishishinjuku, Shinjuku City",
+                        "maps_url": "https://maps.google.com/?cid=109",
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-06",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": True,
+            "items": [
+                {
+                    "entry_id": 39,
+                    "item_type": "place",
+                    "title": "Meiji Jingu",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "09:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 110,
+                        "title": "Meiji Jingu",
+                        "address": "1-1 Yoyogikamizonocho, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=110",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 40,
+                    "item_type": "place",
+                    "title": "Yanaka backstreets",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "12:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 111,
+                        "title": "Yanaka Ginza",
+                        "address": "3-13-1 Yanaka, Taito City",
+                        "maps_url": None,
+                        "lat": 35.7276,
+                        "lng": 139.7657,
+                        "category": None,
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Sunamachi Onsen",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 112,
+                        "title": "Sunamachi Onsen",
+                        "address": "1-3-2 Kitasuna, Koto City",
+                        "maps_url": "https://maps.google.com/?cid=112",
+                        "lat": None,
+                        "lng": None,
+                        "category": "other",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 42,
+                    "item_type": "place",
+                    "title": "Pick up a yukata",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 113,
+                        "title": "Asakusa",
+                        "address": "Asakusa, Taito City",
+                        "maps_url": "https://maps.google.com/?cid=113",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-07",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
+            "items": []
+        },
+        {
+            "date": "2026-08-08",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 900,
+                    "item_type": "transit",
+                    "title": "Sunrise Seto sleeper",
+                    "role": "start",
+                    "start_date": "2026-08-08",
+                    "start_time": "22:15",
+                    "end_time": "07:27",
+                    "notes": "Berth 4, car 3.",
+                    "from_location": "Kyoto",
+                    "to_location": "Takamatsu",
+                    "confirmation_code": "JR-7781",
+                    "crosses_midnight": True,
+                    "place": None
+                },
+                {
+                    "entry_id": 43,
+                    "item_type": "transit",
+                    "title": "Nozomi to Kyoto",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "09:20",
+                    "end_time": "11:38",
+                    "notes": None,
+                    "from_location": "Tokyo",
+                    "to_location": "Kyoto",
+                    "confirmation_code": "JR-2291",
+                    "crosses_midnight": False,
+                    "place": None
+                },
+                {
+                    "entry_id": 44,
+                    "item_type": "place",
+                    "title": "Nazuna Kyoto check-in",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "12:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 114,
+                        "title": "Nazuna Kyoto Gosho",
+                        "address": "432-1 Sasaya-cho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=114",
+                        "lat": None,
+                        "lng": None,
+                        "category": "lodging",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 45,
+                    "item_type": "place",
+                    "title": "Nishiki Market",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "14:00",
+                    "end_time": None,
+                    "notes": "Closed Wednesdays.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 115,
+                        "title": "Nishiki Market",
+                        "address": "609 Nishidaimonjicho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=115",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 46,
+                    "item_type": "place",
+                    "title": "Kissa Master",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "16:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 116,
+                        "title": "Kissa Master",
+                        "address": "252 Kamiosakacho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=116",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-09",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 900,
+                    "item_type": "transit",
+                    "title": "Sunrise Seto sleeper",
+                    "role": "end",
+                    "start_date": "2026-08-09",
+                    "start_time": "22:15",
+                    "end_time": "07:27",
+                    "notes": "Berth 4, car 3.",
+                    "from_location": "Kyoto",
+                    "to_location": "Takamatsu",
+                    "confirmation_code": "JR-7781",
+                    "crosses_midnight": True,
+                    "place": None
+                },
+                {
+                    "entry_id": 47,
+                    "item_type": "place",
+                    "title": "Fushimi Inari",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "07:30",
+                    "end_time": None,
+                    "notes": "Go early, the gates are packed by nine.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 117,
+                        "title": "Fushimi Inari",
+                        "address": "68 Fukakusa Yabunouchicho, Fushimi Ward",
+                        "maps_url": "https://maps.google.com/?cid=117",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 48,
+                    "item_type": "note",
+                    "title": "Gion Matsuri runs all week",
+                    "role": "continuation",
+                    "start_date": "2026-08-09",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": None
+                },
+                {
+                    "entry_id": 49,
+                    "item_type": "place",
+                    "title": "Arashiyama Bamboo",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 118,
+                        "title": "Arashiyama Bamboo Grove",
+                        "address": "Ukyo Ward, Kyoto",
+                        "maps_url": "https://maps.google.com/?cid=118",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 50,
+                    "item_type": "place",
+                    "title": "Pontocho dinner",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "19:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 119,
+                        "title": "Pontocho",
+                        "address": "Pontocho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=119",
+                        "lat": None,
+                        "lng": None,
+                        "category": "restaurant",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-10",
+            "day_number": 7,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 51,
+                    "item_type": "place",
+                    "title": "Kiyomizu-dera",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": "09:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 120,
+                        "title": "Kiyomizu-dera",
+                        "address": "1-294 Kiyomizu, Higashiyama Ward",
+                        "maps_url": "https://maps.google.com/?cid=120",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 52,
+                    "item_type": "note",
+                    "title": "Confirm the airport transfer",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": "Booking is under the hotel's name.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": None
+                },
+                {
+                    "entry_id": 53,
+                    "item_type": "place",
+                    "title": "Arabica Higashiyama",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": "11:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 121,
+                        "title": "Arabica",
+                        "address": "87-5 Hoshinocho, Higashiyama Ward",
+                        "maps_url": "https://maps.google.com/?cid=121",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-11",
+            "day_number": 8,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 54,
+                    "item_type": "place",
+                    "title": "Nara day trip",
+                    "role": "single",
+                    "start_date": "2026-08-11",
+                    "start_time": "08:00",
+                    "end_time": "17:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 122,
+                        "title": "Nara Park",
+                        "address": "Nara",
+                        "maps_url": "https://maps.google.com/?cid=122",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-12",
+            "day_number": 9,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 55,
+                    "item_type": "place",
+                    "title": "Kuromon Ichiba",
+                    "role": "single",
+                    "start_date": "2026-08-12",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 123,
+                        "title": "Kuromon Ichiba",
+                        "address": "2-4-1 Nipponbashi, Chuo Ward, Osaka",
+                        "maps_url": "https://maps.google.com/?cid=123",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 56,
+                    "item_type": "place",
+                    "title": "Dotonbori",
+                    "role": "single",
+                    "start_date": "2026-08-12",
+                    "start_time": "18:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 124,
+                        "title": "Dotonbori",
+                        "address": "Dotonbori, Chuo Ward, Osaka",
+                        "maps_url": "https://maps.google.com/?cid=124",
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-13",
+            "day_number": 10,
+            "outside_window": False,
+            "is_today": False,
+            "items": []
+        },
+        {
+            "date": "2026-08-14",
+            "day_number": 11,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 57,
+                    "item_type": "place",
+                    "title": "Mount Takao",
+                    "role": "single",
+                    "start_date": "2026-08-14",
+                    "start_time": "08:30",
+                    "end_time": "14:00",
+                    "notes": "Cable car to the halfway point, walk from there.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 125,
+                        "title": "Mount Takao",
+                        "address": "Takaomachi, Hachioji",
+                        "maps_url": "https://maps.google.com/?cid=125",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-15",
+            "day_number": 12,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 58,
+                    "item_type": "place",
+                    "title": "Ghibli Museum",
+                    "role": "single",
+                    "start_date": "2026-08-15",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 126,
+                        "title": "Ghibli Museum",
+                        "address": "1-1-83 Shimorenjaku, Mitaka",
+                        "maps_url": "https://maps.google.com/?cid=126",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None
+                    }
+                },
+                {
+                    "entry_id": 59,
+                    "item_type": "place",
+                    "title": "Marion Crepes",
+                    "role": "single",
+                    "start_date": "2026-08-15",
+                    "start_time": "14:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 127,
+                        "title": "Marion Crepes",
+                        "address": "1-6-15 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=127",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-08-16",
+            "day_number": 13,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 60,
+                    "item_type": "transit",
+                    "title": "Flight home",
+                    "role": "start",
+                    "start_date": "2026-08-16",
+                    "start_time": "11:05",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": "Osaka",
+                    "to_location": "Tel Aviv",
+                    "confirmation_code": "LY-8802",
+                    "crosses_midnight": False,
+                    "place": None
+                }
+            ]
+        }
+    ],
+    "lodging": [
+        {
+            "entry_id": 2,
+            "item_type": "lodging",
+            "title": "Hotel Ryumeikan Tokyo",
+            "role": "stay",
+            "start_date": "2026-08-04",
+            "end_date": "2026-08-08",
+            "start_time": None,
+            "end_time": None,
+            "notes": None,
+            "from_location": None,
+            "to_location": None,
+            "confirmation_code": "BK-4417",
+            "crosses_midnight": False,
+            "place": None
+        }
+    ],
     "wishlist": [],
 }
 
