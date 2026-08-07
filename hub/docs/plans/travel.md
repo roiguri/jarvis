@@ -324,7 +324,8 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   **Four contents on that one row.** A **stay** (`TONIGHT`, or `LAST NIGHT` on the final night, meta
   `night 3 of 5`) · a **handover** (`OUT` and `IN`, meta the check-out and check-in times) · a
   **cliff** (`NO BED` after a checkout with nothing following, or `NO STAY` for a day with no lodging
-  at all) · a **multi-day event** (`ALL DAY`, meta `day 2 of 3`, from `days[].items`).
+  at all) · a **multi-day event** (`ALL DAY`, `day 2 of 3`, from `days[].items` — on **every** day it
+  covers, decided by having no clock position there rather than by its `role`; see `M14.6`).
 
   **Collapsed is 29 dp; expanded adds a label line, a name, and the note.** Three deliberate
   departures from the mock, all the owner's:
@@ -336,6 +337,27 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
     default the user overrides by tapping.
   - **The note is outlined, not filled** — the same treatment the in-card note already took, so a
     stay's note and an event's note stay the same object in two places.
+
+  **Four smaller departures, all the owner's, all recorded so a reader with the frame library open
+  does not restore them.** The design drops a cell's glyph on a handover to buy width; **every bed
+  case wears the lodging glyph instead**, so a bed row looks like one before it is read, and the
+  directional arrows go — they said what the `OUT`/`IN` labels beside them already said. The
+  design's **`Edit in chat` is not built** (`P25.13`, whose mechanism does not exist), leaving Maps
+  as the row's only action, and **there is no collapse chevron** — the row is already the target.
+  The **count moved off the label row onto a line of its own** under it, because beside the label it
+  competed with the time and the Maps button and truncated; and that line says **`checkout tomorrow
+  at 11:00`** rather than the design's `out 11:00`, which read as a time belonging to tonight when it
+  belongs to tomorrow morning. On a handover, a cell with no count **reserves the line anyway**, so
+  the two hotel names sit level either side of the split.
+
+  **Two knowing exceptions to CLAUDE.md's 48 dp touch-target rule live in this frame, and both are
+  recorded in the code.** The note slip is ~36 dp, and **a collapsed row is 29 dp** — the frame's
+  primary interaction and its default state. The rule's remedy is *unavailable* rather than skipped:
+  rows are stacked flush and each is itself a control, so an invisible 48 dp box would overhang its
+  neighbours and swallow their taps, trading one row's reach for another's. Raising the band to 48 dp
+  was considered and declined — the frame is fixed chrome, and three rows would cost ~144 dp of the
+  day's scroll instead of ~87 dp. Both keep the rule's second half for free, since each band and slip
+  *is* its drawn shape, so the press indication already lands on what was tapped.
 
   **`confirmation_code` is settled out for good.** This was the slice that might have wanted it;
   the design puts the **address in the note slip** (`address · notes`) and never draws the code. So
@@ -697,11 +719,34 @@ appears as a slot**. It draws DG3's one row model over four contents:
 - a **stay** on every night it covers — `TONIGHT`, or `LAST NIGHT` on the final one, meta `night N of M`
 - a **handover** as one row of two cells when a checkout and a check-in fall on the same day
 - a **cliff** — `NO BED` beside a checkout with nothing following, `NO STAY` on a day with no lodging
-- a **multi-day event** from `role = "continuation"` — `ALL DAY`, meta `day N of M`, derived here
+- a **multi-day event** — `ALL DAY`, `day N of M`, derived here
 
 **Nights are `start_date`..`end_date - 1`, and the checkout day is its own thing** — a 2→5 May
 booking is three nights and a checkout, not four days, which is why the naive span arithmetic is
 wrong and why the `OUT` cell exists at all.
+
+**An event reaches the frame on every day it covers, and it is the *times* that decide, not the
+role.** Reading only `role = "continuation"` was a real defect, found on staging: the agent tags a
+three-day event `start · continuation · end`, so taking the middle one alone dropped its first and
+last days from the frame — and being untimed they were already excluded from the timeline, so they
+appeared **nowhere at all**. A two-day event has no continuation whatsoever and vanished entirely.
+So the rule is *no clock position on this day*: a continuation always, plus a `start` or `end` day of
+an item carrying no times. **The overnight flight is the counter-case** and the reason times decide
+it — its two edges each have a real departure and arrival, so it stays a timeline row. A `single`
+untimed item is neither: one day's unscheduled errand is `M14.10`'s drawer, which this narrows to
+exactly that.
+
+**A span of one draws no count.** `day 1 of 1` is arithmetically true and useless — `ALL DAY` already
+says a single-day event — so the count needs a total of two. That covers the legitimate case (no
+`end_date`) and the contradictory one (equal dates on a continuation, which the agent cannot emit).
+A count whose position falls outside its own span draws nothing either: **a guard, not a design
+case**, because a count is the one thing on that row nobody can check by eye, so wrong is worse than
+absent.
+
+**One fix rode along, and it belongs to `M14.3`/`M14.4b` rather than here.** The time column's
+day-offset mark was hardcoded `±1`, so a leg landing two days out claimed its arrival was tomorrow.
+It was *uncomputable* until this slice put `start_date`/`end_date` in the DTO for the night
+arithmetic — now it is derived, and a three-day leg reads `±2`.
 
 **Collapsed at 29 dp, always collapsed on arrival, one row expanded at a time.** Expanding shows the
 label line, the name, and the note — **the timeline's own note slip, outlined**, extracted from
