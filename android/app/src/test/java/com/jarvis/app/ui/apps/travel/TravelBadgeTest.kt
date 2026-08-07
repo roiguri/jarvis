@@ -88,7 +88,8 @@ class TravelBadgeTest {
 
     @Test
     fun `a single role with no end time shows only its start`() {
-        val content = timeColumnContent(TravelItemDto.ROLE_SINGLE, startTime = "20:00", endTime = null)
+        val content = timeColumnContent(TravelItemDto.ROLE_SINGLE, startTime = "20:00", endTime = null,
+            startDate = "2027-05-02", endDate = null)
         assertEquals("20:00", content?.primary)
         assertNull(content?.secondary)
     }
@@ -97,7 +98,8 @@ class TravelBadgeTest {
     fun `a single role that runs to an end time shows the range, not just the start`() {
         // Dropping the end made every timed item look momentary: a museum booked 10:00-12:30
         // read the same as a dinner reservation, and the payload knew the difference.
-        val content = timeColumnContent(TravelItemDto.ROLE_SINGLE, startTime = "10:00", endTime = "12:30")
+        val content = timeColumnContent(TravelItemDto.ROLE_SINGLE, startTime = "10:00", endTime = "12:30",
+            startDate = "2027-05-02", endDate = null)
         assertEquals("10:00", content?.primary)
         assertEquals("12:30", content?.secondary)
         // No day-offset mark: both ends are on this day, which is what `single` means.
@@ -106,7 +108,8 @@ class TravelBadgeTest {
 
     @Test
     fun `an end role shows its arrival as primary and its departure before it, marked -1`() {
-        val content = timeColumnContent(TravelItemDto.ROLE_END, startTime = "22:40", endTime = "06:10")
+        val content = timeColumnContent(TravelItemDto.ROLE_END, startTime = "22:40", endTime = "06:10",
+            startDate = "2027-05-01", endDate = "2027-05-02")
         assertEquals("06:10", content?.primary)
         assertEquals("22:40", content?.secondary)
         assertEquals("−1", content?.secondaryMark)
@@ -115,7 +118,8 @@ class TravelBadgeTest {
 
     @Test
     fun `a start role shows its departure as primary and its arrival after it, marked +1`() {
-        val content = timeColumnContent(TravelItemDto.ROLE_START, startTime = "22:40", endTime = "06:10")
+        val content = timeColumnContent(TravelItemDto.ROLE_START, startTime = "22:40", endTime = "06:10",
+            startDate = "2027-05-01", endDate = "2027-05-02")
         assertEquals("22:40", content?.primary)
         assertEquals("06:10", content?.secondary)
         assertEquals("+1", content?.secondaryMark)
@@ -124,14 +128,45 @@ class TravelBadgeTest {
 
     @Test
     fun `a start role with no known arrival shows no secondary line at all`() {
-        val content = timeColumnContent(TravelItemDto.ROLE_START, startTime = "16:00", endTime = null)
+        val content = timeColumnContent(TravelItemDto.ROLE_START, startTime = "16:00", endTime = null,
+            startDate = "2027-05-01", endDate = "2027-05-02")
         assertEquals("16:00", content?.primary)
         assertNull(content?.secondary)
     }
 
     @Test
+    fun `the day-offset mark counts the actual days, not always one`() {
+        // Regression: the mark was hardcoded to ±1, so a leg landing two days out claimed its
+        // arrival was tomorrow. It was uncomputable until the DTO carried dates — now it is not.
+        val departing = timeColumnContent(
+            TravelItemDto.ROLE_START, startTime = "22:40", endTime = "06:10",
+            startDate = "2027-05-01", endDate = "2027-05-03",
+        )
+        assertEquals("+2", departing?.secondaryMark)
+
+        val arriving = timeColumnContent(
+            TravelItemDto.ROLE_END, startTime = "22:40", endTime = "06:10",
+            startDate = "2027-05-01", endDate = "2027-05-03",
+        )
+        assertEquals("−2", arriving?.secondaryMark)
+    }
+
+    @Test
+    fun `a crossing item with no end date still marks the next day rather than none`() {
+        // A start or end role means it spans days by construction, so an absent end date is a
+        // payload disagreeing with itself. "+0" would read as a mark where the point is a
+        // difference, so one day is the least wrong thing to say.
+        val content = timeColumnContent(
+            TravelItemDto.ROLE_START, startTime = "22:40", endTime = "06:10",
+            startDate = "2027-05-01", endDate = null,
+        )
+        assertEquals("+1", content?.secondaryMark)
+    }
+
+    @Test
     fun `continuation has no moment and is answered with no content rather than a gap`() {
-        assertNull(timeColumnContent(TravelItemDto.ROLE_CONTINUATION, startTime = "09:00", endTime = null))
+        assertNull(timeColumnContent(TravelItemDto.ROLE_CONTINUATION, startTime = "09:00", endTime = null,
+            startDate = "2027-05-01", endDate = "2027-05-03"))
     }
 
     // ---------------------------------------------------------------- cardEdgeForRole

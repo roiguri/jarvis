@@ -65,24 +65,6 @@ private val CARD_SHAPE_OPEN_TOP = RoundedCornerShape(bottomStart = CARD_RADIUS, 
 private val CARD_SHAPE_OPEN_BOTTOM = RoundedCornerShape(topStart = CARD_RADIUS, topEnd = CARD_RADIUS)
 private val CARD_BORDER_WIDTH = 1.dp
 
-/**
- * How much of a note is shown before it has to be asked for.
- *
- * **A `note` gets three lines and everything else gets one, and the reason is the card rather
- * than the note.** Having no place, a note draws neither an address line nor a Maps action, so
- * the room those take on every other card is already free; three lines spend it on the only
- * content a note carries. The mechanism does not vary — same overflow test, same tap.
- */
-private const val NOTE_LINES_COLLAPSED = 1
-private const val NOTE_LINES_COLLAPSED_ON_NOTE = 3
-
-/**
- * The paper slip a note sits on. **All four corners rounded** — the design squares one of them,
- * and dropping that is the owner's call, so nothing has to explain why a single corner is sharp.
- */
-private val NOTE_SLIP_SHAPE = RoundedCornerShape(11.dp)
-private val NOTE_SLIP_GAP = 9.dp
-
 /** The bare note glyph, sized to the other title-row marks rather than to the design's 13 px. */
 private val NOTE_GLYPH_SIZE = 15.dp
 private val NOTE_GLYPH_GAP = 7.dp
@@ -292,7 +274,7 @@ fun TravelPlaceCard(
                 if (isNote) NOTE_LINES_COLLAPSED_ON_NOTE else NOTE_LINES_COLLAPSED
             if (isNote) {
                 // No slip inside a slip: the card is already the stock this note is written on.
-                NoteText(
+                TravelNoteText(
                     notes = notes,
                     collapsedLines = collapsedLines,
                     expanded = expanded,
@@ -301,7 +283,7 @@ fun TravelPlaceCard(
                     modifier = Modifier.padding(top = 6.dp),
                 )
             } else {
-                NoteSlip(
+                TravelNoteSlip(
                     notes = notes,
                     collapsedLines = collapsedLines,
                     expanded = expanded,
@@ -332,85 +314,6 @@ fun TravelPlaceCard(
             }
         }
     }
-}
-
-/**
- * The frame an ordinary card's note sits in — a hairline rule, and the tap that opens it.
- *
- * **Outline only: the rule without the stock.** A `note` item still gets the filled slip, because
- * there the card *is* the note and the stock is what says so. Inside an ordinary card the note is
- * one part of several, and a second filled surface on a card that is already a filled surface reads
- * as a panel rather than as something tucked in — the border alone carries the same enclosure at a
- * fraction of the weight.
- *
- * **The slip is the tap target, not the text inside it.** That is what the note's container *is* on
- * this card, and its padding takes a one-line note from ~19 dp of bare text to ~36 dp. Still under
- * CLAUDE.md's 48 dp bar, and that is a **knowing exception**, recorded so a later reader does not
- * read it as the rule being missed a third time: the target already spans the card's full width, and
- * no invisible box could grow it vertically without covering the title above and the detail line
- * below — it would steal area rather than add it. The rule's second half needs nothing done, because
- * the slip is the drawn shape: the ripple lands on exactly what was tapped.
- *
- * **The tap exists only where it does something** (§7b) — [canExpand] is false for a note that
- * already fits, so a slip with nothing to reveal is inert rather than a dead affordance.
- */
-@Composable
-private fun NoteSlip(
-    notes: String,
-    collapsedLines: Int,
-    expanded: Boolean,
-    canExpand: Boolean,
-    onToggle: () -> Unit,
-    onOverflowChange: (Boolean) -> Unit,
-) {
-    val colors = LocalJarvisColors.current
-    Column(
-        modifier = Modifier
-            .padding(top = NOTE_SLIP_GAP)
-            // Still clipped though nothing is filled: the ripple is what it shapes now, and an
-            // unclipped one would ignore the corners the border draws.
-            .clip(NOTE_SLIP_SHAPE)
-            .border(CARD_BORDER_WIDTH, colors.travelNoteBorder, NOTE_SLIP_SHAPE)
-            .then(if (canExpand) Modifier.clickable(onClick = onToggle) else Modifier)
-            .padding(start = 11.dp, top = 8.dp, end = 11.dp, bottom = 9.dp),
-    ) {
-        NoteText(
-            notes = notes,
-            collapsedLines = collapsedLines,
-            expanded = expanded,
-            color = colors.travelNoteInk,
-            onOverflowChange = onOverflowChange,
-        )
-    }
-}
-
-/**
- * The note's text, truncated to [collapsedLines] until it is asked for.
- *
- * `hasVisualOverflow` is read **only while collapsed** — expanding removes the overflow, so a card
- * that kept reading it would forget the note was ever long enough to fold. The caller pairs that
- * with its own `expanded` when deciding whether a tap exists, which is what keeps a note restored
- * open after rotation collapsible: its first layout does not overflow either.
- */
-@Composable
-private fun NoteText(
-    notes: String,
-    collapsedLines: Int,
-    expanded: Boolean,
-    color: Color,
-    onOverflowChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = notes,
-        fontSize = 13.sp,
-        lineHeight = 18.8.sp,
-        color = color,
-        maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!expanded) onOverflowChange(it.hasVisualOverflow) },
-        modifier = modifier,
-    )
 }
 
 /**

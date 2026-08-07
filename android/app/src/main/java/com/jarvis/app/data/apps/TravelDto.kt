@@ -18,6 +18,11 @@ import kotlinx.serialization.Serializable
 data class TravelTileDto(
     val trip: TravelTripDto? = null,
     val days: List<TravelDayDto> = emptyList(),
+    /**
+     * Stays, which are **never in `days[].items`** — the agent excludes them from day placement
+     * because a stay is not a slot in a day. Same item shape, so one Kotlin type reads both.
+     */
+    val lodging: List<TravelItemDto> = emptyList(),
     val wishlist: List<TravelWishlistGroupDto> = emptyList(),
 )
 
@@ -76,12 +81,19 @@ data class TravelDayDto(
  * `role` decides placement, then which of [TravelTimeColumn]'s cases a timed item takes —
  * `"single" | "start" | "end" | "continuation"`. `startTime`/`endTime` are what a card is
  * ordered and drawn by; an item with neither is untimed and does not reach the timeline.
+ *
+ * **On a `lodging` row the two times are check-in and check-out**, and the two dates are what they
+ * belong to — `startTime` to `startDate`, `endTime` to `endDate`, which may be days apart. That is
+ * not a new relationship: a transit leg's `endTime` already belongs to its arrival date rather than
+ * its departure date, and this is the same structure over a longer span.
  */
 @Serializable
 data class TravelItemDto(
     @SerialName("entry_id") val entryId: Int,
     @SerialName("item_type") val itemType: String,
     val title: String,
+    @SerialName("start_date") val startDate: String,
+    @SerialName("end_date") val endDate: String? = null,
     @SerialName("start_time") val startTime: String? = null,
     @SerialName("end_time") val endTime: String? = null,
     @SerialName("from_location") val fromLocation: String? = null,

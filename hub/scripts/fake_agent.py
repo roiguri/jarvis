@@ -224,7 +224,7 @@ _TRAVEL_TRIP_BEFORE = {
         "destination_name": "Portugal",
         "country": "Portugal",
         "start_date": "2027-05-02",
-        "end_date": "2027-05-05",
+        "end_date": "2027-05-12",
         "timezone": "Europe/Lisbon",
         "status": "draft",
         "is_current": True,
@@ -271,6 +271,25 @@ _TRAVEL_TRIP_BEFORE = {
                     "crosses_midnight": False, "place": _TRAVEL_PLACE_RAMIRO, "role": "single",
                 },
                 {
+                    # The festival's FIRST day. The agent tags a multi-day item
+                    # start / continuation / end, and all three belong in the frame when the item
+                    # carries no times — so this must read "day 1 of 3", not vanish.
+                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02", "end_date": "2027-05-04",
+                    "start_time": None, "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30, "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                    },
+                    "role": "start",
+                },
+                {
                     # A note: no place, so no address and no Maps, and the room those leave is
                     # what its three collapsed lines spend. Its own text overflows even those.
                     "entry_id": 5, "item_type": "note", "title": "Pick up the Lisboa card",
@@ -290,8 +309,31 @@ _TRAVEL_TRIP_BEFORE = {
         },
         {
             "date": "2027-05-03", "day_number": 2, "outside_window": False, "is_today": False,
-            # Empty on purpose: must read as "nothing planned", never as "failed to load".
-            "items": [],
+            # No timed items on purpose: must read as "nothing planned", never as "failed to
+            # load" — and the continuation below is deliberately NOT a stop, so the meta line
+            # still says so while the frame above it is not empty.
+            #
+            # The real agent also emits this entry on 2 and 4 May with roles `start` and `end`.
+            # Both are untimed, so the timeline drops them and nothing draws them until M14.10's
+            # drawer; only the `continuation` day reaches the frame, which is what this exercises.
+            "items": [
+                {
+                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02", "end_date": "2027-05-04",
+                    "start_time": None, "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30, "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                    },
+                    "role": "continuation",
+                },
+            ],
         },
         {
             "date": "2027-05-04", "day_number": 3, "outside_window": False, "is_today": False,
@@ -307,6 +349,23 @@ _TRAVEL_TRIP_BEFORE = {
                     "crosses_midnight": False, "place": _TRAVEL_PLACE_MERCADO, "role": "single",
                 },
                 {
+                    # The festival's LAST day — "day 3 of 3" in the frame.
+                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02", "end_date": "2027-05-04",
+                    "start_time": None, "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30, "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                    },
+                    "role": "end",
+                },
+                {
                     # A half route. The payload should not be able to express this (P25.22), so
                     # the client guards: the endpoint it has, and no arrow pointing at nothing.
                     "entry_id": 6, "item_type": "transit", "title": "Train back into town",
@@ -318,16 +377,171 @@ _TRAVEL_TRIP_BEFORE = {
                 },
             ],
         },
+        # 5–6 May is a TWO-day untimed event. A two-day span has no `continuation` at all — the
+        # agent emits only `start` and `end` — so this is the case that proves both edges of an
+        # all-day event reach the frame, and it counts "day 1 of 2" then "day 2 of 2".
         {
             "date": "2027-05-05", "day_number": 4, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 41, "item_type": "place", "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05", "end_date": "2027-05-06",
+                    "start_time": None, "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Free stages along the quay; the headline act is the second night.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 41, "title": "Festival da Ribeira",
+                        "address": "Cais da Ribeira, Porto",
+                        "maps_url": "https://maps.google.com/?cid=41",
+                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                    },
+                    "role": "start",
+                },
+            ],
+        },
+        # 6 May: checked out of Belmonte with nothing after it — a checkout beside a cliff, and
+        # one of the two places the dashed divider between two cells is drawn.
+        {
+            "date": "2027-05-06", "day_number": 5, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    # The festival's last day — "day 2 of 2", beside a checkout and a cliff.
+                    "entry_id": 41, "item_type": "place", "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05", "end_date": "2027-05-06",
+                    "start_time": None, "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Free stages along the quay; the headline act is the second night.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 41, "title": "Festival da Ribeira",
+                        "address": "Cais da Ribeira, Porto",
+                        "maps_url": "https://maps.google.com/?cid=41",
+                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                    },
+                    "role": "end",
+                },
+            ],
+        },
+        # 7–10 May is the Porto stay, which carries no times at all. 7 May is a check-in with an
+        # empty meta column, 8 May counts a night as usual, 9 May's last night falls back to the
+        # night count rather than previewing a checkout it cannot name, and 10 May is a checkout
+        # with no time beside the second cliff.
+        {
+            "date": "2027-05-07", "day_number": 6, "outside_window": False, "is_today": False,
+            "items": [],
+        },
+        {
+            "date": "2027-05-08", "day_number": 7, "outside_window": False, "is_today": False,
+            "items": [],
+        },
+        {
+            "date": "2027-05-09", "day_number": 8, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09", "end_date": "2027-05-11",
+                    "start_time": "21:10", "end_time": "08:45",
+                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True, "place": None, "role": "start",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-10", "day_number": 9, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09", "end_date": "2027-05-11",
+                    "start_time": "21:10", "end_time": "08:45",
+                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True, "place": None, "role": "continuation",
+                },
+            ],
+        },
+        # 11 May: no lodging touches this night at all — the cliff on its own.
+        {
+            "date": "2027-05-11", "day_number": 10, "outside_window": False, "is_today": False,
+            "items": [
+                {
+                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09", "end_date": "2027-05-11",
+                    "start_time": "21:10", "end_time": "08:45",
+                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True, "place": None, "role": "end",
+                },
+            ],
+        },
+        # 12 May: the trip's last day. You leave, so having no bed is correct rather than a gap,
+        # and the frame must draw NOTHING here.
+        {
+            "date": "2027-05-12", "day_number": 11, "outside_window": False, "is_today": False,
             "items": [],
         },
     ],
+    # Two bookings rather than one, so 4 May is a handover: Chiado checks out and Belmonte
+    # checks in on the same day, which the frame must draw as ONE row split in two.
+    #
+    # `start_time`/`end_time` on a lodging row are check-in and check-out, and they belong to
+    # `start_date` and `end_date` respectively — which may be days apart, unlike every other
+    # item type. Three nights total (2, 3, 4 May); 5 May is the departure, not a night.
     "lodging": [
         {
-            "entry_id": 2, "item_type": "lodging", "title": "Hotel do Chiado",
-            "start_date": "2027-05-02", "end_date": "2027-05-05",
-            "confirmation_code": "BK-9", "place": None,
+            "entry_id": 20, "item_type": "lodging", "title": "Hotel do Chiado",
+            "start_date": "2027-05-02", "end_date": "2027-05-04",
+            "start_time": "15:00", "end_time": "11:00",
+            # The agent stamps `role` onto every lodging row ("stay"), and the client requires
+            # it — one Kotlin type reads both `days[].items` and `lodging`.
+            "role": "stay",
+            "confirmation_code": "BK-9",
+            "notes": "Breakfast 07:00-10:00; laundry back by 20:00 if dropped before 16:30.",
+            "place": {
+                "place_id": 20, "title": "Hotel do Chiado",
+                "address": "R. Nova do Almada 114, Lisboa",
+                "maps_url": "https://maps.google.com/?cid=20",
+                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+            },
+        },
+        {
+            "entry_id": 21, "item_type": "lodging", "title": "Palacio Belmonte",
+            "start_date": "2027-05-04", "end_date": "2027-05-06",
+            "start_time": "14:00", "end_time": "10:00",
+            "role": "stay",
+            "confirmation_code": None,
+            # No note beyond the address, so the slip is address-only here.
+            "notes": None,
+            "place": {
+                "place_id": 21, "title": "Palacio Belmonte",
+                "address": "Paco de Belmonte 14, Lisboa",
+                "maps_url": "https://maps.google.com/?cid=21",
+                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+            },
+        },
+        {
+            # No check-in or check-out time — the state the payload is in until lodging times get
+            # a defined meaning agent-side. Address, note and Maps are all present, so the only
+            # difference on glass is an empty meta column: the row itself is unaffected, and it
+            # still covers its nights exactly as a timed booking does.
+            "entry_id": 22, "item_type": "lodging", "title": "Torel Avantgarde, Porto",
+            "start_date": "2027-05-07", "end_date": "2027-05-10",
+            "start_time": None, "end_time": None,
+            "role": "stay",
+            "confirmation_code": None,
+            "notes": "Ask for a room on the river side; the funicular is two minutes downhill.",
+            "place": {
+                "place_id": 22, "title": "Torel Avantgarde",
+                "address": "R. da Restauracao 336, Porto",
+                "maps_url": "https://maps.google.com/?cid=22",
+                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+            },
         },
     ],
     # Every one of the agent's eleven categories, so each chip's label and glyph can be

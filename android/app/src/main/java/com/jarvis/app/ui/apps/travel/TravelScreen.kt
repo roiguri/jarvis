@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.TravelDayDto
+import com.jarvis.app.data.apps.TravelItemDto
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -185,6 +186,7 @@ fun TravelApp(args: AppScreenArgs) {
                                     days = days,
                                     selectedDay = selectedDay,
                                     onSelectDay = { selectedDay = it },
+                                    lodging = (state as TravelUiState.Loaded).tile.lodging,
                                 )
                                 TravelTab.WISHLIST -> TravelWishlist(
                                     groups = (state as TravelUiState.Loaded).tile.wishlist,
@@ -211,6 +213,7 @@ fun TravelApp(args: AppScreenArgs) {
 private fun Itinerary(
     days: List<TravelDayDto>,
     selectedDay: Int,
+    lodging: List<TravelItemDto>,
     onSelectDay: (Int) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
@@ -229,6 +232,15 @@ private fun Itinerary(
                 onClick = { onSelectDay(index) },
             )
         }
+
+        // Between the strip and the scroll, and outside both: what has no moment is the day's
+        // frame, and an address you may need at any scroll position should not scroll away.
+        TravelDayFrame(
+            day = day,
+            days = days,
+            lodging = lodging,
+            modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 11.dp),
+        )
 
         Text(
             text = dayMetaText(day),
@@ -262,6 +274,8 @@ private fun Itinerary(
                             role = item.role,
                             startTime = item.startTime,
                             endTime = item.endTime,
+                            startDate = item.startDate,
+                            endDate = item.endDate,
                             drawLineBelow = index < items.lastIndex,
                             drawLineAbove = index > 0,
                             dotColor = categoryColors(

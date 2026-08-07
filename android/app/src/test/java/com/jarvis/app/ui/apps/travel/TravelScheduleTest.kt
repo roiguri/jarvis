@@ -17,10 +17,12 @@ class TravelScheduleTest {
         endTime: String? = null,
         role: String = TravelItemDto.ROLE_SINGLE,
         itemType: String = "place",
+        startDate: String = "2027-05-02",
     ) = TravelItemDto(
         entryId = entryId,
         itemType = itemType,
         title = title,
+        startDate = startDate,
         startTime = startTime,
         endTime = endTime,
         role = role,

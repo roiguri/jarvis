@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.TravelItemDto
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -50,7 +52,13 @@ data class TravelTimeColumnContent(
     val secondaryBeforePrimary: Boolean,
 )
 
-fun timeColumnContent(role: String, startTime: String?, endTime: String?): TravelTimeColumnContent? =
+fun timeColumnContent(
+    role: String,
+    startTime: String?,
+    endTime: String?,
+    startDate: String,
+    endDate: String?,
+): TravelTimeColumnContent? =
     when (role) {
         // A range, when there is one: an item that runs 10:00–12:30 says something the start
         // alone does not, and dropping the end silently made every timed item look momentary.
@@ -63,17 +71,37 @@ fun timeColumnContent(role: String, startTime: String?, endTime: String?): Trave
         TravelItemDto.ROLE_START -> TravelTimeColumnContent(
             primary = startTime,
             secondary = endTime,
-            secondaryMark = "+1",
+            secondaryMark = "+${dayOffset(startDate, endDate)}",
             secondaryBeforePrimary = false,
         )
         TravelItemDto.ROLE_END -> TravelTimeColumnContent(
             primary = endTime,
+            // Minus sign, not a hyphen: this is a day offset, not a range.
             secondary = startTime,
-            secondaryMark = "−1", // minus sign, not a hyphen -- this is a day offset, not a range
+            secondaryMark = "−${dayOffset(startDate, endDate)}",
             secondaryBeforePrimary = true,
         )
         else -> null
     }
+
+/**
+ * How many days apart an item's two ends are — the figure the `±` mark carries.
+ *
+ * **It was hardcoded to 1 until the DTO carried dates**, which was the only guess available then and
+ * wrong for anything spanning further: a journey landing two days out marked its arrival `+1`,
+ * quietly claiming a day that does not exist. Now it is derived, so a three-day leg says `+2`.
+ *
+ * Falls back to 1 rather than 0 when there is no `endDate`: a `start` or `end` role means the item
+ * spans days by construction, so an absent end date is a payload that disagrees with itself, and
+ * "the next day" is the least wrong thing to say. Never 0 — that would print `+0` and read as a
+ * mark where the point is that there is a difference.
+ */
+private fun dayOffset(startDate: String, endDate: String?): Long {
+    if (endDate == null) return 1
+    return runCatching {
+        ChronoUnit.DAYS.between(LocalDate.parse(startDate), LocalDate.parse(endDate))
+    }.getOrDefault(1L).coerceAtLeast(1L)
+}
 
 /**
  * Which edge of the day a row's card runs past, from the same `role` the time column reads.
@@ -150,13 +178,15 @@ fun TravelTimeColumn(
     role: String,
     startTime: String?,
     endTime: String?,
+    startDate: String,
+    endDate: String?,
     drawLineBelow: Boolean,
     drawLineAbove: Boolean,
     dotColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
-    val content = timeColumnContent(role, startTime, endTime)
+    val content = timeColumnContent(role, startTime, endTime, startDate, endDate)
     val arriving = role == TravelItemDto.ROLE_END
 
     Row(
