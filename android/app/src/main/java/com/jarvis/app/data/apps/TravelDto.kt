@@ -75,6 +75,30 @@ data class TravelDayDto(
     @SerialName("outside_window") val outsideWindow: Boolean,
     @SerialName("is_today") val isToday: Boolean,
     val items: List<TravelItemDto> = emptyList(),
+    /**
+     * What kind of day this is, which is **never one of [items]** — a tag labels the day rather
+     * than taking a slot in it, so the agent keeps it out of day placement the way it already
+     * keeps stays out, and sends it here instead.
+     */
+    val tags: List<TravelTagDto> = emptyList(),
+)
+
+/**
+ * A day-level label — a name, and a description when one was written.
+ *
+ * **Its own type rather than a [TravelItemDto] with most fields null**, though agent-side it is a
+ * row in the same table: a tag has no time, no place and nothing to open in Maps, so reusing the
+ * item shape would carry four fields that must never be filled and invite a caller to read them.
+ *
+ * `entryId` draws nowhere and is carried anyway, because it is the only thing that tells **one
+ * tag spanning three days from three tags that happen to share a name** — each day it covers gets
+ * its own copy, exactly as a multi-day item does.
+ */
+@Serializable
+data class TravelTagDto(
+    @SerialName("entry_id") val entryId: Int,
+    val title: String,
+    val notes: String? = null,
 )
 
 /**

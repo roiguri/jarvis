@@ -104,11 +104,13 @@ private val FLUSH_LABEL = TextStyle(
 
 /**
  * Everything the day pins above its timeline — a bed, a handover, a night with no bed, an all-day
- * event — as **fixed chrome under the date strip**, outside the scroll, so the hotel's address stays
- * reachable at any scroll position.
+ * event, and what kind of day it is — as **fixed chrome under the date strip**, outside the scroll,
+ * so the hotel's address stays reachable at any scroll position.
  *
  * **Nothing here is a slot.** A stay has no moment and an all-day event has no clock position, so
- * neither takes a place on the timeline and neither is counted by the day-meta line's stop count.
+ * neither takes a place on the timeline and neither is counted by the day-meta line's stop count. A
+ * tag is not even an event: it describes the day the rest of this sits in, which is why it is drawn
+ * above the rows and as chips rather than as another row.
  *
  * **Always collapsed on arrival, and one row expanded at a time** — both the owner's calls against
  * the design, which opens a lone row expanded and allows several. Tapping a row toggles it; there is
@@ -127,9 +129,12 @@ fun TravelDayFrame(
 ) {
     val colors = LocalJarvisColors.current
     val rows = remember(day, days, lodging) { dayFrame(day, days, lodging) }
-    if (rows.isEmpty()) return
+    // A day can carry a tag and nothing else — and that is the ordinary case rather than an edge
+    // one, since what kind of day it is gets said precisely when little is booked on it.
+    if (rows.isEmpty() && day.tags.isEmpty()) return
 
     var expanded by rememberSaveable(day.date) { mutableStateOf(-1) }
+    var openTag by rememberSaveable(day.date) { mutableStateOf<Int?>(null) }
     val scroll = rememberScrollState()
 
     Column(
@@ -143,8 +148,12 @@ fun TravelDayFrame(
         // No vertical padding: a row's press indication should reach the frame's own edge, and an
         // inset of even 2 dp reads as the overlay failing to fill its container.
     ) {
+        // Above the rows: a tag describes the day the bookings sit in, so it is read first.
+        TravelDayTags(tags = day.tags, selected = openTag, onSelect = { openTag = it })
         rows.forEachIndexed { index, row ->
-            if (index > 0) {
+            // A rule under the chips as well as between rows — without it the first row's band
+            // butts straight onto the chips and the two read as one block.
+            if (index > 0 || day.tags.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

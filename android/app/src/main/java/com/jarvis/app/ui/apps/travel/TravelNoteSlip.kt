@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -58,6 +59,11 @@ private val SLIP_BORDER_WIDTH = 1.dp
  * `clickable` inside a `clickable` does that without being asked.
  *
  * [compact] is the half-width cell of a handover row, where the same slip has less room to spend.
+ *
+ * [gapAbove] overrides the space between the slip and whatever it hangs under. It exists because
+ * **one caller's control already draws that gap**: the day tags' chip sits in a 48 dp touch box
+ * whose slack is the separation, and the slip's own would land on top of it. Everywhere else the
+ * thing above is text, which has no such slack, so the default stands.
  */
 @Composable
 internal fun TravelNoteSlip(
@@ -69,11 +75,12 @@ internal fun TravelNoteSlip(
     onOverflowChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    gapAbove: Dp = if (compact) 8.dp else 9.dp,
 ) {
     val colors = LocalJarvisColors.current
     Column(
         modifier = modifier
-            .padding(top = if (compact) 8.dp else 9.dp)
+            .padding(top = gapAbove)
             // Still clipped though nothing is filled: the ripple is what it shapes now, and an
             // unclipped one would ignore the corners the border draws.
             .clip(NOTE_SLIP_SHAPE)

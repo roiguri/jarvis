@@ -192,7 +192,18 @@ MEMORY_TREE: dict = {
 # The whole payload shape — days/lodging/wishlist included — is wired in now even
 # though this build only draws the trip card, so every later slice has something real
 # to render against without staging. `before` carries the detail the others do not:
-# an item crossing midnight, an empty day, and a place with no `maps_url`.
+# an item crossing midnight, an empty day, a place with no `maps_url`, and the day-tag
+# cases — a tag beside a frame, a tag with no description, one tag spanning two days
+# under a single `entry_id`, a day whose frame is the tag alone, and six on one day for
+# the wrap.
+#
+# **Every day carries `tags`, empty where it has none**, which is what the agent sends:
+# it is `tags.get(date, [])`, always present. Leaving the key off on a quiet day would
+# have exercised only the client's own default and never the shape actually on the wire,
+# and it is the *untagged* day that has to keep looking untouched. `during` is deliberately
+# tagless throughout, so one whole trip proves the screen is unchanged where nothing is
+# tagged; `before` interleaves the two, which is the case that matters when stepping along
+# the date strip.
 
 _TRAVEL_PLACE_RAMIRO = {
     "place_id": 1,
@@ -238,6 +249,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 0,
             "outside_window": True,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 1,
@@ -262,6 +274,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 1,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 1,
@@ -404,6 +417,20 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 2,
             "outside_window": False,
             "is_today": False,
+            # Two tags on a day that already has a frame, and one of them carries no description
+            # — the chip that must draw as a label and refuse the tap, rather than opening onto
+            # nothing.
+            "tags": [
+                {
+                    "entry_id": 70,
+                    "title": "Slow day",
+                    "notes": (
+                        "Maya lands 21:00, so nothing is booked before noon and dinner stays "
+                        "open. Treat everything on it as optional."
+                    ),
+                },
+                {"entry_id": 71, "title": "Cash only", "notes": None},
+            ],
             # No timed items on purpose: must read as "nothing planned", never as "failed to
             # load" — and the continuation below is deliberately NOT a stop, so the meta line
             # still says so while the frame above it is not empty. No pill either: a
@@ -446,6 +473,18 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 3,
             "outside_window": False,
             "is_today": False,
+            # `entry_id` 70 again, not a second tag of the same name: a tag spanning two days
+            # arrives once per day it covers, exactly as a multi-day item does.
+            "tags": [
+                {
+                    "entry_id": 70,
+                    "title": "Slow day",
+                    "notes": (
+                        "Maya lands 21:00, so nothing is booked before noon and dinner stays "
+                        "open. Treat everything on it as optional."
+                    ),
+                },
+            ],
             "items": [
                 {
                     "entry_id": 4,
@@ -701,6 +740,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 4,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 41,
@@ -736,6 +776,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 5,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     # The festival's last day — "day 2 of 2", beside a checkout and a cliff.
@@ -777,6 +818,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 6,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 9,
@@ -814,6 +856,28 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 7,
             "outside_window": False,
             "is_today": False,
+            # Six tags on one day — the wrap case, and the only fixture day that reaches it.
+            # Deliberately a day the Porto stay covers, so the chips wrap *above* a real frame
+            # row rather than in isolation: what has to hold is that the rows stay reachable as
+            # the chips take more lines, and past the frame's max height it scrolls inside
+            # itself rather than eating the day's timeline. Names are the length real ones run
+            # to, one deliberately long enough to take a line on its own.
+            "tags": [
+                {"entry_id": 80, "title": "Rest day", "notes": "Nothing before noon."},
+                {"entry_id": 81, "title": "Cash only", "notes": None},
+                {
+                    "entry_id": 82,
+                    "title": "Rain from 16:00",
+                    "notes": "The forecast turned yesterday; the river walk is first to drop.",
+                },
+                {"entry_id": 83, "title": "Laundry", "notes": "Drop before 16:30 to get it back."},
+                {"entry_id": 84, "title": "Maya's last day", "notes": None},
+                {
+                    "entry_id": 85,
+                    "title": "Museums closed on Mondays",
+                    "notes": "Serralves and the photography museum both; the market is open.",
+                },
+            ],
             "items": [],
         },
         {
@@ -821,6 +885,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 8,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 40,
@@ -845,6 +910,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 9,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 40,
@@ -870,6 +936,7 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 10,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 40,
@@ -896,6 +963,17 @@ _TRAVEL_TRIP_BEFORE = {
             "day_number": 11,
             "outside_window": False,
             "is_today": False,
+            # The trip's last day: no stay covers it, and being the last it is not a night, so
+            # nothing draws a lodging row. **The frame therefore exists here only because of the
+            # tag** — the case that would silently render nothing if the frame kept returning
+            # early on an empty row list.
+            "tags": [
+                {
+                    "entry_id": 72,
+                    "title": "Fly home",
+                    "notes": "Bags at the desk until the airport bus; nothing planned after lunch.",
+                },
+            ],
             "items": [],
         },
     ],
@@ -1295,6 +1373,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 0,
             "outside_window": True,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 1,
@@ -1318,6 +1397,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 1,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 1,
@@ -1389,6 +1469,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 2,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 32,
@@ -1565,6 +1646,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 3,
             "outside_window": False,
             "is_today": True,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 39,
@@ -1669,6 +1751,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 4,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [],
         },
         {
@@ -1676,6 +1759,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 5,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 900,
@@ -1786,6 +1870,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 6,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 900,
@@ -1896,6 +1981,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 7,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 51,
@@ -1967,6 +2053,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 8,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 54,
@@ -1999,6 +2086,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 9,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 55,
@@ -2055,6 +2143,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 10,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [],
         },
         {
@@ -2062,6 +2151,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 11,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 57,
@@ -2094,6 +2184,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 12,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 58,
@@ -2150,6 +2241,7 @@ _TRAVEL_TRIP_DURING = {
             "day_number": 13,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 60,
@@ -2214,6 +2306,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 1,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 70,
@@ -2261,6 +2354,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 2,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 72,
@@ -2294,6 +2388,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 3,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [],
         },
         {
@@ -2301,6 +2396,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 4,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 73,
@@ -2333,6 +2429,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 5,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 74,
@@ -2365,6 +2462,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 6,
             "outside_window": False,
             "is_today": False,
+            "tags": [],
             "items": [
                 {
                     "entry_id": 75,
