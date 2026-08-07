@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * The palette.
@@ -56,6 +57,28 @@ val WarningBorder = Color(0xFFDCAF5E)
 val OnWarningSurface = Color(0xFF8A6D2E)      // warning banner text
 
 /**
+ * A travel note's paper slip — warm stock and a hairline rule, so a remark reads as something
+ * tucked into the card rather than more of the card.
+ *
+ * **Aliases of the [Warning] family rather than fresh values, because the design's own hexes turned
+ * out to be these**: its rule is `#DCAF5E` — [WarningBorder] exactly — and its stock is
+ * [WarningSurface] to within a rounding step. **Aliased under travel's own names, not used as
+ * `warning*`**: a note is not a warning, and `warningSurface` on a note card would read as a defect
+ * to the next person through. Same reason travel's category tints carry their own names.
+ */
+val TravelNoteSurface = WarningSurface
+val TravelNoteBorder = WarningBorder.copy(alpha = 0.34f)
+
+/**
+ * Ink on the slip — the note's text and its glyph.
+ *
+ * **Deliberately not [OnWarningSurface].** That is a banner's emphatic voice at `#8A6D2E`, a
+ * saturated mustard sized for one short line. This carries two or three lines of body copy, where
+ * the browner, quieter value is what keeps a paragraph readable instead of shouted.
+ */
+val TravelNoteInk = Color(0xFF6A5A3C)
+
+/**
  * The thinking indicator at rest. How long a turn has been running is neither a warning nor a
  * destructive signal, so this is its own token rather than a borrowed [Warning] or [Destructive] —
  * and the hues that escalate from it are deliberate near-misses of those two, not reuse.
@@ -85,6 +108,42 @@ val EmptyStateSurface = Color(0xFFFBF8F1)
 
 /** The chat top bar's bottom edge. The faintest line in the system, by design. */
 val BorderHairline = Color(0x0D1C1815)
+
+/**
+ * The trip status pill's two dated fills — Success and Accent at 13% alpha, the mock's own
+ * figure for the pill's "during" and "before" states, following [SelectionTint]'s own
+ * precedent of deriving a tint from an existing token rather than adding a hex. 13% is
+ * higher than [SuccessSurface]'s own alpha because a pill reads as a tinted badge, not a
+ * card surface, and wants more of the colour to show through.
+ *
+ * The one deliberate exception to this file's "the accent is reserved for actions" rule
+ * above: the mock ties this exact hue to the "before" pill, and deriving from the token
+ * keeps that borrowed meaning traceable instead of adding a fifth hex to carry it.
+ */
+val TravelDuringSurface = Success.copy(alpha = 0.13f)
+val TravelBeforeSurface = Accent.copy(alpha = 0.13f)
+
+/**
+ * Foreground for the "before" pill's tinted fill. Mid-tone ink on a pale wash of itself is
+ * low-contrast — worst in light mode, where the wash is palest — so the pill's text needs
+ * to sit darker than the raw [Accent] hue, the same problem [OnSuccessSurface] solves for
+ * [Success] above. There is no existing "on-accent-surface" token to reuse, so this one is
+ * new: [Accent] mixed toward [Ink] by the same rough proportion [OnSuccessSurface] sits at
+ * relative to [Success], rather than a hand-picked hex.
+ */
+val OnAccentSurface = lerp(Accent, Ink, 0.4f)
+
+/**
+ * The trip status pill's two neutral states, `after` (Finished) and `undated` (Someday) —
+ * alphas of [TextSecondary], the same hue both already use for their own pill text, rather
+ * than a second neutral derived from [Ink]. They are deliberately not the same treatment:
+ * one trip is over, the other was never scheduled at all, and a subtle *filled* chip with a
+ * solid hairline reads differently from an unfilled one with a *dashed* hairline — the dash
+ * is what carries "provisional".
+ */
+val TravelAfterSurface = TextSecondary.copy(alpha = 0.055f)
+val TravelAfterBorder = TextSecondary.copy(alpha = 0.09f)
+val TravelUndatedBorder = TextSecondary.copy(alpha = 0.26f)
 
 /**
  * The file chip's type-tinted icon square (design "G · document") — a closed, per-category
@@ -146,3 +205,45 @@ val BorderInput = Color(0x1A1C1815)
 val BorderField = Color(0x1F1C1815)
 val BorderGhost = Color(0x241C1815)
 val ChipBackground = Color(0x0D1C1815)
+
+/** The day strip's unselected-chip hairline — [Ink] at the mock's own 9%, a shade past
+ * [BorderCard] because a day chip sits directly on [Background] rather than on a card. */
+val TravelChipBorder = Ink.copy(alpha = 0.09f)
+
+/** The concentric ring that marks *today* on the day strip — [Ink] at 46%, drawn a fixed gap
+ * outside the chip's own border so it survives the dark selected fill, where a darker border
+ * would vanish, and can't be mistaken for the unselected chip's own hairline. The gap itself
+ * is the page background, read directly rather than as a token here, since "a gap in the page
+ * colour" is the ring's whole argument. */
+val TravelTodayRing = Ink.copy(alpha = 0.46f)
+
+/** The selected day chip's date line (`14 Apr`, under `Day 3`) — [Background] at the mock's
+ * own 62%, the palest ink-on-dark reads it needs against the chip's [Ink] fill. */
+val TravelChipSelectedDateText = Background.copy(alpha = 0.62f)
+
+/** The empty-day panel's dashed hairline — [Ink] at 18%, past [TravelChipBorder] because a
+ * dashed line reads fainter than a solid one at the same alpha and wants more of it. */
+val TravelEmptyDayBorder = Ink.copy(alpha = 0.18f)
+
+/** The empty-day panel's calendar glyph. No existing neutral sits this light — [TextTertiary]
+ * and [TextQuaternary] both read darker — so this is the mock's own hex kept as a named
+ * constant rather than a fresh literal in the composable that draws it. */
+val TravelEmptyDayIcon = Color(0xFFC3B9AA)
+
+/**
+ * The category icon system — four colour families over eleven categories, not eleven tints.
+ * `outdoors` and `transit` reuse [Success] and [Accent] outright; the other two are new pairs
+ * the mock supplies nowhere else. Backgrounds are the foreground at the mock's own 11–13%,
+ * the same "tint at an alpha" shape [SelectionTint] and the travel pill fills above already
+ * follow.
+ */
+val TravelCategoryFoodFg = Color(0xFFA6603A)          // restaurant · cafe · dessert · bar · market
+val TravelCategoryFoodSurface = TravelCategoryFoodFg.copy(alpha = 0.11f)
+val TravelCategorySightsFg = Color(0xFF8A6291)        // sights · shopping
+val TravelCategorySightsSurface = TravelCategorySightsFg.copy(alpha = 0.13f)
+val TravelCategoryOutdoorsSurface = Success.copy(alpha = 0.13f)
+val TravelCategoryTransitSurface = Accent.copy(alpha = 0.13f)
+
+// `other`'s pin and `lodging`'s reused stay glyph carry no colour family on purpose, so they
+// draw on the neutral pairing the rest of the app already reaches for — [IconPrimary] over
+// [ChipBackground] — rather than a fifth family for two categories.

@@ -13,7 +13,7 @@ import org.junit.Test
  */
 class AppCatalogTest {
 
-    private fun entry() = AppCatalogEntry(icon = 0, tagline = "", footer = "", screen = {})
+    private fun entry() = AppCatalogEntry(icon = 0, tagline = "", screen = {})
 
     private val catalog = linkedMapOf(
         "memory" to entry(),
@@ -76,10 +76,12 @@ class AppCatalogTest {
     }
 
     @Test
-    fun `the shipped catalog registers memory with an icon and a screen`() {
+    fun `the shipped catalog registers memory and travel with an icon and a screen`() {
         val memory = AppCatalog.entries.getValue("memory")
+        val travel = AppCatalog.entries.getValue("travel")
 
-        assertEquals(setOf("memory"), AppCatalog.entries.keys)
+        assertEquals(setOf("memory", "travel"), AppCatalog.entries.keys)
         assertTrue(memory.icon != 0)
+        assertTrue(travel.icon != 0)
     }
 }

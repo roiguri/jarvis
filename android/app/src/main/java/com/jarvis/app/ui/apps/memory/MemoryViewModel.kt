@@ -57,6 +57,17 @@ class MemoryViewModel(
     private val _state = MutableStateFlow<MemoryUiState>(MemoryUiState.Loading)
     val state: StateFlow<MemoryUiState> = _state.asStateFlow()
 
+    /**
+     * Whether a listing has ever arrived — which is what separates the two waits that look
+     * alike and are not. Arriving at the app there is no listing and no pinned row behind
+     * the wait, so the chrome of a listing would be furniture for one that has not come;
+     * moving between folders that chrome is true and already on screen. It stays false
+     * through a retry that has never succeeded, because what decides is whether anything
+     * was ever shown, not how many requests preceded this one.
+     */
+    private val _everLoaded = MutableStateFlow(false)
+    val everLoaded: StateFlow<Boolean> = _everLoaded.asStateFlow()
+
     /** `""` is the root. Segments are joined with `/`, as the agent addresses them. */
     private val _path = MutableStateFlow("")
     val path: StateFlow<String> = _path.asStateFlow()
@@ -133,7 +144,11 @@ class MemoryViewModel(
             if (outcome is NetworkOutcome.Success && path.isEmpty()) {
                 _pinned.value = pinnedFrom(outcome.body.entries, atRoot = true)
             }
-            _state.value = toState(outcome, path)
+            val next = toState(outcome, path)
+            // Latched before the state it describes, and with no suspension between them, so
+            // the screen never observes a listing without the flag that admits it exists.
+            if (next is MemoryUiState.Loaded) _everLoaded.value = true
+            _state.value = next
         }
     }
 

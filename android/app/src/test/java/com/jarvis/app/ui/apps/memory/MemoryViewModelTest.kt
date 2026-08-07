@@ -295,4 +295,57 @@ class MemoryViewModelTest {
         assertEquals(2, client.calls.size)
         assertTrue(model.state.value is MemoryUiState.Loaded)
     }
+
+    @Test
+    fun `nothing is behind the wait until a listing has arrived`() = runTest {
+        val model = vm(FakeQueryClient(listing(file("MEMORY.md"))))
+        assertFalse(model.everLoaded.value)
+
+        advanceUntilIdle()
+
+        assertTrue(model.everLoaded.value)
+    }
+
+    @Test
+    fun `a folder opened after a listing keeps the chrome behind it`() = runTest {
+        val model = vm(FakeQueryClient(listing(file("MEMORY.md"))))
+        advanceUntilIdle()
+
+        model.open("daily")
+
+        assertEquals(MemoryUiState.Loading, model.state.value)
+        assertTrue(model.everLoaded.value)
+    }
+
+    @Test
+    fun `a failure that has never succeeded still has nothing behind it`() = runTest {
+        val model = vm(FakeQueryClient(NetworkOutcome.Timeout, listing(file("USER.md"))))
+        advanceUntilIdle()
+
+        // What decides is whether a listing ever arrived, not how many requests preceded
+        // this one — a timeout on arrival has no chrome to sit under, and neither does the
+        // retry after it.
+        assertEquals(MemoryUiState.TimedOut, model.state.value)
+        assertFalse(model.everLoaded.value)
+
+        model.retry()
+        assertFalse(model.everLoaded.value)
+
+        advanceUntilIdle()
+        assertTrue(model.everLoaded.value)
+    }
+
+    @Test
+    fun `a folder that fails after a listing keeps what is behind it`() = runTest {
+        val model = vm(FakeQueryClient(listing(file("MEMORY.md")), NetworkOutcome.Timeout))
+        advanceUntilIdle()
+
+        model.open("daily")
+        advanceUntilIdle()
+
+        // The listing is gone from the state, but the pinned row and folder header it left
+        // on screen are still true, so the notice stays inside them.
+        assertEquals(MemoryUiState.TimedOut, model.state.value)
+        assertTrue(model.everLoaded.value)
+    }
 }

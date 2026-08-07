@@ -19,6 +19,14 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
+App queries (memory's `list`/`read`, travel's `tile`) are answered on their own
+path and are instant by default, which is its own problem: a screen's loading
+state — the one place a client's honesty about "the agent hasn't answered yet"
+actually shows — flashes past too fast to look at. `--query-delay` adds the
+same kind of beat there, independently of `--think-delay`: a slow query and a
+slow chat turn are different demos, and asking for one rarely means wanting
+the other.
+
 The `/confirm` demo sends a `confirmation` block and no message `text` of its
 own — the question lives in the block's `payload.body`, not any
 channel-native widget. A tap on it comes back as its own update kind (`type:
@@ -123,6 +131,13 @@ APPS = [
             {"id": "read", "method": "GET", "params": ["path"]},
         ],
     },
+    {
+        "ns": "travel",
+        "name": "Travel",
+        "entries": [
+            {"id": "tile", "method": "GET", "params": ["trip_id"]},
+        ],
+    },
 ]
 
 # A stand-in for the agent's memory directory, with nesting, so the client's
@@ -168,6 +183,2418 @@ MEMORY_TREE: dict = {
     },
     # An empty folder, so the "nothing in here" state can be reached on purpose.
     "scratch": {},
+}
+
+# ---------------------------------------------------------------- travel fixtures
+#
+# One trip per status-pill state, plus the null trip, keyed by name and switched at
+# runtime with the `travel <name>` chat command (see `_travel_trip_name`).
+# The whole payload shape — days/lodging/wishlist included — is wired in now even
+# though this build only draws the trip card, so every later slice has something real
+# to render against without staging. `before` carries the detail the others do not:
+# an item crossing midnight, an empty day, a place with no `maps_url`, and the day-tag
+# cases — a tag beside a frame, a tag with no description, one tag spanning two days
+# under a single `entry_id`, a day whose frame is the tag alone, and six on one day for
+# the wrap.
+#
+# **Every day carries `tags`, empty where it has none**, which is what the agent sends:
+# it is `tags.get(date, [])`, always present. Leaving the key off on a quiet day would
+# have exercised only the client's own default and never the shape actually on the wire,
+# and it is the *untagged* day that has to keep looking untouched. `during` is deliberately
+# tagless throughout, so one whole trip proves the screen is unchanged where nothing is
+# tagged; `before` interleaves the two, which is the case that matters when stepping along
+# the date strip.
+
+_TRAVEL_PLACE_RAMIRO = {
+    "place_id": 1,
+    "title": "Cervejaria Ramiro",
+    "address": "Av. Alm. Reis 1 H, Lisboa",
+    "maps_url": "https://maps.google.com/?cid=1",
+    "lat": None,
+    "lng": None,
+    "category": "restaurant",
+    "type_label": None,
+}
+
+# No `maps_url` — the case a card must render with no Maps action at all.
+_TRAVEL_PLACE_MERCADO = {
+    "place_id": 2,
+    "title": "Mercado da Ribeira",
+    "address": "Av. 24 de Julho, Lisboa",
+    "maps_url": None,
+    "lat": None,
+    "lng": None,
+    "category": "market",
+    "type_label": None,
+}
+
+_TRAVEL_TRIP_BEFORE = {
+    "trip": {
+        "trip_id": "portugal_2027",
+        "destination": "Lisbon & Porto",
+        "destination_name": "Portugal",
+        "country": "Portugal",
+        "start_date": "2027-05-02",
+        "end_date": "2027-05-12",
+        "timezone": "Europe/Lisbon",
+        "status": "draft",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "before",
+    },
+    "days": [
+        {
+            "date": "2027-05-01",
+            "day_number": 0,
+            "outside_window": True,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "start_date": "2027-05-01",
+                    "end_date": "2027-05-02",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "from_location": "Tel Aviv",
+                    "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988",
+                    "notes": None,
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "start",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-02",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "start_date": "2027-05-01",
+                    "end_date": "2027-05-02",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "from_location": "Tel Aviv",
+                    "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988",
+                    "notes": None,
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "end",
+                },
+                {
+                    "entry_id": 3,
+                    "item_type": "place",
+                    "title": "Cervejaria Ramiro",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": "20:00",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    # Long enough to overflow one line, so the expand tap has something to do.
+                    "notes": (
+                        "Go early — the queue outside is half an hour by eight, and they "
+                        "do not take bookings for two."
+                    ),
+                    "crosses_midnight": False,
+                    "place": _TRAVEL_PLACE_RAMIRO,
+                    "role": "single",
+                },
+                {
+                    # The festival's FIRST day. The agent tags a multi-day item
+                    # start / continuation / end, and all three belong in the frame when the item
+                    # carries no times — so this must read "day 1 of 3", not vanish.
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                    "role": "start",
+                },
+                {
+                    # No time on either end, and a `single` — so neither the timeline nor the
+                    # frame takes it, and the day's pill is the only way to reach it. Carries a
+                    # place, an address and a Maps link, so the drawer's card is a full one.
+                    "entry_id": 7,
+                    "item_type": "place",
+                    "title": "Feira da Ladra",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Tuesdays and Saturdays only; the far end is where the tiles are.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 7,
+                        "title": "Feira da Ladra",
+                        "address": "Campo de Santa Clara, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=7",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    # A second untimed one, so the pill reads "2 with no time" — and a note
+                    # rather than a place, so the drawer proves it draws the same content
+                    # variants the timeline does rather than one kind of card.
+                    "entry_id": 8,
+                    "item_type": "note",
+                    "title": "Book the Sintra tickets",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Pena palace sells a timed entry and the morning slots go first.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    # A note: no place, so no address and no Maps, and the room those leave is
+                    # what its three collapsed lines spend. Its own text overflows even those.
+                    "entry_id": 5,
+                    "item_type": "note",
+                    "title": "Pick up the Lisboa card",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": "09:30",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": (
+                        "The kiosk at Restauradores opens at nine and takes cash only. Three "
+                        "days unlimited covers the trams and the lifts, and the 28 is included "
+                        "— which is the whole reason to bother, since buying singles on board "
+                        "costs three times as much and the driver will not break a note."
+                    ),
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-03",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
+            # Two tags on a day that already has a frame, and one of them carries no description
+            # — the chip that must draw as a label and refuse the tap, rather than opening onto
+            # nothing.
+            "tags": [
+                {
+                    "entry_id": 70,
+                    "title": "Slow day",
+                    "notes": (
+                        "Maya lands 21:00, so nothing is booked before noon and dinner stays "
+                        "open. Treat everything on it as optional."
+                    ),
+                },
+                {"entry_id": 71, "title": "Cash only", "notes": None},
+            ],
+            # No timed items on purpose: must read as "nothing planned", never as "failed to
+            # load" — and the continuation below is deliberately NOT a stop, so the meta line
+            # still says so while the frame above it is not empty. No pill either: a
+            # continuation is the frame's, not the untimed drawer's.
+            #
+            # The real agent also emits this entry on 2 and 4 May with roles `start` and `end`.
+            # Being untimed those two reach the frame as well, which is what makes the event
+            # count "day 1 of 3" through "day 3 of 3" rather than appearing on the middle day
+            # alone.
+            "items": [
+                {
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                    "role": "continuation",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-04",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": False,
+            # `entry_id` 70 again, not a second tag of the same name: a tag spanning two days
+            # arrives once per day it covers, exactly as a multi-day item does.
+            "tags": [
+                {
+                    "entry_id": 70,
+                    "title": "Slow day",
+                    "notes": (
+                        "Maya lands 21:00, so nothing is booked before noon and dinner stays "
+                        "open. Treat everything on it as optional."
+                    ),
+                },
+            ],
+            "items": [
+                {
+                    "entry_id": 4,
+                    "item_type": "place",
+                    "title": "Mercado da Ribeira",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": "11:00",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    # Short enough to fit: this is the card that must offer no tap at all.
+                    "notes": "Cash only.",
+                    "crosses_midnight": False,
+                    "place": _TRAVEL_PLACE_MERCADO,
+                    "role": "single",
+                },
+                {
+                    # The festival's LAST day — "day 3 of 3" in the frame.
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
+                        "address": "Alfama, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=30",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                    "role": "end",
+                },
+                # Eight untimed items on one day, which no real trip is likely to hold and which
+                # is the point: the drawer has to scroll, stop at its own height rather than the
+                # window's, and keep its heading fixed while it does. The lengths are deliberately
+                # uneven — a note long enough to fold, several with none, one with no address —
+                # so the rows are not all the same height when they scroll past.
+                {
+                    "entry_id": 60,
+                    "item_type": "place",
+                    "title": "Pasteis de Belem",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": (
+                        "The queue on the street is for takeaway; the room at the back seats you "
+                        "in two minutes and nobody standing outside seems to know it."
+                    ),
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 60,
+                        "title": "Pasteis de Belem",
+                        "address": "R. de Belem 84, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=60",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 61,
+                    "item_type": "place",
+                    "title": "Miradouro da Senhora do Monte",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 61,
+                        "title": "Miradouro da Senhora do Monte",
+                        "address": "Largo Monte, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=61",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 62,
+                    "item_type": "place",
+                    "title": "A Vida Portuguesa",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Soap and tinned fish; the Intendente shop is the quiet one.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 62,
+                        "title": "A Vida Portuguesa",
+                        "address": "Largo do Intendente 23, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=62",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 63,
+                    "item_type": "note",
+                    "title": "Cash for the market",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Most stalls are cash only and the nearest machine charges a fee.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    "entry_id": 64,
+                    "item_type": "place",
+                    "title": "Ginjinha Sem Rival",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 64,
+                        "title": "Ginjinha Sem Rival",
+                        "address": "R. das Portas de Santo Antao 7, Lisboa",
+                        "maps_url": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 65,
+                    "item_type": "transit",
+                    "title": "Tram 28 end to end",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": "Martim Moniz",
+                    "to_location": "Campo Ourique",
+                    "confirmation_code": None,
+                    "notes": "Board at the terminus or you will not get a seat.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    "entry_id": 66,
+                    "item_type": "place",
+                    "title": "Fabrica Coffee Roasters",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 66,
+                        "title": "Fabrica Coffee Roasters",
+                        "address": "R. das Portas de Santo Antao 136, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=66",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    # No place at all, so no address and no Maps — the shortest row in the list,
+                    # against the folding note at the top of it.
+                    "entry_id": 67,
+                    "item_type": "place",
+                    "title": "Post the cards home",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    # A half route. The payload should not be able to express this (P25.22), so
+                    # the client guards: the endpoint it has, and no arrow pointing at nothing.
+                    "entry_id": 6,
+                    "item_type": "transit",
+                    "title": "Train back into town",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": "17:20",
+                    "end_time": "17:55",
+                    "from_location": "Cascais",
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+            ],
+        },
+        # 5–6 May is a TWO-day untimed event. A two-day span has no `continuation` at all — the
+        # agent emits only `start` and `end` — so this is the case that proves both edges of an
+        # all-day event reach the frame, and it counts "day 1 of 2" then "day 2 of 2".
+        {
+            "date": "2027-05-05",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05",
+                    "end_date": "2027-05-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Free stages along the quay; the headline act is the second night.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 41,
+                        "title": "Festival da Ribeira",
+                        "address": "Cais da Ribeira, Porto",
+                        "maps_url": "https://maps.google.com/?cid=41",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                    "role": "start",
+                },
+            ],
+        },
+        # 6 May: checked out of Belmonte with nothing after it — a checkout beside a cliff, and
+        # one of the two places the dashed divider between two cells is drawn.
+        {
+            "date": "2027-05-06",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    # The festival's last day — "day 2 of 2", beside a checkout and a cliff.
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05",
+                    "end_date": "2027-05-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Free stages along the quay; the headline act is the second night.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 41,
+                        "title": "Festival da Ribeira",
+                        "address": "Cais da Ribeira, Porto",
+                        "maps_url": "https://maps.google.com/?cid=41",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                    "role": "end",
+                },
+            ],
+        },
+        # 7–10 May is the Porto stay, which carries no times at all. 7 May is a check-in with an
+        # empty meta column, 8 May counts a night as usual, 9 May's last night falls back to the
+        # night count rather than previewing a checkout it cannot name, and 10 May is a checkout
+        # with no time beside the second cliff.
+        # 7 May holds ONE untimed item and nothing else — the day that must not draw the empty
+        # panel, since "nothing planned" beside a pill counting one errand is a claim the screen
+        # cannot make. It is also the singular pill: "1 with no time".
+        {
+            "date": "2027-05-07",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 9,
+                    "item_type": "place",
+                    "title": "Livraria Lello",
+                    "start_date": "2027-05-07",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    # No maps_url and no coordinates: the drawer's card must render with no
+                    # Maps action, exactly as the timeline's does.
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 9,
+                        "title": "Livraria Lello",
+                        "address": "R. das Carmelitas 144, Porto",
+                        "maps_url": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+            ],
+        },
+        # 8 May stays wholly empty — the control for the day above it: no pill, and the dashed
+        # empty panel still drawn.
+        {
+            "date": "2027-05-08",
+            "day_number": 7,
+            "outside_window": False,
+            "is_today": False,
+            # Six tags on one day — the wrap case, and the only fixture day that reaches it.
+            # Deliberately a day the Porto stay covers, so the chips wrap *above* a real frame
+            # row rather than in isolation: what has to hold is that the rows stay reachable as
+            # the chips take more lines, and past the frame's max height it scrolls inside
+            # itself rather than eating the day's timeline. Names are the length real ones run
+            # to, one deliberately long enough to take a line on its own.
+            "tags": [
+                {"entry_id": 80, "title": "Rest day", "notes": "Nothing before noon."},
+                {"entry_id": 81, "title": "Cash only", "notes": None},
+                {
+                    "entry_id": 82,
+                    "title": "Rain from 16:00",
+                    "notes": "The forecast turned yesterday; the river walk is first to drop.",
+                },
+                {"entry_id": 83, "title": "Laundry", "notes": "Drop before 16:30 to get it back."},
+                {"entry_id": 84, "title": "Maya's last day", "notes": None},
+                {
+                    "entry_id": 85,
+                    "title": "Museums closed on Mondays",
+                    "notes": "Serralves and the photography museum both; the market is open.",
+                },
+            ],
+            "items": [],
+        },
+        {
+            "date": "2027-05-09",
+            "day_number": 8,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "start",
+                },
+            ],
+        },
+        {
+            "date": "2027-05-10",
+            "day_number": 9,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "continuation",
+                },
+            ],
+        },
+        # 11 May: no lodging touches this night at all — the cliff on its own.
+        {
+            "date": "2027-05-11",
+            "day_number": 10,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
+                    "confirmation_code": "CP-4471",
+                    "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "end",
+                },
+            ],
+        },
+        # 12 May: the trip's last day. You leave, so having no bed is correct rather than a gap,
+        # and the frame must draw NOTHING here.
+        {
+            "date": "2027-05-12",
+            "day_number": 11,
+            "outside_window": False,
+            "is_today": False,
+            # The trip's last day: no stay covers it, and being the last it is not a night, so
+            # nothing draws a lodging row. **The frame therefore exists here only because of the
+            # tag** — the case that would silently render nothing if the frame kept returning
+            # early on an empty row list.
+            "tags": [
+                {
+                    "entry_id": 72,
+                    "title": "Fly home",
+                    "notes": "Bags at the desk until the airport bus; nothing planned after lunch.",
+                },
+            ],
+            "items": [],
+        },
+    ],
+    # Two bookings rather than one, so 4 May is a handover: Chiado checks out and Belmonte
+    # checks in on the same day, which the frame must draw as ONE row split in two.
+    #
+    # `start_time`/`end_time` on a lodging row are check-in and check-out, and they belong to
+    # `start_date` and `end_date` respectively — which may be days apart, unlike every other
+    # item type. Three nights total (2, 3, 4 May); 5 May is the departure, not a night.
+    "lodging": [
+        {
+            "entry_id": 20,
+            "item_type": "lodging",
+            "title": "Hotel do Chiado",
+            "start_date": "2027-05-02",
+            "end_date": "2027-05-04",
+            "start_time": "15:00",
+            "end_time": "11:00",
+            # The agent stamps `role` onto every lodging row ("stay"), and the client requires
+            # it — one Kotlin type reads both `days[].items` and `lodging`.
+            "role": "stay",
+            "confirmation_code": "BK-9",
+            "notes": "Breakfast 07:00-10:00; laundry back by 20:00 if dropped before 16:30.",
+            "place": {
+                "place_id": 20,
+                "title": "Hotel do Chiado",
+                "address": "R. Nova do Almada 114, Lisboa",
+                "maps_url": "https://maps.google.com/?cid=20",
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
+            },
+        },
+        {
+            "entry_id": 21,
+            "item_type": "lodging",
+            "title": "Palacio Belmonte",
+            "start_date": "2027-05-04",
+            "end_date": "2027-05-06",
+            "start_time": "14:00",
+            "end_time": "10:00",
+            "role": "stay",
+            "confirmation_code": None,
+            # No note beyond the address, so the slip is address-only here.
+            "notes": None,
+            "place": {
+                "place_id": 21,
+                "title": "Palacio Belmonte",
+                "address": "Paco de Belmonte 14, Lisboa",
+                "maps_url": "https://maps.google.com/?cid=21",
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
+            },
+        },
+        {
+            # No check-in or check-out time — the state the payload is in until lodging times get
+            # a defined meaning agent-side. Address, note and Maps are all present, so the only
+            # difference on glass is an empty meta column: the row itself is unaffected, and it
+            # still covers its nights exactly as a timed booking does.
+            "entry_id": 22,
+            "item_type": "lodging",
+            "title": "Torel Avantgarde, Porto",
+            "start_date": "2027-05-07",
+            "end_date": "2027-05-10",
+            "start_time": None,
+            "end_time": None,
+            "role": "stay",
+            "confirmation_code": None,
+            "notes": "Ask for a room on the river side; the funicular is two minutes downhill.",
+            "place": {
+                "place_id": 22,
+                "title": "Torel Avantgarde",
+                "address": "R. da Restauracao 336, Porto",
+                "maps_url": "https://maps.google.com/?cid=22",
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
+            },
+        },
+    ],
+    # Every one of the agent's eleven categories, so each chip's label and glyph can be
+    # checked on glass in one pass — plus an `unsorted` group, which must NOT get a chip of
+    # its own but fold into `Other` and take its count with it.
+    #
+    # Deliberately NOT in title order within a group, and the groups are not in the strip's
+    # order either — the client sorts by title and orders the chips itself, and neither is
+    # provable against a fixture that already arrives sorted.
+    "wishlist": [
+        {
+            "category": "sights",
+            "items": [
+                {
+                    "wishlist_id": 1,
+                    "place_id": None,
+                    "title": "Torre de Belem",
+                    "city": "Lisboa",
+                    "address": "Av. Brasilia, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=1",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Historic site",
+                    "notes": None,
+                    "priority": None,
+                },
+                {
+                    "wishlist_id": 2,
+                    "place_id": None,
+                    "title": "Mosteiro dos Jeronimos",
+                    "city": "Lisboa",
+                    "address": "Praca do Imperio, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=2",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+                {
+                    # The one category BOTH cities hold, so switching city with `Sights`
+                    # chosen has something to survive into.
+                    "wishlist_id": 16,
+                    "place_id": None,
+                    "title": "Livraria Lello",
+                    "city": "Porto",
+                    "address": "R. das Carmelitas 144, Porto",
+                    "maps_url": "https://maps.google.com/?cid=16",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Bookstore",
+                    "notes": "Ticket from the shop up the street; it comes off the book price.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "restaurant",
+            "items": [
+                {
+                    "wishlist_id": 3,
+                    "place_id": 1,
+                    "title": "Cervejaria Ramiro",
+                    "city": "Lisboa",
+                    "address": "Av. Alm. Reis 1 H, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=3",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Seafood restaurant",
+                    "notes": "go early",
+                    "priority": 2,
+                },
+                {
+                    "wishlist_id": 4,
+                    "place_id": None,
+                    "title": "A Cevicheria",
+                    "city": "Lisboa",
+                    "address": "R. Dom Pedro V 129, Lisboa",
+                    # No maps_url but real coordinates — the geo: fallback.
+                    "maps_url": None,
+                    "lat": 38.7157,
+                    "lng": -9.1496,
+                    "type_label": None,
+                    # Long enough to overflow the card's one collapsed line.
+                    "notes": "No bookings at all — the queue starts on the pavement and the "
+                    "octopus is the thing to order.",
+                    "priority": None,
+                },
+                {
+                    # No address at all: the card must draw with no footer rather than an empty one.
+                    "wishlist_id": 5,
+                    "place_id": None,
+                    "title": "Ze dos Cornos",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Lunch only.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "cafe",
+            "items": [
+                {
+                    # Porto, and the only save in its category — so switching to Porto with
+                    # a category Porto does not hold has to fall back rather than show nothing.
+                    "wishlist_id": 6,
+                    "place_id": None,
+                    "title": "Combi Coffee",
+                    "city": "Porto",
+                    "address": "R. do Morgado de Mateus 29, Porto",
+                    "maps_url": "https://maps.google.com/?cid=6",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "dessert",
+            "items": [
+                {
+                    "wishlist_id": 7,
+                    "place_id": None,
+                    "title": "Manteigaria",
+                    "city": "Lisboa",
+                    "address": "R. do Loreto 2, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=7",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Pastry shop",
+                    "notes": "Nata straight off the tray.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "bar",
+            "items": [
+                {
+                    "wishlist_id": 8,
+                    "place_id": None,
+                    "title": "Pavilhao Chines",
+                    "city": "Lisboa",
+                    "address": "R. Dom Pedro V 89, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=8",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "market",
+            "items": [
+                {
+                    "wishlist_id": 9,
+                    "place_id": 2,
+                    "title": "Mercado da Ribeira",
+                    "city": "Lisboa",
+                    "address": "Av. 24 de Julho, Lisboa",
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "outdoors",
+            "items": [
+                {
+                    "wishlist_id": 10,
+                    "place_id": None,
+                    "title": "Miradouro da Senhora do Monte",
+                    "city": "Lisboa",
+                    "address": "Largo Monte, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=10",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Best at sunset, and it gets busy.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "shopping",
+            "items": [
+                {
+                    "wishlist_id": 11,
+                    "place_id": None,
+                    "title": "Casa Oriental",
+                    "city": "Porto",
+                    "address": "Campo dos Martires da Patria 111, Porto",
+                    "maps_url": "https://maps.google.com/?cid=11",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        # A saved hotel. The two vocabularies overlap on purpose: this wears the same label as
+        # a `lodging` itinerary row, which is the point.
+        {
+            "category": "lodging",
+            "items": [
+                {
+                    "wishlist_id": 12,
+                    "place_id": None,
+                    "title": "Palacio Belmonte",
+                    "city": "Lisboa",
+                    "address": "Paco de Belmonte 14, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=12",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "For the trip after this one.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "transit",
+            "items": [
+                {
+                    "wishlist_id": 13,
+                    "place_id": None,
+                    "title": "Elevador da Bica",
+                    "city": "Lisboa",
+                    "address": "R. de Sao Paulo 234, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=13",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Funicular",
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "other",
+            "items": [
+                {
+                    "wishlist_id": 14,
+                    "place_id": None,
+                    "title": "The tram 28 terminus",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Maya said start here, not at Praca.",
+                    "priority": None,
+                },
+            ],
+        },
+        # The synthetic heading. Must fold into `Other` above rather than draw its own chip,
+        # taking the count to 2 — which is the only way to see the fold happened.
+        {
+            "category": "unsorted",
+            "items": [
+                {
+                    "wishlist_id": 15,
+                    "place_id": None,
+                    "title": "LX Factory",
+                    "city": "Lisboa",
+                    "address": "R. Rodrigues de Faria 103, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=15",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+    ],
+}
+
+# "Day 3 of 8" — an 8-day trip, today is day 3, not a round number so an off-by-one in the
+# pill's arithmetic would actually show up. `destination_name` deliberately repeats
+# `destination`: an untitled trip.
+_TRAVEL_TRIP_DURING = {
+    "trip": {
+        "trip_id": "kyoto_2026",
+        "destination": "Kyoto",
+        "destination_name": "Kyoto",
+        "country": "Japan",
+        "start_date": "2026-08-04",
+        "end_date": "2026-08-16",
+        "timezone": "Asia/Tokyo",
+        "status": "confirmed",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "during",
+    },
+    "days": [
+        {
+            "date": "2026-08-03",
+            "day_number": 0,
+            "outside_window": True,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "role": "start",
+                    "start_date": "2026-08-03",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Tokyo",
+                    "confirmation_code": "LY-8801",
+                    "crosses_midnight": True,
+                    "place": None,
+                }
+            ],
+        },
+        {
+            "date": "2026-08-04",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "role": "end",
+                    "start_date": "2026-08-04",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Tokyo",
+                    "confirmation_code": "LY-8801",
+                    "crosses_midnight": True,
+                    "place": None,
+                },
+                {
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Ryumeikan check-in",
+                    "role": "single",
+                    "start_date": "2026-08-04",
+                    "start_time": "17:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 101,
+                        "title": "Ryumeikan Tokyo",
+                        "address": "1-3-22 Yaesu, Chuo City",
+                        "maps_url": "https://maps.google.com/?cid=101",
+                        "lat": None,
+                        "lng": None,
+                        "category": "lodging",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 31,
+                    "item_type": "place",
+                    "title": "Tonkatsu Maisen",
+                    "role": "single",
+                    "start_date": "2026-08-04",
+                    "start_time": "19:30",
+                    "end_time": None,
+                    "notes": "Ask for the hire katsu, not the rosu.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 102,
+                        "title": "Tonkatsu Maisen",
+                        "address": "4-8-5 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=102",
+                        "lat": None,
+                        "lng": None,
+                        "category": "restaurant",
+                        "type_label": "Tonkatsu restaurant",
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-05",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 32,
+                    "item_type": "place",
+                    "title": "Koffee Mameya",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "08:30",
+                    "end_time": None,
+                    "notes": "No seating, standing counter only.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 103,
+                        "title": "Koffee Mameya",
+                        "address": "4-15-3 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=103",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 33,
+                    "item_type": "place",
+                    "title": "teamLab Borderless",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "10:00",
+                    "end_time": "12:30",
+                    "notes": "Timed entry \u2014 the 10:00 slot is on the booking.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 104,
+                        "title": "teamLab Borderless",
+                        "address": "1-2-4 Azabudai, Minato City",
+                        "maps_url": "https://maps.google.com/?cid=104",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 34,
+                    "item_type": "place",
+                    "title": "Tsukiji Outer Market",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "13:00",
+                    "end_time": None,
+                    "notes": "Cash only at most stalls.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 105,
+                        "title": "Tsukiji Outer Market",
+                        "address": "4-16-2 Tsukiji, Chuo City",
+                        "maps_url": "https://maps.google.com/?cid=105",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 35,
+                    "item_type": "place",
+                    "title": "Nakamise street",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 106,
+                        "title": "Nakamise",
+                        "address": "1-36-3 Asakusa, Taito City",
+                        "maps_url": "https://maps.google.com/?cid=106",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 36,
+                    "item_type": "place",
+                    "title": "Sakurai Tea",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "16:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 107,
+                        "title": "Sakurai",
+                        "address": "5-6-23 Minamiaoyama, Minato City",
+                        "maps_url": "https://maps.google.com/?cid=107",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 37,
+                    "item_type": "place",
+                    "title": "Yoyogi Park walk",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "18:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 108,
+                        "title": "Yoyogi Park",
+                        "address": "2-1 Yoyogikamizonocho, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=108",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 38,
+                    "item_type": "place",
+                    "title": "Bar Benfiddich",
+                    "role": "single",
+                    "start_date": "2026-08-05",
+                    "start_time": "21:00",
+                    "end_time": None,
+                    "notes": "No menu; tell them what you like.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 109,
+                        "title": "Bar Benfiddich",
+                        "address": "1-13-7 Nishishinjuku, Shinjuku City",
+                        "maps_url": "https://maps.google.com/?cid=109",
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-06",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": True,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 39,
+                    "item_type": "place",
+                    "title": "Meiji Jingu",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "09:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 110,
+                        "title": "Meiji Jingu",
+                        "address": "1-1 Yoyogikamizonocho, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=110",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 40,
+                    "item_type": "place",
+                    "title": "Yanaka backstreets",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "12:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 111,
+                        "title": "Yanaka Ginza",
+                        "address": "3-13-1 Yanaka, Taito City",
+                        "maps_url": None,
+                        "lat": 35.7276,
+                        "lng": 139.7657,
+                        "category": None,
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Sunamachi Onsen",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 112,
+                        "title": "Sunamachi Onsen",
+                        "address": "1-3-2 Kitasuna, Koto City",
+                        "maps_url": "https://maps.google.com/?cid=112",
+                        "lat": None,
+                        "lng": None,
+                        "category": "other",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 42,
+                    "item_type": "place",
+                    "title": "Pick up a yukata",
+                    "role": "single",
+                    "start_date": "2026-08-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 113,
+                        "title": "Asakusa",
+                        "address": "Asakusa, Taito City",
+                        "maps_url": "https://maps.google.com/?cid=113",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-07",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [],
+        },
+        {
+            "date": "2026-08-08",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 900,
+                    "item_type": "transit",
+                    "title": "Sunrise Seto sleeper",
+                    "role": "start",
+                    "start_date": "2026-08-08",
+                    "start_time": "22:15",
+                    "end_time": "07:27",
+                    "notes": "Berth 4, car 3.",
+                    "from_location": "Kyoto",
+                    "to_location": "Takamatsu",
+                    "confirmation_code": "JR-7781",
+                    "crosses_midnight": True,
+                    "place": None,
+                },
+                {
+                    "entry_id": 43,
+                    "item_type": "transit",
+                    "title": "Nozomi to Kyoto",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "09:20",
+                    "end_time": "11:38",
+                    "notes": None,
+                    "from_location": "Tokyo",
+                    "to_location": "Kyoto",
+                    "confirmation_code": "JR-2291",
+                    "crosses_midnight": False,
+                    "place": None,
+                },
+                {
+                    "entry_id": 44,
+                    "item_type": "place",
+                    "title": "Nazuna Kyoto check-in",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "12:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 114,
+                        "title": "Nazuna Kyoto Gosho",
+                        "address": "432-1 Sasaya-cho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=114",
+                        "lat": None,
+                        "lng": None,
+                        "category": "lodging",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 45,
+                    "item_type": "place",
+                    "title": "Nishiki Market",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "14:00",
+                    "end_time": None,
+                    "notes": "Closed Wednesdays.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 115,
+                        "title": "Nishiki Market",
+                        "address": "609 Nishidaimonjicho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=115",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 46,
+                    "item_type": "place",
+                    "title": "Kissa Master",
+                    "role": "single",
+                    "start_date": "2026-08-08",
+                    "start_time": "16:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 116,
+                        "title": "Kissa Master",
+                        "address": "252 Kamiosakacho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=116",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-09",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 900,
+                    "item_type": "transit",
+                    "title": "Sunrise Seto sleeper",
+                    "role": "end",
+                    "start_date": "2026-08-09",
+                    "start_time": "22:15",
+                    "end_time": "07:27",
+                    "notes": "Berth 4, car 3.",
+                    "from_location": "Kyoto",
+                    "to_location": "Takamatsu",
+                    "confirmation_code": "JR-7781",
+                    "crosses_midnight": True,
+                    "place": None,
+                },
+                {
+                    "entry_id": 47,
+                    "item_type": "place",
+                    "title": "Fushimi Inari",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "07:30",
+                    "end_time": None,
+                    "notes": "Go early, the gates are packed by nine.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 117,
+                        "title": "Fushimi Inari",
+                        "address": "68 Fukakusa Yabunouchicho, Fushimi Ward",
+                        "maps_url": "https://maps.google.com/?cid=117",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 48,
+                    "item_type": "note",
+                    "title": "Gion Matsuri runs all week",
+                    "role": "continuation",
+                    "start_date": "2026-08-09",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                },
+                {
+                    "entry_id": 49,
+                    "item_type": "place",
+                    "title": "Arashiyama Bamboo",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "15:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 118,
+                        "title": "Arashiyama Bamboo Grove",
+                        "address": "Ukyo Ward, Kyoto",
+                        "maps_url": "https://maps.google.com/?cid=118",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 50,
+                    "item_type": "place",
+                    "title": "Pontocho dinner",
+                    "role": "single",
+                    "start_date": "2026-08-09",
+                    "start_time": "19:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 119,
+                        "title": "Pontocho",
+                        "address": "Pontocho, Nakagyo Ward",
+                        "maps_url": "https://maps.google.com/?cid=119",
+                        "lat": None,
+                        "lng": None,
+                        "category": "restaurant",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-10",
+            "day_number": 7,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 51,
+                    "item_type": "place",
+                    "title": "Kiyomizu-dera",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": "09:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 120,
+                        "title": "Kiyomizu-dera",
+                        "address": "1-294 Kiyomizu, Higashiyama Ward",
+                        "maps_url": "https://maps.google.com/?cid=120",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 52,
+                    "item_type": "note",
+                    "title": "Confirm the airport transfer",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": None,
+                    "end_time": None,
+                    "notes": "Booking is under the hotel's name.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                },
+                {
+                    "entry_id": 53,
+                    "item_type": "place",
+                    "title": "Arabica Higashiyama",
+                    "role": "single",
+                    "start_date": "2026-08-10",
+                    "start_time": "11:30",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 121,
+                        "title": "Arabica",
+                        "address": "87-5 Hoshinocho, Higashiyama Ward",
+                        "maps_url": "https://maps.google.com/?cid=121",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-11",
+            "day_number": 8,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 54,
+                    "item_type": "place",
+                    "title": "Nara day trip",
+                    "role": "single",
+                    "start_date": "2026-08-11",
+                    "start_time": "08:00",
+                    "end_time": "17:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 122,
+                        "title": "Nara Park",
+                        "address": "Nara",
+                        "maps_url": "https://maps.google.com/?cid=122",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                }
+            ],
+        },
+        {
+            "date": "2026-08-12",
+            "day_number": 9,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 55,
+                    "item_type": "place",
+                    "title": "Kuromon Ichiba",
+                    "role": "single",
+                    "start_date": "2026-08-12",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 123,
+                        "title": "Kuromon Ichiba",
+                        "address": "2-4-1 Nipponbashi, Chuo Ward, Osaka",
+                        "maps_url": "https://maps.google.com/?cid=123",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 56,
+                    "item_type": "place",
+                    "title": "Dotonbori",
+                    "role": "single",
+                    "start_date": "2026-08-12",
+                    "start_time": "18:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 124,
+                        "title": "Dotonbori",
+                        "address": "Dotonbori, Chuo Ward, Osaka",
+                        "maps_url": "https://maps.google.com/?cid=124",
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-13",
+            "day_number": 10,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [],
+        },
+        {
+            "date": "2026-08-14",
+            "day_number": 11,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 57,
+                    "item_type": "place",
+                    "title": "Mount Takao",
+                    "role": "single",
+                    "start_date": "2026-08-14",
+                    "start_time": "08:30",
+                    "end_time": "14:00",
+                    "notes": "Cable car to the halfway point, walk from there.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 125,
+                        "title": "Mount Takao",
+                        "address": "Takaomachi, Hachioji",
+                        "maps_url": "https://maps.google.com/?cid=125",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                }
+            ],
+        },
+        {
+            "date": "2026-08-15",
+            "day_number": 12,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 58,
+                    "item_type": "place",
+                    "title": "Ghibli Museum",
+                    "role": "single",
+                    "start_date": "2026-08-15",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 126,
+                        "title": "Ghibli Museum",
+                        "address": "1-1-83 Shimorenjaku, Mitaka",
+                        "maps_url": "https://maps.google.com/?cid=126",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                },
+                {
+                    "entry_id": 59,
+                    "item_type": "place",
+                    "title": "Marion Crepes",
+                    "role": "single",
+                    "start_date": "2026-08-15",
+                    "start_time": "14:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 127,
+                        "title": "Marion Crepes",
+                        "address": "1-6-15 Jingumae, Shibuya City",
+                        "maps_url": "https://maps.google.com/?cid=127",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-08-16",
+            "day_number": 13,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 60,
+                    "item_type": "transit",
+                    "title": "Flight home",
+                    "role": "start",
+                    "start_date": "2026-08-16",
+                    "start_time": "11:05",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": "Osaka",
+                    "to_location": "Tel Aviv",
+                    "confirmation_code": "LY-8802",
+                    "crosses_midnight": False,
+                    "place": None,
+                }
+            ],
+        },
+    ],
+    "lodging": [
+        {
+            "entry_id": 2,
+            "item_type": "lodging",
+            "title": "Hotel Ryumeikan Tokyo",
+            "role": "stay",
+            "start_date": "2026-08-04",
+            "end_date": "2026-08-08",
+            "start_time": None,
+            "end_time": None,
+            "notes": None,
+            "from_location": None,
+            "to_location": None,
+            "confirmation_code": "BK-4417",
+            "crosses_midnight": False,
+            "place": None,
+        }
+    ],
+    "wishlist": [],
+}
+
+_TRAVEL_TRIP_AFTER = {
+    "trip": {
+        "trip_id": "iceland_2026",
+        "destination": "Reykjavik",
+        "destination_name": "Iceland",
+        "country": "Iceland",
+        "start_date": "2026-01-10",
+        "end_date": "2026-01-15",
+        "timezone": "Atlantic/Reykjavik",
+        "status": "confirmed",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "after",
+    },
+    # A finished trip keeps its history: the agent seeds a day span from the trip's own
+    # dates and never trims it by position, so a trip that is over answers with the days
+    # it had. An empty `days` here would be a state the payload cannot produce.
+    "days": [
+        {
+            "date": "2026-01-10",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 70,
+                    "item_type": "transit",
+                    "title": "Flight to Keflavik",
+                    "role": "single",
+                    "start_date": "2026-01-10",
+                    "start_time": "08:20",
+                    "end_time": "12:55",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Keflavik",
+                    "confirmation_code": "FI-5512",
+                    "crosses_midnight": False,
+                    "place": None,
+                },
+                {
+                    "entry_id": 71,
+                    "item_type": "place",
+                    "title": "Reykjavik Roasters",
+                    "role": "single",
+                    "start_date": "2026-01-10",
+                    "start_time": "15:30",
+                    "end_time": None,
+                    "notes": "First coffee after landing.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 140,
+                        "title": "Reykjavik Roasters",
+                        "address": "Karastigur 1, Reykjavik",
+                        "maps_url": "https://maps.google.com/?cid=140",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                },
+            ],
+        },
+        {
+            "date": "2026-01-11",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 72,
+                    "item_type": "place",
+                    "title": "Golden Circle drive",
+                    "role": "single",
+                    "start_date": "2026-01-11",
+                    "start_time": "09:00",
+                    "end_time": "17:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 141,
+                        "title": "Thingvellir National Park",
+                        "address": "Thingvellir, Blaskogabyggd",
+                        "maps_url": "https://maps.google.com/?cid=141",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                }
+            ],
+        },
+        # A day nothing was planned on, kept because the trip's window covers it.
+        {
+            "date": "2026-01-12",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [],
+        },
+        {
+            "date": "2026-01-13",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 73,
+                    "item_type": "place",
+                    "title": "Blue Lagoon",
+                    "role": "single",
+                    "start_date": "2026-01-13",
+                    "start_time": "11:00",
+                    "end_time": "14:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": "BL-3390",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 142,
+                        "title": "Blue Lagoon",
+                        "address": "Nordurljosavegur 9, Grindavik",
+                        "maps_url": "https://maps.google.com/?cid=142",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                }
+            ],
+        },
+        {
+            "date": "2026-01-14",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 74,
+                    "item_type": "place",
+                    "title": "Hallgrimskirkja tower",
+                    "role": "single",
+                    "start_date": "2026-01-14",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 143,
+                        "title": "Hallgrimskirkja",
+                        "address": "Hallgrimstorg 1, Reykjavik",
+                        "maps_url": "https://maps.google.com/?cid=143",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
+                    },
+                }
+            ],
+        },
+        {
+            "date": "2026-01-15",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
+            "tags": [],
+            "items": [
+                {
+                    "entry_id": 75,
+                    "item_type": "transit",
+                    "title": "Flight home",
+                    "role": "single",
+                    "start_date": "2026-01-15",
+                    "start_time": "16:40",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": "Keflavik",
+                    "to_location": "Tel Aviv",
+                    "confirmation_code": "FI-5513",
+                    "crosses_midnight": False,
+                    "place": None,
+                }
+            ],
+        },
+    ],
+    "lodging": [
+        {
+            "entry_id": 76,
+            "item_type": "lodging",
+            "title": "Kex Hostel",
+            "role": "stay",
+            "start_date": "2026-01-10",
+            "end_date": "2026-01-15",
+            "start_time": None,
+            "end_time": None,
+            "notes": None,
+            "from_location": None,
+            "to_location": None,
+            "confirmation_code": "KX-118",
+            "crosses_midnight": False,
+            "place": None,
+        }
+    ],
+    "wishlist": [],
+}
+
+_TRAVEL_TRIP_UNDATED = {
+    "trip": {
+        "trip_id": "someday_bucket",
+        "destination": "New Zealand",
+        "destination_name": "New Zealand",
+        "country": "New Zealand",
+        "start_date": None,
+        "end_date": None,
+        "timezone": "Pacific/Auckland",
+        "status": "draft",
+        "is_current": True,
+        "notes": None,
+        "today": "2026-08-06",
+        "position": "undated",
+    },
+    "days": [],
+    "lodging": [],
+    # An undated trip opens on the wishlist, so it is never truly empty even though it
+    # has no days at all.
+    #
+    # **One city and two placeless saves**, which is the case a rail keyed on city count alone
+    # would hide: `All`, `Fiordland` and `Anywhere` are three different lists here, so the rail
+    # has to appear even though only one city is named.
+    "wishlist": [
+        {
+            "category": "sights",
+            "items": [
+                {
+                    "wishlist_id": 3,
+                    "place_id": None,
+                    "title": "Milford Sound",
+                    "city": "Fiordland",
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "outdoors",
+            "items": [
+                {
+                    # An intention with no place yet — the agent allows a wishlist row carrying
+                    # a title and nothing else, and it is filed under no city by definition.
+                    "wishlist_id": 4,
+                    "place_id": None,
+                    "title": "A walk that ends at a glacier",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Anywhere on the South Island. Half a day at most.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "bar",
+            "items": [
+                {
+                    "wishlist_id": 5,
+                    "place_id": None,
+                    "title": "Somewhere with a view",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
+                },
+            ],
+        },
+    ],
+}
+
+# No trip pinned — legitimate and empty, not an error.
+_TRAVEL_TRIP_NONE: dict = {"trip": None, "days": [], "lodging": [], "wishlist": []}
+
+TRAVEL_TRIPS: dict[str, dict] = {
+    "before": _TRAVEL_TRIP_BEFORE,
+    "during": _TRAVEL_TRIP_DURING,
+    "after": _TRAVEL_TRIP_AFTER,
+    "undated": _TRAVEL_TRIP_UNDATED,
+    "none": _TRAVEL_TRIP_NONE,
 }
 
 CARD_BLOCK = {
@@ -780,26 +3207,43 @@ class _AppError(Exception):
         self.message = message
 
 
-async def _answer_app_query(client: httpx.AsyncClient, update: dict) -> None:
+async def _answer_app_query(
+    client: httpx.AsyncClient, update: dict, travel_state: dict[str, str], query_delay: float
+) -> None:
     """Answer one `app_query` and post the result.
 
     Runs on its own consumer, never the one that runs turns: a data read names
     no conversation and needs no model, so queueing it behind a turn would make
     opening an app take as long as whatever the agent happened to be saying.
+
+    [query_delay] stands in for that "a real agent takes a moment" gap — zero by
+    default, since most of this fixture's own tests and demos want an instant
+    answer, and raised with `--query-delay` when a screen's loading state needs
+    to sit still long enough to actually look at. Applied uniformly, success or
+    error, the same way `--think-delay` covers every reply a turn can send.
     """
+    if query_delay:
+        await asyncio.sleep(query_delay)
+
     params = update.get("params") or {}
     try:
-        if update["ns"] != "memory":
-            raise _AppError("not_found", f"No such app: {update['ns']}")
-        if update["entry_id"] == "list":
-            body = {"data": _memory_list(params.get("path", ""))}
-        elif update["entry_id"] == "read":
-            path = params.get("path")
-            if not path:
-                raise _AppError("invalid_request", "`path` is required.")
-            body = {"data": _memory_read(path)}
+        if update["ns"] == "memory":
+            if update["entry_id"] == "list":
+                body = {"data": _memory_list(params.get("path", ""))}
+            elif update["entry_id"] == "read":
+                path = params.get("path")
+                if not path:
+                    raise _AppError("invalid_request", "`path` is required.")
+                body = {"data": _memory_read(path)}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+        elif update["ns"] == "travel":
+            if update["entry_id"] == "tile":
+                body = {"data": TRAVEL_TRIPS[travel_state["trip"]]}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
-            raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+            raise _AppError("not_found", f"No such app: {update['ns']}")
     except _AppError as exc:
         body = {"error": {"code": exc.code, "message": exc.message}}
 
@@ -810,13 +3254,21 @@ async def _answer_app_query(client: httpx.AsyncClient, update: dict) -> None:
         r.raise_for_status()
 
 
-async def _app_query_loop(client: httpx.AsyncClient, queue: asyncio.Queue) -> None:
+async def _app_query_loop(
+    client: httpx.AsyncClient,
+    queue: asyncio.Queue,
+    travel_state: dict[str, str],
+    query_delay: float,
+) -> None:
     """Drains app queries only. Separate from the turn consumer so a query is
-    never stuck behind a turn — the property the whole relay depends on."""
+    never stuck behind a turn — the property the whole relay depends on. The
+    `await asyncio.sleep` inside `_answer_app_query` costs this loop nothing
+    else on the event loop while it waits — the poll loop, the turn consumer
+    and the sweep all keep running underneath it."""
     while True:
         update = await queue.get()
         try:
-            await _answer_app_query(client, update)
+            await _answer_app_query(client, update, travel_state, query_delay)
         except Exception as exc:  # noqa: BLE001 — one bad query must not kill the loop
             print(f"[fake-agent] app query failed: {exc}", file=sys.stderr)
         finally:
@@ -863,14 +3315,39 @@ def _gallery_count(text: str) -> int | None:
     return max(GALLERY_MIN, min(n, GALLERY_MAX))
 
 
+def _travel_trip_name(text: str) -> str | None:
+    """If `text` is the `travel <name>` command naming a known [TRAVEL_TRIPS] fixture,
+    that name; else None. Mirrors `_seed_count`: the leading word decides, so `travel
+    agency` is a sentence, not the command, and an unknown name falls through to the
+    ordinary echo rather than switching to nothing."""
+    parts = text.split()
+    if len(parts) != 2 or parts[0].lower() != "travel":
+        return None
+    name = parts[1].lower()
+    return name if name in TRAVEL_TRIPS else None
+
+
 async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
     confirmations: dict[str, dict],
+    travel_state: dict[str, str],
 ) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
+
+    travel_name = _travel_trip_name(text)
+    if travel_name is not None:
+        # A dev-only knob, not a demo block: switches which fixture `tile` answers
+        # with, so every travel pill state and the null trip are reachable without
+        # staging. Not declared as a slash command — this is for whoever is driving
+        # `fake_agent` locally, not for the app's own menu.
+        travel_state["trip"] = travel_name
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Travel trip set to: {travel_name}"})
+        return
 
     seed_n = _seed_count(text)
     if seed_n is not None:
@@ -1052,6 +3529,7 @@ async def _consume_loop(
     queue: asyncio.Queue,
     think_delay: float,
     confirmations: dict[str, dict],
+    travel_state: dict[str, str],
 ) -> None:
     while True:
         update = await queue.get()
@@ -1064,7 +3542,7 @@ async def _consume_loop(
                 # leaves a heartbeat ticking behind it for the next one to inherit.
                 beat = asyncio.create_task(_thinking_beat_loop(client))
                 try:
-                    await _run_turn(client, update, think_delay, confirmations)
+                    await _run_turn(client, update, think_delay, confirmations, travel_state)
                 finally:
                     beat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -1124,7 +3602,12 @@ async def _sweep_loop(
 
 
 async def run(
-    client: httpx.AsyncClient, *, think_delay: float, confirm_ttl_s: float, stop: asyncio.Event
+    client: httpx.AsyncClient,
+    *,
+    think_delay: float,
+    query_delay: float = 0.0,
+    confirm_ttl_s: float,
+    stop: asyncio.Event,
 ) -> None:
     """Declare commands and apps, then poll, answer, and sweep until `stop` is set.
 
@@ -1140,9 +3623,17 @@ async def run(
     queue: asyncio.Queue = asyncio.Queue()
     app_queue: asyncio.Queue = asyncio.Queue()
     confirmations: dict[str, dict] = {}
+    # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
+    # the same reason `confirmations` is: the turn consumer writes it and the query
+    # consumer reads it, and threading it explicitly avoids a module-level global.
+    travel_state: dict[str, str] = {"trip": "before"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
-    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, confirmations))
-    app_consumer = asyncio.create_task(_app_query_loop(client, app_queue))
+    consumer = asyncio.create_task(
+        _consume_loop(client, queue, think_delay, confirmations, travel_state)
+    )
+    app_consumer = asyncio.create_task(
+        _app_query_loop(client, app_queue, travel_state, query_delay)
+    )
     sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
@@ -1176,6 +3667,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="seconds each turn spends 'thinking'; raise it for a slow-turn demo",
     )
     parser.add_argument(
+        "--query-delay",
+        type=float,
+        default=float(os.environ.get("FAKE_AGENT_QUERY_DELAY", "0")),
+        help="seconds each app query (memory list/read, travel tile) takes to answer; "
+        "raise it to see a screen's loading state instead of an instant flash",
+    )
+    parser.add_argument(
         "--confirm-ttl",
         type=float,
         default=float(os.environ.get("FAKE_AGENT_CONFIRM_TTL", "300")),
@@ -1194,9 +3692,16 @@ async def _main_async(args: argparse.Namespace) -> None:
     async with httpx.AsyncClient(base_url=args.base_url, headers=headers, timeout=None) as client:
         print(
             f"fake_agent: polling {args.base_url} "
-            f"(think-delay {args.think_delay}s, confirm-ttl {args.confirm_ttl}s)"
+            f"(think-delay {args.think_delay}s, query-delay {args.query_delay}s, "
+            f"confirm-ttl {args.confirm_ttl}s)"
         )
-        await run(client, think_delay=args.think_delay, confirm_ttl_s=args.confirm_ttl, stop=stop)
+        await run(
+            client,
+            think_delay=args.think_delay,
+            query_delay=args.query_delay,
+            confirm_ttl_s=args.confirm_ttl,
+            stop=stop,
+        )
     print("fake_agent: drained and stopped")
 
 

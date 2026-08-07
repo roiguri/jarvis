@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.AppDto
 import com.jarvis.app.ui.apps.memory.MemoryApp
+import com.jarvis.app.ui.apps.travel.TravelApp
 
 /**
  * What this build knows how to do with one namespace: how it looks, and what opens.
@@ -19,8 +20,6 @@ data class AppCatalogEntry(
     @DrawableRes val icon: Int,
     /** The line under the app's name at its root. Presentation, so the client owns it. */
     val tagline: String,
-    /** The note under the app's content, saying what the app is and is not for. */
-    val footer: String,
     val screen: @Composable (AppScreenArgs) -> Unit,
 )
 
@@ -36,7 +35,6 @@ data class AppScreenArgs(
     val name: String,
     @DrawableRes val icon: Int,
     val tagline: String,
-    val footer: String,
     /** The directory being listed, or the file being read. `""` is the app's root. */
     val path: String,
     val isFile: Boolean,
@@ -57,7 +55,7 @@ data class AppScreenArgs(
  * that appears here is reachable, and one that does not is not drawn at all.
  *
  * An entry means *this build can open it*, which is why it is not seeded with every icon
- * in the tree. Six of those icons have no agent behind them yet; each joins this map on
+ * in the tree. The remaining icons have no agent behind them yet; each joins this map on
  * the day its data side exists, and until then the grid simply does not show it.
  */
 object AppCatalog {
@@ -66,9 +64,12 @@ object AppCatalog {
         "memory" to AppCatalogEntry(
             icon = R.drawable.ic_app_memories,
             tagline = "Everything Jarvis remembers",
-            footer = "Jarvis writes to these files itself. " +
-                "Ask it to add, edit or forget anything.",
             screen = { args -> MemoryApp(args) },
+        ),
+        "travel" to AppCatalogEntry(
+            icon = R.drawable.ic_app_travel,
+            tagline = "Everything Jarvis planned for you",
+            screen = { args -> TravelApp(args) },
         ),
     )
 }
@@ -89,8 +90,10 @@ data class AppTileModel(
  * - in the catalog, **not** declared → not drawn either. **A disabled rendering was
  *   built for this case and then removed**: with one app catalogued it could never
  *   appear, because an app that is not on offer leaves nothing available and the
- *   section falls back to its empty state before any tile is drawn. Restoring it is the
- *   business of whoever adds the second app, who will be able to see it.
+ *   section falls back to its empty state before any tile is drawn. The catalog now
+ *   holds two entries and the case is reachable — restoring it was put to the owner and
+ *   declined, so an agent not offering `travel` still reads as "no apps yet" rather than
+ *   showing a disabled tile for it.
  *
  * Catalog order decides tile order, so the grid does not reshuffle when an agent goes
  * away and comes back.

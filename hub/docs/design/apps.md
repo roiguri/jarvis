@@ -149,10 +149,11 @@ backend/jarvis_app_backend/
 android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
-  memory/                            ← the one folder
+  AppNotice.kt · AppPill.kt          shared app chrome — see the two-layer test below
+  memory/ · travel/                  ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
-  MemoryDto.kt                       ← memory's payload shapes
+  MemoryDto.kt · TravelDto.kt        ← each app's payload shapes
 ```
 
 **The DTO file is a departure from "one folder", and it is recorded rather than hidden.** The app's
@@ -172,6 +173,26 @@ screen through the catalog. Without this, registering an app means a catalog lin
 destination *and* a `composable<…>` block — the same three-way drift, reintroduced through the back
 door. `AppScreenArgs` is one object rather than a widening parameter list, for the same reason.
 
+### Where a shared thing goes — two tests, not one
+
+**Promotion out of an app's folder is decided twice, by different rules, and conflating them is what
+went wrong.**
+
+- **`ui/components/` takes a generic primitive on sight** — tabs, buttons, switches, drawers,
+  containers. Decided by *kind*, **never by caller count**. `SegmentedSwitch`, `BottomDrawer` and
+  the wishlist's `TabRail` all arrived this way, on their first caller: a scrim-sheet-handle-heading
+  is whole-app furniture the day it exists, and waiting for a second caller would only mean the
+  first one owning something that was never its vocabulary.
+- **`ui/apps/` takes app chrome on a second caller's evidence, never on the first's** — `CompactPill`
+  and the state notices, both promoted because *two* apps wanted them. App chrome is not generic; it
+  is a convention shared between apps, and one app's convention is just that app's. This is the test
+  `TravelChipStrip` was kept local by — the date rail, the wishlist filters and the day tags are
+  three callers inside **one** app, which is evidence it is well factored, not that it is shared.
+
+**The rule arrived by being got wrong three times**, each recorded as its own exception before anyone
+noticed they were the same one. That history is the argument for stating it as two tests rather than
+one.
+
 ## What is drawn, and what is not
 
 **A tile needs both halves — catalogued *and* declared.** Declared but uncatalogued is not drawn:
@@ -190,6 +211,18 @@ went with it.
 away"*.** That is a real honest-UX complaint, and it survives the deletion above. It is tolerable
 only because the same screen is one panel away from the chat, where an absent agent is obvious. It
 stops being tolerable the moment a second app makes the distinction visible again.
+
+**Both triggers above have fired, and both were put to the owner and declined.** `M14` — the travel
+app — is the second app, and it restores none of the three deletions and does not reword the empty
+state, so that adding an app stays an app-sized change (ARCH §9, Stage 25). Recorded at the moment
+the decision was taken rather than at the moment code lands, because the two paragraphs above
+otherwise read as promises waiting to be kept.
+
+**What that leaves standing, stated plainly since it is now reachable:** an app this build
+catalogues that the agent does not declare is drawn nowhere and explained nowhere. And with no
+liveness signal on the wire — the hub holds the long-poll but never reports it — an agent that is
+away is still indistinguishable from an agent with nothing to offer, so both read as *"No apps
+yet"*. **A third app is not a new trigger — it is this one, older.**
 
 **The label comes from the manifest when the app is on offer.** The agent owns what its app is
 called; a blank name is the one thing it cannot be trusted for, and the namespace is the only other
@@ -225,10 +258,13 @@ what is pinned directly above it makes the pinned row read as decoration rather 
 ways to have one are to invent it or to spend a relayed query per folder on every open — a parked
 request and a long-poll round trip, to render a number nobody asked for. Silence is the honest row.
 
-**Browsing a folder happens inside the picker; a file is a pushed destination.** The header, the
-pinned row and the app identity stay put while only the list changes — forced by the pinned row,
-which is built from the *root* listing, so keeping it visible across a per-folder destination would
-cost either a second query per folder or a listing carried between destinations. **The price is
+**Browsing a folder happens inside the picker; a file is a pushed destination.** Once a listing has
+arrived, the header, the pinned row and the app identity stay put while only the list changes —
+**before that there is no pinned row to keep**, and drawing one above a wait would be the furniture
+of a listing that has not come, so the first load and a failure on arrival take the whole area under
+the app header instead. The staying-put is forced by the pinned row, which is built from the *root*
+listing, so keeping it visible across a per-folder destination would cost either a second query per
+folder or a listing carried between destinations. **The price is
 that back is ours**: a `BackHandler` pops one path segment and only leaves the app at the root,
 re-implementing what the platform would otherwise have done. The path survives process death via
 `SavedStateHandle`. A file stays a real destination, so back from a file returns to the folder that
@@ -242,6 +278,30 @@ message id, so a file needs a key that cannot collide with one.
 **Loading, empty-folder, error and timeout each say something true (§7b).** A relay timeout must
 read as *the agent did not answer*, never as *there is nothing here* — the two are one branch apart
 and only one of them is honest.
+
+## The travel app, as the second one
+
+**`item_type` decides content; `role` decides placement, and only then which time column a placed
+item takes.** Two vocabularies doing two jobs, and the thing a later reader will otherwise collapse
+back into one `when`. A transit leg and a note differ in what a card *says*; a `start` and a
+`continuation` differ in where the same entry *lands*. Nothing needs both at once.
+
+**What has no moment is the day's frame, not a slot in it.** It arrived as a rule about lodging and
+turned out to be a rule about time, so it covers a stay and an all-day event alike: neither takes a
+place on the timeline, and neither is counted by the day-meta line's stop count. **A day tag is one
+step further out** — it is not an event at all but a label on the day the frame's own rows sit in,
+which is why it draws above them, as chips rather than as another row. The frame therefore exists
+for a day carrying only a tag, and that is the common case rather than an edge one: what kind of day
+it is gets said precisely when little is booked on it.
+
+**One card, two tabs — and the seam that keeps it true is that the timeline supplies the time column
+and the connector *around* the card, never inside it.** That is what lets the wishlist place the same
+card full width with nothing to strip out, and it is why neither the drawer nor the wishlist draws a
+smaller variant.
+
+**A null category draws no chip, while the wishlist files the same place under `unsorted`.** This
+looks like an inconsistency and is not: a heading is compulsory and a chip is not. The list must put
+every place somewhere; the timeline has no such obligation and stays silent rather than guess.
 
 ## Verifying a grid that ships one app
 
