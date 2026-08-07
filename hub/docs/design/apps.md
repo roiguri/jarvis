@@ -149,10 +149,11 @@ backend/jarvis_app_backend/
 android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
-  memory/                            ← the one folder
+  AppNotice.kt · AppPill.kt          shared app chrome — see the two-layer test below
+  memory/ · travel/                  ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
-  MemoryDto.kt                       ← memory's payload shapes
+  MemoryDto.kt · TravelDto.kt        ← each app's payload shapes
 ```
 
 **The DTO file is a departure from "one folder", and it is recorded rather than hidden.** The app's
@@ -171,6 +172,26 @@ makes a half-registered app unrepresentable.
 screen through the catalog. Without this, registering an app means a catalog line *and* a
 destination *and* a `composable<…>` block — the same three-way drift, reintroduced through the back
 door. `AppScreenArgs` is one object rather than a widening parameter list, for the same reason.
+
+### Where a shared thing goes — two tests, not one
+
+**Promotion out of an app's folder is decided twice, by different rules, and conflating them is what
+went wrong.**
+
+- **`ui/components/` takes a generic primitive on sight** — tabs, buttons, switches, drawers,
+  containers. Decided by *kind*, **never by caller count**. `SegmentedSwitch`, `BottomDrawer` and
+  the wishlist's `TabRail` all arrived this way, on their first caller: a scrim-sheet-handle-heading
+  is whole-app furniture the day it exists, and waiting for a second caller would only mean the
+  first one owning something that was never its vocabulary.
+- **`ui/apps/` takes app chrome on a second caller's evidence, never on the first's** — `CompactPill`
+  and the state notices, both promoted because *two* apps wanted them. App chrome is not generic; it
+  is a convention shared between apps, and one app's convention is just that app's. This is the test
+  `TravelChipStrip` was kept local by — the date rail, the wishlist filters and the day tags are
+  three callers inside **one** app, which is evidence it is well factored, not that it is shared.
+
+**The rule arrived by being got wrong three times**, each recorded as its own exception before anyone
+noticed they were the same one. That history is the argument for stating it as two tests rather than
+one.
 
 ## What is drawn, and what is not
 
@@ -257,6 +278,30 @@ message id, so a file needs a key that cannot collide with one.
 **Loading, empty-folder, error and timeout each say something true (§7b).** A relay timeout must
 read as *the agent did not answer*, never as *there is nothing here* — the two are one branch apart
 and only one of them is honest.
+
+## The travel app, as the second one
+
+**`item_type` decides content; `role` decides placement, and only then which time column a placed
+item takes.** Two vocabularies doing two jobs, and the thing a later reader will otherwise collapse
+back into one `when`. A transit leg and a note differ in what a card *says*; a `start` and a
+`continuation` differ in where the same entry *lands*. Nothing needs both at once.
+
+**What has no moment is the day's frame, not a slot in it.** It arrived as a rule about lodging and
+turned out to be a rule about time, so it covers a stay and an all-day event alike: neither takes a
+place on the timeline, and neither is counted by the day-meta line's stop count. **A day tag is one
+step further out** — it is not an event at all but a label on the day the frame's own rows sit in,
+which is why it draws above them, as chips rather than as another row. The frame therefore exists
+for a day carrying only a tag, and that is the common case rather than an edge one: what kind of day
+it is gets said precisely when little is booked on it.
+
+**One card, two tabs — and the seam that keeps it true is that the timeline supplies the time column
+and the connector *around* the card, never inside it.** That is what lets the wishlist place the same
+card full width with nothing to strip out, and it is why neither the drawer nor the wishlist draws a
+smaller variant.
+
+**A null category draws no chip, while the wishlist files the same place under `unsorted`.** This
+looks like an inconsistency and is not: a heading is compulsory and a chip is not. The list must put
+every place somewhere; the timeline has no such obligation and stays silent rather than guess.
 
 ## Verifying a grid that ships one app
 
