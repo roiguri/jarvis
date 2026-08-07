@@ -19,7 +19,7 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-App queries (memory's `list`/`read`, travel's `tile`) are answered on their own
+App queries (memory's `list`/`read`, travel's and fitness's `tile`) are answered on
 path and are instant by default, which is its own problem: a screen's loading
 state — the one place a client's honesty about "the agent hasn't answered yet"
 actually shows — flashes past too fast to look at. `--query-delay` adds the
@@ -136,6 +136,13 @@ APPS = [
         "name": "Travel",
         "entries": [
             {"id": "tile", "method": "GET", "params": ["trip_id"]},
+        ],
+    },
+    {
+        "ns": "fitness",
+        "name": "Fitness",
+        "entries": [
+            {"id": "tile", "method": "GET", "params": []},
         ],
     },
 ]
@@ -2597,6 +2604,264 @@ TRAVEL_TRIPS: dict[str, dict] = {
     "none": _TRAVEL_TRIP_NONE,
 }
 
+# ---------------------------------------------------------------- fitness fixtures
+#
+# Dates are fixed rather than computed from the real clock, so "Today · 18:00" is
+# provable: the client decides the day from `today` in the payload, and a fixture whose
+# dates moved would make that rule impossible to test against. `fitness <name>` switches
+# between these at runtime, mirroring `travel <name>`.
+
+_FITNESS_TODAY = "2026-08-06"
+
+
+def _weeks(marks: str) -> list[int]:
+    """A year of weekly session counts, oldest first, from the compact string the design
+    mock uses. Kept in that form because 52 digits in a row is readable as a shape and 52
+    comma-separated integers is not."""
+    return [int(c) for c in marks]
+
+
+_FITNESS_PLANS = [
+    {
+        "name": "CrossFit Plan",
+        "short": "CrossFit",
+        "target": 4,
+        "done": 3,
+        "streak": 43,
+        "weeks": _weeks("0011223343442344243424340334423444432344133442443433"),
+    },
+    {
+        "name": "Running Program",
+        "short": "Running",
+        "target": 2,
+        "done": 1,
+        "streak": 21,
+        "weeks": _weeks("0001112212122211202122121212211220122112212212122122"),
+    },
+]
+
+# Deliberately covers what the screen has to survive rather than a tidy week: a cancelled
+# registration, a session with nobody else booked in, and a running session alongside the
+# crossfit ones so the kind pill has both of its colours to draw.
+_FITNESS_UPCOMING = [
+    {
+        "id": "arbox_84920",
+        "session_type": "crossfit",
+        "title": "CrossFit — Neve Tzedek",
+        "starts_at": f"{_FITNESS_TODAY}T18:00:00+03:00",
+        "status": "registered",
+        "friends": ["Ron"],
+    },
+    {
+        "id": "run_0602",
+        "session_type": "running",
+        "title": "Phase 0 · Session 2",
+        "starts_at": "2026-08-07T06:30:00+03:00",
+        "status": "registered",
+        "friends": [],
+    },
+    {
+        "id": "arbox_84931",
+        "session_type": "crossfit",
+        "title": "CrossFit — Neve Tzedek",
+        "starts_at": "2026-08-07T18:00:00+03:00",
+        "status": "cancelled",
+        "friends": ["Ron", "Maya"],
+    },
+    {
+        "id": "arbox_84944",
+        "session_type": "crossfit",
+        "title": "CrossFit — Rothschild",
+        "starts_at": "2026-08-09T07:00:00+03:00",
+        "status": "registered",
+        "friends": ["Ron", "Tal", "Maya"],
+    },
+]
+
+# Ten, so the four-at-a-time pager has three pages and the all-loaded line is reachable.
+_FITNESS_HISTORY = [
+    {
+        "id": "h_108",
+        "date": "2026-08-05",
+        "session_type": "crossfit",
+        "title": "Chipper — 5 rounds",
+        "status": "completed",
+        "summary": "18:24 · 5 rounds, cap 20 min",
+    },
+    {
+        "id": "h_107",
+        "date": "2026-08-04",
+        "session_type": "running",
+        "title": "Phase 0 · Session 1",
+        "status": "completed",
+        "summary": "3.8 km · 30 min · 7′53″ / km",
+    },
+    {
+        "id": "h_106",
+        "date": "2026-08-03",
+        "session_type": "crossfit",
+        "title": "CrossFit — Neve Tzedek",
+        "status": "missed",
+        "summary": "Registered, did not attend",
+    },
+    {
+        "id": "h_105",
+        "date": "2026-08-01",
+        "session_type": "running",
+        "title": "Easy Yarkon loop",
+        "status": "completed",
+        "summary": "5.2 km · 41 min · 7′44″ / km",
+    },
+    {
+        "id": "h_104",
+        "date": "2026-07-31",
+        "session_type": "crossfit",
+        "title": "Back squat + AMRAP",
+        "status": "completed",
+        "summary": "6 rounds + 14 reps · 12 min AMRAP",
+    },
+    {
+        "id": "h_103",
+        "date": "2026-07-29",
+        "session_type": "crossfit",
+        "title": "Hang power clean day",
+        "status": "completed",
+        "summary": "65 kg heaviest set · 3 × 3",
+    },
+    {
+        "id": "h_102",
+        "date": "2026-07-27",
+        "session_type": "running",
+        "title": "Intervals — first try",
+        "status": "completed",
+        "summary": "4.1 km · 34 min · 8′10″ / km",
+    },
+    {
+        "id": "h_101",
+        "date": "2026-07-25",
+        "session_type": "crossfit",
+        "title": "Deadlift + rowing",
+        "status": "completed",
+        "summary": "11:38 · 21-15-9",
+    },
+    {
+        "id": "h_100",
+        "date": "2026-07-24",
+        "session_type": "running",
+        "title": "Phase 0 · Session 3",
+        "status": "missed",
+        "summary": "Planned, not logged",
+    },
+    {
+        "id": "h_99",
+        "date": "2026-07-22",
+        "session_type": "crossfit",
+        "title": "Heavy deadlift triples",
+        "status": "completed",
+        "summary": "130 kg · 3 × 5",
+    },
+]
+
+_FITNESS_LIFTS = [
+    {
+        "name": "Deadlift",
+        "entries": [
+            {
+                "date": "2026-07-22",
+                "load": "130 kg",
+                "reps": "3 × 5",
+                "note": "Felt strong — back stayed flat all five.",
+            },
+            {"date": "2026-07-08", "load": "125 kg", "reps": "3 × 5"},
+            {
+                "date": "2026-06-24",
+                "load": "120 kg",
+                "reps": "5 × 3",
+                "note": "Belt on from set three.",
+            },
+            {
+                "date": "2026-05-10",
+                "load": "140 kg",
+                "reps": "3 × 5",
+                "note": "New best — clean lockout.",
+                "pr": True,
+            },
+        ],
+    },
+    {
+        "name": "Back Squat",
+        "entries": [
+            {
+                "date": "2026-07-29",
+                "load": "110 kg",
+                "reps": "5 × 5",
+                "note": "Depth good, knees drifting in on the last set.",
+            },
+            {"date": "2026-07-15", "load": "110 kg", "reps": "5 × 3"},
+            {
+                "date": "2026-06-02",
+                "load": "120 kg",
+                "reps": "5 × 3",
+                "note": "Best to date.",
+                "pr": True,
+            },
+        ],
+    },
+    {
+        "name": "Front Squat",
+        # One entry, so the "1 entry" singular is reachable.
+        "entries": [{"date": "2026-07-24", "load": "95 kg", "reps": "3 × 3"}],
+    },
+    {
+        "name": "Strict Press",
+        "entries": [
+            {
+                "date": "2026-07-29",
+                "load": "50 kg",
+                "reps": "3 × 5",
+                "note": "Left shoulder tight — kept it light.",
+            },
+            {"date": "2026-04-18", "load": "55 kg", "reps": "3 × 5", "pr": True},
+        ],
+    },
+]
+
+_FITNESS_FULL: dict = {
+    "today": _FITNESS_TODAY,
+    "weeks_start": "2025-08-01",
+    "plans": _FITNESS_PLANS,
+    "upcoming": _FITNESS_UPCOMING,
+    "history": _FITNESS_HISTORY,
+    "lifts": _FITNESS_LIFTS,
+}
+
+# Nothing tracked yet — legitimate and empty, not an error. The screen says so once
+# rather than stacking four empty sections.
+_FITNESS_EMPTY: dict = {"today": _FITNESS_TODAY}
+
+# Plans but nothing else: the stats card is the whole screen, and the two lists below it
+# each have to say their own absence.
+_FITNESS_QUIET: dict = {
+    "today": _FITNESS_TODAY,
+    "weeks_start": "2025-08-01",
+    "plans": _FITNESS_PLANS,
+}
+
+# Sessions but no plans — the stats card is omitted rather than drawn as an empty frame,
+# which is the case that proves the card is not load-bearing for the screen's layout.
+_FITNESS_NO_PLANS: dict = {
+    "today": _FITNESS_TODAY,
+    "upcoming": _FITNESS_UPCOMING,
+    "history": _FITNESS_HISTORY,
+}
+
+FITNESS_TILES: dict[str, dict] = {
+    "full": _FITNESS_FULL,
+    "quiet": _FITNESS_QUIET,
+    "noplans": _FITNESS_NO_PLANS,
+    "empty": _FITNESS_EMPTY,
+}
+
 CARD_BLOCK = {
     "kind": "card",
     "summary": "Signal Lost — Sci-fi thriller, 2h 04m",
@@ -3208,7 +3473,7 @@ class _AppError(Exception):
 
 
 async def _answer_app_query(
-    client: httpx.AsyncClient, update: dict, travel_state: dict[str, str], query_delay: float
+    client: httpx.AsyncClient, update: dict, app_state: dict[str, str], query_delay: float
 ) -> None:
     """Answer one `app_query` and post the result.
 
@@ -3239,7 +3504,12 @@ async def _answer_app_query(
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         elif update["ns"] == "travel":
             if update["entry_id"] == "tile":
-                body = {"data": TRAVEL_TRIPS[travel_state["trip"]]}
+                body = {"data": TRAVEL_TRIPS[app_state["trip"]]}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+        elif update["ns"] == "fitness":
+            if update["entry_id"] == "tile":
+                body = {"data": FITNESS_TILES[app_state["fitness"]]}
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
@@ -3257,7 +3527,7 @@ async def _answer_app_query(
 async def _app_query_loop(
     client: httpx.AsyncClient,
     queue: asyncio.Queue,
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
     query_delay: float,
 ) -> None:
     """Drains app queries only. Separate from the turn consumer so a query is
@@ -3268,7 +3538,7 @@ async def _app_query_loop(
     while True:
         update = await queue.get()
         try:
-            await _answer_app_query(client, update, travel_state, query_delay)
+            await _answer_app_query(client, update, app_state, query_delay)
         except Exception as exc:  # noqa: BLE001 — one bad query must not kill the loop
             print(f"[fake-agent] app query failed: {exc}", file=sys.stderr)
         finally:
@@ -3327,12 +3597,21 @@ def _travel_trip_name(text: str) -> str | None:
     return name if name in TRAVEL_TRIPS else None
 
 
+def _fitness_tile_name(text: str) -> str | None:
+    """The `fitness <name>` counterpart of [_travel_trip_name], over [FITNESS_TILES]."""
+    parts = text.split()
+    if len(parts) != 2 or parts[0].lower() != "fitness":
+        return None
+    name = parts[1].lower()
+    return name if name in FITNESS_TILES else None
+
+
 async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
     confirmations: dict[str, dict],
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
 ) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
@@ -3343,10 +3622,18 @@ async def _run_turn(
         # with, so every travel pill state and the null trip are reachable without
         # staging. Not declared as a slash command — this is for whoever is driving
         # `fake_agent` locally, not for the app's own menu.
-        travel_state["trip"] = travel_name
+        app_state["trip"] = travel_name
         if think_delay:
             await asyncio.sleep(think_delay)
         await _bot_send(client, {"text": f"Travel trip set to: {travel_name}"})
+        return
+
+    fitness_name = _fitness_tile_name(text)
+    if fitness_name is not None:
+        app_state["fitness"] = fitness_name
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Fitness tile set to: {fitness_name}"})
         return
 
     seed_n = _seed_count(text)
@@ -3529,7 +3816,7 @@ async def _consume_loop(
     queue: asyncio.Queue,
     think_delay: float,
     confirmations: dict[str, dict],
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
 ) -> None:
     while True:
         update = await queue.get()
@@ -3542,7 +3829,7 @@ async def _consume_loop(
                 # leaves a heartbeat ticking behind it for the next one to inherit.
                 beat = asyncio.create_task(_thinking_beat_loop(client))
                 try:
-                    await _run_turn(client, update, think_delay, confirmations, travel_state)
+                    await _run_turn(client, update, think_delay, confirmations, app_state)
                 finally:
                     beat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -3626,14 +3913,12 @@ async def run(
     # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
     # the same reason `confirmations` is: the turn consumer writes it and the query
     # consumer reads it, and threading it explicitly avoids a module-level global.
-    travel_state: dict[str, str] = {"trip": "before"}
+    app_state: dict[str, str] = {"trip": "before", "fitness": "full"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(
-        _consume_loop(client, queue, think_delay, confirmations, travel_state)
+        _consume_loop(client, queue, think_delay, confirmations, app_state)
     )
-    app_consumer = asyncio.create_task(
-        _app_query_loop(client, app_queue, travel_state, query_delay)
-    )
+    app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))
     sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
@@ -3670,7 +3955,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--query-delay",
         type=float,
         default=float(os.environ.get("FAKE_AGENT_QUERY_DELAY", "0")),
-        help="seconds each app query (memory list/read, travel tile) takes to answer; "
+        help="seconds each app query (memory list/read, travel and fitness tile) takes "
+        "to answer; "
         "raise it to see a screen's loading state instead of an instant flash",
     )
     parser.add_argument(
