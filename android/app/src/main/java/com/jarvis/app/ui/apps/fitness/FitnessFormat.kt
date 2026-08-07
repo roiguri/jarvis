@@ -173,3 +173,36 @@ fun sessionSubheading(sessionType: String, status: String): String =
     listOf(sessionType, status)
         .filter { it.isNotBlank() }
         .joinToString(" · ") { it.replaceFirstChar(Char::uppercase) }
+
+/**
+ * How long ago something was logged — `today`, `yesterday`, `3 weeks ago`, `last March`.
+ *
+ * The browse list is sorted newest-used-first agent-side, and without this the ordering reads as
+ * arbitrary. Coarse on purpose: the question it answers is "am I still doing this", which a
+ * precise date makes harder rather than easier to see.
+ */
+fun lastLoggedText(timestamp: String?, now: LocalDateTime = fitnessNow()): String {
+    val at = parseFitnessTime(timestamp) ?: return ""
+    val days = ChronoUnit.DAYS.between(at.toLocalDate(), now.toLocalDate())
+    return when {
+        // A future timestamp is a clock disagreement, not a fact about training; naming a
+        // negative age would be worse than saying nothing.
+        days < 0L -> ""
+        days == 0L -> "today"
+        days == 1L -> "yesterday"
+        days < 7L -> "$days days ago"
+        days < 14L -> "last week"
+        days < 60L -> "${days / 7} weeks ago"
+        days < 365L -> "last ${at.format(MONTH_TIP)}"
+        else -> "over a year ago"
+    }
+}
+
+/** `Arbox` · `Logged manually` — where a session came from. */
+fun sourceText(source: String?): String = when (source) {
+    null, "" -> ""
+    "arbox" -> "Arbox"
+    "manual" -> "Logged manually"
+    // An unrecognised source is still a fact; showing it verbatim beats hiding it.
+    else -> source.replaceFirstChar(Char::uppercase)
+}

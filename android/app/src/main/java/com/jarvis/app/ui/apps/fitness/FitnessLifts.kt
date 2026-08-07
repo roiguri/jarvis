@@ -108,11 +108,24 @@ fun FitnessExerciseCard(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                text = entryCountLabel(exercise.logCount),
-                fontSize = 11.5.sp,
-                color = colors.textTertiary,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = entryCountLabel(exercise.logCount),
+                    fontSize = 11.5.sp,
+                    color = colors.textTertiary,
+                )
+                // The agent sorts this list newest-used-first. Without saying when, that
+                // ordering reads as arbitrary — and "am I still doing this" is most of what
+                // the list is scanned for.
+                val last = lastLoggedText(exercise.lastLoggedAt)
+                if (last.isNotEmpty()) {
+                    Text(
+                        text = last,
+                        fontSize = 11.sp,
+                        color = colors.textQuaternary,
+                    )
+                }
+            }
         }
 
         if (open) {

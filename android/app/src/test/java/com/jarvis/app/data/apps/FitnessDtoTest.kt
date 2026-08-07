@@ -68,12 +68,13 @@ class FitnessDashboardDtoTest {
         protocolJson.decodeFromString(FitnessDashboardDto.serializer(), DASHBOARD_JSON)
 
     @Test
-    fun `every snake_case plan field reaches its camelCase name`() {
+    fun `every snake_case plan field this build reads reaches its camelCase name`() {
+        // `tracking_mode` is in the JSON above and deliberately not a field — nothing branches
+        // on it, and the case it would distinguish is already told by a null target.
         val plan = dashboard.plans.single()
 
         assertEquals(1, plan.planId)
         assertEquals("Weekly CrossFit", plan.name)
-        assertEquals("flexible_quota", plan.trackingMode)
         assertEquals(2, plan.weeklyTargetCount)
         assertEquals(0, plan.thisWeekDone)
         assertEquals(0, plan.streakWeeks)

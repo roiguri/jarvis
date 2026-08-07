@@ -259,8 +259,21 @@ private fun FitnessContent(
     // Hosted beside the list, not inside it: a drawer is a layer over the page, and as a
     // LazyColumn item it would scroll away with the row that opened it.
     detail?.let { open ->
+        // Resolved here rather than in the ViewModel because both halves are already on this
+        // screen: the dashboard holds the plans, the answer holds the id. A session under a
+        // plan that is no longer active resolves to null, and the sheet draws nothing for it.
+        val planName = open.detail?.planId?.let { id ->
+            dashboard.plans.firstOrNull { it.planId == id }?.name
+        }
         FitnessSessionSheet(
             state = open,
+            planName = planName,
+            // **`source` is carried on `dashboard.upcoming` alone** — neither `history` nor
+            // `session` selects it — so a logged session resolves to null and simply does not
+            // say where it came from. That is the payload's limit, not an omission here.
+            source = dashboard.upcoming
+                .firstOrNull { it.workoutId == open.workoutId }
+                ?.source,
             onDismiss = vm::closeSession,
             onRetry = vm::retryDetail,
         )

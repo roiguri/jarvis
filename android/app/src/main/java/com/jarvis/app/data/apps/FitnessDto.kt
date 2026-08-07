@@ -39,7 +39,10 @@ data class FitnessDashboardDto(
 data class FitnessPlanDto(
     @SerialName("plan_id") val planId: Int,
     val name: String = "",
-    @SerialName("tracking_mode") val trackingMode: String = "",
+    // `tracking_mode` (`flexible_quota` | `strict_sequential`) is in the payload and is
+    // deliberately absent here: nothing on this screen branches on it, and the case it would
+    // distinguish — a plan that counts ordered sessions rather than a weekly quota — is already
+    // told by `weekly_target_count` being null. A field nothing reads is not carried.
     @SerialName("weekly_target_count") val weeklyTargetCount: Int? = null,
     @SerialName("this_week_done") val thisWeekDone: Int = 0,
     @SerialName("streak_weeks") val streakWeeks: Int? = null,

@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.FitnessCardioDto
@@ -69,12 +70,23 @@ data class FitnessDetailState(
 @Composable
 fun FitnessSessionSheet(
     state: FitnessDetailState,
+    planName: String?,
+    source: String?,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    // **The answer wins once it arrives.** The row's copy is what opens the sheet without a
+    // blank frame, but it can be stale — a class resolves from `scheduled` to `completed` on the
+    // agent's own schedule, and a sheet that kept insisting on the list's version would be
+    // stating something it had just been told was no longer true.
+    val subtitle = state.detail
+        ?.let { sessionSubheading(it.sessionType, it.status) }
+        ?.takeIf { it.isNotBlank() }
+        ?: state.subheading.takeIf { it.isNotBlank() }
+
     BottomDrawer(
-        title = state.heading,
-        subtitle = state.subheading.takeIf { it.isNotBlank() },
+        title = state.detail?.let { sessionHeading(it.scheduledTime) } ?: state.heading,
+        subtitle = subtitle,
         onDismiss = onDismiss,
     ) {
         when {
@@ -96,13 +108,17 @@ fun FitnessSessionSheet(
                 }
             }
 
-            state.detail != null -> SessionBody(state.detail)
+            state.detail != null -> SessionBody(state.detail, planName, source)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.SessionBody(detail: FitnessSessionDetailDto) {
+private fun ColumnScope.SessionBody(
+    detail: FitnessSessionDetailDto,
+    planName: String?,
+    source: String?,
+) {
     val colors = LocalJarvisColors.current
     val nothingLogged = detail.wodResult.isNullOrBlank() &&
         detail.notes.isNullOrBlank() &&
@@ -118,6 +134,19 @@ private fun ColumnScope.SessionBody(detail: FitnessSessionDetailDto) {
             .padding(horizontal = 18.dp)
             .padding(bottom = 22.dp),
     ) {
+        // Which plan this counted toward, and where it came from. `planName` is null for a
+        // session belonging to a plan that is no longer active — the dashboard carries active
+        // plans only — and that is drawn as absence rather than guessed at.
+        val provenance = listOfNotNull(planName, sourceText(source).takeIf { it.isNotEmpty() })
+        if (provenance.isNotEmpty()) {
+            Text(
+                text = provenance.joinToString(" · "),
+                fontSize = 12.5.sp,
+                color = colors.textTertiary,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+
         if (!detail.wodResult.isNullOrBlank()) {
             Block(label = "Result") {
                 Text(
@@ -136,6 +165,19 @@ private fun ColumnScope.SessionBody(detail: FitnessSessionDetailDto) {
             Block(label = "Notes") {
                 Text(
                     text = detail.notes,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        // `cardio.notes` is the run's own note and `workouts.notes` is the session's. They are
+        // separate columns, both can be set, and folding them together loses one.
+        if (!detail.cardio?.notes.isNullOrBlank()) {
+            Block(label = "On the run") {
+                Text(
+                    text = detail.cardio?.notes.orEmpty(),
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
                     color = colors.textSecondary,
@@ -300,9 +342,13 @@ private fun PainRow(cardio: FitnessCardioDto) {
         if (cardio.prehabDone == 1) {
             Spacer(Modifier.weight(1f))
             Text(
-                text = "Prehab done",
+                // What the prehab was, when it was recorded — the flag alone says it happened
+                // and then throws away the only thing that says what.
+                text = cardio.prehabNotes?.takeIf { it.isNotBlank() } ?: "Prehab done",
                 fontSize = 12.5.sp,
                 color = colors.textTertiary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.padding(start = 12.dp),
             )
         }
     }

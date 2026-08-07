@@ -268,3 +268,61 @@ class FitnessSessionDetailFormatTest {
         assertEquals("", sessionSubheading("", ""))
     }
 }
+
+class FitnessLastLoggedTest {
+
+    private val now = LocalDateTime.parse("2026-08-06T09:00:00")
+
+    private fun ago(days: Long) = now.minusDays(days).toLocalDate().toString() + " 07:00:00"
+
+    @Test
+    fun `recent days are named, not counted in weeks`() {
+        assertEquals("today", lastLoggedText(ago(0), now))
+        assertEquals("yesterday", lastLoggedText(ago(1), now))
+        assertEquals("3 days ago", lastLoggedText(ago(3), now))
+    }
+
+    @Test
+    fun `a week or two is coarse, because the question is whether it is still happening`() {
+        assertEquals("last week", lastLoggedText(ago(9), now))
+        assertEquals("3 weeks ago", lastLoggedText(ago(21), now))
+    }
+
+    @Test
+    fun `months back are named by month, and a year is a year`() {
+        assertEquals("last Mar", lastLoggedText("2026-03-14 07:00:00", now))
+        assertEquals("over a year ago", lastLoggedText("2024-01-01 07:00:00", now))
+    }
+
+    @Test
+    fun `a future timestamp is a clock disagreement, so it says nothing`() {
+        // Better silence than "-2 days ago", which describes the clock rather than the training.
+        assertEquals("", lastLoggedText(now.plusDays(2).toLocalDate().toString() + " 07:00:00", now))
+    }
+
+    @Test
+    fun `an absent or unreadable timestamp says nothing`() {
+        assertEquals("", lastLoggedText(null, now))
+        assertEquals("", lastLoggedText("ages ago", now))
+    }
+}
+
+class FitnessSourceTest {
+
+    @Test
+    fun `the two known sources read as words, not as their wire values`() {
+        assertEquals("Arbox", sourceText("arbox"))
+        assertEquals("Logged manually", sourceText("manual"))
+    }
+
+    @Test
+    fun `an unrecognised source is still shown, because it is still a fact`() {
+        assertEquals("Strava", sourceText("strava"))
+    }
+
+    @Test
+    fun `no source says nothing rather than inventing one`() {
+        assertEquals("", sourceText(null))
+        assertEquals("", sourceText(""))
+    }
+}
