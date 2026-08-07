@@ -213,7 +213,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **M14.3** The place card — the card **both tabs use**, built once, plus the category icon and the role-driven time column *(after `M14.2`)*
   - [x] **M14.4** The Maps action — the only action a card gets *(after `M14.3`)*
   - [x] **M14.4b** The card that runs off the day — an arrival loses its top border and fades in from above, a departure loses its bottom and fades out below, so a journey across midnight reads as one thing crossing two days. **Glass-found and previously unassigned**: it fell between `M14.5`'s content variants and `M14.6`'s frame and belonged to neither *(after `M14.4`)*
-  - [ ] **M14.5** The transit and note cards — content variants inside the one card; branching on `item_type` only, which is the proof it stayed separate from `role` *(after `M14.3`)*
+  - [ ] **M14.5** The transit and note cards — content variants inside the one card; branching on `item_type` only, which is the proof it stayed separate from `role`. **The note gained a container and a glyph mid-slice** (note-container mock, `1c`+`1d`): a filled paper slip when the card *is* the note, an outline of the same frame when the note sits inside an ordinary card *(after `M14.3`)*
   - [ ] **M14.6** The day's pinned frame — a stay **and an all-day continuation** are the day's frame, never slots; the same argument moves both *(after `M14.3`)*
   - [ ] **M14.7** The wishlist tab — one list narrowed by category in place, reusing `M14.3`'s card unchanged. **The mock's two-hop bucket grid is not built**: it was drawn for a pile spanning three trips, and ours arrives scoped to one *(after `M14.3`, `M14.4`)*
   - [ ] **M14.8** The two states only travel has — no trip, and undated. **Loading/timeout/error ship in `M14.1`**, so no slice ever draws a screen that blanks while the relay is silent *(after `M14.2`)*
@@ -225,7 +225,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 
 **Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
-**Five of the seven are one unbuilt mechanism wearing five different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all five and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
+**Five of these are one unbuilt mechanism wearing five different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all five and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
 - [ ] **P25.12** Schedule a wishlist place into the trip — the mock's **Schedule to trip**; a write, so it needs `P25.2`'s POST entry first
 - [ ] **P25.13** Modify an itinerary item from its card — the mock's **Modify in chat**
 - [ ] **P25.14** "Add something" on an empty day — the empty day is **designed with it and ships without it**
@@ -233,6 +233,8 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.16** "Set a time in chat" on an untimed item — the family's most defensible member, since the drawer's items are defined by the thing it would fix
 - [ ] **P25.17** Rank the wishlist by `priority` — **blocked on a question, not on effort**: sorting by it is only honest if it is the owner's own ranking rather than something inferred. `M14.7` orders by title; the field is not carried
 - [ ] **P25.18** Filter the wishlist by city — one row that switches axis, never two chip rows. `city` is null in the only sample, on the very destination shape the filter exists for, and free text would split one city across several chips
+
+- [ ] **P25.24** The transit route's arrow still sits low — *glass-found, and deliberately parked rather than chased*. Folding origin, arrow and destination into one text run fixed the gross drop (as three `Text`s, a substituted font's metrics centred the arrow below the words), but it still reads low beside the place names: `→` is absent from the monospace face, so whichever face supplies it draws it on that face's own idea of the mid-line, which a shared baseline cannot correct. **Two candidate remedies, and choosing between them is the item**: a `baselineShift` on the span, which is a hand-tuned number that may not hold across device fonts, or a vector glyph in `res/drawable` like every other travel mark — exact, but it costs the two ends their independent ellipsis. Reasoning in ARCH §9, Stage 25
 
 **Travel contract refinements** *(Track B — the payload's shape, not the client's drawing of it)*
 **Neither is a screen**: each is a state the payload can express or a fact it cannot carry, and no client work reaches either. Reasoning in ARCH §9, Stage 25.
