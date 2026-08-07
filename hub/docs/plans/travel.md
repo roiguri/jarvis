@@ -157,11 +157,13 @@ an in-window day the chip falls back to its date alone — a guard, not a design
 
 ## Open — none
 
-**`priority` and `city` were the last two, and both are now planned-not-now** (`P25.17`, `P25.18`) rather
-than answered. Nothing orders or groups by either, so **neither field enters the DTO** — the rule against
-carrying what nothing reads applies to them exactly as it did to the seven others this bin trimmed.
-**The wishlist orders by title**, which needs no question asked of anyone and is explainable on
-sight.
+**`priority` and `city` were the last two, and they have since parted company.** `priority` is still
+planned-not-now (`P25.17`) — nothing orders by it, so it does not enter the DTO, and **the wishlist
+orders by title**, which needs no question asked of anyone and is explainable on sight.
+
+**`city` came back into the bin as `M14.11` and therefore enters the DTO**, which is the rule
+working rather than bending: a field is carried the day something reads it, and the city axis is
+that day. It stayed out for exactly as long as nothing grouped by it.
 
 ---
 
@@ -228,21 +230,36 @@ A single `when` over the pair is twenty branches for what is two small decisions
 **Everything else stays in `ui/apps/travel/`**, because its vocabulary or its content is travel's:
 the place card, category chip, trip card, status pill, time column, connector, lodging card.
 
-**One thing did go to `ui/components/`, against this plan's own rule, and it was the owner's
-call: `SegmentedSwitch`.** The rule is to promote on a second caller's evidence and travel is the
-first — so this is a deliberate exception, not the rule quietly bending. **Its highlight slides
-between segments, which the mock does not do** (the mock cross-fades each label's background in
-place, with no moving element at all); that too is the owner's call over the mock. Both are
-recorded here so a later reader with the mock open does not "restore" either.
+**`SegmentedSwitch`'s highlight slides between segments, which the mock does not do** (the mock
+cross-fades each label's background in place, with no moving element at all). The owner's call over
+the mock, recorded so a later reader with the mock open does not "restore" it.
 
 **`TravelChipStrip` stays local, deliberately, and the reasoning is worth keeping.** Its mechanics
 are generic and it has two callers — but both are travel's. *Two uses inside one app is evidence it
 is well factored, not that it is shared vocabulary.* Promoting on that basis is how `AppCatalog`'s
 three-way-drift failure gets reintroduced. It moves the day a second app wants a strip.
 
-**Nothing goes to `ui/components/`.** That layer holds whole-app primitives (`StatusChip`,
-`MonoDetailChip`, `InlineBanner`), and neither chip fits — `StatusChip` is hardwired to connection
-semantics, `MonoDetailChip` is chipped where travel's address is plain.
+**`ui/components/` is decided by *kind*, not by *caller count* — the owner's rule, and it settles
+three things this plan had been recording one at a time as exceptions.** `SegmentedSwitch`,
+`BottomDrawer` and the wishlist's tab rail each went up on their first caller and each was written
+down as a deliberate departure. **Three exceptions is the test being wrong, not three lapses.**
+
+The test is what a thing *is*:
+
+- **A generic interaction or layout primitive goes to `ui/components/` on sight** — tabs, buttons,
+  switches, drawers, containers. It needs no second caller, because a second caller is not what
+  makes it generic; the vocabulary is. Waiting for one only guarantees the second author writes a
+  private copy first, which is `P15.2`'s failure with extra steps.
+- **A specific component never goes**, however many callers it has. `TravelPlaceCard` has two and
+  stays; the chips stay; `StatusChip` is already there but is hardwired to connection semantics and
+  is not a model for anything.
+- **`ui/apps/` is unchanged and still counts callers** — see `CompactPill` and the state notices
+  above. That layer is *app chrome*, not a primitive: a thing every app happens to want is only
+  known to be that once a second app wants it.
+
+**`TravelChipStrip` stays put, and the new test does not move it.** Its mechanics are generic but
+its name is not, and both callers are travel's — see below. Whether it is really a primitive under
+a better name is a question for the day a second app wants a strip, not for this bin.
 
 ---
 
@@ -522,11 +539,24 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
 - **DG11 · The wishlist empty state.** The mock has one, but its copy leans on the "hidden saves"
   concept, which is unbuildable — the payload carries only this trip's wishlist. Needs new copy.
   *Blocks `M14.7`.*
-- **DG12 · ~~The filter strip's second axis — city~~ — cut with the slice** (`P25.18`). Kept numbered so
-  the others do not shift. Original note:** For a country destination holding several
-  cities, *where* beats *what kind*. **Two stacked chip rows is the failure mode**; the suggested
-  shape is one row with a leading control switching its axis, present only when two or more distinct
-  cities exist. *Blocks `M14.9`.*
+- **DG12 · The filter strip's second axis — city — settled from the mock, and not the shape this
+  gate proposed.** For a country destination holding several cities, *where* beats *what kind*.
+  **Two stacked chip rows is the failure mode**, and the gate's own answer to that was one row with
+  a leading control switching its axis. **The mock does something else and it is better**: a **tab
+  row above the chip row**, both visible at once — bare labels with a 2.5 dp underline on a hairline,
+  which is a lighter weight than a chip and so does not read as a second chip row. Nothing switches
+  axis, so neither axis is ever hidden behind the other, and the count on each chip can mean *within
+  this city* instead of *across all of them*.
+
+  **Present only when two or more distinct cities exist** among the trip's saves — a one-city trip
+  draws no rail at all, which is what keeps the control from appearing on the majority of trips that
+  do not need it. An **`Anywhere`** tab leads the row when any save carries no city; cities follow
+  alphabetically. **Switching city keeps the category only if the new city carries it**, and
+  otherwise falls back to `All` — a filter that survives into a city with nothing under it would
+  show an empty list the user did not ask for.
+
+  *(Previously struck through as cut with `P25.18`; that line no longer exists — the work came up
+  into the bin as `M14.11`. Blocks it.)*
 - **DG15 · The "now" line in today's timeline.** A marker showing where in the day you currently
   are, drawn between rows. Only ever on the day that `is_today`. Needs: its form, and what it does at
   the ends — before the first item, after the last, and on a day whose items are all untimed and so
@@ -869,9 +899,37 @@ from the same list, so the panel never appears alone on a day that has something
 that failed to arrive. So `dayMetaText` deliberately does **not** read `dayEmpty` though both turn
 on the same count — the panel is about the timeline, the line is about what the day holds.
 
----
+### M14.11 · The wishlist's city axis — `after M14.7`
 
-## Verification
+**Goal.** On a destination spanning several cities, *where* a save is becomes as easy to narrow by
+as *what kind* it is — without either axis hiding the other.
+
+**Files.** `ui/components/TabRail.kt` · `ui/apps/travel/TravelWishlist.kt` ·
+`data/apps/TravelDto.kt` · `test/…/ui/apps/travel/TravelWishlistTest.kt`
+
+**Done when.** DG12's tab row sits above the existing chip row, both visible. `TravelWishlistItemDto`
+grows `city`, which nothing has read until now. The rail draws **only when two or more distinct
+cities exist** among the trip's saves; an `Anywhere` tab leads it when any save carries none, and
+cities follow alphabetically. The chip strip is computed **within the open city**, so its counts say
+*here* rather than *anywhere*, and switching city keeps the chosen category only if the new city
+carries it. All of it is pure and unit-tested off Compose: which tabs exist, what each narrows to,
+and the category's survival across a switch.
+
+**The rail goes to `ui/components/` on its first caller**, per the kind test above — a tab row is a
+primitive, not travel vocabulary. It is text and an underline over a horizontally scrolling row,
+and it knows nothing about cities.
+
+**What `city` actually holds was settled from the agent's source, not guessed** — full reasoning in
+ARCH §9, Stage 25. In short: the payload sends `COALESCE(w.city, p.city)`; `wishlist.city` is a
+deliberate free-text **override** that nothing back-fills and the travel skill never asks for, and
+`places.city` is Google's locality. So the axis draws Google's value in practice — correct on the
+country destination it exists for (`Lisboa`, `Porto`), wrong on a big-city one where wards become
+several tabs for one city. **The owner accepted that**, the remedy being an instruction to the agent.
+
+**The client therefore does no equivalence guessing of any kind.** It groups on the string it is
+sent, exactly as the agent's own `wishlist list` already does. Two spellings of one city would be
+two tabs, and that is the owner's to correct at the source — a client that folded `Lisbon` into
+`Lisboa` would be inventing an equivalence nobody gave it.
 
 Local against `fake_agent` for every slice, which is why its travel fixture lands in `M14.1` rather
 than at the end.
@@ -912,13 +970,15 @@ same move every prior phase made:
 - **A null category draws no chip, while the wishlist files the same place under `unsorted`** —
   because a heading is compulsory and a chip is not. This looks like an inconsistency and is not.
 
-And one line belongs in that doc's **directory rule** section instead: `ui/apps/` grew by two —
-`CompactPill` and the state notices — **on a second caller's evidence, never on the first's**, which
-is the test the chip strip was kept local by.
+And **the two-layer promotion test** belongs in that doc's **directory rule** section instead, since
+it is about where client code lives and not about travel:
 
-**`ui/components/BottomDrawer.kt` is the one promotion made on a first caller, and it was the
-owner's call rather than the rule being missed.** Travel's untimed drawer is its only caller today.
-What it holds is a *widget*, not travel vocabulary — scrim, sheet, handle, heading, close — and it
-is the layer the directory rule already reserves for whole-app primitives beside `StatusChip` and
-`InlineBanner`. The second caller is expected, not hypothetical; if it never arrives, the thing to
-question is the file's location, never the drawer.
+- **`ui/components/` takes a generic primitive on sight** — tabs, buttons, switches, drawers,
+  containers. Decided by *kind*, never by caller count. `SegmentedSwitch`, `BottomDrawer` and the
+  wishlist's tab rail all arrived this way, on their first caller.
+- **`ui/apps/` takes app chrome on a second caller's evidence, never on the first's** — `CompactPill`
+  and the state notices — which is the test `TravelChipStrip` was kept local by.
+
+**The rule arrived by being got wrong three times**, each recorded as its own exception before
+anyone noticed they were the same one. That history is the argument for the rule and is why it is
+stated as two tests rather than one.
