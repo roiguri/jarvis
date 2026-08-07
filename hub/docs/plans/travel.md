@@ -79,7 +79,9 @@ from a real response rather than a sketch.
                      "category": "restaurant", "type_label": null } }
       ] },
     { "date": "2027-05-03", "day_number": 2, "outside_window": false,
-      "is_today": false, "items": [] }
+      "is_today": false, "items": [],
+      "tags": [ { "entry_id": 7, "title": "Slow day",
+                  "notes": "Maya lands 21:00, so nothing is booked before noon." } ] }
   ],
   "lodging": [
     { "entry_id": 2, "item_type": "lodging", "title": "Hotel do Chiado",
@@ -102,7 +104,8 @@ present and may be empty.
 | Always present | Nullable |
 |---|---|
 | `trip.trip_id` · `destination` · `destination_name` · `timezone` · `status` · `is_current` · `today` · `position` | `trip.country` · `notes` · `start_date` · `end_date` |
-| `days[].date` · `outside_window` · `is_today` · `items` | `days[].day_number` |
+| `days[].date` · `outside_window` · `is_today` · `items` · `tags` | `days[].day_number` |
+| tag `entry_id` · `title` | tag `notes` |
 | item `entry_id` · `item_type` · `title` · `start_date` · `crosses_midnight` · `role` | item `end_date` · `start_time` · `end_time` · `from_location` · `to_location` · `confirmation_code` · `notes` · `place` |
 | `place.place_id` · `title` | `place.address` · `maps_url` · `lat` · `lng` · `category` · `type_label` |
 | wishlist group `category` · `items`; item `wishlist_id` · `title` · `priority` | wishlist item `place_id` · `city` · `address` · `maps_url` · `lat` · `lng` · `type_label` · `notes` |
@@ -129,10 +132,21 @@ fault and reads as one.
 
 ## Answered — the payload's shape
 
-**`item_type` is `place | lodging | transit | note`**, closed and enforced agent-side by both a
+**`item_type` is `place | lodging | transit | note | tag`**, closed and enforced agent-side by both a
 constant and a `CHECK` constraint, so a fallback is unreachable rather than merely unlikely. **The
 two vocabularies overlap on purpose:** `lodging` and `transit` are category values *and* item types,
 so a saved hotel and a lodging row wear the same label.
+
+**A `tag` never reaches `items`, and that is why the client never sees the type at all.** It is an
+itinerary row agent-side — same table, same `entry_id` space, so it is rescheduled and removed like
+anything else — but it labels the day rather than taking a slot in it, so the agent excludes it from
+day placement the way it already excludes `lodging`, and sends it on `days[].tags` instead. The
+client therefore reads a shape, not a discriminator: a tag has no time, no place, and nothing to
+open in Maps, so a row model built for bookings would carry four fields it must never fill.
+
+**A multi-day tag arrives once per day it covers**, like every other spanning row, and each copy
+carries the same `entry_id` — which is what tells a repeat across three days from three separate
+tags with the same name.
 
 **`unsorted` is a synthetic wishlist heading, never a stored value.** It cannot appear in
 `place.category`; a place a classifier could not place carries **null**. **A null category draws the
@@ -933,6 +947,95 @@ all of them.
 null city, and the rail needs both at once; written as `All | City | Placeless` the third state
 cannot be confused with the first, no combination of fields can express a tab that is two of them,
 and the filter is an exhaustive `when` the compiler checks.
+
+### M14.12 · Day tags in the frame — `after M14.6`, **agent-first**
+
+**Goal.** What kind of day this is, said before anything booked on it — a name, and a description
+when there is one.
+
+**Files.** `data/apps/TravelDto.kt` · `ui/apps/travel/TravelDayTags.kt` ·
+`ui/apps/travel/TravelDayFrame.kt` · `scripts/fake_agent.py` ·
+`test/…/ui/apps/travel/TravelFrameTest.kt`
+
+**`days[].tags` is a *new* agent-side field**, on the `feat/travel-day-tags` branch of
+`roiguri/jarvis-agent` — written, reviewed and green there, not yet merged or deployed. **The agent
+reaches staging first, and that is the wire rather than a preference:** the branch as first written
+sent `tags` as bare strings, and a client declaring objects fails to parse the **whole tile**, so the
+two shapes cannot overlap in time — the field is not additive the way an unread one would be.
+`fake_agent` is what makes the slice buildable before then, and **nothing else on this screen is
+touched**, so landing late costs the rest of the bin nothing.
+
+**Two things the review of that branch settled, and they are why the DTO looks as it does.** The
+shape is `{entry_id, title, notes}` rather than a bare string, because a name alone cannot be tapped,
+cannot carry its description, and cannot tell one tag spanning three days from three tags sharing a
+name. And a **titleless tag is dropped agent-side** rather than sent — `update` could once convert a
+place-backed row into a tag, whose title lives on the `places` row, yielding `tags: [null]` and a
+client that fails to parse the tile; the invariant is now enforced on the write path, with the
+rendering path degrading to a missing tag rather than a crash. **So the client needs no guard of its
+own**, and should not grow one: `title` is non-null in the DTO deliberately.
+
+**Done when.** The chips sit **inside the frame, above its rows**, with a rule between them when
+there are rows — the mock's T3, chosen by the owner over a row per tag (T1), a tinted header band
+(T2) and a footnote under the rows (T4). *The reason it wins is scale: a tag is the one thing here a
+day can carry several of, and chips are the only one of the four that holds any number of them
+without the frame growing a line of chrome per tag.* Tapping a chip opens its description below the
+row; tapping it again closes it; opening another switches. Selection is **keyed to the day**, like
+the frame's own expanded row, so moving along the strip resets it rather than carrying one day's
+open tag onto a day where it is a different tag.
+
+**One scrolling line, not a wrapping block** — the owner's call on glass, and it reverses this
+slice's first build. Wrapping spent a whole 48 dp line per overflow, so six tags cost three lines
+and ~144 dp of fixed chrome before a single booking appeared; scrolling costs 48 dp for any number
+of them, which is what stops a heavily tagged day from eating its own timeline. **It reuses
+`TravelChipStrip`** — the date rail's and the wishlist filters' scaffold, third caller, no second
+implementation of scroll-to-selection. Reopening a description scrolls its chip back into view; the
+trade is that tags past the fold must be found by scrolling, which is cheap because the count is
+whatever the owner wrote rather than something the screen must total up.
+
+**The description reuses `TravelNoteSlip` outright, always open.** It is already the outlined slip
+the design draws here — same border, same ink, same corner — and the *note*'s tap-to-expand is
+deliberately not taken: a tap inside a tap is two gestures for one disclosure, and the chip is
+already the first one. So the slip is passed `expanded = true` and `canExpand = false`, which is the
+existing API saying exactly that, not a new mode.
+
+**Every chip answers the press, including one with no description — and it spends the tap closing
+whatever was open.** This too reverses an earlier call in this file, which made such a chip inert on
+a §7b reading: a control that does nothing should not invite the touch. On glass the opposite is
+right, and for a §7b reason of its own. *Chips read as a set*, so one refusing the press reads as
+broken rather than as empty — the honesty problem moves rather than disappearing. Closing is a real
+effect whenever anything is open, which is the only state where the row has something to undo, and
+it makes one rule cover every chip instead of two rules the owner has to tell apart by pressing.
+**A tag with no description is still never drawn selected**, because selected means *this is the
+description you are reading*, and there is none.
+
+**The frame now draws for tags alone.** It returns early on no rows today, and a day carrying a tag
+and no bed or event would otherwise show nothing at all — which is the commonest tag case, not an
+edge one, since a tag says what kind of day it is precisely when little is booked.
+
+**48 dp is met, not excepted.** The chip is ~22 dp of drawn pill inside an invisible 48 dp box, with
+the ripple moved back onto the clipped shape — `CompactPill`'s own implementation, which this bin
+already inherits. **The frame's 29 dp exception does not extend here** and must not be read as
+licence: that one stands on rows being stacked flush so a taller box would swallow its neighbour's
+taps, and chips have no neighbour above or below to steal from. The box also absorbs the padding the
+mock's chip row draws, so meeting the bar costs the frame ~5 dp rather than 22 — and once the strip
+scrolls it costs that **once**, however many tags the day carries.
+
+**`TravelNoteSlip` grows a `gapAbove`, defaulted to what it draws today.** The one caller that needs
+it is this one, and the reason is structural rather than cosmetic: the chip's 48 dp box already hangs
+~13 dp of slack over the slip, so the slip's own 8 would be a second gap measured from the box's edge
+rather than from the chip you can see. Every other caller hangs the slip under *text*, which has no
+such slack, so the default stands and nothing else moves.
+
+**`fake_agent` carries a tag on a day with a frame and one on a day without**, plus a tag with no
+description, a two-day tag under one `entry_id`, and six on one day for the scroll — none of which
+staging can be relied on to hold.
+
+**And every day declares `tags`, empty where it has none**, which is what the agent sends
+(`tags.get(date, [])`, always present). The fixture originally left the key off on quiet days, which
+exercised only the client's own default and never the shape actually on the wire — and it is the
+*untagged* day that has to keep looking untouched. `during` is deliberately tagless throughout, so
+one whole trip proves the screen is unchanged where nothing is tagged, while `before` interleaves
+the two, which is the case that matters when stepping along the date strip.
 
 **The rail goes to `ui/components/` on its first caller**, per the kind test above — a tab row is a
 primitive, not travel vocabulary. It is text and an underline over a horizontally scrolling row,
