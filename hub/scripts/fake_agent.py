@@ -234,68 +234,111 @@ _TRAVEL_TRIP_BEFORE = {
     },
     "days": [
         {
-            "date": "2027-05-01", "day_number": 0, "outside_window": True, "is_today": False,
+            "date": "2027-05-01",
+            "day_number": 0,
+            "outside_window": True,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 1, "item_type": "transit", "title": "Night flight in",
-                    "start_date": "2027-05-01", "end_date": "2027-05-02",
-                    "start_time": "22:40", "end_time": "06:10",
-                    "from_location": "Tel Aviv", "to_location": "Lisbon",
-                    "confirmation_code": "XY-9988", "notes": None,
-                    "crosses_midnight": True, "place": None, "role": "start",
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "start_date": "2027-05-01",
+                    "end_date": "2027-05-02",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "from_location": "Tel Aviv",
+                    "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988",
+                    "notes": None,
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "start",
                 },
             ],
         },
         {
-            "date": "2027-05-02", "day_number": 1, "outside_window": False, "is_today": False,
+            "date": "2027-05-02",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 1, "item_type": "transit", "title": "Night flight in",
-                    "start_date": "2027-05-01", "end_date": "2027-05-02",
-                    "start_time": "22:40", "end_time": "06:10",
-                    "from_location": "Tel Aviv", "to_location": "Lisbon",
-                    "confirmation_code": "XY-9988", "notes": None,
-                    "crosses_midnight": True, "place": None, "role": "end",
+                    "entry_id": 1,
+                    "item_type": "transit",
+                    "title": "Night flight in",
+                    "start_date": "2027-05-01",
+                    "end_date": "2027-05-02",
+                    "start_time": "22:40",
+                    "end_time": "06:10",
+                    "from_location": "Tel Aviv",
+                    "to_location": "Lisbon",
+                    "confirmation_code": "XY-9988",
+                    "notes": None,
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "end",
                 },
                 {
-                    "entry_id": 3, "item_type": "place", "title": "Cervejaria Ramiro",
-                    "start_date": "2027-05-02", "end_date": None,
-                    "start_time": "20:00", "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 3,
+                    "item_type": "place",
+                    "title": "Cervejaria Ramiro",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": "20:00",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     # Long enough to overflow one line, so the expand tap has something to do.
                     "notes": (
                         "Go early — the queue outside is half an hour by eight, and they "
                         "do not take bookings for two."
                     ),
-                    "crosses_midnight": False, "place": _TRAVEL_PLACE_RAMIRO, "role": "single",
+                    "crosses_midnight": False,
+                    "place": _TRAVEL_PLACE_RAMIRO,
+                    "role": "single",
                 },
                 {
                     # The festival's FIRST day. The agent tags a multi-day item
                     # start / continuation / end, and all three belong in the frame when the item
                     # carries no times — so this must read "day 1 of 3", not vanish.
-                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
-                    "start_date": "2027-05-02", "end_date": "2027-05-04",
-                    "start_time": None, "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
                     "crosses_midnight": False,
                     "place": {
-                        "place_id": 30, "title": "Festas de Lisboa",
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
                         "address": "Alfama, Lisboa",
                         "maps_url": "https://maps.google.com/?cid=30",
-                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
                     },
                     "role": "start",
                 },
                 {
                     # A note: no place, so no address and no Maps, and the room those leave is
                     # what its three collapsed lines spend. Its own text overflows even those.
-                    "entry_id": 5, "item_type": "note", "title": "Pick up the Lisboa card",
-                    "start_date": "2027-05-02", "end_date": None,
-                    "start_time": "09:30", "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 5,
+                    "item_type": "note",
+                    "title": "Pick up the Lisboa card",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": "09:30",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": (
                         "The kiosk at Restauradores opens at nine and takes cash only. Three "
@@ -303,12 +346,17 @@ _TRAVEL_TRIP_BEFORE = {
                         "— which is the whole reason to bother, since buying singles on board "
                         "costs three times as much and the driver will not break a note."
                     ),
-                    "crosses_midnight": False, "place": None, "role": "single",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
                 },
             ],
         },
         {
-            "date": "2027-05-03", "day_number": 2, "outside_window": False, "is_today": False,
+            "date": "2027-05-03",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
             # No timed items on purpose: must read as "nothing planned", never as "failed to
             # load" — and the continuation below is deliberately NOT a stop, so the meta line
             # still says so while the frame above it is not empty.
@@ -318,62 +366,98 @@ _TRAVEL_TRIP_BEFORE = {
             # drawer; only the `continuation` day reaches the frame, which is what this exercises.
             "items": [
                 {
-                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
-                    "start_date": "2027-05-02", "end_date": "2027-05-04",
-                    "start_time": None, "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
                     "crosses_midnight": False,
                     "place": {
-                        "place_id": 30, "title": "Festas de Lisboa",
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
                         "address": "Alfama, Lisboa",
                         "maps_url": "https://maps.google.com/?cid=30",
-                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
                     },
                     "role": "continuation",
                 },
             ],
         },
         {
-            "date": "2027-05-04", "day_number": 3, "outside_window": False, "is_today": False,
+            "date": "2027-05-04",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 4, "item_type": "place", "title": "Mercado da Ribeira",
-                    "start_date": "2027-05-04", "end_date": None,
-                    "start_time": "11:00", "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 4,
+                    "item_type": "place",
+                    "title": "Mercado da Ribeira",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": "11:00",
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     # Short enough to fit: this is the card that must offer no tap at all.
                     "notes": "Cash only.",
-                    "crosses_midnight": False, "place": _TRAVEL_PLACE_MERCADO, "role": "single",
+                    "crosses_midnight": False,
+                    "place": _TRAVEL_PLACE_MERCADO,
+                    "role": "single",
                 },
                 {
                     # The festival's LAST day — "day 3 of 3" in the frame.
-                    "entry_id": 30, "item_type": "place", "title": "Festas de Lisboa",
-                    "start_date": "2027-05-02", "end_date": "2027-05-04",
-                    "start_time": None, "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 30,
+                    "item_type": "place",
+                    "title": "Festas de Lisboa",
+                    "start_date": "2027-05-02",
+                    "end_date": "2027-05-04",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": "Alfama is the one to walk; the grilled sardines start around 19:00.",
                     "crosses_midnight": False,
                     "place": {
-                        "place_id": 30, "title": "Festas de Lisboa",
+                        "place_id": 30,
+                        "title": "Festas de Lisboa",
                         "address": "Alfama, Lisboa",
                         "maps_url": "https://maps.google.com/?cid=30",
-                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
                     },
                     "role": "end",
                 },
                 {
                     # A half route. The payload should not be able to express this (P25.22), so
                     # the client guards: the endpoint it has, and no arrow pointing at nothing.
-                    "entry_id": 6, "item_type": "transit", "title": "Train back into town",
-                    "start_date": "2027-05-04", "end_date": None,
-                    "start_time": "17:20", "end_time": "17:55",
-                    "from_location": "Cascais", "to_location": None,
-                    "confirmation_code": None, "notes": None,
-                    "crosses_midnight": False, "place": None, "role": "single",
+                    "entry_id": 6,
+                    "item_type": "transit",
+                    "title": "Train back into town",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": "17:20",
+                    "end_time": "17:55",
+                    "from_location": "Cascais",
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
                 },
             ],
         },
@@ -381,21 +465,33 @@ _TRAVEL_TRIP_BEFORE = {
         # agent emits only `start` and `end` — so this is the case that proves both edges of an
         # all-day event reach the frame, and it counts "day 1 of 2" then "day 2 of 2".
         {
-            "date": "2027-05-05", "day_number": 4, "outside_window": False, "is_today": False,
+            "date": "2027-05-05",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 41, "item_type": "place", "title": "Festival da Ribeira",
-                    "start_date": "2027-05-05", "end_date": "2027-05-06",
-                    "start_time": None, "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05",
+                    "end_date": "2027-05-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": "Free stages along the quay; the headline act is the second night.",
                     "crosses_midnight": False,
                     "place": {
-                        "place_id": 41, "title": "Festival da Ribeira",
+                        "place_id": 41,
+                        "title": "Festival da Ribeira",
                         "address": "Cais da Ribeira, Porto",
                         "maps_url": "https://maps.google.com/?cid=41",
-                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
                     },
                     "role": "start",
                 },
@@ -404,22 +500,34 @@ _TRAVEL_TRIP_BEFORE = {
         # 6 May: checked out of Belmonte with nothing after it — a checkout beside a cliff, and
         # one of the two places the dashed divider between two cells is drawn.
         {
-            "date": "2027-05-06", "day_number": 5, "outside_window": False, "is_today": False,
+            "date": "2027-05-06",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
                     # The festival's last day — "day 2 of 2", beside a checkout and a cliff.
-                    "entry_id": 41, "item_type": "place", "title": "Festival da Ribeira",
-                    "start_date": "2027-05-05", "end_date": "2027-05-06",
-                    "start_time": None, "end_time": None,
-                    "from_location": None, "to_location": None,
+                    "entry_id": 41,
+                    "item_type": "place",
+                    "title": "Festival da Ribeira",
+                    "start_date": "2027-05-05",
+                    "end_date": "2027-05-06",
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
                     "confirmation_code": None,
                     "notes": "Free stages along the quay; the headline act is the second night.",
                     "crosses_midnight": False,
                     "place": {
-                        "place_id": 41, "title": "Festival da Ribeira",
+                        "place_id": 41,
+                        "title": "Festival da Ribeira",
                         "address": "Cais da Ribeira, Porto",
                         "maps_url": "https://maps.google.com/?cid=41",
-                        "lat": None, "lng": None, "category": "sights", "type_label": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None,
                     },
                     "role": "end",
                 },
@@ -430,60 +538,99 @@ _TRAVEL_TRIP_BEFORE = {
         # night count rather than previewing a checkout it cannot name, and 10 May is a checkout
         # with no time beside the second cliff.
         {
-            "date": "2027-05-07", "day_number": 6, "outside_window": False, "is_today": False,
+            "date": "2027-05-07",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
             "items": [],
         },
         {
-            "date": "2027-05-08", "day_number": 7, "outside_window": False, "is_today": False,
+            "date": "2027-05-08",
+            "day_number": 7,
+            "outside_window": False,
+            "is_today": False,
             "items": [],
         },
         {
-            "date": "2027-05-09", "day_number": 8, "outside_window": False, "is_today": False,
+            "date": "2027-05-09",
+            "day_number": 8,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
-                    "start_date": "2027-05-09", "end_date": "2027-05-11",
-                    "start_time": "21:10", "end_time": "08:45",
-                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
                     "confirmation_code": "CP-4471",
                     "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
-                    "crosses_midnight": True, "place": None, "role": "start",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "start",
                 },
             ],
         },
         {
-            "date": "2027-05-10", "day_number": 9, "outside_window": False, "is_today": False,
+            "date": "2027-05-10",
+            "day_number": 9,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
-                    "start_date": "2027-05-09", "end_date": "2027-05-11",
-                    "start_time": "21:10", "end_time": "08:45",
-                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
                     "confirmation_code": "CP-4471",
                     "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
-                    "crosses_midnight": True, "place": None, "role": "continuation",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "continuation",
                 },
             ],
         },
         # 11 May: no lodging touches this night at all — the cliff on its own.
         {
-            "date": "2027-05-11", "day_number": 10, "outside_window": False, "is_today": False,
+            "date": "2027-05-11",
+            "day_number": 10,
+            "outside_window": False,
+            "is_today": False,
             "items": [
                 {
-                    "entry_id": 40, "item_type": "transit", "title": "Sud Expresso sleeper",
-                    "start_date": "2027-05-09", "end_date": "2027-05-11",
-                    "start_time": "21:10", "end_time": "08:45",
-                    "from_location": "Porto Campanha", "to_location": "Hendaye",
+                    "entry_id": 40,
+                    "item_type": "transit",
+                    "title": "Sud Expresso sleeper",
+                    "start_date": "2027-05-09",
+                    "end_date": "2027-05-11",
+                    "start_time": "21:10",
+                    "end_time": "08:45",
+                    "from_location": "Porto Campanha",
+                    "to_location": "Hendaye",
                     "confirmation_code": "CP-4471",
                     "notes": "Berth 12, carriage 4. Breakfast is served from Vilar Formoso.",
-                    "crosses_midnight": True, "place": None, "role": "end",
+                    "crosses_midnight": True,
+                    "place": None,
+                    "role": "end",
                 },
             ],
         },
         # 12 May: the trip's last day. You leave, so having no bed is correct rather than a gap,
         # and the frame must draw NOTHING here.
         {
-            "date": "2027-05-12", "day_number": 11, "outside_window": False, "is_today": False,
+            "date": "2027-05-12",
+            "day_number": 11,
+            "outside_window": False,
+            "is_today": False,
             "items": [],
         },
     ],
@@ -495,34 +642,50 @@ _TRAVEL_TRIP_BEFORE = {
     # item type. Three nights total (2, 3, 4 May); 5 May is the departure, not a night.
     "lodging": [
         {
-            "entry_id": 20, "item_type": "lodging", "title": "Hotel do Chiado",
-            "start_date": "2027-05-02", "end_date": "2027-05-04",
-            "start_time": "15:00", "end_time": "11:00",
+            "entry_id": 20,
+            "item_type": "lodging",
+            "title": "Hotel do Chiado",
+            "start_date": "2027-05-02",
+            "end_date": "2027-05-04",
+            "start_time": "15:00",
+            "end_time": "11:00",
             # The agent stamps `role` onto every lodging row ("stay"), and the client requires
             # it — one Kotlin type reads both `days[].items` and `lodging`.
             "role": "stay",
             "confirmation_code": "BK-9",
             "notes": "Breakfast 07:00-10:00; laundry back by 20:00 if dropped before 16:30.",
             "place": {
-                "place_id": 20, "title": "Hotel do Chiado",
+                "place_id": 20,
+                "title": "Hotel do Chiado",
                 "address": "R. Nova do Almada 114, Lisboa",
                 "maps_url": "https://maps.google.com/?cid=20",
-                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
             },
         },
         {
-            "entry_id": 21, "item_type": "lodging", "title": "Palacio Belmonte",
-            "start_date": "2027-05-04", "end_date": "2027-05-06",
-            "start_time": "14:00", "end_time": "10:00",
+            "entry_id": 21,
+            "item_type": "lodging",
+            "title": "Palacio Belmonte",
+            "start_date": "2027-05-04",
+            "end_date": "2027-05-06",
+            "start_time": "14:00",
+            "end_time": "10:00",
             "role": "stay",
             "confirmation_code": None,
             # No note beyond the address, so the slip is address-only here.
             "notes": None,
             "place": {
-                "place_id": 21, "title": "Palacio Belmonte",
+                "place_id": 21,
+                "title": "Palacio Belmonte",
                 "address": "Paco de Belmonte 14, Lisboa",
                 "maps_url": "https://maps.google.com/?cid=21",
-                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
             },
         },
         {
@@ -530,17 +693,25 @@ _TRAVEL_TRIP_BEFORE = {
             # a defined meaning agent-side. Address, note and Maps are all present, so the only
             # difference on glass is an empty meta column: the row itself is unaffected, and it
             # still covers its nights exactly as a timed booking does.
-            "entry_id": 22, "item_type": "lodging", "title": "Torel Avantgarde, Porto",
-            "start_date": "2027-05-07", "end_date": "2027-05-10",
-            "start_time": None, "end_time": None,
+            "entry_id": 22,
+            "item_type": "lodging",
+            "title": "Torel Avantgarde, Porto",
+            "start_date": "2027-05-07",
+            "end_date": "2027-05-10",
+            "start_time": None,
+            "end_time": None,
             "role": "stay",
             "confirmation_code": None,
             "notes": "Ask for a room on the river side; the funicular is two minutes downhill.",
             "place": {
-                "place_id": 22, "title": "Torel Avantgarde",
+                "place_id": 22,
+                "title": "Torel Avantgarde",
                 "address": "R. da Restauracao 336, Porto",
                 "maps_url": "https://maps.google.com/?cid=22",
-                "lat": None, "lng": None, "category": "lodging", "type_label": None,
+                "lat": None,
+                "lng": None,
+                "category": "lodging",
+                "type_label": None,
             },
         },
     ],
@@ -556,16 +727,30 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "sights",
             "items": [
                 {
-                    "wishlist_id": 1, "place_id": None, "title": "Torre de Belem",
-                    "city": None, "address": "Av. Brasilia, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=1", "lat": None, "lng": None,
-                    "type_label": "Historic site", "notes": None, "priority": None,
+                    "wishlist_id": 1,
+                    "place_id": None,
+                    "title": "Torre de Belem",
+                    "city": None,
+                    "address": "Av. Brasilia, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=1",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Historic site",
+                    "notes": None,
+                    "priority": None,
                 },
                 {
-                    "wishlist_id": 2, "place_id": None, "title": "Mosteiro dos Jeronimos",
-                    "city": None, "address": "Praca do Imperio, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=2", "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 2,
+                    "place_id": None,
+                    "title": "Mosteiro dos Jeronimos",
+                    "city": None,
+                    "address": "Praca do Imperio, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=2",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -573,28 +758,47 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "restaurant",
             "items": [
                 {
-                    "wishlist_id": 3, "place_id": 1, "title": "Cervejaria Ramiro",
-                    "city": None, "address": "Av. Alm. Reis 1 H, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=3", "lat": None, "lng": None,
-                    "type_label": "Seafood restaurant", "notes": "go early", "priority": 2,
+                    "wishlist_id": 3,
+                    "place_id": 1,
+                    "title": "Cervejaria Ramiro",
+                    "city": None,
+                    "address": "Av. Alm. Reis 1 H, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=3",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Seafood restaurant",
+                    "notes": "go early",
+                    "priority": 2,
                 },
                 {
-                    "wishlist_id": 4, "place_id": None, "title": "A Cevicheria",
-                    "city": None, "address": "R. Dom Pedro V 129, Lisboa",
+                    "wishlist_id": 4,
+                    "place_id": None,
+                    "title": "A Cevicheria",
+                    "city": None,
+                    "address": "R. Dom Pedro V 129, Lisboa",
                     # No maps_url but real coordinates — the geo: fallback.
-                    "maps_url": None, "lat": 38.7157, "lng": -9.1496,
+                    "maps_url": None,
+                    "lat": 38.7157,
+                    "lng": -9.1496,
                     "type_label": None,
                     # Long enough to overflow the card's one collapsed line.
                     "notes": "No bookings at all — the queue starts on the pavement and the "
-                             "octopus is the thing to order.",
+                    "octopus is the thing to order.",
                     "priority": None,
                 },
                 {
                     # No address at all: the card must draw with no footer rather than an empty one.
-                    "wishlist_id": 5, "place_id": None, "title": "Ze dos Cornos",
-                    "city": None, "address": None,
-                    "maps_url": None, "lat": None, "lng": None,
-                    "type_label": None, "notes": "Lunch only.", "priority": None,
+                    "wishlist_id": 5,
+                    "place_id": None,
+                    "title": "Ze dos Cornos",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Lunch only.",
+                    "priority": None,
                 },
             ],
         },
@@ -602,10 +806,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "cafe",
             "items": [
                 {
-                    "wishlist_id": 6, "place_id": None, "title": "Fabrica Coffee Roasters",
-                    "city": None, "address": "R. das Portas de Santo Antao 136, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=6", "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 6,
+                    "place_id": None,
+                    "title": "Fabrica Coffee Roasters",
+                    "city": None,
+                    "address": "R. das Portas de Santo Antao 136, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=6",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -613,10 +824,16 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "dessert",
             "items": [
                 {
-                    "wishlist_id": 7, "place_id": None, "title": "Manteigaria",
-                    "city": None, "address": "R. do Loreto 2, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=7", "lat": None, "lng": None,
-                    "type_label": "Pastry shop", "notes": "Nata straight off the tray.",
+                    "wishlist_id": 7,
+                    "place_id": None,
+                    "title": "Manteigaria",
+                    "city": None,
+                    "address": "R. do Loreto 2, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=7",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Pastry shop",
+                    "notes": "Nata straight off the tray.",
                     "priority": None,
                 },
             ],
@@ -625,10 +842,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "bar",
             "items": [
                 {
-                    "wishlist_id": 8, "place_id": None, "title": "Pavilhao Chines",
-                    "city": None, "address": "R. Dom Pedro V 89, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=8", "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 8,
+                    "place_id": None,
+                    "title": "Pavilhao Chines",
+                    "city": None,
+                    "address": "R. Dom Pedro V 89, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=8",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -636,10 +860,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "market",
             "items": [
                 {
-                    "wishlist_id": 9, "place_id": 2, "title": "Mercado da Ribeira",
-                    "city": None, "address": "Av. 24 de Julho, Lisboa",
-                    "maps_url": None, "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 9,
+                    "place_id": 2,
+                    "title": "Mercado da Ribeira",
+                    "city": None,
+                    "address": "Av. 24 de Julho, Lisboa",
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -647,11 +878,16 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "outdoors",
             "items": [
                 {
-                    "wishlist_id": 10, "place_id": None,
+                    "wishlist_id": 10,
+                    "place_id": None,
                     "title": "Miradouro da Senhora do Monte",
-                    "city": None, "address": "Largo Monte, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=10", "lat": None, "lng": None,
-                    "type_label": None, "notes": "Best at sunset, and it gets busy.",
+                    "city": None,
+                    "address": "Largo Monte, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=10",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Best at sunset, and it gets busy.",
                     "priority": None,
                 },
             ],
@@ -660,10 +896,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "shopping",
             "items": [
                 {
-                    "wishlist_id": 11, "place_id": None, "title": "A Vida Portuguesa",
-                    "city": None, "address": "R. Anchieta 11, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=11", "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 11,
+                    "place_id": None,
+                    "title": "A Vida Portuguesa",
+                    "city": None,
+                    "address": "R. Anchieta 11, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=11",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -673,10 +916,16 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "lodging",
             "items": [
                 {
-                    "wishlist_id": 12, "place_id": None, "title": "Palacio Belmonte",
-                    "city": None, "address": "Paco de Belmonte 14, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=12", "lat": None, "lng": None,
-                    "type_label": None, "notes": "For the trip after this one.",
+                    "wishlist_id": 12,
+                    "place_id": None,
+                    "title": "Palacio Belmonte",
+                    "city": None,
+                    "address": "Paco de Belmonte 14, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=12",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "For the trip after this one.",
                     "priority": None,
                 },
             ],
@@ -685,10 +934,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "transit",
             "items": [
                 {
-                    "wishlist_id": 13, "place_id": None, "title": "Elevador da Bica",
-                    "city": None, "address": "R. de Sao Paulo 234, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=13", "lat": None, "lng": None,
-                    "type_label": "Funicular", "notes": None, "priority": None,
+                    "wishlist_id": 13,
+                    "place_id": None,
+                    "title": "Elevador da Bica",
+                    "city": None,
+                    "address": "R. de Sao Paulo 234, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=13",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": "Funicular",
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -696,10 +952,16 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "other",
             "items": [
                 {
-                    "wishlist_id": 14, "place_id": None, "title": "The tram 28 terminus",
-                    "city": None, "address": None,
-                    "maps_url": None, "lat": None, "lng": None,
-                    "type_label": None, "notes": "Maya said start here, not at Praca.",
+                    "wishlist_id": 14,
+                    "place_id": None,
+                    "title": "The tram 28 terminus",
+                    "city": None,
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": "Maya said start here, not at Praca.",
                     "priority": None,
                 },
             ],
@@ -710,10 +972,17 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "unsorted",
             "items": [
                 {
-                    "wishlist_id": 15, "place_id": None, "title": "LX Factory",
-                    "city": None, "address": "R. Rodrigues de Faria 103, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=15", "lat": None, "lng": None,
-                    "type_label": None, "notes": None, "priority": None,
+                    "wishlist_id": 15,
+                    "place_id": None,
+                    "title": "LX Factory",
+                    "city": None,
+                    "address": "R. Rodrigues de Faria 103, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=15",
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
+                    "priority": None,
                 },
             ],
         },
@@ -758,9 +1027,9 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Tokyo",
                     "confirmation_code": "LY-8801",
                     "crosses_midnight": True,
-                    "place": None
+                    "place": None,
                 }
-            ]
+            ],
         },
         {
             "date": "2026-08-04",
@@ -781,7 +1050,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Tokyo",
                     "confirmation_code": "LY-8801",
                     "crosses_midnight": True,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 30,
@@ -804,8 +1073,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "lodging",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 31,
@@ -828,10 +1097,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "restaurant",
-                        "type_label": "Tonkatsu restaurant"
-                    }
-                }
-            ]
+                        "type_label": "Tonkatsu restaurant",
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-05",
@@ -860,8 +1129,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "cafe",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 33,
@@ -884,8 +1153,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "sights",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 34,
@@ -908,8 +1177,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "market",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 35,
@@ -932,8 +1201,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "shopping",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 36,
@@ -956,8 +1225,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "dessert",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 37,
@@ -980,8 +1249,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 38,
@@ -1004,10 +1273,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "bar",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-06",
@@ -1036,8 +1305,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "sights",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 40,
@@ -1060,8 +1329,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": 35.7276,
                         "lng": 139.7657,
                         "category": None,
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 41,
@@ -1084,8 +1353,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "other",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 42,
@@ -1108,17 +1377,17 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "shopping",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-07",
             "day_number": 4,
             "outside_window": False,
             "is_today": False,
-            "items": []
+            "items": [],
         },
         {
             "date": "2026-08-08",
@@ -1139,7 +1408,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Takamatsu",
                     "confirmation_code": "JR-7781",
                     "crosses_midnight": True,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 43,
@@ -1154,7 +1423,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Kyoto",
                     "confirmation_code": "JR-2291",
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 44,
@@ -1177,8 +1446,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "lodging",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 45,
@@ -1201,8 +1470,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "market",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 46,
@@ -1225,10 +1494,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "cafe",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-09",
@@ -1249,7 +1518,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Takamatsu",
                     "confirmation_code": "JR-7781",
                     "crosses_midnight": True,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 47,
@@ -1272,8 +1541,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 48,
@@ -1288,7 +1557,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": None,
                     "confirmation_code": None,
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 49,
@@ -1311,8 +1580,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 50,
@@ -1335,10 +1604,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "restaurant",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-10",
@@ -1367,8 +1636,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "sights",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 52,
@@ -1383,7 +1652,7 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": None,
                     "confirmation_code": None,
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 53,
@@ -1406,10 +1675,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "cafe",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-11",
@@ -1438,10 +1707,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 }
-            ]
+            ],
         },
         {
             "date": "2026-08-12",
@@ -1470,8 +1739,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "market",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 56,
@@ -1494,17 +1763,17 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "bar",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-13",
             "day_number": 10,
             "outside_window": False,
             "is_today": False,
-            "items": []
+            "items": [],
         },
         {
             "date": "2026-08-14",
@@ -1533,10 +1802,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 }
-            ]
+            ],
         },
         {
             "date": "2026-08-15",
@@ -1565,8 +1834,8 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "sights",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 },
                 {
                     "entry_id": 59,
@@ -1589,10 +1858,10 @@ _TRAVEL_TRIP_DURING = {
                         "lat": None,
                         "lng": None,
                         "category": "dessert",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-08-16",
@@ -1613,10 +1882,10 @@ _TRAVEL_TRIP_DURING = {
                     "to_location": "Tel Aviv",
                     "confirmation_code": "LY-8802",
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 }
-            ]
-        }
+            ],
+        },
     ],
     "lodging": [
         {
@@ -1633,7 +1902,7 @@ _TRAVEL_TRIP_DURING = {
             "to_location": None,
             "confirmation_code": "BK-4417",
             "crosses_midnight": False,
-            "place": None
+            "place": None,
         }
     ],
     "wishlist": [],
@@ -1677,7 +1946,7 @@ _TRAVEL_TRIP_AFTER = {
                     "to_location": "Keflavik",
                     "confirmation_code": "FI-5512",
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 },
                 {
                     "entry_id": 71,
@@ -1700,10 +1969,10 @@ _TRAVEL_TRIP_AFTER = {
                         "lat": None,
                         "lng": None,
                         "category": "cafe",
-                        "type_label": None
-                    }
-                }
-            ]
+                        "type_label": None,
+                    },
+                },
+            ],
         },
         {
             "date": "2026-01-11",
@@ -1732,10 +2001,10 @@ _TRAVEL_TRIP_AFTER = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 }
-            ]
+            ],
         },
         # A day nothing was planned on, kept because the trip's window covers it.
         {
@@ -1743,7 +2012,7 @@ _TRAVEL_TRIP_AFTER = {
             "day_number": 3,
             "outside_window": False,
             "is_today": False,
-            "items": []
+            "items": [],
         },
         {
             "date": "2026-01-13",
@@ -1772,10 +2041,10 @@ _TRAVEL_TRIP_AFTER = {
                         "lat": None,
                         "lng": None,
                         "category": "outdoors",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 }
-            ]
+            ],
         },
         {
             "date": "2026-01-14",
@@ -1804,10 +2073,10 @@ _TRAVEL_TRIP_AFTER = {
                         "lat": None,
                         "lng": None,
                         "category": "sights",
-                        "type_label": None
-                    }
+                        "type_label": None,
+                    },
                 }
-            ]
+            ],
         },
         {
             "date": "2026-01-15",
@@ -1828,10 +2097,10 @@ _TRAVEL_TRIP_AFTER = {
                     "to_location": "Tel Aviv",
                     "confirmation_code": "FI-5513",
                     "crosses_midnight": False,
-                    "place": None
+                    "place": None,
                 }
-            ]
-        }
+            ],
+        },
     ],
     "lodging": [
         {
@@ -1848,7 +2117,7 @@ _TRAVEL_TRIP_AFTER = {
             "to_location": None,
             "confirmation_code": "KX-118",
             "crosses_midnight": False,
-            "place": None
+            "place": None,
         }
     ],
     "wishlist": [],
@@ -1878,9 +2147,16 @@ _TRAVEL_TRIP_UNDATED = {
             "category": "sights",
             "items": [
                 {
-                    "wishlist_id": 3, "place_id": None, "title": "Milford Sound",
-                    "city": "Fiordland", "address": None, "maps_url": None,
-                    "lat": None, "lng": None, "type_label": None, "notes": None,
+                    "wishlist_id": 3,
+                    "place_id": None,
+                    "title": "Milford Sound",
+                    "city": "Fiordland",
+                    "address": None,
+                    "maps_url": None,
+                    "lat": None,
+                    "lng": None,
+                    "type_label": None,
+                    "notes": None,
                     "priority": None,
                 },
             ],
