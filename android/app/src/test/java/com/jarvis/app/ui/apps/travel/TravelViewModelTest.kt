@@ -181,6 +181,26 @@ class TravelUiStateMappingTest {
     fun `a body this app cannot read fails rather than pretending there is no trip`() {
         assertTrue(toTravelUiState(NetworkOutcome.UnexpectedBody) is TravelUiState.Failed)
     }
+
+    @Test
+    fun `no failure path can reach an empty state`() {
+        val failures = listOf(
+            NetworkOutcome.Timeout,
+            NetworkOutcome.Offline,
+            NetworkOutcome.Unreachable,
+            NetworkOutcome.UnexpectedBody,
+            NetworkOutcome.HttpFailure(status = 500, error = null),
+            NetworkOutcome.HttpFailure(
+                status = 504,
+                error = ApiError(code = "agent_timeout", message = "No answer."),
+            ),
+        )
+        // The screen draws its "no trip" and "no days" panels from a Loaded tile alone, so
+        // this is what keeps a silent or broken agent from ever being read as an empty trip.
+        failures.forEach { outcome ->
+            assertFalse(toTravelUiState(outcome) is TravelUiState.Loaded)
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

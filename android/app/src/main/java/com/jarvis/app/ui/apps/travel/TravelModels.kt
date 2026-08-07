@@ -8,9 +8,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The two halves of the trip screen. Wishlist has no screen of its own yet — the switch
- * exists and flips state before there is a tab to flip to. */
+/** The two halves of the trip screen. */
 enum class TravelTab { ITINERARY, WISHLIST }
+
+/**
+ * Which half the screen opens on. A trip with no dates has no days either — a day span is
+ * seeded from the trip's start date, and nothing may be scheduled into a trip that has none —
+ * so the wishlist is the only half it can fill. Takes the position rather than the trip for
+ * the same reason [defaultDayIndex] does: it is the only field the answer turns on.
+ */
+fun defaultTravelTab(position: String?): TravelTab =
+    if (position == TravelTripDto.POSITION_UNDATED) TravelTab.WISHLIST else TravelTab.ITINERARY
 
 /** The days a trip actually shows. Days outside the trip window still carry the items that
  * touch them, but are never drawn themselves, so every other function here takes this list

@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.apps.travel
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -59,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,7 +74,8 @@ import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
-private val CARD_SHAPE = RoundedCornerShape(20.dp)
+private val CARD_RADIUS = 20.dp
+private val CARD_SHAPE = RoundedCornerShape(CARD_RADIUS)
 private val CARD_BORDER_WIDTH = 1.dp
 private val PILL_SHAPE = RoundedCornerShape(50)
 private val PILL_BORDER_WIDTH = 1.dp
@@ -140,20 +143,21 @@ fun TravelApp(args: AppScreenArgs) {
                 onBack = args.onBack,
             )
 
-            val days = (state as? TravelUiState.Loaded)
-                ?.let { inWindowDays(it.tile.days) }
-                .orEmpty()
+            val loaded = state as? TravelUiState.Loaded
+            val trip = loaded?.tile?.trip
+            val days = loaded?.let { inWindowDays(it.tile.days) }.orEmpty()
 
-            var tab by rememberSaveable { mutableStateOf(TravelTab.ITINERARY) }
+            // Keyed on the position, which is the only thing the default turns on: a trip that
+            // gains dates re-opens on the itinerary it now has, while any refetch that leaves
+            // the trip where it was keeps whichever tab was chosen by hand.
+            var tab by rememberSaveable(trip?.position) {
+                mutableStateOf(defaultTravelTab(trip?.position))
+            }
 
             // Keyed on the days themselves, not on first composition: a refetch that changes
             // the trip must not leave the strip pointing at a day index from the old one.
             var selectedDay by rememberSaveable(days.size) {
-                mutableIntStateOf(
-                    (state as? TravelUiState.Loaded)?.tile?.trip
-                        ?.let { defaultDayIndex(days, it.position) }
-                        ?: 0,
-                )
+                mutableIntStateOf(trip?.let { defaultDayIndex(days, it.position) } ?: 0)
             }
 
             // Until a tile has arrived once, waiting and failing both take everything below
@@ -164,38 +168,34 @@ fun TravelApp(args: AppScreenArgs) {
                 TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    val loaded = state as? TravelUiState.Loaded
-                    if (loaded != null) {
-                        // `trip == null` is a real, legitimate answer — no trip pinned —
-                        // and drawing nothing for it here is deliberate: what an honest
-                        // no-trip state should say is a real design question, not one to
-                        // invent inline.
-                        loaded.tile.trip?.let { trip ->
-                            TripCard(
-                                trip = trip,
-                                tab = tab,
-                                onTabChange = { tab = it },
-                                modifier = Modifier.padding(
-                                    start = 14.dp,
-                                    top = 12.dp,
-                                    end = 14.dp,
-                                ),
-                            )
-                            when (tab) {
-                                TravelTab.ITINERARY -> Itinerary(
-                                    days = days,
-                                    selectedDay = selectedDay,
-                                    onSelectDay = { selectedDay = it },
-                                    lodging = (state as TravelUiState.Loaded).tile.lodging,
-                                )
-                                TravelTab.WISHLIST -> TravelWishlist(
-                                    groups = (state as TravelUiState.Loaded).tile.wishlist,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    } else {
+                    if (loaded == null) {
                         TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
+                    } else if (trip == null) {
+                        NoTrip(modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
+                    } else {
+                        TripCard(
+                            trip = trip,
+                            tab = tab,
+                            onTabChange = { tab = it },
+                            modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp),
+                        )
+                        when (tab) {
+                            TravelTab.ITINERARY ->
+                                if (days.isEmpty()) {
+                                    NoDays(modifier = Modifier.padding(horizontal = 14.dp))
+                                } else {
+                                    Itinerary(
+                                        days = days,
+                                        selectedDay = selectedDay,
+                                        onSelectDay = { selectedDay = it },
+                                        lodging = loaded.tile.lodging,
+                                    )
+                                }
+                            TravelTab.WISHLIST -> TravelWishlist(
+                                groups = loaded.tile.wishlist,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
@@ -363,31 +363,40 @@ private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * A day with nothing on it.
+ * The panel every deliberately-empty state on this screen draws.
  *
- * The dashed edge is the whole argument: blank space cannot tell *nothing planned* from
- * *failed to load*, and one of those would be a lie about the trip.
+ * The dashed edge is the whole argument: blank space cannot tell *nothing here* from *failed
+ * to load*, and one of those would be a lie about the trip. [radius] and the two sizes are the
+ * caller's because the panel stands in for something different each time, and it should carry
+ * the weight of whatever it replaces — a card in one place, a day's timeline in another.
  */
 @Composable
-private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
+private fun EmptyPanel(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    radius: Dp = EMPTY_DAY_RADIUS,
+    iconSize: Dp = 26.dp,
+    titleSize: TextUnit = 16.5.sp,
+) {
     val colors = LocalJarvisColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp)
-            .dashedBorder(colors.travelEmptyDayBorder, CARD_BORDER_WIDTH, EMPTY_DAY_RADIUS)
+            .dashedBorder(colors.travelEmptyDayBorder, CARD_BORDER_WIDTH, radius)
             .padding(start = 22.dp, top = 34.dp, end = 22.dp, bottom = 30.dp),
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_travel_empty_day),
+            painter = painterResource(icon),
             contentDescription = null,
             tint = colors.travelEmptyDayIcon,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(iconSize),
         )
         Text(
-            text = emptyDayTitle(day),
-            fontSize = 16.5.sp,
+            text = title,
+            fontSize = titleSize,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.25).sp,
             color = MaterialTheme.colorScheme.onBackground,
@@ -395,7 +404,7 @@ private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 12.dp),
         )
         Text(
-            text = emptyDaySubtitle(day),
+            text = subtitle,
             fontSize = 13.sp,
             lineHeight = 19.sp,
             color = colors.textSecondary,
@@ -403,6 +412,57 @@ private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 4.dp),
         )
     }
+}
+
+/** A day with nothing on it. */
+@Composable
+private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
+    EmptyPanel(
+        icon = R.drawable.ic_travel_empty_day,
+        title = emptyDayTitle(day),
+        subtitle = emptyDaySubtitle(day),
+        modifier = modifier.padding(top = 4.dp),
+    )
+}
+
+/**
+ * No trip pinned. An answer, not a failure — which is why it draws where the trip card would
+ * have been, at the card's own radius, rather than borrowing the centred notice a silent agent
+ * gets. Nothing here offers a retry: there is nothing to retry.
+ *
+ * One wording, though the payload could describe two situations. Nothing on this side knows
+ * whether a trip ever existed, so "no trips yet" would be a claim about a history the screen
+ * cannot see.
+ */
+@Composable
+private fun NoTrip(modifier: Modifier = Modifier) {
+    EmptyPanel(
+        icon = R.drawable.ic_travel_no_trip,
+        title = "Nothing on the calendar",
+        subtitle = "When Jarvis opens a trip for you, it lands here.",
+        modifier = modifier,
+        radius = CARD_RADIUS,
+        iconSize = 28.dp,
+        titleSize = 19.sp,
+    )
+}
+
+/**
+ * A trip with no days at all, which only a trip with no dates can be: a day span is seeded
+ * from the trip's start date, so one that has dates always yields at least its own window
+ * whether it is ahead, under way or long over.
+ *
+ * The copy says what the *tab* lacks, never "no dates" — the card two lines above already says
+ * that, and stating one absence twice is the pairing rule the status pill follows.
+ */
+@Composable
+private fun NoDays(modifier: Modifier = Modifier) {
+    EmptyPanel(
+        icon = R.drawable.ic_travel_empty_day,
+        title = "Nothing to schedule yet",
+        subtitle = "The days appear once this trip has dates.",
+        modifier = modifier.padding(top = 12.dp),
+    )
 }
 
 /**

@@ -155,6 +155,29 @@ class TravelScheduleTest {
         assertEquals(0, defaultDayIndex(days, TravelTripDto.POSITION_BEFORE))
     }
 
+    // ---------------------------------------------------------------- defaultTravelTab
+
+    @Test
+    fun `an undated trip opens on the wishlist, the only half it can fill`() {
+        assertEquals(TravelTab.WISHLIST, defaultTravelTab(TravelTripDto.POSITION_UNDATED))
+    }
+
+    @Test
+    fun `every trip that has dates opens on the itinerary`() {
+        listOf(
+            TravelTripDto.POSITION_BEFORE,
+            TravelTripDto.POSITION_DURING,
+            TravelTripDto.POSITION_AFTER,
+        ).forEach { position ->
+            assertEquals(TravelTab.ITINERARY, defaultTravelTab(position))
+        }
+    }
+
+    @Test
+    fun `no trip at all opens on the itinerary, which is what an absent trip replaces`() {
+        assertEquals(TravelTab.ITINERARY, defaultTravelTab(null))
+    }
+
     // ---------------------------------------------------------------- chip label / meta / empty copy
 
     @Test

@@ -1654,8 +1654,203 @@ _TRAVEL_TRIP_AFTER = {
         "today": "2026-08-06",
         "position": "after",
     },
-    "days": [],
-    "lodging": [],
+    # A finished trip keeps its history: the agent seeds a day span from the trip's own
+    # dates and never trims it by position, so a trip that is over answers with the days
+    # it had. An empty `days` here would be a state the payload cannot produce.
+    "days": [
+        {
+            "date": "2026-01-10",
+            "day_number": 1,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 70,
+                    "item_type": "transit",
+                    "title": "Flight to Keflavik",
+                    "role": "single",
+                    "start_date": "2026-01-10",
+                    "start_time": "08:20",
+                    "end_time": "12:55",
+                    "notes": None,
+                    "from_location": "Tel Aviv",
+                    "to_location": "Keflavik",
+                    "confirmation_code": "FI-5512",
+                    "crosses_midnight": False,
+                    "place": None
+                },
+                {
+                    "entry_id": 71,
+                    "item_type": "place",
+                    "title": "Reykjavik Roasters",
+                    "role": "single",
+                    "start_date": "2026-01-10",
+                    "start_time": "15:30",
+                    "end_time": None,
+                    "notes": "First coffee after landing.",
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 140,
+                        "title": "Reykjavik Roasters",
+                        "address": "Karastigur 1, Reykjavik",
+                        "maps_url": "https://maps.google.com/?cid=140",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-01-11",
+            "day_number": 2,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 72,
+                    "item_type": "place",
+                    "title": "Golden Circle drive",
+                    "role": "single",
+                    "start_date": "2026-01-11",
+                    "start_time": "09:00",
+                    "end_time": "17:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 141,
+                        "title": "Thingvellir National Park",
+                        "address": "Thingvellir, Blaskogabyggd",
+                        "maps_url": "https://maps.google.com/?cid=141",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        # A day nothing was planned on, kept because the trip's window covers it.
+        {
+            "date": "2026-01-12",
+            "day_number": 3,
+            "outside_window": False,
+            "is_today": False,
+            "items": []
+        },
+        {
+            "date": "2026-01-13",
+            "day_number": 4,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 73,
+                    "item_type": "place",
+                    "title": "Blue Lagoon",
+                    "role": "single",
+                    "start_date": "2026-01-13",
+                    "start_time": "11:00",
+                    "end_time": "14:00",
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": "BL-3390",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 142,
+                        "title": "Blue Lagoon",
+                        "address": "Nordurljosavegur 9, Grindavik",
+                        "maps_url": "https://maps.google.com/?cid=142",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-01-14",
+            "day_number": 5,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 74,
+                    "item_type": "place",
+                    "title": "Hallgrimskirkja tower",
+                    "role": "single",
+                    "start_date": "2026-01-14",
+                    "start_time": "10:00",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 143,
+                        "title": "Hallgrimskirkja",
+                        "address": "Hallgrimstorg 1, Reykjavik",
+                        "maps_url": "https://maps.google.com/?cid=143",
+                        "lat": None,
+                        "lng": None,
+                        "category": "sights",
+                        "type_label": None
+                    }
+                }
+            ]
+        },
+        {
+            "date": "2026-01-15",
+            "day_number": 6,
+            "outside_window": False,
+            "is_today": False,
+            "items": [
+                {
+                    "entry_id": 75,
+                    "item_type": "transit",
+                    "title": "Flight home",
+                    "role": "single",
+                    "start_date": "2026-01-15",
+                    "start_time": "16:40",
+                    "end_time": None,
+                    "notes": None,
+                    "from_location": "Keflavik",
+                    "to_location": "Tel Aviv",
+                    "confirmation_code": "FI-5513",
+                    "crosses_midnight": False,
+                    "place": None
+                }
+            ]
+        }
+    ],
+    "lodging": [
+        {
+            "entry_id": 76,
+            "item_type": "lodging",
+            "title": "Kex Hostel",
+            "role": "stay",
+            "start_date": "2026-01-10",
+            "end_date": "2026-01-15",
+            "start_time": None,
+            "end_time": None,
+            "notes": None,
+            "from_location": None,
+            "to_location": None,
+            "confirmation_code": "KX-118",
+            "crosses_midnight": False,
+            "place": None
+        }
+    ],
     "wishlist": [],
 }
 
