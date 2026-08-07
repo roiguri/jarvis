@@ -110,6 +110,9 @@ present and may be empty.
 **Three things the table does not say.**
 
 - **`trip` itself may be `null`** — no trip is pinned. Legitimate and empty, not an error (DG7).
+  **`days` arrives empty in exactly two cases**: that one, and an undated trip with nothing
+  scheduled. A dated trip always contributes its own window whatever its `position`, so a finished
+  trip returns its full history (DG6).
 - **`trip.destination` is never null**, and it is *the trip's own title* when it has one — the
   destination's name otherwise. `destination_name` is the destination it belongs to, which may be a
   country while the trip is titled after its cities. **So the mock's name/region pair maps onto
@@ -391,16 +394,49 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   **Pairs with DG6:** the pill carries the *state*, the card's subtitle carries the *facts*, so an
   undated trip shows `Someday` here and `No dates yet` there — never the same absence stated twice.
   The undated subtitle names no duration at all, rather than `0 days`.
-- **DG6 · The undated trip.** `start_date`/`end_date` null, `days: []`, `lodging: []`, `wishlist`
-  populated; scheduling into it is refused agent-side, so this is long-lived, not transitional.
-  Opens on the wishlist. Needs: the trip card without a date range, and what the itinerary tab says
-  when reached — *this trip needs dates*, without reading as an error, because nothing is wrong.
-  **Designed at its slice, not now** (owner's call). *Blocks `M14.8`.*
-- **DG7 · No trip, and the failure states.** `trip: null` is legitimate and empty, not an error.
-  Separately loading, agent-did-not-answer, and error. Needs: which of the three fixed elements —
-  top bar, trip card, tab row — survive each, since travel stacks three where memory had one. **The
-  trap: "the agent did not answer" must never read as "you have no trip."** **Designed at its slice,
-  not now** (owner's call). *Blocks `M14.8`.*
+- **DG6 · ~~The undated trip~~ — settled at its slice.** `start_date`/`end_date` null, `days: []`,
+  `lodging: []`, `wishlist` populated; scheduling into it is refused agent-side, so this is
+  long-lived, not transitional. **The card was already right** — `Someday` from DG5, `No dates yet`
+  from `M14.1` — so what this settles is the screen under it.
+
+  **It opens on the wishlist**, the only tab it has anything to draw in. **The itinerary tab stays
+  reachable and says why it is empty**: the empty day's dashed panel one level up — a calendar
+  glyph, `Nothing to schedule yet`, and `The days appear once this trip has dates.` The copy
+  deliberately does not repeat `No dates yet` from two lines above it; DG5's pairing rule holds
+  here too, with the pill carrying the state, the card's subtitle the facts, and this the tab's own
+  emptiness.
+
+  **The panel keys on `days` being empty, and no other trip can reach it.** Verified in the agent's
+  `day_span`: it seeds its edges from `trip.start_date` whenever there is one, so a dated trip
+  always contributes its own window and returns at least those days — and nothing anywhere trims
+  days by `position`. A second, position-neutral wording was written for a finished trip and
+  **dropped**, because a state the payload cannot produce is a string nobody can ever read.
+- **DG7 · ~~No trip, and the failure states~~ — settled at its slice.** `trip: null` is legitimate
+  and empty, not an error — the agent returns it explicitly rather than as a `404` for that exact
+  reason.
+
+  **The screen is the header, then one dashed panel where the trip card would sit** — an outline
+  suitcase, `Nothing on the calendar`, and `When Jarvis opens a trip for you, it lands here.` **The
+  subtitle is not the mock's**: there the panel carried a `Plan a trip` button, which does not ship
+  (`P25.26`), and without both the state would be the app's only one-line empty state.
+
+  **The mock's two copy levels collapse to one.** It draws `No trips yet` on a first run against
+  `Nothing on the calendar` for a returning user, and **the payload carries no signal separating
+  them** — nothing on this side knows whether a trip ever existed, and guessing would be inventing
+  history.
+
+  **The mock's `SAVED PLACES` section is not built, and cannot be** (`P25.27`): the agent selects
+  the wishlist `WHERE w.destination_id = ?`, so a null trip has no destination to reach saves
+  through and `wishlist` arrives empty. It groups by `city` besides, which the payload neither
+  carries reliably nor groups on.
+
+  **No tab row** — the toggle lives inside the trip card, and there is no card.
+
+  **The three fixed elements under failure — the question this gate was opened for — were answered
+  by `M14.1` and are unchanged**: the header always survives, and until a tile has ever arrived the
+  notice takes the whole area beneath it. **The trap it names is what keeps the two apart**: a
+  silent agent draws `Jarvis didn't answer` with a retry, a null trip draws a dashed panel with
+  none, and neither borrows the other's words.
 - **DG8 · ~~An empty day~~ — settled from the mock.** Every in-window day is on the strip, including
   ones with `items: []`, and such a day draws a **dashed-border panel**, centred: an outline icon, a
   title, a subtitle. **The copy turns on whether the day is today** — `Nothing planned for today` /
