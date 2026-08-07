@@ -186,13 +186,8 @@ fun TravelApp(args: AppScreenArgs) {
                                     selectedDay = selectedDay,
                                     onSelectDay = { selectedDay = it },
                                 )
-                                // Saying so outright rather than drawing an empty wishlist:
-                                // the payload carries saved places, so a "nothing saved"
-                                // state here would be a claim about the trip that is false.
-                                TravelTab.WISHLIST -> AppNotice(
-                                    title = "Not in this build",
-                                    body = "Saved places aren't shown here yet.",
-                                    onRetry = null,
+                                TravelTab.WISHLIST -> TravelWishlist(
+                                    groups = (state as TravelUiState.Loaded).tile.wishlist,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

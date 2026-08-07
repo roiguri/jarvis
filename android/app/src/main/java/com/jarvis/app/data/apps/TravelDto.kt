@@ -8,9 +8,9 @@ import kotlinx.serialization.Serializable
  * hub** — see [MemoryEntryDto]'s own note; the same relay carries both.
  *
  * **Only the fields something on this screen reads.** The full payload also carries
- * `lodging` and `wishlist`, arriving in the slice that draws each — `ignoreUnknownKeys` on
- * the wire format means leaving them out here costs nothing today and widens later without
- * a migration on either side.
+ * `lodging`, arriving in the slice that draws it — `ignoreUnknownKeys` on the wire format
+ * means leaving it out here costs nothing today and widens later without a migration on
+ * either side.
  *
  * `trip` is nullable: no trip pinned is a legitimate, empty answer, not an error.
  */
@@ -18,6 +18,37 @@ import kotlinx.serialization.Serializable
 data class TravelTileDto(
     val trip: TravelTripDto? = null,
     val days: List<TravelDayDto> = emptyList(),
+    val wishlist: List<TravelWishlistGroupDto> = emptyList(),
+)
+
+/**
+ * The wishlist as the payload sends it: **grouped by category and pre-sorted**. The client
+ * flattens it into one list, which is a client decision about this screen rather than anything
+ * the shape asks for — see `TravelWishlist.kt`.
+ */
+@Serializable
+data class TravelWishlistGroupDto(
+    val category: String,
+    val items: List<TravelWishlistItemDto> = emptyList(),
+)
+
+/**
+ * One saved place. **Only what the card and the filter read**: `place_id` draws nowhere, and
+ * `city` and `priority` are deliberately absent — nothing orders or groups by either yet
+ * (`P25.17`, `P25.18`), and a field nothing reads is not carried.
+ *
+ * The category is the *group's*, not the item's, which is why it is not here.
+ */
+@Serializable
+data class TravelWishlistItemDto(
+    @SerialName("wishlist_id") val wishlistId: Int,
+    val title: String,
+    val address: String? = null,
+    @SerialName("maps_url") val mapsUrl: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @SerialName("type_label") val typeLabel: String? = null,
+    val notes: String? = null,
 )
 
 /**

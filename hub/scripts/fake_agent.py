@@ -330,15 +330,91 @@ _TRAVEL_TRIP_BEFORE = {
             "confirmation_code": "BK-9", "place": None,
         },
     ],
+    # Every one of the agent's eleven categories, so each chip's label and glyph can be
+    # checked on glass in one pass — plus an `unsorted` group, which must NOT get a chip of
+    # its own but fold into `Other` and take its count with it.
+    #
+    # Deliberately NOT in title order within a group, and the groups are not in the strip's
+    # order either — the client sorts by title and orders the chips itself, and neither is
+    # provable against a fixture that already arrives sorted.
     "wishlist": [
+        {
+            "category": "sights",
+            "items": [
+                {
+                    "wishlist_id": 1, "place_id": None, "title": "Torre de Belem",
+                    "city": None, "address": "Av. Brasilia, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=1", "lat": None, "lng": None,
+                    "type_label": "Historic site", "notes": None, "priority": None,
+                },
+                {
+                    "wishlist_id": 2, "place_id": None, "title": "Mosteiro dos Jeronimos",
+                    "city": None, "address": "Praca do Imperio, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=2", "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
+                },
+            ],
+        },
         {
             "category": "restaurant",
             "items": [
                 {
-                    "wishlist_id": 1, "place_id": 1, "title": "Cervejaria Ramiro",
+                    "wishlist_id": 3, "place_id": 1, "title": "Cervejaria Ramiro",
                     "city": None, "address": "Av. Alm. Reis 1 H, Lisboa",
-                    "maps_url": "https://maps.google.com/?cid=1", "lat": None, "lng": None,
-                    "type_label": None, "notes": "go early", "priority": 2,
+                    "maps_url": "https://maps.google.com/?cid=3", "lat": None, "lng": None,
+                    "type_label": "Seafood restaurant", "notes": "go early", "priority": 2,
+                },
+                {
+                    "wishlist_id": 4, "place_id": None, "title": "A Cevicheria",
+                    "city": None, "address": "R. Dom Pedro V 129, Lisboa",
+                    # No maps_url but real coordinates — the geo: fallback.
+                    "maps_url": None, "lat": 38.7157, "lng": -9.1496,
+                    "type_label": None,
+                    # Long enough to overflow the card's one collapsed line.
+                    "notes": "No bookings at all — the queue starts on the pavement and the "
+                             "octopus is the thing to order.",
+                    "priority": None,
+                },
+                {
+                    # No address at all: the card must draw with no footer rather than an empty one.
+                    "wishlist_id": 5, "place_id": None, "title": "Ze dos Cornos",
+                    "city": None, "address": None,
+                    "maps_url": None, "lat": None, "lng": None,
+                    "type_label": None, "notes": "Lunch only.", "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "cafe",
+            "items": [
+                {
+                    "wishlist_id": 6, "place_id": None, "title": "Fabrica Coffee Roasters",
+                    "city": None, "address": "R. das Portas de Santo Antao 136, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=6", "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "dessert",
+            "items": [
+                {
+                    "wishlist_id": 7, "place_id": None, "title": "Manteigaria",
+                    "city": None, "address": "R. do Loreto 2, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=7", "lat": None, "lng": None,
+                    "type_label": "Pastry shop", "notes": "Nata straight off the tray.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "bar",
+            "items": [
+                {
+                    "wishlist_id": 8, "place_id": None, "title": "Pavilhao Chines",
+                    "city": None, "address": "R. Dom Pedro V 89, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=8", "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
                 },
             ],
         },
@@ -346,9 +422,83 @@ _TRAVEL_TRIP_BEFORE = {
             "category": "market",
             "items": [
                 {
-                    "wishlist_id": 2, "place_id": 2, "title": "Mercado da Ribeira",
+                    "wishlist_id": 9, "place_id": 2, "title": "Mercado da Ribeira",
                     "city": None, "address": "Av. 24 de Julho, Lisboa",
                     "maps_url": None, "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "outdoors",
+            "items": [
+                {
+                    "wishlist_id": 10, "place_id": None,
+                    "title": "Miradouro da Senhora do Monte",
+                    "city": None, "address": "Largo Monte, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=10", "lat": None, "lng": None,
+                    "type_label": None, "notes": "Best at sunset, and it gets busy.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "shopping",
+            "items": [
+                {
+                    "wishlist_id": 11, "place_id": None, "title": "A Vida Portuguesa",
+                    "city": None, "address": "R. Anchieta 11, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=11", "lat": None, "lng": None,
+                    "type_label": None, "notes": None, "priority": None,
+                },
+            ],
+        },
+        # A saved hotel. The two vocabularies overlap on purpose: this wears the same label as
+        # a `lodging` itinerary row, which is the point.
+        {
+            "category": "lodging",
+            "items": [
+                {
+                    "wishlist_id": 12, "place_id": None, "title": "Palacio Belmonte",
+                    "city": None, "address": "Paco de Belmonte 14, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=12", "lat": None, "lng": None,
+                    "type_label": None, "notes": "For the trip after this one.",
+                    "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "transit",
+            "items": [
+                {
+                    "wishlist_id": 13, "place_id": None, "title": "Elevador da Bica",
+                    "city": None, "address": "R. de Sao Paulo 234, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=13", "lat": None, "lng": None,
+                    "type_label": "Funicular", "notes": None, "priority": None,
+                },
+            ],
+        },
+        {
+            "category": "other",
+            "items": [
+                {
+                    "wishlist_id": 14, "place_id": None, "title": "The tram 28 terminus",
+                    "city": None, "address": None,
+                    "maps_url": None, "lat": None, "lng": None,
+                    "type_label": None, "notes": "Maya said start here, not at Praca.",
+                    "priority": None,
+                },
+            ],
+        },
+        # The synthetic heading. Must fold into `Other` above rather than draw its own chip,
+        # taking the count to 2 — which is the only way to see the fold happened.
+        {
+            "category": "unsorted",
+            "items": [
+                {
+                    "wishlist_id": 15, "place_id": None, "title": "LX Factory",
+                    "city": None, "address": "R. Rodrigues de Faria 103, Lisboa",
+                    "maps_url": "https://maps.google.com/?cid=15", "lat": None, "lng": None,
                     "type_label": None, "notes": None, "priority": None,
                 },
             ],
