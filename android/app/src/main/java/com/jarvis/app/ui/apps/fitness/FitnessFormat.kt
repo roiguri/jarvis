@@ -1,0 +1,137 @@
+package com.jarvis.app.ui.apps.fitness
+
+import com.jarvis.app.data.apps.FitnessLogEntryDto
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/**
+ * **The zone every fitness timestamp is in, and it is fixed rather than the device's.**
+ *
+ * The payload carries naive `YYYY-MM-DD HH:MM:SS` strings with no offset and — unlike travel —
+ * no `today` field to compare them against, so the client has to supply a clock. Reading the
+ * phone's own zone would be wrong exactly when it matters: the agent selects "upcoming" as
+ * `scheduled_time >= now` in Asia/Jerusalem, so a phone abroad would disagree with the list it
+ * was sent about which classes are still ahead, and would name the wrong day for each.
+ *
+ * The classes are in Tel Aviv whoever is reading about them. That is what makes this a constant
+ * rather than a setting.
+ */
+val FITNESS_ZONE: ZoneId = ZoneId.of("Asia/Jerusalem")
+
+private val WIRE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH)
+private val TIME_ONLY = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+private val MONTH_INITIAL = DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH)
+private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM ''yy", Locale.ENGLISH)
+private val MONTH_TIP = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+
+/** Now, in the zone the payload's timestamps are written in. */
+fun fitnessNow(): LocalDateTime = LocalDateTime.now(FITNESS_ZONE)
+
+/** A wire timestamp, or null. Nothing here guesses at a value it could not parse. */
+fun parseFitnessTime(value: String?): LocalDateTime? = try {
+    value?.let { LocalDateTime.parse(it, WIRE) }
+} catch (e: DateTimeParseException) {
+    null
+}
+
+private fun parseFitnessDate(value: String?): LocalDate? = try {
+    value?.let(LocalDate::parse)
+} catch (e: DateTimeParseException) {
+    null
+}
+
+/**
+ * A booked class's "when" — `Today · 19:00`, `Tomorrow · 06:30`, `Fri · 07:00`, `20 Aug · 07:00`.
+ *
+ * Past six days a weekday name starts pointing at two different dates, so it gives way to the
+ * date. Anything unparseable returns empty and the row simply carries no time.
+ */
+fun upcomingWhenText(scheduledTime: String?, now: LocalDateTime = fitnessNow()): String {
+    val at = parseFitnessTime(scheduledTime) ?: return ""
+    val time = at.format(TIME_ONLY)
+    return when (ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())) {
+        0L -> "Today · $time"
+        1L -> "Tomorrow · $time"
+        in 2L..6L -> "${at.format(WEEKDAY)} · $time"
+        else -> "${at.format(DAY_MONTH)} · $time"
+    }
+}
+
+/** A logged session's date, as its row labels it: `5 Aug`. */
+fun shortDateText(timestamp: String?): String =
+    parseFitnessTime(timestamp)?.format(DAY_MONTH) ?: ""
+
+/** The month a week belongs to, for the grid's axis: `AUG '25`. */
+fun monthYearLabel(weekStart: String?): String =
+    parseFitnessDate(weekStart)?.format(MONTH_YEAR)?.uppercase(Locale.ENGLISH) ?: ""
+
+/** A single letter under a month column — `J`, `F`, `M` — the widest an axis this dense fits. */
+fun monthInitial(weekStart: String?): String =
+    parseFitnessDate(weekStart)?.format(MONTH_INITIAL) ?: ""
+
+private fun monthName(weekStart: String?): String =
+    parseFitnessDate(weekStart)?.format(MONTH_TIP) ?: ""
+
+/**
+ * The weight on one set — `32.5 kg`, `100 kg`. A whole number loses its `.0`, because `100.0 kg`
+ * reads as a precision the scale did not have.
+ */
+fun loadText(entry: FitnessLogEntryDto): String {
+    val weight = entry.weight ?: return ""
+    return if (weight == weight.toLong().toDouble()) {
+        "${weight.toLong()} kg"
+    } else {
+        "$weight kg"
+    }
+}
+
+/**
+ * The shape of one set — `3 × 3`, or whichever half was logged. Both are independently
+ * nullable, and a set logged with neither says nothing rather than `0 × 0`.
+ */
+fun setsRepsText(entry: FitnessLogEntryDto): String {
+    val sets = entry.sets
+    val reps = entry.reps
+    return when {
+        sets != null && reps != null -> "$sets × $reps"
+        sets != null -> if (sets == 1) "1 set" else "$sets sets"
+        reps != null -> if (reps == 1) "1 rep" else "$reps reps"
+        else -> ""
+    }
+}
+
+/**
+ * The heaviest weight in one exercise's history, or null if nothing in it carries a weight.
+ *
+ * **This is the whole definition of a personal best on this screen**, and it is the client's own
+ * — the agent computes none. It is honest only within a single exercise's list, which is the
+ * only place it is ever drawn. Ties all count: two sessions at the same best weight are both the
+ * best, and picking one would be inventing a tiebreak.
+ */
+fun personalBest(entries: List<FitnessLogEntryDto>): Double? =
+    entries.mapNotNull { it.weight }.maxOrNull()
+
+/** `1 entry` · `4 entries`. */
+fun entryCountLabel(count: Int): String = if (count == 1) "1 entry" else "$count entries"
+
+/** `1 session` · `3 sessions`. */
+fun sessionCountLabel(count: Int): String = if (count == 1) "1 session" else "$count sessions"
+
+/** A grid square's accessibility label — the only place a week's count is stated in words. */
+fun markDescription(weekStart: String, count: Int): String {
+    val month = monthName(weekStart)
+    val where = if (month.isNotEmpty()) "Week of $weekStart" else "Week"
+    val what = when (count) {
+        0 -> "nothing logged"
+        1 -> "1 session"
+        else -> "$count sessions"
+    }
+    return "$where — $what"
+}

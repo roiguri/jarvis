@@ -1,27 +1,37 @@
 package com.jarvis.app.ui.apps.fitness
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.app.data.apps.FitnessLiftDto
-import com.jarvis.app.data.apps.FitnessLiftEntryDto
+import com.jarvis.app.data.apps.FitnessExerciseDto
+import com.jarvis.app.data.apps.FitnessLogEntryDto
+import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
@@ -31,21 +41,38 @@ private val PB_SHAPE = RoundedCornerShape(5.dp)
 private val DATE_COLUMN = 52.dp
 
 /**
- * Narrows the lift list by exercise name.
+ * Narrows the browse list by exercise name.
  *
- * **Substring, case-insensitive, and nothing cleverer.** A fuzzy match would let "squat" pull
- * up "Snatch" on a shared letter run, and on a list this size the exact thing you typed is
- * always visible — there is nothing for fuzziness to rescue.
+ * **Substring, case-insensitive, and client-side.** The agent has no search entry — `exercises`
+ * returns every name — so this filters what is already in hand rather than costing a round trip
+ * per keystroke. Substring rather than fuzzy for the same reason as anywhere else: on a list this
+ * size the thing you typed is always visible, so there is nothing for fuzziness to rescue.
  */
-fun filterLifts(lifts: List<FitnessLiftDto>, query: String): List<FitnessLiftDto> {
+fun filterExercises(
+    exercises: List<FitnessExerciseDto>,
+    query: String,
+): List<FitnessExerciseDto> {
     val needle = query.trim()
-    if (needle.isEmpty()) return lifts
-    return lifts.filter { it.name.contains(needle, ignoreCase = true) }
+    if (needle.isEmpty()) return exercises
+    return exercises.filter { it.exerciseName.contains(needle, ignoreCase = true) }
 }
 
-/** One exercise and every set logged against it, newest first as the payload ordered them. */
+/**
+ * One exercise in the browse list, and its history once opened.
+ *
+ * **Opening is disclosure in place, not navigation.** The log is a second query, so it cannot be
+ * drawn until it arrives — but it belongs to the row that asked for it, and pushing a screen for
+ * it would need the detail sheet this bin does not have.
+ */
 @Composable
-fun FitnessLiftCard(lift: FitnessLiftDto, modifier: Modifier = Modifier) {
+fun FitnessExerciseCard(
+    exercise: FitnessExerciseDto,
+    open: Boolean,
+    log: FitnessLogState,
+    onToggle: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
 
     Column(
@@ -54,11 +81,25 @@ fun FitnessLiftCard(lift: FitnessLiftDto, modifier: Modifier = Modifier) {
             .clip(CARD_SHAPE)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, colors.borderCard, CARD_SHAPE)
-            .padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 6.dp),
+            .animateContentSize(),
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(),
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                // The row is the target and it already clears 48dp on its own, so nothing here
+                // needs an invisible box around a smaller shape.
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = lift.name,
+                text = exercise.exerciseName,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -68,52 +109,95 @@ fun FitnessLiftCard(lift: FitnessLiftDto, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = entryCountLabel(lift.entries.size),
+                text = entryCountLabel(exercise.logCount),
                 fontSize = 11.5.sp,
                 color = colors.textTertiary,
             )
         }
-        Spacer(Modifier.width(4.dp))
-        lift.entries.forEachIndexed { index, entry ->
-            if (index > 0) HorizontalDivider(color = colors.borderHairline)
-            LiftEntryRow(entry)
+
+        if (open) {
+            HorizontalDivider(color = colors.borderHairline)
+            when {
+                log.loading -> AppSpinner(
+                    modifier = Modifier.padding(vertical = 22.dp),
+                )
+
+                log.error != null -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = log.error,
+                        fontSize = 13.sp,
+                        color = colors.textSecondary,
+                    )
+                    TextButton(onClick = onRetry) {
+                        Text("Try again", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                log.entries.isEmpty() -> Text(
+                    text = "Nothing logged for this exercise.",
+                    fontSize = 13.sp,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 16.dp),
+                )
+
+                else -> LogEntries(log.entries)
+            }
         }
     }
 }
 
-private fun entryCountLabel(count: Int): String =
-    if (count == 1) "1 entry" else "$count entries"
+@Composable
+private fun LogEntries(entries: List<FitnessLogEntryDto>) {
+    val best = personalBest(entries)
+
+    Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 2.dp)) {
+        entries.forEachIndexed { index, entry ->
+            if (index > 0) HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
+            LogEntryRow(entry = entry, isBest = best != null && entry.weight == best)
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+}
 
 @Composable
-private fun LiftEntryRow(entry: FitnessLiftEntryDto) {
+private fun LogEntryRow(entry: FitnessLogEntryDto, isBest: Boolean) {
     val colors = LocalJarvisColors.current
+    val load = loadText(entry)
+    val setsReps = setsRepsText(entry)
 
     Column(modifier = Modifier.padding(vertical = 9.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = shortDateText(entry.date),
+                text = shortDateText(entry.loggedAt),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textTertiary,
                 modifier = Modifier.width(DATE_COLUMN),
             )
             Spacer(Modifier.width(9.dp))
+            if (load.isNotEmpty()) {
+                Text(
+                    text = load,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(9.dp))
+            }
             Text(
-                text = entry.load,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(9.dp))
-            Text(
-                text = entry.reps,
+                text = setsReps,
                 fontSize = 12.5.sp,
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (entry.pr) {
+            if (isBest) {
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "PB",
@@ -128,14 +212,14 @@ private fun LiftEntryRow(entry: FitnessLiftEntryDto) {
                 )
             }
         }
-        if (!entry.note.isNullOrBlank()) {
+        if (!entry.notes.isNullOrBlank()) {
             Text(
-                text = entry.note,
+                text = entry.notes,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 color = colors.textSecondary,
-                // Indented to the load column, so the note reads as belonging to this set
-                // rather than to the card.
+                // Indented to the load column, so a note reads as belonging to its set rather
+                // than to the card.
                 modifier = Modifier.padding(start = DATE_COLUMN + 9.dp, top = 3.dp),
             )
         }

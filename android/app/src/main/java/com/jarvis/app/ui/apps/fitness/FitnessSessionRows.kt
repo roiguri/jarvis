@@ -2,19 +2,15 @@ package com.jarvis.app.ui.apps.fitness
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,36 +18,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.FitnessSessionDto
+import com.jarvis.app.data.apps.FitnessUpcomingDto
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 private val PILL_SHAPE = RoundedCornerShape(6.dp)
+private val WOD_SHAPE = RoundedCornerShape(10.dp)
 
-/** What a cancelled or missed session fades to. Still legible; plainly no longer live. */
-private const val INACTIVE_ALPHA = 0.62f
+/** What a missed session fades to. Still legible; plainly not something that happened. */
 private const val MISSED_ALPHA = 0.72f
 
 /**
  * The kind pill — `CROSSFIT`, `RUNNING`.
  *
- * **Two colours over an open set of types.** Running is the one kind the mock distinguishes;
- * everything else takes the accent, including a type this build has never heard of. That is
- * deliberate rather than lazy: a per-type palette would need a colour decided here for a value
- * the agent may add tomorrow, and an unknown type drawn in the default reads correctly while
- * an unknown type drawn in a colour picked by hashing its name reads as meaning something.
+ * **Two colours over an open set of types.** Running is the one kind the design distinguishes;
+ * anything else takes the accent, including a type this build has never heard of. An unknown
+ * type drawn in the default reads correctly, where one drawn in a colour derived from its name
+ * would read as meaning something.
  */
 @Composable
 fun FitnessKindPill(sessionType: String, modifier: Modifier = Modifier) {
     if (sessionType.isBlank()) return
     val colors = LocalJarvisColors.current
-    val tint = if (sessionType == FitnessSessionDto.TYPE_RUNNING) colors.success else MaterialTheme.colorScheme.primary
+    val tint = if (sessionType == FitnessSessionDto.TYPE_RUNNING) {
+        colors.success
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
 
     Text(
         text = sessionType.uppercase(),
@@ -67,87 +67,96 @@ fun FitnessKindPill(sessionType: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * One booked session in the next 72 hours.
+ * One booked class.
  *
- * **Not tappable, and it has to read as complete that way.** The detail sheet is a later slice
- * and every action the mock draws on it is deferred, so a tap affordance here would promise a
- * destination that does not exist.
+ * **No registration status and no attending friends**, because the payload carries neither: every
+ * row here is `scheduled` by construction, and the friend matching the mock draws is never
+ * persisted agent-side. Drawing either would be the app stating something nothing told it.
+ *
+ * Not tappable — the detail sheet is a later slice, and a tap affordance ahead of it would
+ * promise a screen that does not exist.
  */
 @Composable
-fun FitnessUpcomingCard(
-    session: FitnessSessionDto,
-    today: String?,
-    modifier: Modifier = Modifier,
-) {
+fun FitnessUpcomingCard(session: FitnessUpcomingDto, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
-    val cancelled = session.status == FitnessSessionDto.STATUS_CANCELLED
-    val statusColor = if (cancelled) MaterialTheme.colorScheme.error else colors.success
-    val friends = friendsLine(session.friends)
 
-    SessionCard(modifier = modifier, dimmed = cancelled, alpha = INACTIVE_ALPHA) {
+    Card(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FitnessKindPill(session.sessionType)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = session.title,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val whenText = sessionWhenText(session, today)
+            Spacer(Modifier.weight(1f))
+            val whenText = upcomingWhenText(session.scheduledTime)
             if (whenText.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = whenText,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = colors.textSecondary,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
-        Spacer(Modifier.size(5.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusLabel(session.status, statusColor, struckThrough = cancelled)
-            // A cancelled session's friends are no longer news about your evening.
-            if (friends.isNotEmpty() && !cancelled) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = friends,
-                    fontSize = 12.sp,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Spacer(Modifier.height(8.dp))
+        val wod = session.description?.takeIf { it.isNotBlank() }
+        if (wod != null) {
+            Text(
+                text = wod,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                fontFamily = FontFamily.Monospace,
+                color = colors.textSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(WOD_SHAPE)
+                    .background(colors.chipBackground)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+        } else {
+            // The gym has not posted the workout yet — a real state, and distinct from a card
+            // that failed to load.
+            Text(
+                text = "Not posted yet",
+                fontSize = 12.5.sp,
+                fontStyle = FontStyle.Italic,
+                color = colors.textTertiary,
+            )
         }
     }
 }
 
-/** One logged session in the history list. Not tappable, for [FitnessUpcomingCard]'s reason. */
+/**
+ * One logged session.
+ *
+ * **[FitnessSessionDto.summary] is drawn whole and is the row's only content line.** The agent
+ * already resolved it out of a result, notes or the posted WOD for a class, and out of whichever
+ * cardio fields exist for a run — so there is no title to pair it with and no splitting it into a
+ * figure and a caption. Not tappable, for [FitnessUpcomingCard]'s reason.
+ */
 @Composable
-fun FitnessWorkoutCard(session: FitnessSessionDto, modifier: Modifier = Modifier) {
+fun FitnessHistoryCard(session: FitnessSessionDto, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
     val missed = session.status == FitnessSessionDto.STATUS_MISSED
 
-    SessionCard(modifier = modifier, dimmed = missed, alpha = MISSED_ALPHA) {
+    Card(modifier = modifier.alpha(if (missed) MISSED_ALPHA else 1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FitnessKindPill(session.sessionType)
-            Spacer(Modifier.width(9.dp))
-            Text(
-                text = session.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val date = shortDateText(session.date)
+            if (missed) {
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = "Missed",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.9.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .clip(PILL_SHAPE)
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.11f))
+                        .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            val date = shortDateText(session.scheduledTime)
             if (date.isNotEmpty()) {
-                Spacer(Modifier.width(9.dp))
                 Text(
                     text = date,
                     fontSize = 11.5.sp,
@@ -156,86 +165,27 @@ fun FitnessWorkoutCard(session: FitnessSessionDto, modifier: Modifier = Modifier
                 )
             }
         }
-        if (!session.summary.isNullOrBlank() || missed) {
-            Spacer(Modifier.size(9.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (missed) {
-                    Text(
-                        text = "Missed",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.9.sp,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .clip(PILL_SHAPE)
-                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.11f))
-                            .padding(horizontal = 7.dp, vertical = 3.5.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (!session.summary.isNullOrBlank()) {
-                    Text(
-                        text = session.summary,
-                        fontSize = 14.5.sp,
-                        fontWeight = if (missed) FontWeight.SemiBold else FontWeight.ExtraBold,
-                        color = if (missed) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * `Registered` · `Cancelled` · `Completed` · `Missed`, with the tick the mock puts on a live
- * registration. An unrecognised status draws nothing — the set is closed agent-side, and a
- * value outside it has no honest label to take.
- */
-@Composable
-private fun StatusLabel(status: String?, color: Color, struckThrough: Boolean) {
-    val label = when (status) {
-        FitnessSessionDto.STATUS_REGISTERED -> "Registered"
-        FitnessSessionDto.STATUS_CANCELLED -> "Cancelled"
-        FitnessSessionDto.STATUS_COMPLETED -> "Completed"
-        FitnessSessionDto.STATUS_MISSED -> "Missed"
-        else -> return
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (status == FitnessSessionDto.STATUS_REGISTERED) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(10.dp),
+        if (session.summary.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = session.summary,
+                fontSize = 14.5.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (missed) FontWeight.SemiBold else FontWeight.ExtraBold,
+                color = if (missed) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = color,
-            textDecoration = if (struckThrough) TextDecoration.LineThrough else null,
-        )
     }
 }
 
 @Composable
-private fun SessionCard(
-    modifier: Modifier,
-    dimmed: Boolean,
-    alpha: Float,
-    content: @Composable () -> Unit,
-) {
+private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
     val colors = LocalJarvisColors.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (dimmed) alpha else 1f)
             .clip(CARD_SHAPE)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, colors.borderCard, CARD_SHAPE)
@@ -244,3 +194,4 @@ private fun SessionCard(
         Column { content() }
     }
 }
+

@@ -4,101 +4,147 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * What the fitness app answers `tile` with. **These shapes belong to the agent, not the
- * hub** — see [MemoryEntryDto]'s own note; the same relay carries all three apps.
+ * What the fitness app answers with. **These shapes belong to the agent, not the hub** — see
+ * [MemoryEntryDto]'s own note; the same relay carries all three apps.
  *
- * **Every displayed value is the payload's.** Where the design mock builds one itself — its
- * friends line is joined client-side out of a fixture table — the mock is describing its
- * fixture, and the field is carried here instead. What stays on this side is grammar and
- * layout: joining names into a sentence, chunking [FitnessPlanDto.weeks] into months.
+ * **Five entries rather than travel's one `tile`, and the split is the agent's reasoning:**
+ * travel's payload is bounded by construction (one trip, a couple of weeks) where history here
+ * is unbounded and needs paging, and exercise search is a query rather than a fixed screen. So
+ * `dashboard` opens the screen, `history` pages, and `exercises`/`exercise_log` are a browse
+ * step and a fetch step — the same split memory makes between `list` and `read`.
  *
- * **`today` is the agent's own date**, the same device-clock avoidance [TravelTripDto]
- * makes: "Today · 18:00" is decided against this, never against the phone.
+ * **Every timestamp is `YYYY-MM-DD HH:MM:SS`, naive, in Asia/Jerusalem.** No offset is carried
+ * and there is no `today` field, so [com.jarvis.app.ui.apps.fitness.fitnessNow] supplies the
+ * clock — see its note for why that zone is fixed rather than the device's.
  */
 @Serializable
-data class FitnessTileDto(
-    val today: String? = null,
+data class FitnessDashboardDto(
     val plans: List<FitnessPlanDto> = emptyList(),
-    /** The ISO date of the first week in every plan's [FitnessPlanDto.weeks]. */
-    @SerialName("weeks_start") val weeksStart: String? = null,
-    val upcoming: List<FitnessSessionDto> = emptyList(),
-    val history: List<FitnessSessionDto> = emptyList(),
-    val lifts: List<FitnessLiftDto> = emptyList(),
+    val upcoming: List<FitnessUpcomingDto> = emptyList(),
 )
 
 /**
- * One training plan and how it is going. [done] and [target] are this week's; [streak] is in
- * days, and both are the agent's arithmetic rather than something derived from [weeks] here —
- * a streak counts days the client is not sent.
+ * One `active` plan. Paused and completed plans are absent — they are not being worked toward,
+ * though their past sessions still appear in history.
  *
- * [weeks] is one session count per week, **oldest first**, over the year ending now. Its
- * length is the payload's business; the grid draws what arrives and pads the rest.
+ * **[weeklyTargetCount] and [streakWeeks] are null together.** A plan that sets no weekly target
+ * has nothing to divide by and nothing to hold a streak against, so the agent reports null
+ * rather than a fabricated zero, and the row draws its marks alone.
+ *
+ * [streakWeeks] is **uncapped and independent of [marks]** — the 52-week window is a display
+ * choice, and a streak held for two years reports 104 against a strip that only shows the last
+ * 52 of them.
  */
 @Serializable
 data class FitnessPlanDto(
-    val name: String,
-    /** The grid is narrow and [name] does not fit it. The agent owns both spellings. */
-    val short: String,
-    val target: Int = 0,
-    val done: Int = 0,
-    val streak: Int = 0,
-    val weeks: List<Int> = emptyList(),
+    @SerialName("plan_id") val planId: Int,
+    val name: String = "",
+    @SerialName("tracking_mode") val trackingMode: String = "",
+    @SerialName("weekly_target_count") val weeklyTargetCount: Int? = null,
+    @SerialName("this_week_done") val thisWeekDone: Int = 0,
+    @SerialName("streak_weeks") val streakWeeks: Int? = null,
+    /** Completed sessions over the 52 weeks in [marks] — their sum, not an all-time figure. */
+    @SerialName("total_year") val totalYear: Int = 0,
+    /** Exactly 52, oldest first. **Plan-scoped**: a week counts only this plan's sessions. */
+    val marks: List<FitnessMarkDto> = emptyList(),
+)
+
+/** One week of one plan. [weekStart] is the Sunday the agent's week boundary starts on. */
+@Serializable
+data class FitnessMarkDto(
+    @SerialName("week_start") val weekStart: String = "",
+    val count: Int = 0,
 )
 
 /**
- * One session, upcoming or logged. **The two directions share a shape because they are the
- * same thing at different times** — a booked class becomes a history row once it happens —
- * and splitting them would duplicate `id`, `title` and `sessionType` to no benefit.
+ * A booked class. **`status` is not carried and neither are attending friends** — every row here
+ * is `scheduled` by construction, and the friend matching the design mock draws is never
+ * persisted agent-side, so there is nothing to render it from.
  *
- * Which fields are populated does differ by direction: [startsAt] and [wod] are an upcoming
- * session's, [summary] and [status] a logged one's. Nullability is what says so.
+ * [sessionType] is always `crossfit` today and the field is still read rather than assumed: a
+ * planned *run* cannot reach this list, because the tool that logs one hardcodes `completed`.
  *
- * [status] is a closed set agent-side — `registered`/`cancelled` ahead, `completed`/`missed`
- * behind. An unrecognised value draws no status rather than a guess.
+ * [description] is the posted WOD and is **null until Arbox posts it**, which is a state of its
+ * own rather than an empty card.
+ */
+@Serializable
+data class FitnessUpcomingDto(
+    @SerialName("workout_id") val workoutId: Int,
+    @SerialName("scheduled_time") val scheduledTime: String = "",
+    @SerialName("session_type") val sessionType: String = "",
+    val description: String? = null,
+    val source: String? = null,
+)
+
+/** One page of history, newest first. [nextBefore] is null on the last page. */
+@Serializable
+data class FitnessHistoryDto(
+    val sessions: List<FitnessSessionDto> = emptyList(),
+    @SerialName("next_before") val nextBefore: String? = null,
+)
+
+/**
+ * One logged session. **[summary] is the single string to render** — the agent already resolved
+ * it (a crossfit result, else its notes, else the posted WOD; a composed duration/distance/pace
+ * for a run), so re-splitting it into a score and a caption would be the client re-deriving what
+ * it was handed. There is deliberately **no title**.
+ *
+ * [planId] is nullable: a class fetched while no plan was active belongs to none.
  */
 @Serializable
 data class FitnessSessionDto(
-    val id: String,
+    @SerialName("workout_id") val workoutId: Int,
+    @SerialName("plan_id") val planId: Int? = null,
+    @SerialName("scheduled_time") val scheduledTime: String = "",
     @SerialName("session_type") val sessionType: String = "",
-    val title: String = "",
-    /** ISO 8601 with offset, for an upcoming session. */
-    @SerialName("starts_at") val startsAt: String? = null,
-    /** ISO date, for a logged one. */
-    val date: String? = null,
-    val status: String? = null,
-    val summary: String? = null,
-    /** Who else is booked in. Names only — the sentence is built where it is drawn. */
-    val friends: List<String> = emptyList(),
+    val status: String = "",
+    val summary: String = "",
 ) {
     companion object {
         const val TYPE_RUNNING = "running"
-        const val STATUS_REGISTERED = "registered"
-        const val STATUS_CANCELLED = "cancelled"
         const val STATUS_MISSED = "missed"
         const val STATUS_COMPLETED = "completed"
     }
 }
 
-/**
- * One exercise's logged history. [entries] arrive newest first and are drawn in that order —
- * ordering is the agent's, since it is the one holding every set ever logged.
- */
+/** The browse step: every exercise ever logged, most recently used first. */
 @Serializable
-data class FitnessLiftDto(
-    val name: String,
-    val entries: List<FitnessLiftEntryDto> = emptyList(),
+data class FitnessExercisesDto(
+    val exercises: List<FitnessExerciseDto> = emptyList(),
 )
 
 /**
- * One logged set. [load] and [reps] are **preformatted strings, deliberately** — they carry
- * units and shapes this side has no vocabulary for (`130 kg`, `3 × 5`, `8 + 4`), and parsing
- * them into numbers to reprint them identically would be inventing a schema to throw away.
+ * One exercise in the browse list. Names are grouped case-insensitively agent-side and the
+ * most recent spelling is the one reported, so `exerciseName` round-trips as the exact,
+ * case-insensitive key `exercise_log` expects — it is never hand-typed here.
  */
 @Serializable
-data class FitnessLiftEntryDto(
-    val date: String,
-    val load: String = "",
-    val reps: String = "",
-    val note: String? = null,
-    val pr: Boolean = false,
+data class FitnessExerciseDto(
+    @SerialName("exercise_name") val exerciseName: String = "",
+    @SerialName("last_logged_at") val lastLoggedAt: String = "",
+    @SerialName("log_count") val logCount: Int = 0,
+)
+
+/** The fetch step: one exercise's whole logged history, newest first. */
+@Serializable
+data class FitnessExerciseLogDto(
+    @SerialName("exercise_name") val exerciseName: String = "",
+    val entries: List<FitnessLogEntryDto> = emptyList(),
+)
+
+/**
+ * One logged set. **Every field is independently nullable** — a set logged without a weight, or
+ * without reps, is legal and real.
+ *
+ * **There is no PB flag**, deliberately: the agent computes none, so a personal best is derived
+ * here from the heaviest [weight] in the list, which is the only definition available and is
+ * honest only within one exercise's own history.
+ */
+@Serializable
+data class FitnessLogEntryDto(
+    val weight: Double? = null,
+    val sets: Int? = null,
+    val reps: Int? = null,
+    val notes: String? = null,
+    @SerialName("logged_at") val loggedAt: String = "",
 )

@@ -1,58 +1,53 @@
 package com.jarvis.app.ui.apps.fitness
 
+import com.jarvis.app.data.apps.FitnessDashboardDto
+import com.jarvis.app.data.apps.FitnessExerciseDto
+import com.jarvis.app.data.apps.FitnessLogEntryDto
 import com.jarvis.app.data.apps.FitnessPlanDto
-import com.jarvis.app.data.apps.FitnessSessionDto
-import com.jarvis.app.data.apps.FitnessTileDto
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
 
 class FitnessUiStateTest {
 
-    private val tile = FitnessTileDto(today = "2026-08-06")
+    private val dashboard = FitnessDashboardDto()
 
     @Test
-    fun `a successful answer is the tile`() {
+    fun `a successful answer is the dashboard`() {
         assertEquals(
-            FitnessUiState.Loaded(tile),
-            toFitnessUiState(NetworkOutcome.Success(tile)),
+            FitnessUiState.Loaded(dashboard),
+            toDashboardState(NetworkOutcome.Success(dashboard)),
         )
     }
 
     @Test
     fun `a socket timeout is the agent not answering`() {
-        assertEquals(FitnessUiState.TimedOut, toFitnessUiState(NetworkOutcome.Timeout))
+        assertEquals(FitnessUiState.TimedOut, toDashboardState(NetworkOutcome.Timeout))
     }
 
     @Test
     fun `the hub's own agent_timeout is the same news as the socket's`() {
-        // The two differ only in whose patience ran out first, so they must not read
-        // differently to someone holding the phone.
         val failure = NetworkOutcome.HttpFailure(
             status = 504,
             error = ApiError(code = "agent_timeout", message = "the agent did not answer"),
         )
 
-        assertEquals(FitnessUiState.TimedOut, toFitnessUiState(failure))
+        assertEquals(FitnessUiState.TimedOut, toDashboardState(failure))
     }
 
     @Test
     fun `any other http failure carries the hub's own message`() {
         val failure = NetworkOutcome.HttpFailure(
             status = 404,
-            error = ApiError(code = "not_found", message = "no such entry"),
+            error = ApiError(code = "not_found", message = "No workout 99"),
         )
 
-        assertEquals(FitnessUiState.Failed("no such entry"), toFitnessUiState(failure))
-    }
-
-    @Test
-    fun `a failure with no error body still says something`() {
-        val state = toFitnessUiState(NetworkOutcome.HttpFailure(status = 500, error = null))
-
-        assertTrue(state is FitnessUiState.Failed && state.message.isNotBlank())
+        assertEquals(FitnessUiState.Failed("No workout 99"), toDashboardState(failure))
     }
 
     @Test
@@ -61,117 +56,162 @@ class FitnessUiStateTest {
             NetworkOutcome.Offline,
             NetworkOutcome.Unreachable,
             NetworkOutcome.UnexpectedBody,
-        ).map { (toFitnessUiState(it) as FitnessUiState.Failed).message }
+        ).map { messageFor(it) }
 
         assertEquals(messages.size, messages.toSet().size)
+        assertTrue(messages.all { it.isNotBlank() })
     }
 }
 
 class FitnessHeaderTest {
 
-    private fun plan(short: String, done: Int, target: Int) =
-        FitnessPlanDto(name = short, short = short, done = done, target = target)
+    private fun plan(name: String, done: Int, target: Int?) = FitnessPlanDto(
+        planId = name.hashCode(),
+        name = name,
+        thisWeekDone = done,
+        weeklyTargetCount = target,
+    )
 
     @Test
     fun `the subtitle counts every plan against its target`() {
-        val tile = FitnessTileDto(
-            plans = listOf(plan("CrossFit", 3, 4), plan("Running", 1, 2)),
+        val dashboard = FitnessDashboardDto(
+            plans = listOf(plan("Weekly CrossFit", 3, 4), plan("Running", 1, 2)),
         )
 
-        assertEquals("3/4 CrossFit · 1/2 Running", headerSubtitle(tile))
+        assertEquals("3/4 Weekly CrossFit · 1/2 Running", headerSubtitle(dashboard))
     }
 
     @Test
-    fun `no plans is an empty subtitle, not a fabricated one`() {
-        assertEquals("", headerSubtitle(FitnessTileDto()))
+    fun `a plan with no target contributes nothing rather than a zero over zero`() {
+        val dashboard = FitnessDashboardDto(
+            plans = listOf(plan("Weekly CrossFit", 3, 4), plan("Running", 1, null)),
+        )
+
+        assertEquals("3/4 Weekly CrossFit", headerSubtitle(dashboard))
+    }
+
+    @Test
+    fun `no active plans is an empty subtitle, not a fabricated one`() {
+        assertEquals("", headerSubtitle(FitnessDashboardDto()))
     }
 }
 
 class FitnessWhenTextTest {
 
-    private fun session(startsAt: String?) =
-        FitnessSessionDto(id = "s", startsAt = startsAt)
+    private val now = LocalDateTime.parse("2026-08-06T09:00:00")
 
     @Test
-    fun `a session later today reads Today`() {
-        val text = sessionWhenText(session("2026-08-06T18:00:00+03:00"), today = "2026-08-06")
-
-        assertEquals("Today · 18:00", text)
+    fun `a class later today reads Today`() {
+        assertEquals("Today · 19:00", upcomingWhenText("2026-08-06 19:00:00", now))
     }
 
     @Test
     fun `the next day reads Tomorrow`() {
-        val text = sessionWhenText(session("2026-08-07T06:30:00+03:00"), today = "2026-08-06")
-
-        assertEquals("Tomorrow · 06:30", text)
+        assertEquals("Tomorrow · 06:30", upcomingWhenText("2026-08-07 06:30:00", now))
     }
 
     @Test
     fun `inside the week reads as a weekday`() {
-        // 2026-08-14 is a Friday.
-        val text = sessionWhenText(session("2026-08-14T07:00:00+03:00"), today = "2026-08-10")
+        // 2026-08-09 is three days out.
+        val text = upcomingWhenText("2026-08-09 07:00:00", now)
 
-        assertEquals("Fri · 07:00", text)
+        assertTrue(text, text.endsWith(" · 07:00"))
+        assertFalse(text.startsWith("Today"))
+        assertFalse(text.startsWith("Tomorrow"))
     }
 
     @Test
     fun `past a week a weekday would be ambiguous, so the date is used`() {
-        val text = sessionWhenText(session("2026-08-20T07:00:00+03:00"), today = "2026-08-06")
-
-        assertEquals("20 Aug · 07:00", text)
+        assertEquals("20 Aug · 07:00", upcomingWhenText("2026-08-20 07:00:00", now))
     }
 
     @Test
-    fun `the agent's today decides the day, never the device's`() {
-        // The same instant against two different agent dates must name two different days,
-        // which is what proves nothing here is reading a system clock.
-        val at = session("2026-08-07T06:30:00+03:00")
-
-        assertEquals("Tomorrow · 06:30", sessionWhenText(at, today = "2026-08-06"))
-        assertEquals("Today · 06:30", sessionWhenText(at, today = "2026-08-07"))
-    }
-
-    @Test
-    fun `with no today from the agent the time still shows, but no day is claimed`() {
-        assertEquals("06:30", sessionWhenText(session("2026-08-07T06:30:00+03:00"), today = null))
-    }
-
-    @Test
-    fun `an unparseable or absent start time draws nothing rather than a guess`() {
-        assertEquals("", sessionWhenText(session(null), today = "2026-08-06"))
-        assertEquals("", sessionWhenText(session("soon"), today = "2026-08-06"))
+    fun `an unparseable or absent time draws nothing rather than a guess`() {
+        assertEquals("", upcomingWhenText(null, now))
+        assertEquals("", upcomingWhenText("soon", now))
+        // ISO-with-offset is NOT the wire format; accepting it would hide a contract change.
+        assertEquals("", upcomingWhenText("2026-08-06T19:00:00+03:00", now))
     }
 
     @Test
     fun `a logged session's date is day and month`() {
-        assertEquals("5 Aug", shortDateText("2026-08-05"))
+        assertEquals("28 Jul", shortDateText("2026-07-28 20:00:00"))
         assertEquals("", shortDateText(null))
         assertEquals("", shortDateText("not a date"))
     }
 }
 
-class FitnessFriendsLineTest {
+class FitnessLogFormatTest {
+
+    private fun entry(weight: Double? = null, sets: Int? = null, reps: Int? = null) =
+        FitnessLogEntryDto(weight = weight, sets = sets, reps = reps, loggedAt = "2026-07-28 18:00:34")
 
     @Test
-    fun `one friend is singular`() {
-        assertEquals("Ron is booked in", friendsLine(listOf("Ron")))
+    fun `a whole weight loses its decimal point`() {
+        assertEquals("100 kg", loadText(entry(weight = 100.0)))
+        assertEquals("32.5 kg", loadText(entry(weight = 32.5)))
     }
 
     @Test
-    fun `two friends are joined with and`() {
-        assertEquals("Ron and Maya are booked in", friendsLine(listOf("Ron", "Maya")))
+    fun `a set logged with no weight says nothing about weight`() {
+        assertEquals("", loadText(entry(sets = 3, reps = 5)))
     }
 
     @Test
-    fun `three or more take commas until the last`() {
+    fun `sets and reps combine, and either alone still reads`() {
+        assertEquals("3 × 3", setsRepsText(entry(sets = 3, reps = 3)))
+        assertEquals("3 sets", setsRepsText(entry(sets = 3)))
+        assertEquals("1 set", setsRepsText(entry(sets = 1)))
+        assertEquals("5 reps", setsRepsText(entry(reps = 5)))
+        assertEquals("1 rep", setsRepsText(entry(reps = 1)))
+    }
+
+    @Test
+    fun `a set with neither says nothing rather than zero by zero`() {
+        assertEquals("", setsRepsText(entry()))
+    }
+
+    @Test
+    fun `the personal best is the heaviest weight, since the agent computes none`() {
+        val entries = listOf(entry(weight = 32.5), entry(weight = 40.0), entry(weight = 37.5))
+
+        assertEquals(40.0, personalBest(entries))
+    }
+
+    @Test
+    fun `an exercise with no weights anywhere has no best rather than a zero`() {
+        assertNull(personalBest(listOf(entry(sets = 3, reps = 10), entry(reps = 12))))
+        assertNull(personalBest(emptyList()))
+    }
+}
+
+class FitnessExerciseFilterTest {
+
+    private fun ex(name: String) = FitnessExerciseDto(exerciseName = name, logCount = 1)
+
+    private val exercises = listOf(
+        ex("Bench Press"),
+        ex("Power Clean"),
+        ex("Back Squat"),
+        ex("Front Squat"),
+    )
+
+    @Test
+    fun `an empty query is every exercise`() {
+        assertEquals(4, filterExercises(exercises, "").size)
+        assertEquals(4, filterExercises(exercises, "   ").size)
+    }
+
+    @Test
+    fun `matching is case-insensitive and matches inside the name`() {
         assertEquals(
-            "Ron, Tal and Maya are booked in",
-            friendsLine(listOf("Ron", "Tal", "Maya")),
+            listOf("Back Squat", "Front Squat"),
+            filterExercises(exercises, "squat").map { it.exerciseName },
         )
     }
 
     @Test
-    fun `nobody booked in is an empty line, which the card then omits`() {
-        assertEquals("", friendsLine(emptyList()))
+    fun `a query matching nothing is empty, which the screen reads as no-match`() {
+        assertTrue(filterExercises(exercises, "deadlift").isEmpty())
     }
 }

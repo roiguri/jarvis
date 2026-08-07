@@ -25,7 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
-import com.jarvis.app.data.apps.FitnessTileDto
+import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
@@ -56,14 +59,16 @@ private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12
 private val CARD_GAP = 9.dp
 private val MORE_SHAPE = RoundedCornerShape(16.dp)
 
-private val TAB_LABELS = listOf("Workouts", "Lifts & PRs")
+private val TAB_LABELS = listOf("Workouts", "Exercises")
 private const val TAB_WORKOUTS = 0
 
 /**
- * The fitness app: plans, what is booked, and what has been logged.
+ * The fitness app: how each plan is going, what is booked, and everything logged.
  *
- * One query and one screen, like travel — there is no tree to descend into. The history tabs
- * are two views of the same answer rather than two loads.
+ * **Three reads rather than travel's one**, because the agent splits them: `dashboard` opens the
+ * screen, `history` pages on a cursor, and `exercises` is a browse step. The two tabs load on
+ * first sight — every entry is an agent round trip, and opening the screen should not spend
+ * three of them to draw one.
  */
 @Composable
 fun FitnessApp(args: AppScreenArgs) {
@@ -78,13 +83,9 @@ fun FitnessApp(args: AppScreenArgs) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val everLoaded by vm.everLoaded.collectAsStateWithLifecycle()
-    val historyShown by vm.historyShown.collectAsStateWithLifecycle()
 
     // Survives rotation because it is where you were reading, not what was loaded.
     var tab by rememberSaveable { mutableIntStateOf(TAB_WORKOUTS) }
-    var query by rememberSaveable { mutableStateOf("") }
-
-    val tile = (state as? FitnessUiState.Loaded)?.tile
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -99,7 +100,8 @@ fun FitnessApp(args: AppScreenArgs) {
             AppHeader(
                 icon = args.icon,
                 name = args.name,
-                subtitle = tile?.let(::headerSubtitle) ?: args.tagline,
+                subtitle = (state as? FitnessUiState.Loaded)?.let { headerSubtitle(it.dashboard) }
+                    ?: args.tagline,
                 onBack = args.onBack,
             )
             Box(modifier = Modifier.weight(1f)) {
@@ -127,13 +129,10 @@ fun FitnessApp(args: AppScreenArgs) {
                     )
 
                     is FitnessUiState.Loaded -> FitnessContent(
-                        tile = current.tile,
+                        dashboard = current.dashboard,
+                        vm = vm,
                         tab = tab,
                         onTab = { tab = it },
-                        query = query,
-                        onQuery = { query = it },
-                        historyShown = historyShown,
-                        onShowMore = vm::showMoreHistory,
                     )
                 }
             }
@@ -141,61 +140,63 @@ fun FitnessApp(args: AppScreenArgs) {
     }
 }
 
+/**
+ * The header's second line — every active plan against its weekly target. A plan with no target
+ * contributes nothing rather than a `0/0`.
+ */
+fun headerSubtitle(dashboard: FitnessDashboardDto): String =
+    dashboard.plans
+        .filter { it.weeklyTargetCount != null }
+        .joinToString(" · ") { "${it.thisWeekDone}/${it.weeklyTargetCount} ${it.name}" }
+
 @Composable
 private fun FitnessContent(
-    tile: FitnessTileDto,
+    dashboard: FitnessDashboardDto,
+    vm: FitnessViewModel,
     tab: Int,
     onTab: (Int) -> Unit,
-    query: String,
-    onQuery: (String) -> Unit,
-    historyShown: Int,
-    onShowMore: () -> Unit,
 ) {
-    // Every section empty is not four empty states stacked — it is one screen with nothing on
-    // it, and saying so once is the honest reading of a training log that has not started.
-    val nothingAtAll = tile.plans.isEmpty() && tile.upcoming.isEmpty() &&
-        tile.history.isEmpty() && tile.lifts.isEmpty()
-    if (nothingAtAll) {
-        AppNotice(
-            title = "Nothing logged yet",
-            body = "Once Jarvis is tracking a training plan for you, it shows up here.",
-            onRetry = null,
-            modifier = Modifier.fillMaxSize(),
-        )
-        return
+    val history by vm.history.collectAsStateWithLifecycle()
+    val exercises by vm.exercises.collectAsStateWithLifecycle()
+    val openExercise by vm.openExercise.collectAsStateWithLifecycle()
+    val log by vm.log.collectAsStateWithLifecycle()
+
+    var query by rememberSaveable { mutableStateOf("") }
+
+    // First sight of a tab is what asks for its data. Re-entering it does not re-ask, which is
+    // what `loaded` on each state is for.
+    LaunchedEffect(tab) {
+        if (tab == TAB_WORKOUTS) vm.ensureHistory() else vm.ensureExercises()
     }
 
-    val visibleHistory = tile.history.take(historyShown)
-    val remaining = tile.history.size - visibleHistory.size
-    val lifts = filterLifts(tile.lifts, query)
+    val visible = filterExercises(exercises.exercises, query)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = CONTENT_PADDING,
     ) {
-        // No plans means no streaks, no quotas and no marks — the card would be an empty frame
-        // rather than a card saying something. It is omitted rather than drawn hollow.
-        if (tile.plans.isNotEmpty()) {
-            item(key = "stats") {
-                FitnessStatsCard(plans = tile.plans, weeksStart = tile.weeksStart)
-            }
+        // No active plan means no targets, no streaks and no marks — there is nothing for the
+        // card to say, so it is omitted rather than drawn as an empty frame.
+        itemsIndexed(dashboard.plans, key = { _, p -> "plan:${p.planId}" }) { index, plan ->
+            if (index > 0) Spacer(Modifier.height(CARD_GAP))
+            FitnessPlanCard(plan)
         }
 
         item(key = "upcoming-head") {
             SectionHeader(
-                title = "Next 72 hours",
-                trailing = sessionCountLabel(tile.upcoming.size),
+                title = "Upcoming",
+                trailing = sessionCountLabel(dashboard.upcoming.size),
                 modifier = Modifier.padding(top = 20.dp, bottom = 9.dp),
             )
         }
-        if (tile.upcoming.isEmpty()) {
+        if (dashboard.upcoming.isEmpty()) {
             item(key = "upcoming-empty") {
-                EmptySection("Nothing booked in the next 72 hours.")
+                EmptySection("Nothing booked right now.")
             }
         } else {
-            itemsIndexed(tile.upcoming, key = { _, s -> "up:${s.id}" }) { index, session ->
-                if (index > 0) Spacer(Modifier.height(CARD_GAP))
-                FitnessUpcomingCard(session = session, today = tile.today)
+            itemsIndexed(dashboard.upcoming, key = { _, s -> "up:${s.workoutId}" }) { i, session ->
+                if (i > 0) Spacer(Modifier.height(CARD_GAP))
+                FitnessUpcomingCard(session)
             }
         }
 
@@ -218,67 +219,113 @@ private fun FitnessContent(
         }
 
         if (tab == TAB_WORKOUTS) {
-            if (tile.history.isEmpty()) {
-                item(key = "history-empty") {
-                    EmptySection("No sessions logged yet.")
-                }
-            } else {
-                itemsIndexed(visibleHistory, key = { _, s -> "hist:${s.id}" }) { index, session ->
-                    Spacer(Modifier.height(if (index == 0) 12.dp else CARD_GAP))
-                    FitnessWorkoutCard(session)
-                }
-                if (remaining > 0) {
-                    item(key = "more") {
-                        Spacer(Modifier.height(CARD_GAP))
-                        LoadMoreButton(
-                            remaining = remaining,
-                            page = FitnessViewModel.HISTORY_PAGE,
-                            onClick = onShowMore,
-                        )
-                    }
-                } else if (tile.history.size > FitnessViewModel.HISTORY_PAGE) {
-                    // Only worth saying when something was paged through to get here.
-                    item(key = "all-loaded") {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "All ${tile.history.size} sessions loaded",
-                            fontSize = 12.sp,
-                            color = LocalJarvisColors.current.textQuaternary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
+            historySection(history, onMore = vm::loadMoreHistory, onRetry = vm::retryHistory)
         } else {
-            item(key = "lift-search") {
-                Spacer(Modifier.height(12.dp))
-                SearchField(
-                    value = query,
-                    onValueChange = onQuery,
-                    placeholder = "Find an exercise",
-                )
-            }
-            when {
-                // Two different absences, and collapsing them would tell the second reader
-                // their search failed when in fact nothing has ever been logged.
-                tile.lifts.isEmpty() -> item(key = "lifts-none") {
-                    EmptySection("No lifts logged yet.\nSay “log a deadlift set” in chat.")
-                }
-                lifts.isEmpty() -> item(key = "lifts-nomatch") {
-                    EmptySection("No lift logged for “${query.trim()}” yet.")
-                }
-                else -> items(lifts, key = { "lift:${it.name}" }) { lift ->
-                    Spacer(Modifier.height(CARD_GAP))
-                    FitnessLiftCard(lift)
-                }
-            }
+            exercisesSection(
+                state = exercises,
+                visible = visible,
+                query = query,
+                onQuery = { query = it },
+                openExercise = openExercise,
+                log = log,
+                onToggle = vm::toggleExercise,
+                onRetryList = vm::retryExercises,
+                onRetryLog = vm::retryLog,
+            )
         }
     }
 }
 
-private fun sessionCountLabel(count: Int): String =
-    if (count == 1) "1 session" else "$count sessions"
+private fun androidx.compose.foundation.lazy.LazyListScope.historySection(
+    history: FitnessHistoryState,
+    onMore: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    itemsIndexed(history.sessions, key = { _, s -> "hist:${s.workoutId}" }) { index, session ->
+        Spacer(Modifier.height(if (index == 0) 12.dp else CARD_GAP))
+        FitnessHistoryCard(session)
+    }
+
+    when {
+        history.loading -> item(key = "hist-loading") {
+            Spacer(Modifier.height(14.dp))
+            AppSpinner()
+        }
+
+        history.error != null -> item(key = "hist-error") {
+            Spacer(Modifier.height(12.dp))
+            InlineRetry(message = history.error, onRetry = onRetry)
+        }
+
+        // A cursor is the only thing that says another page exists; there is no total to count
+        // down from, so the button appears exactly while `next_before` is non-null.
+        history.nextBefore != null -> item(key = "hist-more") {
+            Spacer(Modifier.height(CARD_GAP))
+            LoadMoreButton(onClick = onMore)
+        }
+
+        history.loaded && history.sessions.isEmpty() -> item(key = "hist-empty") {
+            EmptySection("No sessions logged yet.")
+        }
+
+        history.loaded && history.sessions.isNotEmpty() -> item(key = "hist-end") {
+            Spacer(Modifier.height(10.dp))
+            EndOfList("That's everything — ${history.sessions.size} sessions")
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.exercisesSection(
+    state: FitnessExercisesState,
+    visible: List<com.jarvis.app.data.apps.FitnessExerciseDto>,
+    query: String,
+    onQuery: (String) -> Unit,
+    openExercise: String?,
+    log: FitnessLogState,
+    onToggle: (String) -> Unit,
+    onRetryList: () -> Unit,
+    onRetryLog: () -> Unit,
+) {
+    // The field is drawn even while the list is loading, so the section does not reflow the
+    // moment the answer lands.
+    item(key = "ex-search") {
+        Spacer(Modifier.height(12.dp))
+        SearchField(value = query, onValueChange = onQuery, placeholder = "Find an exercise")
+    }
+
+    when {
+        state.loading -> item(key = "ex-loading") {
+            Spacer(Modifier.height(20.dp))
+            AppSpinner()
+        }
+
+        state.error != null -> item(key = "ex-error") {
+            Spacer(Modifier.height(14.dp))
+            InlineRetry(message = state.error, onRetry = onRetryList)
+        }
+
+        // Two different absences: nothing has ever been logged, versus nothing matched what was
+        // typed. Collapsing them would tell a first-time reader their search failed.
+        state.exercises.isEmpty() -> item(key = "ex-none") {
+            EmptySection("No exercises logged yet.\nSay “log a deadlift set” in chat.")
+        }
+
+        visible.isEmpty() -> item(key = "ex-nomatch") {
+            EmptySection("No exercise matches “${query.trim()}”.")
+        }
+
+        else -> items(visible, key = { "ex:${it.exerciseName}" }) { exercise ->
+            Spacer(Modifier.height(CARD_GAP))
+            FitnessExerciseCard(
+                exercise = exercise,
+                open = openExercise == exercise.exerciseName,
+                log = log,
+                onToggle = { onToggle(exercise.exerciseName) },
+                onRetry = onRetryLog,
+            )
+        }
+    }
+}
 
 @Composable
 private fun SectionHeader(title: String, trailing: String, modifier: Modifier = Modifier) {
@@ -304,8 +351,8 @@ private fun SectionHeader(title: String, trailing: String, modifier: Modifier = 
 }
 
 /**
- * A section with nothing in it. Says the absence in a sentence rather than leaving a gap —
- * a missing section reads as a load that half-finished.
+ * A section with nothing in it. Says the absence in a sentence rather than leaving a gap — a
+ * missing section reads as a load that half-finished.
  */
 @Composable
 private fun EmptySection(text: String) {
@@ -322,9 +369,39 @@ private fun EmptySection(text: String) {
 }
 
 @Composable
-private fun LoadMoreButton(remaining: Int, page: Int, onClick: () -> Unit) {
+private fun EndOfList(text: String) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        color = LocalJarvisColors.current.textQuaternary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** A failure inside a section that already has a header above it — so it does not take the
+ * whole screen the way [AppNotice] does. */
+@Composable
+private fun InlineRetry(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = message,
+            fontSize = 13.5.sp,
+            color = LocalJarvisColors.current.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = onRetry) {
+            Text("Try again", fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreButton(onClick: () -> Unit) {
     val colors = LocalJarvisColors.current
-    val next = minOf(remaining, page)
 
     Box(
         modifier = Modifier
@@ -335,14 +412,16 @@ private fun LoadMoreButton(remaining: Int, page: Int, onClick: () -> Unit) {
             .border(1.dp, colors.borderInput, MORE_SHAPE)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = androidx.compose.material3.ripple(),
+                indication = ripple(),
                 onClick = onClick,
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
+        // No count: the payload carries a cursor, not a total, so "load 20 more" would be
+        // asserting a page size the agent is free to change.
         Text(
-            text = "Load $next more · $remaining earlier",
+            text = "Load earlier sessions",
             fontSize = 13.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = colors.textSecondary,

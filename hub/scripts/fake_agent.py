@@ -59,6 +59,7 @@ import os
 import signal
 import sys
 import time
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -142,7 +143,11 @@ APPS = [
         "ns": "fitness",
         "name": "Fitness",
         "entries": [
-            {"id": "tile", "method": "GET", "params": []},
+            {"id": "dashboard", "method": "GET", "params": []},
+            {"id": "history", "method": "GET", "params": ["before"]},
+            {"id": "session", "method": "GET", "params": ["workout_id"]},
+            {"id": "exercises", "method": "GET", "params": []},
+            {"id": "exercise_log", "method": "GET", "params": ["exercise_name"]},
         ],
     },
 ]
@@ -2606,261 +2611,309 @@ TRAVEL_TRIPS: dict[str, dict] = {
 
 # ---------------------------------------------------------------- fitness fixtures
 #
-# Dates are fixed rather than computed from the real clock, so "Today · 18:00" is
-# provable: the client decides the day from `today` in the payload, and a fixture whose
-# dates moved would make that rule impossible to test against. `fitness <name>` switches
-# between these at runtime, mirroring `travel <name>`.
-
-_FITNESS_TODAY = "2026-08-06"
-
-
-def _weeks(marks: str) -> list[int]:
-    """A year of weekly session counts, oldest first, from the compact string the design
-    mock uses. Kept in that form because 52 digits in a row is readable as a shape and 52
-    comma-separated integers is not."""
-    return [int(c) for c in marks]
+# Five entries, matching the agent's own split: `dashboard` opens the screen,
+# `history` pages on a `before` cursor, `session` is one row's detail, and
+# `exercises`/`exercise_log` are a browse step and a fetch step.
+#
+# Timestamps are `YYYY-MM-DD HH:MM:SS`, naive, Asia/Jerusalem — the wire format,
+# with no offset and no `today` field, exactly as the agent sends it. Fixed rather
+# than computed from the clock so "Today · 19:00" is reproducible.
+#
+# The page size is deliberately smaller than the agent's 20: a fixture that pages
+# only after twenty rows cannot be paged by hand.
+_FITNESS_PAGE = 3
 
 
-_FITNESS_PLANS = [
-    {
-        "name": "CrossFit Plan",
-        "short": "CrossFit",
-        "target": 4,
-        "done": 3,
-        "streak": 43,
-        "weeks": _weeks("0011223343442344243424340334423444432344133442443433"),
-    },
-    {
-        "name": "Running Program",
-        "short": "Running",
-        "target": 2,
-        "done": 1,
-        "streak": 21,
-        "weeks": _weeks("0001112212122211202122121212211220122112212212122122"),
-    },
-]
+def _fitness_marks(counts: str, first_week: str) -> list[dict]:
+    """52 weekly marks from a digit-per-week string, oldest first.
 
-# Deliberately covers what the screen has to survive rather than a tidy week: a cancelled
-# registration, a session with nobody else booked in, and a running session alongside the
-# crossfit ones so the kind pill has both of its colours to draw.
+    A digit string is readable as a shape where 52 dicts are not; the week dates
+    are generated from `first_week` so they stay a real, gapless weekly series.
+    """
+    start = datetime.strptime(first_week, "%Y-%m-%d")
+    return [
+        {"week_start": (start + timedelta(weeks=i)).strftime("%Y-%m-%d"), "count": int(c)}
+        for i, c in enumerate(counts)
+    ]
+
+
+_CROSSFIT_PLAN = {
+    "plan_id": 1,
+    "name": "Weekly CrossFit",
+    "tracking_mode": "flexible_quota",
+    "weekly_target_count": 2,
+    "this_week_done": 1,
+    "streak_weeks": 6,
+    "total_year": 76,
+    "marks": _fitness_marks("0011223343442344243424340334423444432344133442443433", "2025-08-10"),
+}
+
+# A plan that sets no weekly target: `weekly_target_count` and `streak_weeks` are
+# null together, and the client draws marks alone — no target, no streak.
+_RUNNING_PLAN = {
+    "plan_id": 3,
+    "name": "Base Building",
+    "tracking_mode": "strict_sequential",
+    "weekly_target_count": None,
+    "this_week_done": 1,
+    "streak_weeks": None,
+    "total_year": 31,
+    "marks": _fitness_marks("0001112212122211202122121212211220122112212212122122", "2025-08-10"),
+}
+
 _FITNESS_UPCOMING = [
     {
-        "id": "arbox_84920",
+        "workout_id": 1606,
+        "scheduled_time": "2026-08-06 19:00:00",
         "session_type": "crossfit",
-        "title": "CrossFit — Neve Tzedek",
-        "starts_at": f"{_FITNESS_TODAY}T18:00:00+03:00",
-        "status": "registered",
-        "friends": ["Ron"],
+        "description": "[WOD NEVE TZEDEK] every 1:30 x 8 sets - alt between 12 wall balls "
+        "and 8 hang power cleans",
+        "source": "arbox",
     },
     {
-        "id": "run_0602",
-        "session_type": "running",
-        "title": "Phase 0 · Session 2",
-        "starts_at": "2026-08-07T06:30:00+03:00",
-        "status": "registered",
-        "friends": [],
-    },
-    {
-        "id": "arbox_84931",
+        "workout_id": 1607,
+        "scheduled_time": "2026-08-07 19:00:00",
         "session_type": "crossfit",
-        "title": "CrossFit — Neve Tzedek",
-        "starts_at": "2026-08-07T18:00:00+03:00",
-        "status": "cancelled",
-        "friends": ["Ron", "Maya"],
-    },
-    {
-        "id": "arbox_84944",
-        "session_type": "crossfit",
-        "title": "CrossFit — Rothschild",
-        "starts_at": "2026-08-09T07:00:00+03:00",
-        "status": "registered",
-        "friends": ["Ron", "Tal", "Maya"],
+        # Arbox has not posted this one yet — a real state, not a blank card.
+        "description": None,
+        "source": "arbox",
     },
 ]
 
-# Ten, so the four-at-a-time pager has three pages and the all-loaded line is reachable.
-_FITNESS_HISTORY = [
+# Newest first, the order the agent returns. Seven rows against a page size of
+# three, so the cursor is exercised over three pages and a last page.
+_FITNESS_HISTORY_ROWS = [
     {
-        "id": "h_108",
-        "date": "2026-08-05",
-        "session_type": "crossfit",
-        "title": "Chipper — 5 rounds",
-        "status": "completed",
-        "summary": "18:24 · 5 rounds, cap 20 min",
-    },
-    {
-        "id": "h_107",
-        "date": "2026-08-04",
+        "workout_id": 1560,
+        "plan_id": 3,
+        "scheduled_time": "2026-07-29 00:00:00",
         "session_type": "running",
-        "title": "Phase 0 · Session 1",
         "status": "completed",
-        "summary": "3.8 km · 30 min · 7′53″ / km",
+        "summary": "40 min",
     },
     {
-        "id": "h_106",
-        "date": "2026-08-03",
+        "workout_id": 1511,
+        "plan_id": 1,
+        "scheduled_time": "2026-07-28 20:00:00",
         "session_type": "crossfit",
-        "title": "CrossFit — Neve Tzedek",
+        "status": "completed",
+        "summary": "3 Wall Walks per round (Single Unders)",
+    },
+    {
+        "workout_id": 1508,
+        "plan_id": 1,
+        "scheduled_time": "2026-07-26 08:00:00",
+        "session_type": "crossfit",
         "status": "missed",
-        "summary": "Registered, did not attend",
+        "summary": "[PUMP] 20 sec on / 20 sec off x 12",
     },
     {
-        "id": "h_105",
-        "date": "2026-08-01",
+        "workout_id": 1502,
+        "plan_id": 3,
+        "scheduled_time": "2026-07-22 06:30:00",
         "session_type": "running",
-        "title": "Easy Yarkon loop",
         "status": "completed",
-        "summary": "5.2 km · 41 min · 7′44″ / km",
+        "summary": "32 min · 5.1 km · 6:16/km · HR 148",
     },
     {
-        "id": "h_104",
-        "date": "2026-07-31",
+        "workout_id": 1498,
+        "plan_id": 1,
+        "scheduled_time": "2026-07-21 20:00:00",
         "session_type": "crossfit",
-        "title": "Back squat + AMRAP",
         "status": "completed",
-        "summary": "6 rounds + 14 reps · 12 min AMRAP",
+        "summary": "Built to 32.5kg for the final sets.",
     },
     {
-        "id": "h_103",
-        "date": "2026-07-29",
+        # plan_id null: a class fetched while no plan was active.
+        "workout_id": 1477,
+        "plan_id": None,
+        "scheduled_time": "2026-07-14 06:00:00",
         "session_type": "crossfit",
-        "title": "Hang power clean day",
         "status": "completed",
-        "summary": "65 kg heaviest set · 3 × 3",
+        "summary": "1.1 complex, building to 9 RPE",
     },
     {
-        "id": "h_102",
-        "date": "2026-07-27",
+        "workout_id": 1455,
+        "plan_id": 3,
+        "scheduled_time": "2026-07-08 07:00:00",
         "session_type": "running",
-        "title": "Intervals — first try",
         "status": "completed",
-        "summary": "4.1 km · 34 min · 8′10″ / km",
+        "summary": "just a long walk",
     },
-    {
-        "id": "h_101",
-        "date": "2026-07-25",
+]
+
+# `session` detail, keyed by workout_id. Covers the three shapes the agent
+# documents: a crossfit session with lifts, a running session with cardio, and an
+# upcoming one with nothing logged against it yet.
+_FITNESS_SESSIONS = {
+    1511: {
+        "workout_id": 1511,
+        "plan_id": 1,
+        "scheduled_time": "2026-07-28 20:00:00",
         "session_type": "crossfit",
-        "title": "Deadlift + rowing",
         "status": "completed",
-        "summary": "11:38 · 21-15-9",
+        "description": "[WOD NEVE TZEDEK] every 2:00 x 5 sets :\n5-4-3-3-3\npush press",
+        "notes": "Consistent 3 wall walks per round. Still doing single unders.",
+        "wod_result": "3 Wall Walks per round (Single Unders)",
+        "exercise_logs": [
+            {
+                "exercise_name": "Push Press",
+                "weight": 32.5,
+                "sets": 3,
+                "reps": 3,
+                "notes": "Built to 32.5kg for the final sets. Felt like a great workout.",
+                "logged_at": "2026-07-28 18:00:34",
+            }
+        ],
+        "cardio": None,
     },
-    {
-        "id": "h_100",
-        "date": "2026-07-24",
+    1502: {
+        "workout_id": 1502,
+        "plan_id": 3,
+        "scheduled_time": "2026-07-22 06:30:00",
         "session_type": "running",
-        "title": "Phase 0 · Session 3",
+        "status": "completed",
+        "description": None,
+        "notes": "Held the easy pace honestly.",
+        "wod_result": None,
+        "exercise_logs": [],
+        "cardio": {
+            "duration_min": 32.0,
+            "distance_km": 5.1,
+            "avg_pace_sec": 376,
+            "avg_hr": 148,
+            "pain_level": 1,
+            "prehab_done": 1,
+            "prehab_notes": "Calf raises before.",
+            "notes": None,
+        },
+    },
+    1508: {
+        "workout_id": 1508,
+        "plan_id": 1,
+        "scheduled_time": "2026-07-26 08:00:00",
+        "session_type": "crossfit",
         "status": "missed",
-        "summary": "Planned, not logged",
+        "description": "[PUMP] 20 sec on / 20 sec off x 12",
+        "notes": None,
+        "wod_result": None,
+        "exercise_logs": [],
+        "cardio": None,
     },
-    {
-        "id": "h_99",
-        "date": "2026-07-22",
+    1606: {
+        # Not yet happened: notes and result both null, nothing logged. The client
+        # tells this from "logged, nothing recorded" by the empty collections.
+        "workout_id": 1606,
+        "plan_id": 1,
+        "scheduled_time": "2026-08-06 19:00:00",
         "session_type": "crossfit",
-        "title": "Heavy deadlift triples",
-        "status": "completed",
-        "summary": "130 kg · 3 × 5",
+        "status": "scheduled",
+        "description": "[WOD NEVE TZEDEK] every 1:30 x 8 sets - alt between 12 wall balls "
+        "and 8 hang power cleans",
+        "notes": None,
+        "wod_result": None,
+        "exercise_logs": [],
+        "cardio": None,
     },
+}
+
+_FITNESS_EXERCISES = [
+    {"exercise_name": "Push Press", "last_logged_at": "2026-07-28 18:00:34", "log_count": 3},
+    {"exercise_name": "Power Clean", "last_logged_at": "2026-07-14 06:05:27", "log_count": 4},
+    {"exercise_name": "Bench Press", "last_logged_at": "2026-07-06 17:04:28", "log_count": 2},
+    {"exercise_name": "Plank", "last_logged_at": "2026-06-30 07:12:00", "log_count": 1},
 ]
 
-_FITNESS_LIFTS = [
-    {
-        "name": "Deadlift",
-        "entries": [
-            {
-                "date": "2026-07-22",
-                "load": "130 kg",
-                "reps": "3 × 5",
-                "note": "Felt strong — back stayed flat all five.",
-            },
-            {"date": "2026-07-08", "load": "125 kg", "reps": "3 × 5"},
-            {
-                "date": "2026-06-24",
-                "load": "120 kg",
-                "reps": "5 × 3",
-                "note": "Belt on from set three.",
-            },
-            {
-                "date": "2026-05-10",
-                "load": "140 kg",
-                "reps": "3 × 5",
-                "note": "New best — clean lockout.",
-                "pr": True,
-            },
-        ],
-    },
-    {
-        "name": "Back Squat",
-        "entries": [
-            {
-                "date": "2026-07-29",
-                "load": "110 kg",
-                "reps": "5 × 5",
-                "note": "Depth good, knees drifting in on the last set.",
-            },
-            {"date": "2026-07-15", "load": "110 kg", "reps": "5 × 3"},
-            {
-                "date": "2026-06-02",
-                "load": "120 kg",
-                "reps": "5 × 3",
-                "note": "Best to date.",
-                "pr": True,
-            },
-        ],
-    },
-    {
-        "name": "Front Squat",
-        # One entry, so the "1 entry" singular is reachable.
-        "entries": [{"date": "2026-07-24", "load": "95 kg", "reps": "3 × 3"}],
-    },
-    {
-        "name": "Strict Press",
-        "entries": [
-            {
-                "date": "2026-07-29",
-                "load": "50 kg",
-                "reps": "3 × 5",
-                "note": "Left shoulder tight — kept it light.",
-            },
-            {"date": "2026-04-18", "load": "55 kg", "reps": "3 × 5", "pr": True},
-        ],
-    },
-]
-
-_FITNESS_FULL: dict = {
-    "today": _FITNESS_TODAY,
-    "weeks_start": "2025-08-01",
-    "plans": _FITNESS_PLANS,
-    "upcoming": _FITNESS_UPCOMING,
-    "history": _FITNESS_HISTORY,
-    "lifts": _FITNESS_LIFTS,
+_FITNESS_LOGS = {
+    "push press": [
+        {
+            "weight": 32.5,
+            "sets": 3,
+            "reps": 3,
+            "notes": "Built to 32.5kg for the final sets. Felt like a great workout.",
+            "logged_at": "2026-07-28 18:00:34",
+        },
+        {"weight": 30.0, "sets": 5, "reps": 3, "notes": None, "logged_at": "2026-07-14 06:10:00"},
+        {
+            "weight": 35.0,
+            "sets": 1,
+            "reps": 1,
+            "notes": "Heaviest to date.",
+            "logged_at": "2026-06-02 18:40:00",
+        },
+    ],
+    "power clean": [
+        # The duplicate pair is the known prod artifact, kept so the client is seen
+        # against it rather than only against tidy data.
+        {
+            "weight": 37.5,
+            "sets": 5,
+            "reps": 2,
+            "notes": "1.1 complex, building to 9 RPE. Felt strong.",
+            "logged_at": "2026-07-14 06:05:27",
+        },
+        {
+            "weight": 37.5,
+            "sets": 5,
+            "reps": 2,
+            "notes": "1.1 complex, building to 9 RPE. Felt strong.",
+            "logged_at": "2026-07-14 06:05:12",
+        },
+        {"weight": 35.0, "sets": 4, "reps": 2, "notes": None, "logged_at": "2026-06-16 06:20:00"},
+    ],
+    "bench press": [
+        {
+            "weight": 60.0,
+            "sets": 3,
+            "reps": 5,
+            "notes": "Long gap — worth retesting.",
+            "logged_at": "2026-07-06 17:04:28",
+        },
+        {"weight": 62.5, "sets": 3, "reps": 3, "notes": None, "logged_at": "2026-03-05 17:30:00"},
+    ],
+    # No weight anywhere: the client must show no PB rather than a zero one.
+    "plank": [
+        {
+            "weight": None,
+            "sets": 3,
+            "reps": None,
+            "notes": "60 sec holds.",
+            "logged_at": "2026-06-30 07:12:00",
+        },
+    ],
 }
 
-# Nothing tracked yet — legitimate and empty, not an error. The screen says so once
-# rather than stacking four empty sections.
-_FITNESS_EMPTY: dict = {"today": _FITNESS_TODAY}
-
-# Plans but nothing else: the stats card is the whole screen, and the two lists below it
-# each have to say their own absence.
-_FITNESS_QUIET: dict = {
-    "today": _FITNESS_TODAY,
-    "weeks_start": "2025-08-01",
-    "plans": _FITNESS_PLANS,
+FITNESS_STATES: dict[str, dict] = {
+    "full": {"plans": [_CROSSFIT_PLAN, _RUNNING_PLAN], "upcoming": _FITNESS_UPCOMING},
+    # Plans but nothing booked — the real state after the day's class has passed.
+    "quiet": {"plans": [_CROSSFIT_PLAN], "upcoming": []},
+    # No target on the only plan: marks alone, no ring, no streak.
+    "untargeted": {"plans": [_RUNNING_PLAN], "upcoming": []},
+    # Nothing tracked at all — legitimate and empty, not an error.
+    "empty": {"plans": [], "upcoming": []},
 }
 
-# Sessions but no plans — the stats card is omitted rather than drawn as an empty frame,
-# which is the case that proves the card is not load-bearing for the screen's layout.
-_FITNESS_NO_PLANS: dict = {
-    "today": _FITNESS_TODAY,
-    "upcoming": _FITNESS_UPCOMING,
-    "history": _FITNESS_HISTORY,
-}
 
-FITNESS_TILES: dict[str, dict] = {
-    "full": _FITNESS_FULL,
-    "quiet": _FITNESS_QUIET,
-    "noplans": _FITNESS_NO_PLANS,
-    "empty": _FITNESS_EMPTY,
-}
+def _fitness_dashboard(state: str) -> dict:
+    return FITNESS_STATES.get(state, FITNESS_STATES["full"])
+
+
+def _fitness_history(state: str, before: str) -> dict:
+    """One page, newest first, cursored on `before` exactly as the agent does."""
+    rows = [] if state == "empty" else _FITNESS_HISTORY_ROWS
+    if before:
+        rows = [r for r in rows if r["scheduled_time"] < before]
+    page = rows[:_FITNESS_PAGE]
+    has_more = len(rows) > _FITNESS_PAGE
+    return {
+        "sessions": page,
+        "next_before": page[-1]["scheduled_time"] if has_more and page else None,
+    }
+
+
+def _fitness_exercises(state: str) -> dict:
+    return {"exercises": [] if state == "empty" else _FITNESS_EXERCISES}
+
 
 CARD_BLOCK = {
     "kind": "card",
@@ -3508,10 +3561,35 @@ async def _answer_app_query(
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         elif update["ns"] == "fitness":
-            if update["entry_id"] == "tile":
-                body = {"data": FITNESS_TILES[app_state["fitness"]]}
+            state = app_state["fitness"]
+            entry = update["entry_id"]
+            if entry == "dashboard":
+                body = {"data": _fitness_dashboard(state)}
+            elif entry == "history":
+                body = {"data": _fitness_history(state, (params.get("before") or "").strip())}
+            elif entry == "exercises":
+                body = {"data": _fitness_exercises(state)}
+            elif entry == "session":
+                workout_id = (params.get("workout_id") or "").strip()
+                if not workout_id.isdigit():
+                    raise _AppError("invalid_request", "workout_id must be a positive integer.")
+                detail = _FITNESS_SESSIONS.get(int(workout_id))
+                if detail is None:
+                    raise _AppError("not_found", f"No workout {workout_id}")
+                body = {"data": detail}
+            elif entry == "exercise_log":
+                name = (params.get("exercise_name") or "").strip()
+                if not name:
+                    raise _AppError("invalid_request", "exercise_name is required")
+                # Exact match, case-insensitive — the agent's rule, not the chat
+                # tool's substring LIKE. The client always got this name from an
+                # `exercises` row, so a near-miss here is a client bug worth seeing.
+                entries = _FITNESS_LOGS.get(name.lower())
+                if entries is None:
+                    raise _AppError("not_found", f"No logs for exercise {name!r}")
+                body = {"data": {"exercise_name": name, "entries": entries}}
             else:
-                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+                raise _AppError("not_found", f"No such entry: {entry}")
         else:
             raise _AppError("not_found", f"No such app: {update['ns']}")
     except _AppError as exc:
@@ -3598,12 +3676,12 @@ def _travel_trip_name(text: str) -> str | None:
 
 
 def _fitness_tile_name(text: str) -> str | None:
-    """The `fitness <name>` counterpart of [_travel_trip_name], over [FITNESS_TILES]."""
+    """The `fitness <name>` counterpart of [_travel_trip_name], over [FITNESS_STATES]."""
     parts = text.split()
     if len(parts) != 2 or parts[0].lower() != "fitness":
         return None
     name = parts[1].lower()
-    return name if name in FITNESS_TILES else None
+    return name if name in FITNESS_STATES else None
 
 
 async def _run_turn(
@@ -3633,7 +3711,7 @@ async def _run_turn(
         app_state["fitness"] = fitness_name
         if think_delay:
             await asyncio.sleep(think_delay)
-        await _bot_send(client, {"text": f"Fitness tile set to: {fitness_name}"})
+        await _bot_send(client, {"text": f"Fitness state set to: {fitness_name}"})
         return
 
     seed_n = _seed_count(text)

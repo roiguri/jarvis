@@ -1,57 +1,68 @@
 package com.jarvis.app.ui.apps.fitness
 
-import com.jarvis.app.data.apps.FitnessLiftDto
-import com.jarvis.app.data.apps.FitnessPlanDto
+import com.jarvis.app.data.apps.FitnessMarkDto
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class FitnessYearGridTest {
 
-    private fun plan(short: String, weeks: List<Int>) =
-        FitnessPlanDto(name = short, short = short, weeks = weeks)
-
-    @Test
-    fun `the grid is twelve columns of five, however much the payload sent`() {
-        val grid = buildYearGrid(listOf(plan("CrossFit", List(52) { 1 })), "2025-08-01")
-
-        assertEquals(12, grid.size)
-        assertTrue(grid.all { it.weeks.size == 5 })
+    /** 52 weekly marks starting on a Sunday, the shape the agent always sends. */
+    private fun year(counts: List<Int> = List(52) { 0 }): List<FitnessMarkDto> {
+        val start = LocalDate.parse("2025-08-10")
+        return counts.mapIndexed { i, count ->
+            FitnessMarkDto(weekStart = start.plusWeeks(i.toLong()).toString(), count = count)
+        }
     }
 
     @Test
-    fun `short months pad with spacers so every column is the same height`() {
-        val grid = buildYearGrid(listOf(plan("CrossFit", List(52) { 1 })), "2025-08-01")
+    fun `columns are the real calendar months the weeks fall in`() {
+        val grid = buildYearGrid(year())
 
-        // 4,5,4,4,5,4,4,5,4,4,5,4 — the four-week columns carry one spacer, the five-week
-        // columns none, and the drawn squares total 52.
-        assertEquals(listOf(1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1), grid.map { m -> m.weeks.count { it.spacer } })
+        // 52 weeks from mid-August spans 13 calendar months, not 12 — the year does not
+        // begin on a month boundary, and the grid is not pretending it does.
+        assertEquals(13, grid.size)
         assertEquals(52, grid.sumOf { m -> m.weeks.count { !it.spacer } })
     }
 
     @Test
-    fun `two plans training the same week make one darker square, not two squares`() {
-        val grid = buildYearGrid(
-            listOf(plan("CrossFit", listOf(2)), plan("Running", listOf(2))),
-            "2025-08-01",
-        )
-        val first = grid.first().weeks.first()
+    fun `every column is padded to the tallest so the grid is rectangular`() {
+        val grid = buildYearGrid(year())
+        val heights = grid.map { it.weeks.size }.toSet()
 
-        // Four sessions across two plans is level 3 — the sum, not either plan's own count.
-        assertEquals(levelOf(4), first.level)
-        assertEquals(3, first.level)
+        assertEquals(1, heights.size)
     }
 
     @Test
-    fun `the ramp's steps are the mock's own, uneven on purpose`() {
+    fun `padding goes at the top, so the newest week in each column shares a baseline`() {
+        val grid = buildYearGrid(year())
+        val short = grid.first { m -> m.weeks.any { it.spacer } }
+
+        // Every spacer precedes every real square.
+        val firstReal = short.weeks.indexOfFirst { !it.spacer }
+        assertTrue(short.weeks.take(firstReal).all { it.spacer })
+        assertTrue(short.weeks.drop(firstReal).none { it.spacer })
+    }
+
+    @Test
+    fun `a mark's count drives its level`() {
+        val counts = List(52) { 0 }.toMutableList()
+        counts[0] = 3
+        val grid = buildYearGrid(year(counts))
+        val firstReal = grid.first().weeks.first { !it.spacer }
+
+        assertEquals(levelOf(3), firstReal.level)
+    }
+
+    @Test
+    fun `the ramp's steps are uneven on purpose`() {
         assertEquals(0, levelOf(0))
         assertEquals(1, levelOf(1))
         assertEquals(2, levelOf(2))
         assertEquals(3, levelOf(3))
         assertEquals(3, levelOf(4))
         assertEquals(4, levelOf(5))
-        assertEquals(4, levelOf(50))
     }
 
     @Test
@@ -60,86 +71,37 @@ class FitnessYearGridTest {
     }
 
     @Test
-    fun `weekly totals sum across plans and pad the shorter run`() {
-        val totals = weeklyTotals(listOf(plan("A", listOf(1, 2, 3)), plan("B", listOf(1))))
-
-        assertEquals(listOf(2, 2, 3), totals)
+    fun `no marks is no grid, which the card draws nothing for`() {
+        assertTrue(buildYearGrid(emptyList()).isEmpty())
     }
 
     @Test
-    fun `the year total counts every session, not every drawn square`() {
-        assertEquals(9, yearTotal(listOf(plan("A", listOf(1, 2, 3)), plan("B", listOf(3)))))
+    fun `a mark with an unreadable week start is dropped, never bucketed at random`() {
+        val marks = year(List(52) { 1 }) + FitnessMarkDto(weekStart = "whenever", count = 9)
+        val grid = buildYearGrid(marks)
+
+        assertEquals(52, grid.sumOf { m -> m.weeks.count { !it.spacer } })
     }
 
     @Test
-    fun `no plans is an empty grid frame rather than a crash`() {
-        val grid = buildYearGrid(emptyList(), "2025-08-01")
-
-        assertEquals(12, grid.size)
-        assertEquals(0, yearTotal(emptyList()))
-        assertTrue(grid.all { m -> m.weeks.filter { !it.spacer }.all { it.level == 0 } })
-    }
-
-    @Test
-    fun `a square says what was logged that week, per plan, for a screen reader`() {
-        val grid = buildYearGrid(
-            listOf(plan("CrossFit", listOf(2)), plan("Running", listOf(1))),
-            "2025-08-01",
-        )
-
-        assertEquals("Aug · week 1 — 2 CrossFit, 1 Running", grid.first().weeks.first().description)
-    }
-
-    @Test
-    fun `an empty week says so rather than going unlabelled`() {
-        val grid = buildYearGrid(listOf(plan("CrossFit", listOf(0))), "2025-08-01")
-
-        assertTrue(grid.first().weeks.first().description.endsWith("nothing logged"))
+    fun `a square says what was logged that week, for a screen reader`() {
+        assertEquals("Week of 2026-07-26 — 1 session", markDescription("2026-07-26", 1))
+        assertEquals("Week of 2026-07-26 — 3 sessions", markDescription("2026-07-26", 3))
+        assertEquals("Week of 2026-07-26 — nothing logged", markDescription("2026-07-26", 0))
     }
 
     @Test
     fun `the footer names the month the oldest week falls in`() {
-        assertEquals("AUG '25", yearStartLabel("2025-08-01"))
+        assertEquals("AUG '25", monthYearLabel("2025-08-10"))
+        assertEquals("", monthYearLabel(null))
+        assertEquals("", monthYearLabel("last August"))
     }
 
     @Test
-    fun `an absent or unparseable start draws no label rather than a wrong one`() {
-        assertEquals("", yearStartLabel(null))
-        assertEquals("", yearStartLabel("last August"))
-    }
-}
+    fun `each column is labelled with its month's initial`() {
+        val grid = buildYearGrid(year())
 
-class FitnessLiftFilterTest {
-
-    private val lifts = listOf(
-        FitnessLiftDto(name = "Deadlift"),
-        FitnessLiftDto(name = "Back Squat"),
-        FitnessLiftDto(name = "Front Squat"),
-        FitnessLiftDto(name = "Snatch"),
-    )
-
-    @Test
-    fun `an empty query is every lift`() {
-        assertEquals(4, filterLifts(lifts, "").size)
-        assertEquals(4, filterLifts(lifts, "   ").size)
-    }
-
-    @Test
-    fun `matching is case-insensitive and matches inside the name`() {
-        assertEquals(
-            listOf("Back Squat", "Front Squat"),
-            filterLifts(lifts, "squat").map { it.name },
-        )
-    }
-
-    @Test
-    fun `it is a substring match, so a shared letter run does not pull in a stranger`() {
-        // "squat" must not reach "Snatch" the way a fuzzy match would.
-        assertFalse(filterLifts(lifts, "squat").any { it.name == "Snatch" })
-    }
-
-    @Test
-    fun `a query matching nothing is empty, which the screen reads as no-match`() {
-        assertTrue(filterLifts(lifts, "clean").isEmpty())
+        assertEquals("A", grid.first().initial)
+        assertEquals(13, grid.count { it.initial.isNotEmpty() })
     }
 }

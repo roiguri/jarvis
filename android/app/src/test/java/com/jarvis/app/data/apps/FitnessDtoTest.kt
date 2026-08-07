@@ -7,101 +7,230 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The payload as `fake_agent`'s `full` fixture sends it, trimmed to one of each thing.
+ * **Real responses, copied from the agent's own handoff — not sketches.**
  *
- * **Held here as raw JSON rather than built with the DTO constructors**, because the bug this
- * is for is a name that does not match — `weeks_start` against `weeksStart` — and a test that
- * constructs the object cannot see the wire name at all. It is the only thing on this side
- * that would catch a rename in the fixture before staging does.
+ * Held as raw JSON rather than built with the DTO constructors, because the failure this exists
+ * for is a wire name that does not match its field (`weekly_target_count` against
+ * `weeklyTargetCount`), and a test that constructs the object never sees the wire name at all.
+ * It is the only check on this side that would catch a contract drift before staging.
  */
-private const val TILE_JSON = """
+private const val DASHBOARD_JSON = """
 {
-  "today": "2026-08-06",
-  "weeks_start": "2025-08-01",
   "plans": [
-    {"name": "CrossFit Plan", "short": "CrossFit", "target": 4, "done": 3, "streak": 43,
-     "weeks": [0, 1, 2, 3]}
+    {
+      "plan_id": 1, "name": "Weekly CrossFit", "tracking_mode": "flexible_quota",
+      "weekly_target_count": 2, "this_week_done": 0, "streak_weeks": 0, "total_year": 13,
+      "marks": [
+        { "week_start": "2025-08-10", "count": 0 },
+        { "week_start": "2026-07-26", "count": 1 },
+        { "week_start": "2026-08-02", "count": 0 }
+      ]
+    }
   ],
   "upcoming": [
-    {"id": "arbox_84920", "session_type": "crossfit", "title": "CrossFit — Neve Tzedek",
-     "starts_at": "2026-08-06T18:00:00+03:00", "status": "registered", "friends": ["Ron"]}
-  ],
-  "history": [
-    {"id": "h_106", "date": "2026-08-03", "session_type": "crossfit",
-     "title": "CrossFit — Neve Tzedek", "status": "missed", "summary": "Registered, did not attend"}
-  ],
-  "lifts": [
-    {"name": "Deadlift", "entries": [
-      {"date": "2026-05-10", "load": "140 kg", "reps": "3 × 5", "note": "New best.", "pr": true},
-      {"date": "2026-07-08", "load": "125 kg", "reps": "3 × 5"}
-    ]}
+    { "workout_id": 1606, "scheduled_time": "2026-08-06 19:00:00", "session_type": "crossfit",
+      "description": "[WOD NEVE TZEDEK] every 1:30 x 8 sets", "source": "arbox" }
   ]
 }
 """
 
-class FitnessDtoTest {
+private const val HISTORY_JSON = """
+{
+  "sessions": [
+    { "workout_id": 1560, "plan_id": 3, "scheduled_time": "2026-07-29 00:00:00",
+      "session_type": "running", "status": "completed", "summary": "40 min" },
+    { "workout_id": 1511, "plan_id": 1, "scheduled_time": "2026-07-28 20:00:00",
+      "session_type": "crossfit", "status": "completed",
+      "summary": "3 Wall Walks per round (Single Unders)" }
+  ],
+  "next_before": "2026-05-11 20:00:00"
+}
+"""
 
-    private val tile: FitnessTileDto =
-        protocolJson.decodeFromString(FitnessTileDto.serializer(), TILE_JSON)
+private const val EXERCISES_JSON = """
+{"exercises": [
+  { "exercise_name": "Bench Press", "last_logged_at": "2026-08-06 17:04:28", "log_count": 2 },
+  { "exercise_name": "Power Clean", "last_logged_at": "2026-07-14 06:05:27", "log_count": 4 }
+]}
+"""
+
+private const val EXERCISE_LOG_JSON = """
+{ "exercise_name": "Power Clean", "entries": [
+  { "weight": 37.5, "sets": 5, "reps": 2, "notes": "1.1 complex, building to 9 RPE.",
+    "logged_at": "2026-07-14 06:05:27" },
+  { "weight": 37.5, "sets": 5, "reps": 2, "notes": null, "logged_at": "2026-07-14 06:05:12" }
+] }
+"""
+
+class FitnessDashboardDtoTest {
+
+    private val dashboard: FitnessDashboardDto =
+        protocolJson.decodeFromString(FitnessDashboardDto.serializer(), DASHBOARD_JSON)
 
     @Test
-    fun `the snake_case wire names reach their camelCase fields`() {
-        assertEquals("2025-08-01", tile.weeksStart)
-        assertEquals("crossfit", tile.upcoming.single().sessionType)
-        assertEquals("2026-08-06T18:00:00+03:00", tile.upcoming.single().startsAt)
+    fun `every snake_case plan field reaches its camelCase name`() {
+        val plan = dashboard.plans.single()
+
+        assertEquals(1, plan.planId)
+        assertEquals("Weekly CrossFit", plan.name)
+        assertEquals("flexible_quota", plan.trackingMode)
+        assertEquals(2, plan.weeklyTargetCount)
+        assertEquals(0, plan.thisWeekDone)
+        assertEquals(0, plan.streakWeeks)
+        assertEquals(13, plan.totalYear)
     }
 
     @Test
-    fun `a plan arrives whole`() {
-        val plan = tile.plans.single()
+    fun `marks carry the week they belong to, which is what the grid buckets on`() {
+        val marks = dashboard.plans.single().marks
 
-        assertEquals("CrossFit Plan", plan.name)
-        assertEquals("CrossFit", plan.short)
-        assertEquals(4, plan.target)
-        assertEquals(3, plan.done)
-        assertEquals(43, plan.streak)
-        assertEquals(listOf(0, 1, 2, 3), plan.weeks)
+        assertEquals(3, marks.size)
+        assertEquals("2025-08-10", marks.first().weekStart)
+        assertEquals(1, marks[1].count)
     }
 
     @Test
-    fun `an upcoming session has a start and no date, a logged one the reverse`() {
-        // Which of the two is populated is what says which direction a session faces, so a
-        // shape that filled both would make the distinction unreadable.
-        assertNull(tile.upcoming.single().date)
-        assertNull(tile.history.single().startsAt)
-        assertEquals("2026-08-03", tile.history.single().date)
+    fun `an upcoming row carries no status and no friends, because the payload has neither`() {
+        val row = dashboard.upcoming.single()
+
+        assertEquals(1606, row.workoutId)
+        assertEquals("2026-08-06 19:00:00", row.scheduledTime)
+        assertEquals("crossfit", row.sessionType)
+        assertEquals("arbox", row.source)
     }
 
     @Test
-    fun `an omitted pr flag is false rather than absent`() {
-        val entries = tile.lifts.single().entries
+    fun `an empty upcoming list is the real state after the day's class, not an error`() {
+        val quiet: FitnessDashboardDto = protocolJson.decodeFromString(
+            FitnessDashboardDto.serializer(),
+            """{"plans": [], "upcoming": []}""",
+        )
 
-        assertTrue(entries.first().pr)
-        assertEquals(false, entries.last().pr)
-        assertNull(entries.last().note)
+        assertTrue(quiet.plans.isEmpty())
+        assertTrue(quiet.upcoming.isEmpty())
     }
 
     @Test
-    fun `a tile carrying nothing but today is legitimate, not a parse failure`() {
-        val empty: FitnessTileDto =
-            protocolJson.decodeFromString(FitnessTileDto.serializer(), """{"today":"2026-08-06"}""")
+    fun `a plan with no weekly target reports null for it and for the streak`() {
+        val untargeted: FitnessDashboardDto = protocolJson.decodeFromString(
+            FitnessDashboardDto.serializer(),
+            """{"plans":[{"plan_id":3,"name":"Running","tracking_mode":"strict_sequential",
+               "weekly_target_count":null,"this_week_done":1,"streak_weeks":null,
+               "total_year":4,"marks":[]}]}""",
+        )
+        val plan = untargeted.plans.single()
 
-        assertEquals("2026-08-06", empty.today)
-        assertTrue(empty.plans.isEmpty())
-        assertTrue(empty.upcoming.isEmpty())
-        assertTrue(empty.history.isEmpty())
-        assertTrue(empty.lifts.isEmpty())
+        assertNull(plan.weeklyTargetCount)
+        assertNull(plan.streakWeeks)
     }
+
+    @Test
+    fun `a WOD not yet posted arrives as null rather than an empty string`() {
+        val unposted: FitnessDashboardDto = protocolJson.decodeFromString(
+            FitnessDashboardDto.serializer(),
+            """{"upcoming":[{"workout_id":9,"scheduled_time":"2026-08-08 19:00:00",
+               "session_type":"crossfit","description":null,"source":"arbox"}]}""",
+        )
+
+        assertNull(unposted.upcoming.single().description)
+    }
+}
+
+class FitnessHistoryDtoTest {
+
+    private val page: FitnessHistoryDto =
+        protocolJson.decodeFromString(FitnessHistoryDto.serializer(), HISTORY_JSON)
+
+    @Test
+    fun `a session is a summary and no title`() {
+        val running = page.sessions.first()
+
+        assertEquals(1560, running.workoutId)
+        assertEquals("running", running.sessionType)
+        assertEquals("completed", running.status)
+        assertEquals("40 min", running.summary)
+    }
+
+    @Test
+    fun `the cursor is what says another page exists`() {
+        assertEquals("2026-05-11 20:00:00", page.nextBefore)
+    }
+
+    @Test
+    fun `the last page carries a null cursor`() {
+        val last: FitnessHistoryDto = protocolJson.decodeFromString(
+            FitnessHistoryDto.serializer(),
+            """{"sessions": [], "next_before": null}""",
+        )
+
+        assertNull(last.nextBefore)
+    }
+
+    @Test
+    fun `plan_id is nullable, for a class logged while no plan was active`() {
+        val orphan: FitnessHistoryDto = protocolJson.decodeFromString(
+            FitnessHistoryDto.serializer(),
+            """{"sessions":[{"workout_id":1,"plan_id":null,"scheduled_time":"2026-01-01 08:00:00",
+               "session_type":"crossfit","status":"missed","summary":"x"}]}""",
+        )
+
+        assertNull(orphan.sessions.single().planId)
+    }
+}
+
+class FitnessExerciseDtoTest {
+
+    @Test
+    fun `the browse list carries a name, a last-used time and a count`() {
+        val list: FitnessExercisesDto =
+            protocolJson.decodeFromString(FitnessExercisesDto.serializer(), EXERCISES_JSON)
+
+        assertEquals(2, list.exercises.size)
+        assertEquals("Bench Press", list.exercises.first().exerciseName)
+        assertEquals("2026-08-06 17:04:28", list.exercises.first().lastLoggedAt)
+        assertEquals(4, list.exercises[1].logCount)
+    }
+
+    @Test
+    fun `a log entry is numbers, not preformatted text, and carries no PB flag`() {
+        val log: FitnessExerciseLogDto =
+            protocolJson.decodeFromString(FitnessExerciseLogDto.serializer(), EXERCISE_LOG_JSON)
+        val first = log.entries.first()
+
+        assertEquals("Power Clean", log.exerciseName)
+        assertEquals(37.5, first.weight)
+        assertEquals(5, first.sets)
+        assertEquals(2, first.reps)
+        assertEquals("2026-07-14 06:05:27", first.loggedAt)
+        assertNull(log.entries.last().notes)
+    }
+
+    @Test
+    fun `every measurement is independently nullable`() {
+        val sparse: FitnessExerciseLogDto = protocolJson.decodeFromString(
+            FitnessExerciseLogDto.serializer(),
+            """{"exercise_name":"Plank","entries":[
+               {"weight":null,"sets":3,"reps":null,"notes":null,"logged_at":"2026-07-01 07:00:00"}]}""",
+        )
+        val entry = sparse.entries.single()
+
+        assertNull(entry.weight)
+        assertEquals(3, entry.sets)
+        assertNull(entry.reps)
+    }
+}
+
+class FitnessWireToleranceTest {
 
     @Test
     fun `a field this build does not read does not break the parse`() {
         // The payload is the agent's and will grow fields ahead of the client reading them;
         // `ignoreUnknownKeys` is what makes that cost no coordinated release.
-        val widened = """{"today":"2026-08-06","plans":[],"something_new":{"a":1}}"""
+        val widened = """{"plans":[],"upcoming":[],"something_new":{"a":1}}"""
 
-        val parsed: FitnessTileDto =
-            protocolJson.decodeFromString(FitnessTileDto.serializer(), widened)
+        val parsed: FitnessDashboardDto =
+            protocolJson.decodeFromString(FitnessDashboardDto.serializer(), widened)
 
-        assertEquals("2026-08-06", parsed.today)
+        assertTrue(parsed.plans.isEmpty())
     }
 }
