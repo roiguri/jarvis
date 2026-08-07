@@ -93,6 +93,9 @@ private val EMPTY_DAY_RADIUS = 18.dp
 private val TODAY_RING_WIDTH = 1.5.dp
 private val TODAY_RING_GAP = 2.dp
 
+/** CLAUDE.md's floor, named where it is spent rather than left as a bare number. */
+private val MIN_TOUCH_TARGET = 48.dp
+
 private val ROW_GAP = 10.dp
 private val TIMELINE_BOTTOM_SPACE = 24.dp
 private val STRIP_PADDING = PaddingValues(horizontal = 14.dp)
@@ -353,51 +356,65 @@ private fun Itinerary(
 private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalJarvisColors.current
     val background = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface
+    val interactions = remember { MutableInteractionSource() }
 
-    Column(
+    // The chip draws ~45 dp, so the target is an unpainted box around it and the press feedback is
+    // put back on the drawn shape by hand. Growing the chip itself instead would work here and is
+    // still wrong: the strip is a row, so the shortfall is vertical, and 3 dp of extra ink on every
+    // chip would be paid to fix a gap that costs nothing to add invisibly.
+    Box(
         modifier = Modifier
-            .then(
-                if (day.isToday) {
-                    Modifier.border(
-                        width = TODAY_RING_WIDTH,
-                        color = colors.travelTodayRing,
-                        shape = RoundedCornerShape(CHIP_RADIUS + TODAY_RING_GAP),
-                    ).padding(TODAY_RING_GAP)
+            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .heightIn(min = MIN_TOUCH_TARGET)
+            .wrapContentHeight(Alignment.CenterVertically),
+    ) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (day.isToday) {
+                        Modifier.border(
+                            width = TODAY_RING_WIDTH,
+                            color = colors.travelTodayRing,
+                            shape = RoundedCornerShape(CHIP_RADIUS + TODAY_RING_GAP),
+                        ).padding(TODAY_RING_GAP)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(RoundedCornerShape(CHIP_RADIUS))
+                .background(background)
+                .border(
+                    CARD_BORDER_WIDTH,
+                    if (selected) MaterialTheme.colorScheme.onBackground else colors.borderCard,
+                    RoundedCornerShape(CHIP_RADIUS),
+                )
+                // On the clipped shape, not the box: the ring is outside the clip, and a ripple
+                // that included it would paint over the one thing marking today.
+                .indication(interactions, ripple())
+                .widthIn(min = 64.dp)
+                .padding(start = 11.dp, top = 7.dp, end = 11.dp, bottom = 8.dp),
+        ) {
+            Text(
+                text = dayChipLabel(day),
+                fontSize = 13.sp,
+                lineHeight = 16.25.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.surface
                 } else {
-                    Modifier
+                    MaterialTheme.colorScheme.onBackground
                 },
             )
-            .clip(RoundedCornerShape(CHIP_RADIUS))
-            .background(background)
-            .border(
-                CARD_BORDER_WIDTH,
-                if (selected) MaterialTheme.colorScheme.onBackground else colors.borderCard,
-                RoundedCornerShape(CHIP_RADIUS),
+            Text(
+                text = shortDate(day.date),
+                fontSize = 10.5.sp,
+                lineHeight = 13.65.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) colors.travelChipSelectedDateText else colors.textTertiary,
+                maxLines = 1,
             )
-            .clickable(onClick = onClick)
-            .widthIn(min = 64.dp)
-            .padding(start = 11.dp, top = 7.dp, end = 11.dp, bottom = 8.dp),
-    ) {
-        Text(
-            text = dayChipLabel(day),
-            fontSize = 13.sp,
-            lineHeight = 16.25.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.2).sp,
-            color = if (selected) {
-                MaterialTheme.colorScheme.surface
-            } else {
-                MaterialTheme.colorScheme.onBackground
-            },
-        )
-        Text(
-            text = shortDate(day.date),
-            fontSize = 10.5.sp,
-            lineHeight = 13.65.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) colors.travelChipSelectedDateText else colors.textTertiary,
-            maxLines = 1,
-        )
+        }
     }
 }
 

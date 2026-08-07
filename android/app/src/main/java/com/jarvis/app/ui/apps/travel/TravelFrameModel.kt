@@ -147,13 +147,13 @@ private fun lodgingRow(
     // rather than a case to design for, and of the two the arrival is the one you act on, so it is
     // the one drawn. The other is dropped rather than stacked, so the row stays a row.
     return when {
-        out != null && checkIn != null -> TravelFrameRow(listOf(out, checkIn!!))
+        out != null && checkIn != null -> TravelFrameRow(listOf(out, checkIn))
         // Checked out, and nothing takes over a night you still need a bed for.
         out != null && !hasBedTonight && isNight(day, days) ->
             TravelFrameRow(listOf(out, cliffCell(LABEL_NO_BED, "tonight", "No bed tonight", days, lodging)))
         out != null -> TravelFrameRow(listOf(out))
-        checkIn != null -> TravelFrameRow(listOf(checkIn!!))
-        staying != null -> TravelFrameRow(listOf(staying!!))
+        checkIn != null -> TravelFrameRow(listOf(checkIn))
+        staying != null -> TravelFrameRow(listOf(staying))
         isNight(day, days) ->
             TravelFrameRow(
                 listOf(cliffCell(LABEL_NO_STAY, fullDate(day.date), "No stay booked", days, lodging)),

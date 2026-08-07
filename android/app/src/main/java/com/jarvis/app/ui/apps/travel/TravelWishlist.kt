@@ -3,7 +3,10 @@ package com.jarvis.app.ui.apps.travel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -238,6 +243,9 @@ fun filterWishlist(
     if (category == null) entries else entries.filter { it.category == category }
 
 private val FILTER_CHIP_HEIGHT = 34.dp
+
+/** CLAUDE.md's floor, named where it is spent rather than left as a bare number. */
+private val MIN_TOUCH_TARGET = 48.dp
 private val FILTER_ICON_SIZE = 15.dp
 private const val INACTIVE_ICON_ALPHA = 0.72f
 private const val ACTIVE_BORDER_ALPHA = 0.34f
@@ -302,8 +310,13 @@ fun TravelWishlist(groups: List<TravelWishlistGroupDto>, modifier: Modifier = Mo
             items = filters,
             selectedIndex = selected,
             gap = 6.dp,
-            contentPadding = PaddingValues(horizontal = LIST_PADDING, vertical = 2.dp),
-            modifier = Modifier.padding(top = 10.dp, bottom = 11.dp),
+            // No vertical padding here or on the strip: a chip's 48 dp touch box is ~7 dp taller
+            // than the pill on each side, so it already draws most of the row's clear space. The
+            // two outer values are what remains of the design's 12 dp above and 13 dp below once
+            // that slack is counted — spending the original figures on top of it made the row
+            // 14 dp taller than drawn. Same rule the untimed pill's own row states.
+            contentPadding = PaddingValues(horizontal = LIST_PADDING),
+            modifier = Modifier.padding(top = 5.dp, bottom = 6.dp),
         ) { filter, index, isSelected ->
             FilterChip(filter = filter, selected = isSelected, onClick = { selected = index })
         }
@@ -381,44 +394,56 @@ private fun FilterChip(
         else -> foreground.copy(alpha = ACTIVE_COUNT_ALPHA)
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val interactions = remember { MutableInteractionSource() }
+
+    // The pill draws 34 dp and the strip is a row, so the shortfall is vertical only: an unpainted
+    // box takes the tap and the ripple is put back on the clipped shape. Growing the pill to 48 dp
+    // instead would make the filter row heavier than the cards it narrows.
+    Box(
         modifier = Modifier
-            .heightIn(min = FILTER_CHIP_HEIGHT)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(background)
-            .border(1.dp, borderColor, RoundedCornerShape(percent = 50))
-            .clickable(onClick = onClick)
-            .padding(
-                start = if (glyph != null) 9.dp else 12.dp,
-                end = if (glyph != null) 11.dp else 12.dp,
-            ),
+            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .heightIn(min = MIN_TOUCH_TARGET)
+            .wrapContentHeight(Alignment.CenterVertically),
     ) {
-        if (glyph != null) {
-            Icon(
-                painter = painterResource(glyph.icon),
-                // Decorative: the chip's own label already names the category.
-                contentDescription = null,
-                tint = if (selected) foreground else foreground.copy(alpha = INACTIVE_ICON_ALPHA),
-                modifier = Modifier.size(FILTER_ICON_SIZE),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .heightIn(min = FILTER_CHIP_HEIGHT)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(background)
+                .border(1.dp, borderColor, RoundedCornerShape(percent = 50))
+                .indication(interactions, ripple())
+                .padding(
+                    start = if (glyph != null) 9.dp else 12.dp,
+                    end = if (glyph != null) 11.dp else 12.dp,
+                ),
+        ) {
+            if (glyph != null) {
+                Icon(
+                    painter = painterResource(glyph.icon),
+                    // Decorative: the chip's own label already names the category.
+                    contentDescription = null,
+                    tint = if (selected) foreground else foreground.copy(alpha = INACTIVE_ICON_ALPHA),
+                    modifier = Modifier.size(FILTER_ICON_SIZE),
+                )
+            }
+            Text(
+                text = filter.label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.15).sp,
+                color = labelColor,
+                maxLines = 1,
+            )
+            Text(
+                text = filter.count.toString(),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = countColor,
+                maxLines = 1,
             )
         }
-        Text(
-            text = filter.label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.15).sp,
-            color = labelColor,
-            maxLines = 1,
-        )
-        Text(
-            text = filter.count.toString(),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = countColor,
-            maxLines = 1,
-        )
     }
 }
 
