@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.fitness
 
 import com.jarvis.app.data.apps.FitnessMarkDto
+import com.jarvis.app.data.apps.FitnessPlanDto
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeParseException
@@ -29,9 +30,12 @@ data class FitnessGridMonth(
  * starts, and since the payload states which week each count belongs to, inventing an even
  * chunking would be drawing a tidier year than the one that happened.
  *
- * **A grid is one plan's, never a blend.** Cross-plan marks were considered agent-side and
- * rejected: two plans answer different questions, and summing them hides which one is behind —
- * which is the only thing the strip is for.
+ * **The grid combines every plan; the rows beside it keep them apart.** The agent sends marks
+ * per plan and declines to blend them, and that is a decision about the *payload* — it keeps the
+ * per-plan truth available. Blending them *for the strip* is a display decision, and it is the
+ * owner's: the strip answers "how much did I train", which is one question over all training,
+ * while "which plan is behind" is answered by the target and streak on each row next to it. Both
+ * facts are on the card; neither is derived from the other.
  *
  * Marks with an unparseable `week_start` are dropped rather than bucketed somewhere arbitrary; a
  * square in the wrong month is worse than one square fewer.
@@ -81,3 +85,24 @@ private fun parseWeekStart(value: String): LocalDate? = try {
 } catch (e: DateTimeParseException) {
     null
 }
+
+
+/**
+ * Every plan's marks summed into one series, keyed by the week they belong to.
+ *
+ * Weeks are matched on `week_start` rather than by position, because two plans need not carry the
+ * same number of marks — a plan started last month has a shorter history, and zipping by index
+ * would file its first week against another plan's fiftieth.
+ */
+fun combineMarks(plans: List<FitnessPlanDto>): List<FitnessMarkDto> {
+    val totals = sortedMapOf<String, Int>()
+    plans.forEach { plan ->
+        plan.marks.forEach { mark ->
+            totals[mark.weekStart] = (totals[mark.weekStart] ?: 0) + mark.count
+        }
+    }
+    return totals.map { (weekStart, count) -> FitnessMarkDto(weekStart = weekStart, count = count) }
+}
+
+/** Every session behind the combined grid — what the footer counts out as "N / YR". */
+fun combinedYearTotal(plans: List<FitnessPlanDto>): Int = plans.sumOf { it.totalYear }
