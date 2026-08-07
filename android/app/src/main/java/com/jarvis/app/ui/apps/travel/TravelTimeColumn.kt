@@ -75,6 +75,23 @@ fun timeColumnContent(role: String, startTime: String?, endTime: String?): Trave
         else -> null
     }
 
+/**
+ * Which edge of the day a row's card runs past, from the same `role` the time column reads.
+ *
+ * **Here rather than in the card, and that is the point.** The column's `±1` marks and the stub
+ * of rail above an arrival's dot already tell the cross-day story from outside the card; this is
+ * the same story told a third way, and routing it through [TravelCardEdge] rather than handing
+ * the card a `role` is what keeps the card ignorant of the timeline — the wishlist places the
+ * identical card in a flat list, where a border missing for a reason that does not exist there
+ * would be a defect rather than a device.
+ */
+fun cardEdgeForRole(role: String): TravelCardEdge =
+    when (role) {
+        TravelItemDto.ROLE_END -> TravelCardEdge.CONTINUES_ABOVE
+        TravelItemDto.ROLE_START -> TravelCardEdge.CONTINUES_BELOW
+        else -> TravelCardEdge.WHOLE
+    }
+
 private val COLUMN_WIDTH = 46.dp
 private val RAIL_WIDTH = 11.dp
 private val DOT_SIZE = 8.dp

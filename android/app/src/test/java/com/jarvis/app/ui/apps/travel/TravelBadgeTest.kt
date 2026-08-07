@@ -133,4 +133,30 @@ class TravelBadgeTest {
     fun `continuation has no moment and is answered with no content rather than a gap`() {
         assertNull(timeColumnContent(TravelItemDto.ROLE_CONTINUATION, startTime = "09:00", endTime = null))
     }
+
+    // ---------------------------------------------------------------- cardEdgeForRole
+
+    @Test
+    fun `an arrival's card continues above the day it is read on`() {
+        assertEquals(TravelCardEdge.CONTINUES_ABOVE, cardEdgeForRole(TravelItemDto.ROLE_END))
+    }
+
+    @Test
+    fun `a departure's card continues below the day it is read on`() {
+        assertEquals(TravelCardEdge.CONTINUES_BELOW, cardEdgeForRole(TravelItemDto.ROLE_START))
+    }
+
+    @Test
+    fun `an item that begins and ends inside the day is a whole card`() {
+        assertEquals(TravelCardEdge.WHOLE, cardEdgeForRole(TravelItemDto.ROLE_SINGLE))
+    }
+
+    @Test
+    fun `the roles that never take a slot ask for no open edge either`() {
+        // Neither reaches the timeline — they are the day's frame — so the answer that keeps
+        // the card whole is the only one that could be right if one ever did. "stay" is spelt
+        // out because nothing on this side reads it yet, so it has no constant to name.
+        assertEquals(TravelCardEdge.WHOLE, cardEdgeForRole(TravelItemDto.ROLE_CONTINUATION))
+        assertEquals(TravelCardEdge.WHOLE, cardEdgeForRole("stay"))
+    }
 }

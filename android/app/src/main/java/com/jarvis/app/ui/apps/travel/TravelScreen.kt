@@ -281,6 +281,7 @@ private fun Itinerary(
                             notes = item.notes,
                             place = item.place,
                             modifier = Modifier.padding(start = 10.dp, bottom = ROW_GAP),
+                            edge = cardEdgeForRole(item.role),
                         )
                     }
                 }
