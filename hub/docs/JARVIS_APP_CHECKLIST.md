@@ -234,6 +234,11 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.17** Rank the wishlist by `priority` — **blocked on a question, not on effort**: sorting by it is only honest if it is the owner's own ranking rather than something inferred. `M14.7` orders by title; the field is not carried
 - [ ] **P25.18** Filter the wishlist by city — one row that switches axis, never two chip rows. `city` is null in the only sample, on the very destination shape the filter exists for, and free text would split one city across several chips
 
+**Travel contract refinements** *(Track B — the payload's shape, not the client's drawing of it)*
+**Neither is a screen**: each is a state the payload can express or a fact it cannot carry, and no client work reaches either. Reasoning in ARCH §9, Stage 25.
+- [ ] **P25.22** A transit leg carries both endpoints or neither — **the client is guarding a state the payload should not express.** `from_location` and `to_location` are independently nullable, so a half route is legal; `M14.5` draws whichever endpoint it has, with no dangling arrow
+- [ ] **P25.23** The wishlist's hidden-saves count — the mock's *"N saves for Rome stay hidden"*, which **no client work can reach**: the payload carries only the current trip's wishlist, so the count does not exist on this side at all. Recorded here because `M14`'s plan file is deleted at its close and this would go with it
+
 **Memory app enhancements** *(the app exists now; these are what using it asked for)*
 - [x] **P25.11** Select and copy text in the file reader — both views
 - [x] **P25.20** The app footer tip — **cut, not moved.** It was first pinned to the screen's bottom edge, which fixed a short folder pulling it up under the last row where it read as a remark about that row; on glass the standing band of text turned out to be the objection rather than its position, so the line went from **both** apps and `footer` left `AppCatalogEntry` and `AppScreenArgs` with it — a field nothing reads is not carried

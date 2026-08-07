@@ -25,7 +25,7 @@ hole where a control was drawn.
 **One thing in the mock is not deferred but unbuildable**, and must not be mistaken for the above:
 the wishlist's *"N saves for Rome stay hidden"* note. No client work reaches it — the payload carries
 only the current trip's wishlist, so the count does not exist on this side at all. It would need an
-agent-side change first.
+agent-side change first, and is **recorded as `P25.23`** so it survives this file's deletion.
 
 **Quality bars are a done-when on every UI slice, never a slice of their own** (CLAUDE.md: applied
 to a file as it is written) — theme tokens, `sp` type, 48 dp targets *and* the press-feedback half
@@ -296,8 +296,12 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   a null category say the same thing, and no reader can tell *looked and gave up* from *never
   looked*; drawing one of them as a hole in the row was a distinction the payload does not
   support. **A `note` still carries no badge**, because it is not a place and has no kind to
-  name — so the absent-badge layout case survives, with one occupant instead of two. Whether a
-  note earns a glyph of its own stays open, and `M14.5` owns it.
+  name — so the absent-badge layout case survives, with one occupant instead of two. **Settled at
+  `M14.5`: a note earns no glyph of its own either.** Its title is required and carries the
+  substance, so there is nothing a mark would add that the row does not already say — and the
+  absent-badge case keeps the one occupant that makes it real. The cost is accepted with open eyes:
+  a note's title sits flush left where every other title is indented past a 26 dp chip, so the
+  timeline's left edge goes ragged on those rows.
   *Blocks `M14.3`, `M14.7`.*
 - **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
   time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
@@ -366,10 +370,23 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   **The note line: tap to expand, one-line truncation collapsed.** Decided. Three rulings come with
   it. **The tap is offered only where it does something** — a note that already fits has nothing to
   expand, and Compose can tell us via `hasVisualOverflow`, so a dead affordance is avoidable and
-  therefore not allowed (§7b). **A `note` item is the awkward case**: its whole content *is* the
-  note, so collapsed to one line the card is nearly blank — it may want to start expanded or never
-  truncate. And the card now carries **two tap targets**, body-to-expand and the Maps icon, so the
-  icon must consume its own tap.
+  therefore not allowed (§7b). And the card now carries **two tap targets**, body-to-expand and the
+  Maps icon, so the icon must consume its own tap.
+
+  **Collapsed height is one line, except on a `note`, where it is three.** Decided, and the reason
+  is the *card* rather than the note: a `note` has no place, so it draws no address line and no Maps
+  action, and the room those occupy on every other card is free. Three lines spend it on the only
+  content a note has. The mechanism is identical everywhere — same overflow test, same tap, one
+  constant that differs by `item_type`.
+
+  **What a `note` actually is, since an earlier reading of it here was wrong and drove a ruling that
+  has now been removed.** It was recorded as "its whole content *is* the note, so collapsed to one
+  line the card is nearly blank", and neither half holds. Agent-side a note's **title is required**
+  (`tools/travel/itinerary.py`: *"a {kind} needs a title"*), and `notes` is optional extra text
+  carried identically by all four `item_type`s. A note is *a titled thing on a day that points at no
+  place* — a to-do or reminder — and it is also the **fallback type**: anything scheduled that does
+  not resolve to a place and is not a stay or a leg lands as one. So a note card is a place card
+  minus the address and the action, which is what leaves it the room above.
 
   **The three shapes.** `place` is the ordinary card. `transit` swaps the mono address line for a
   `from_location → to_location` pair — **the one genuinely new element**, drawn nowhere in the mock
@@ -592,10 +609,17 @@ drawn thing silently never ships.
 **Done when.** `transit` shows `from_location → to_location` where the address goes; `note` shows
 neither address nor Maps — **which is why this lands after `M14.4`**, since "no Maps button" asserts
 nothing until some card has one. **Branching is on `item_type` only** — the time column is untouched, which
-is the proof the two axes stayed separate. The note line truncates to one and expands on tap, **the
-tap offered only when the text actually overflows**, with the Maps icon consuming its own. Expanded
-state survives recomposition and list recycling. `confirmation_code` is drawn or dropped from the
-DTO, not carried unread. DG9 first.
+is the proof the two axes stayed separate. The note line truncates and expands on tap, **the
+tap offered only when the text actually overflows** — collapsed at one line everywhere and **three on
+a `note`**, which has the room because it draws no address and no action (DG9) — with the Maps icon
+consuming its own tap. Expanded
+state survives recomposition and list recycling. `confirmation_code` stays out of the DTO: nothing
+here draws it, and `M14.6` is the slice that may want it.
+
+**A one-sided transit leg is guarded, not designed.** `from_location` and `to_location` are
+independently nullable, so a half route is expressible today; the client draws whichever endpoint it
+has, with no dangling arrow. That is a guard against a state the payload should not be able to
+produce, and the fix belongs agent-side — `P25.22`. DG9 first.
 
 ### M14.6 · The day's pinned frame — `after M14.3`
 
