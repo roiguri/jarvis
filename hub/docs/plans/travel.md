@@ -939,9 +939,10 @@ grows `city`, which nothing has read until now. The rail runs `All`, the cities 
 different things — DG12 has the reasoning and the cases. The chip strip is computed **within the
 open tab**, so its counts say *here* rather than *anywhere*, and switching tab keeps the chosen
 category only if the new one carries it. All of it is pure and unit-tested off Compose: which tabs
-exist, what each narrows to, the category's survival across a switch, and — as a property over the
-whole rail — that **no tab is inert**, every one after `All` landing strictly between one entry and
-all of them.
+exist, what each narrows to, the category's survival across a switch, and — swept across a worked
+rail rather than asserted tab by tab — that **no tab is inert**, every one after `All` landing
+strictly between one entry and all of them. *Worked, not property-based:* it walks every tab of one
+built rail, so it pins the consequence for that shape and does not quantify over arbitrary ones.
 
 **A bucket is a closed set of three, not a nullable city.** `All` and `Anywhere` would both be a
 null city, and the rail needs both at once; written as `All | City | Placeless` the third state
