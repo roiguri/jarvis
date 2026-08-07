@@ -57,6 +57,28 @@ val WarningBorder = Color(0xFFDCAF5E)
 val OnWarningSurface = Color(0xFF8A6D2E)      // warning banner text
 
 /**
+ * A travel note's paper slip — warm stock and a hairline rule, so a remark reads as something
+ * tucked into the card rather than more of the card.
+ *
+ * **Aliases of the [Warning] family rather than fresh values, because the design's own hexes turned
+ * out to be these**: its rule is `#DCAF5E` — [WarningBorder] exactly — and its stock is
+ * [WarningSurface] to within a rounding step. **Aliased under travel's own names, not used as
+ * `warning*`**: a note is not a warning, and `warningSurface` on a note card would read as a defect
+ * to the next person through. Same reason travel's category tints carry their own names.
+ */
+val TravelNoteSurface = WarningSurface
+val TravelNoteBorder = WarningBorder.copy(alpha = 0.34f)
+
+/**
+ * Ink on the slip — the note's text and its glyph.
+ *
+ * **Deliberately not [OnWarningSurface].** That is a banner's emphatic voice at `#8A6D2E`, a
+ * saturated mustard sized for one short line. This carries two or three lines of body copy, where
+ * the browner, quieter value is what keeps a paragraph readable instead of shouted.
+ */
+val TravelNoteInk = Color(0xFF6A5A3C)
+
+/**
  * The thinking indicator at rest. How long a turn has been running is neither a warning nor a
  * destructive signal, so this is its own token rather than a borrowed [Warning] or [Destructive] —
  * and the hues that escalate from it are deliberate near-misses of those two, not reuse.

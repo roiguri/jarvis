@@ -76,6 +76,9 @@ data class JarvisColors(
     val travelCategorySightsSurface: Color,
     val travelCategoryOutdoorsSurface: Color,
     val travelCategoryTransitSurface: Color,
+    val travelNoteSurface: Color,
+    val travelNoteBorder: Color,
+    val travelNoteInk: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -134,6 +137,9 @@ private val warmColors = JarvisColors(
     travelCategorySightsSurface = TravelCategorySightsSurface,
     travelCategoryOutdoorsSurface = TravelCategoryOutdoorsSurface,
     travelCategoryTransitSurface = TravelCategoryTransitSurface,
+    travelNoteSurface = TravelNoteSurface,
+    travelNoteBorder = TravelNoteBorder,
+    travelNoteInk = TravelNoteInk,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }
