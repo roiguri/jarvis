@@ -234,3 +234,89 @@ class FitnessWireToleranceTest {
         assertTrue(parsed.plans.isEmpty())
     }
 }
+
+/** The two real `session` shapes from the agent's handoff, plus the not-yet-happened one. */
+class FitnessSessionDetailDtoTest {
+
+    @Test
+    fun `a crossfit session carries its lifts and no cardio`() {
+        val detail: FitnessSessionDetailDto = protocolJson.decodeFromString(
+            FitnessSessionDetailDto.serializer(),
+            """{
+              "workout_id": 1511, "plan_id": 1, "scheduled_time": "2026-07-28 20:00:00",
+              "session_type": "crossfit", "status": "completed",
+              "description": "[WOD NEVE TZEDEK] every 2:00 x 5 sets",
+              "notes": "Consistent 3 wall walks per round.",
+              "wod_result": "3 Wall Walks per round (Single Unders)",
+              "exercise_logs": [
+                { "exercise_name": "Push Press", "weight": 32.5, "sets": 3, "reps": 3,
+                  "notes": "Built to 32.5kg.", "logged_at": "2026-07-28 18:00:34" }
+              ],
+              "cardio": null
+            }""",
+        )
+
+        assertEquals("3 Wall Walks per round (Single Unders)", detail.wodResult)
+        assertEquals("Push Press", detail.exerciseLogs.single().exerciseName)
+        assertEquals(32.5, detail.exerciseLogs.single().weight)
+        assertNull(detail.cardio)
+    }
+
+    @Test
+    fun `a running session carries cardio and no lifts`() {
+        val detail: FitnessSessionDetailDto = protocolJson.decodeFromString(
+            FitnessSessionDetailDto.serializer(),
+            """{
+              "workout_id": 1502, "plan_id": 3, "scheduled_time": "2026-07-22 06:30:00",
+              "session_type": "running", "status": "completed",
+              "description": null, "notes": null, "wod_result": null,
+              "exercise_logs": [],
+              "cardio": { "duration_min": 32.0, "distance_km": 5.1, "avg_pace_sec": 376,
+                          "avg_hr": 148, "pain_level": 1, "prehab_done": 1,
+                          "prehab_notes": "Calf raises.", "notes": null }
+            }""",
+        )
+        val cardio = detail.cardio
+
+        assertTrue(detail.exerciseLogs.isEmpty())
+        assertEquals(32.0, cardio?.durationMin)
+        assertEquals(5.1, cardio?.distanceKm)
+        assertEquals(376, cardio?.avgPaceSec)
+        assertEquals(1, cardio?.painLevel)
+        assertEquals(1, cardio?.prehabDone)
+    }
+
+    @Test
+    fun `a class that has not happened is the same shape with everything unlogged`() {
+        // This is how "nothing logged yet" is told from "logged, nothing recorded" — there is
+        // no separate upcoming response to branch on.
+        val detail: FitnessSessionDetailDto = protocolJson.decodeFromString(
+            FitnessSessionDetailDto.serializer(),
+            """{
+              "workout_id": 1606, "plan_id": 1, "scheduled_time": "2026-08-06 19:00:00",
+              "session_type": "crossfit", "status": "scheduled",
+              "description": "[WOD] every 1:30 x 8 sets",
+              "notes": null, "wod_result": null, "exercise_logs": [], "cardio": null
+            }""",
+        )
+
+        assertNull(detail.notes)
+        assertNull(detail.wodResult)
+        assertTrue(detail.exerciseLogs.isEmpty())
+        assertNull(detail.cardio)
+        assertEquals("[WOD] every 1:30 x 8 sets", detail.description)
+    }
+
+    @Test
+    fun `a run logged from memory has a duration and nothing else`() {
+        val detail: FitnessSessionDetailDto = protocolJson.decodeFromString(
+            FitnessSessionDetailDto.serializer(),
+            """{"workout_id":1455,"session_type":"running","status":"completed",
+               "cardio":{"duration_min":40.0}}""",
+        )
+
+        assertEquals(40.0, detail.cardio?.durationMin)
+        assertNull(detail.cardio?.distanceKm)
+        assertNull(detail.cardio?.avgHr)
+    }
+}

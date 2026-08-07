@@ -160,6 +160,7 @@ private fun FitnessContent(
     val exercises by vm.exercises.collectAsStateWithLifecycle()
     val openExercise by vm.openExercise.collectAsStateWithLifecycle()
     val log by vm.log.collectAsStateWithLifecycle()
+    val detail by vm.detail.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -196,7 +197,16 @@ private fun FitnessContent(
         } else {
             itemsIndexed(dashboard.upcoming, key = { _, s -> "up:${s.workoutId}" }) { i, session ->
                 if (i > 0) Spacer(Modifier.height(CARD_GAP))
-                FitnessUpcomingCard(session)
+                FitnessUpcomingCard(
+                    session = session,
+                    onOpen = {
+                        vm.openSession(
+                            workoutId = session.workoutId,
+                            heading = sessionHeading(session.scheduledTime),
+                            subheading = sessionSubheading(session.sessionType, "Scheduled"),
+                        )
+                    },
+                )
             }
         }
 
@@ -219,7 +229,18 @@ private fun FitnessContent(
         }
 
         if (tab == TAB_WORKOUTS) {
-            historySection(history, onMore = vm::loadMoreHistory, onRetry = vm::retryHistory)
+            historySection(
+                history = history,
+                onMore = vm::loadMoreHistory,
+                onRetry = vm::retryHistory,
+                onOpen = { session ->
+                    vm.openSession(
+                        workoutId = session.workoutId,
+                        heading = sessionHeading(session.scheduledTime),
+                        subheading = sessionSubheading(session.sessionType, session.status),
+                    )
+                },
+            )
         } else {
             exercisesSection(
                 state = exercises,
@@ -234,16 +255,27 @@ private fun FitnessContent(
             )
         }
     }
+
+    // Hosted beside the list, not inside it: a drawer is a layer over the page, and as a
+    // LazyColumn item it would scroll away with the row that opened it.
+    detail?.let { open ->
+        FitnessSessionSheet(
+            state = open,
+            onDismiss = vm::closeSession,
+            onRetry = vm::retryDetail,
+        )
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.historySection(
     history: FitnessHistoryState,
     onMore: () -> Unit,
     onRetry: () -> Unit,
+    onOpen: (com.jarvis.app.data.apps.FitnessSessionDto) -> Unit,
 ) {
     itemsIndexed(history.sessions, key = { _, s -> "hist:${s.workoutId}" }) { index, session ->
         Spacer(Modifier.height(if (index == 0) 12.dp else CARD_GAP))
-        FitnessHistoryCard(session)
+        FitnessHistoryCard(session = session, onOpen = { onOpen(session) })
     }
 
     when {

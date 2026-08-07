@@ -11,6 +11,7 @@ import com.jarvis.app.data.apps.FitnessExerciseLogDto
 import com.jarvis.app.data.apps.FitnessExercisesDto
 import com.jarvis.app.data.apps.FitnessHistoryDto
 import com.jarvis.app.data.apps.FitnessLogEntryDto
+import com.jarvis.app.data.apps.FitnessSessionDetailDto
 import com.jarvis.app.data.apps.FitnessSessionDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
@@ -96,10 +97,16 @@ class FitnessViewModel(
     private val _log = MutableStateFlow(FitnessLogState())
     val log: StateFlow<FitnessLogState> = _log.asStateFlow()
 
+    /** The open session sheet, or null. Its heading is carried from the row that opened it, so
+     * the drawer can name the session before the answer arrives. */
+    private val _detail = MutableStateFlow<FitnessDetailState?>(null)
+    val detail: StateFlow<FitnessDetailState?> = _detail.asStateFlow()
+
     private var dashboardJob: Job? = null
     private var historyJob: Job? = null
     private var exercisesJob: Job? = null
     private var logJob: Job? = null
+    private var detailJob: Job? = null
 
     init {
         loadDashboard()
@@ -220,6 +227,51 @@ class FitnessViewModel(
         }
     }
 
+    /**
+     * Opens one session's sheet. [heading] and [subheading] come from the tapped row rather than
+     * the answer — they are already known, and waiting for the payload to name the sheet would
+     * leave it blank and then make it jump.
+     */
+    fun openSession(workoutId: Int, heading: String, subheading: String) {
+        _detail.value = FitnessDetailState(
+            workoutId = workoutId,
+            heading = heading,
+            subheading = subheading,
+            loading = true,
+        )
+        loadDetail(workoutId)
+    }
+
+    fun closeSession() {
+        detailJob?.cancel()
+        _detail.value = null
+    }
+
+    fun retryDetail() {
+        val current = _detail.value ?: return
+        _detail.value = current.copy(loading = true, error = null)
+        loadDetail(current.workoutId)
+    }
+
+    private fun loadDetail(workoutId: Int) {
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
+            val outcome = query(
+                ENTRY_SESSION,
+                mapOf("workout_id" to workoutId.toString()),
+                FitnessSessionDetailDto.serializer(),
+            )
+            // Dropped if the sheet was dismissed while the answer was in flight — reopening it
+            // behind the user's back would be the app deciding it knew better.
+            val open = _detail.value ?: return@launch
+            _detail.value = when (outcome) {
+                is NetworkOutcome.Success ->
+                    open.copy(detail = outcome.body, loading = false, error = null)
+                else -> open.copy(loading = false, error = messageFor(outcome))
+            }
+        }
+    }
+
     private suspend fun <T> query(
         entryId: String,
         params: Map<String, String>,
@@ -242,6 +294,7 @@ class FitnessViewModel(
         const val ENTRY_HISTORY = "history"
         const val ENTRY_EXERCISES = "exercises"
         const val ENTRY_EXERCISE_LOG = "exercise_log"
+        const val ENTRY_SESSION = "session"
 
         fun factory(
             sessionRepository: SessionRepository,

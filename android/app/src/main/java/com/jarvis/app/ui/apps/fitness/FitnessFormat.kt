@@ -83,22 +83,19 @@ private fun monthName(weekStart: String?): String =
  * The weight on one set — `32.5 kg`, `100 kg`. A whole number loses its `.0`, because `100.0 kg`
  * reads as a precision the scale did not have.
  */
-fun loadText(entry: FitnessLogEntryDto): String {
-    val weight = entry.weight ?: return ""
-    return if (weight == weight.toLong().toDouble()) {
-        "${weight.toLong()} kg"
-    } else {
-        "$weight kg"
-    }
+fun loadText(weight: Double?): String {
+    if (weight == null) return ""
+    return "${trimNumber(weight)} kg"
 }
+
+/** The same, for a log entry. */
+fun loadText(entry: FitnessLogEntryDto): String = loadText(entry.weight)
 
 /**
  * The shape of one set — `3 × 3`, or whichever half was logged. Both are independently
  * nullable, and a set logged with neither says nothing rather than `0 × 0`.
  */
-fun setsRepsText(entry: FitnessLogEntryDto): String {
-    val sets = entry.sets
-    val reps = entry.reps
+fun setsRepsText(sets: Int?, reps: Int?): String {
     return when {
         sets != null && reps != null -> "$sets × $reps"
         sets != null -> if (sets == 1) "1 set" else "$sets sets"
@@ -106,6 +103,9 @@ fun setsRepsText(entry: FitnessLogEntryDto): String {
         else -> ""
     }
 }
+
+/** The same, for a log entry. */
+fun setsRepsText(entry: FitnessLogEntryDto): String = setsRepsText(entry.sets, entry.reps)
 
 /**
  * The heaviest weight in one exercise's history, or null if nothing in it carries a weight.
@@ -135,3 +135,41 @@ fun markDescription(weekStart: String, count: Int): String {
     }
     return "$where — $what"
 }
+
+/**
+ * A running pace, `6:16 /km`, from the seconds-per-kilometre the payload carries.
+ *
+ * Seconds are zero-padded because `6:6` is not a time. Anything at or below zero returns empty:
+ * a pace of nought is not a fast run, it is a missing value that arrived as a number.
+ */
+fun paceText(avgPaceSec: Int?): String {
+    val seconds = avgPaceSec ?: return ""
+    if (seconds <= 0) return ""
+    return "%d:%02d /km".format(seconds / 60, seconds % 60)
+}
+
+/** A distance or duration, without the decimal point a whole number does not need. */
+fun trimNumber(value: Double): String =
+    if (value == value.toLong().toDouble()) "${value.toLong()}" else "$value"
+
+/** The four labels the pain scale has, matching the 0–3 the agent checks. */
+fun painText(level: Int?): String = when (level) {
+    0 -> "No pain"
+    1 -> "Pain 1 / 3 — mild"
+    2 -> "Pain 2 / 3 — noticeable"
+    3 -> "Pain 3 / 3 — sharp"
+    // The range is enforced agent-side; a value outside it has no honest label to take.
+    else -> ""
+}
+
+/** A session's heading: `28 Jul · 20:00`. */
+fun sessionHeading(scheduledTime: String?): String {
+    val at = parseFitnessTime(scheduledTime) ?: return "Session"
+    return "${at.format(DAY_MONTH)} · ${at.format(TIME_ONLY)}"
+}
+
+/** A session's sub-heading: `CrossFit · Completed`, or whichever halves exist. */
+fun sessionSubheading(sessionType: String, status: String): String =
+    listOf(sessionType, status)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ") { it.replaceFirstChar(Char::uppercase) }

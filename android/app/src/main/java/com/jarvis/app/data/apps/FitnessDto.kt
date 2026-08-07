@@ -148,3 +148,59 @@ data class FitnessLogEntryDto(
     val notes: String? = null,
     @SerialName("logged_at") val loggedAt: String = "",
 )
+
+/**
+ * One session in full, as `session` answers it.
+ *
+ * **There is one shape, not two.** A class that has not happened yet returns exactly this with
+ * [notes] and [wodResult] null, [exerciseLogs] empty and [cardio] null — which is how the client
+ * tells *nothing logged yet* from *logged, nothing recorded*, and why there is no upcoming
+ * variant to branch on.
+ *
+ * [description] is the posted WOD; [wodResult] is what was achieved against it.
+ */
+@Serializable
+data class FitnessSessionDetailDto(
+    @SerialName("workout_id") val workoutId: Int,
+    @SerialName("plan_id") val planId: Int? = null,
+    @SerialName("scheduled_time") val scheduledTime: String = "",
+    @SerialName("session_type") val sessionType: String = "",
+    val status: String = "",
+    val description: String? = null,
+    val notes: String? = null,
+    @SerialName("wod_result") val wodResult: String? = null,
+    @SerialName("exercise_logs") val exerciseLogs: List<FitnessExerciseSetDto> = emptyList(),
+    val cardio: FitnessCardioDto? = null,
+)
+
+/**
+ * One logged set inside a session. Carries [exerciseName] where [FitnessLogEntryDto] does not —
+ * there the exercise is the card it sits under, here several exercises share one session.
+ */
+@Serializable
+data class FitnessExerciseSetDto(
+    @SerialName("exercise_name") val exerciseName: String = "",
+    val weight: Double? = null,
+    val sets: Int? = null,
+    val reps: Int? = null,
+    val notes: String? = null,
+    @SerialName("logged_at") val loggedAt: String = "",
+)
+
+/**
+ * A run's numbers. Only [durationMin] is required agent-side; every other measurement is
+ * independently nullable, and a session logged from memory rather than a watch has just the one.
+ *
+ * [painLevel] is 0–3, checked agent-side. [prehabDone] is SQLite's integer boolean.
+ */
+@Serializable
+data class FitnessCardioDto(
+    @SerialName("duration_min") val durationMin: Double? = null,
+    @SerialName("distance_km") val distanceKm: Double? = null,
+    @SerialName("avg_pace_sec") val avgPaceSec: Int? = null,
+    @SerialName("avg_hr") val avgHr: Int? = null,
+    @SerialName("pain_level") val painLevel: Int? = null,
+    @SerialName("prehab_done") val prehabDone: Int? = null,
+    @SerialName("prehab_notes") val prehabNotes: String? = null,
+    val notes: String? = null,
+)

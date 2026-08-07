@@ -2,22 +2,28 @@ package com.jarvis.app.ui.apps.fitness
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,14 +79,18 @@ fun FitnessKindPill(sessionType: String, modifier: Modifier = Modifier) {
  * row here is `scheduled` by construction, and the friend matching the mock draws is never
  * persisted agent-side. Drawing either would be the app stating something nothing told it.
  *
- * Not tappable — the detail sheet is a later slice, and a tap affordance ahead of it would
- * promise a screen that does not exist.
+ * Opens its own detail — a booked class answers `session` like any other, with nothing logged
+ * against it yet, which is what distinguishes it from one that happened.
  */
 @Composable
-fun FitnessUpcomingCard(session: FitnessUpcomingDto, modifier: Modifier = Modifier) {
+fun FitnessUpcomingCard(
+    session: FitnessUpcomingDto,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
 
-    Card(modifier = modifier) {
+    Card(modifier = modifier, onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FitnessKindPill(session.sessionType)
             Spacer(Modifier.weight(1f))
@@ -130,14 +140,18 @@ fun FitnessUpcomingCard(session: FitnessUpcomingDto, modifier: Modifier = Modifi
  * **[FitnessSessionDto.summary] is drawn whole and is the row's only content line.** The agent
  * already resolved it out of a result, notes or the posted WOD for a class, and out of whichever
  * cardio fields exist for a run — so there is no title to pair it with and no splitting it into a
- * figure and a caption. Not tappable, for [FitnessUpcomingCard]'s reason.
+ * figure and a caption. Tapping opens the session's full detail.
  */
 @Composable
-fun FitnessHistoryCard(session: FitnessSessionDto, modifier: Modifier = Modifier) {
+fun FitnessHistoryCard(
+    session: FitnessSessionDto,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
     val missed = session.status == FitnessSessionDto.STATUS_MISSED
 
-    Card(modifier = modifier.alpha(if (missed) MISSED_ALPHA else 1f)) {
+    Card(modifier = modifier.alpha(if (missed) MISSED_ALPHA else 1f), onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FitnessKindPill(session.sessionType)
             if (missed) {
@@ -180,8 +194,13 @@ fun FitnessHistoryCard(session: FitnessSessionDto, modifier: Modifier = Modifier
     }
 }
 
+/**
+ * The card both lists wear. The whole card is the touch target and it clears 48dp on its own
+ * content, so nothing here needs an invisible box around a smaller shape — the ripple is on the
+ * clipped card itself rather than on an inflated rectangle around it.
+ */
 @Composable
-private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
+private fun Card(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     val colors = LocalJarvisColors.current
     Box(
         modifier = modifier
@@ -189,6 +208,13 @@ private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
             .clip(CARD_SHAPE)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, colors.borderCard, CARD_SHAPE)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Column { content() }

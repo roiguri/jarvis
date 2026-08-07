@@ -215,3 +215,56 @@ class FitnessExerciseFilterTest {
         assertTrue(filterExercises(exercises, "deadlift").isEmpty())
     }
 }
+
+class FitnessSessionDetailFormatTest {
+
+    @Test
+    fun `a pace reads as minutes and zero-padded seconds per kilometre`() {
+        assertEquals("6:16 /km", paceText(376))
+        assertEquals("7:05 /km", paceText(425))
+        assertEquals("10:00 /km", paceText(600))
+    }
+
+    @Test
+    fun `a pace of zero is a missing value that arrived as a number, not a fast run`() {
+        assertEquals("", paceText(0))
+        assertEquals("", paceText(-1))
+        assertEquals("", paceText(null))
+    }
+
+    @Test
+    fun `a whole measurement loses its decimal point`() {
+        assertEquals("32", trimNumber(32.0))
+        assertEquals("5.1", trimNumber(5.1))
+    }
+
+    @Test
+    fun `the pain scale has four labels and nothing outside them`() {
+        assertEquals("No pain", painText(0))
+        assertEquals("Pain 1 / 3 — mild", painText(1))
+        assertEquals("Pain 2 / 3 — noticeable", painText(2))
+        assertEquals("Pain 3 / 3 — sharp", painText(3))
+        // The range is checked agent-side; a value outside it has no honest label to take.
+        assertEquals("", painText(4))
+        assertEquals("", painText(-1))
+        assertEquals("", painText(null))
+    }
+
+    @Test
+    fun `a session's heading is its date and time`() {
+        assertEquals("28 Jul · 20:00", sessionHeading("2026-07-28 20:00:00"))
+    }
+
+    @Test
+    fun `an unreadable time still names the sheet rather than leaving it blank`() {
+        assertEquals("Session", sessionHeading(null))
+        assertEquals("Session", sessionHeading("whenever"))
+    }
+
+    @Test
+    fun `the sub-heading capitalises both halves and drops a missing one`() {
+        assertEquals("CrossFit · Completed", sessionSubheading("crossFit", "completed"))
+        assertEquals("Running", sessionSubheading("running", ""))
+        assertEquals("", sessionSubheading("", ""))
+    }
+}

@@ -79,13 +79,16 @@ in place. **PB is derived here** from the heaviest weight — the agent computes
 **Done when.** No active plans · nothing booked · empty history · nothing ever logged (which is
 **not** M15.4's search miss) each has a drawn treatment, and none reads as a failed load.
 
-## M15.6 — The session sheet · after M15.5 **and** the rebase onto travel's shared drawer
+## M15.6 — The session sheet · after M15.5, rebased onto M14.10's drawer
 
 **Goal.** `session` detail behind a tap, in travel's `BottomDrawer`.
 
+**Files.** `ui/apps/fitness/FitnessSessionSheet.kt` · `ui/apps/fitness/FitnessSessionRows.kt`
+
 **Done when.** The sheet is travel's drawer, not a second one. A crossfit session shows its WOD,
-notes, result and exercise log; a run shows its cardio grid and pain level; an upcoming class
-shows only its WOD, which is how "nothing logged yet" is told from "logged, nothing recorded".
+notes, result and exercise log; a run shows a cardio grid built only from what was measured, plus
+its pain row; a class that has not happened shows only its posted WOD. **Nothing branches on
+"upcoming"** — there is one response shape, and the empty collections are the distinction.
 
 ---
 
