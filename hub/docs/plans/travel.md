@@ -297,11 +297,16 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   looked*; drawing one of them as a hole in the row was a distinction the payload does not
   support. **A `note` still carries no badge**, because it is not a place and has no kind to
   name — so the absent-badge layout case survives, with one occupant instead of two. **Settled at
-  `M14.5`: a note earns no glyph of its own either.** Its title is required and carries the
-  substance, so there is nothing a mark would add that the row does not already say — and the
-  absent-badge case keeps the one occupant that makes it real. The cost is accepted with open eyes:
-  a note's title sits flush left where every other title is indented past a 26 dp chip, so the
-  timeline's left edge goes ragged on those rows.
+  `M14.5`, and the answer reversed once inside that slice: a note draws a glyph after all — but not
+  a badge.** It was first settled as *no mark at all*, on the reasoning that a required title leaves
+  nothing for one to add; the owner then took the note-container mock's `1c` glyph, a page with its
+  corner turned up, and put it **bare in front of the title** — no 26 dp chip, no category tint.
+
+  **The two are different marks and both rules hold at once.** `resolveBadge` still answers `null`
+  for a note, so the *badge* case still draws nothing and still has its one occupant; the note glyph
+  is drawn by the card beside the title, not by `TravelCategoryIcon`, and says *this row is a
+  remark* where a badge would have claimed a kind it does not have. The ragged left edge survives in
+  a milder form — a note's title is indented past a bare glyph rather than a chip — and is accepted.
   *Blocks `M14.3`, `M14.7`.*
 - **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
   time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
@@ -370,14 +375,43 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   **The note line: tap to expand, one-line truncation collapsed.** Decided. Three rulings come with
   it. **The tap is offered only where it does something** — a note that already fits has nothing to
   expand, and Compose can tell us via `hasVisualOverflow`, so a dead affordance is avoidable and
-  therefore not allowed (§7b). And the card now carries **two tap targets**, body-to-expand and the
-  Maps icon, so the icon must consume its own tap.
+  therefore not allowed (§7b).
+
+  **The tap is the note's container, and on an ordinary card that is ~36 dp — under 48 dp, knowingly.**
+  The mock puts its handler on the note itself; a card-wide tap and a trailing chevron were both
+  offered and declined. The slip's own padding takes a one-line note from ~19 dp to ~36 dp, which is
+  still short of the bar, so this stays **a knowing exception to CLAUDE.md's 48 dp rule** — recorded
+  here and in the code so a later reader does not take it for the rule being missed a third time. Two
+  things make it defensible: the target is the card's full width, and no invisible box could grow it
+  vertically without covering the title above and the address below, so it would steal area rather
+  than add it. It settles the rule's second half for free: the slip *is* the drawn shape, so the
+  ripple already belongs to it and there is nothing to move back. And the original worry about *"two
+  tap targets, so the icon must consume its own"* never materialises — the Maps icon is in the footer
+  row, outside the slip entirely.
 
   **Collapsed height is one line, except on a `note`, where it is three.** Decided, and the reason
   is the *card* rather than the note: a `note` has no place, so it draws no address line and no Maps
   action, and the room those occupy on every other card is free. Three lines spend it on the only
   content a note has. The mechanism is identical everywhere — same overflow test, same tap, one
   constant that differs by `item_type`.
+
+  **The note is housed on a paper slip — `1d` of the note-container mock, with all four corners
+  rounded.** Warm amber stock, a hairline amber rule, 11 dp radius. **The mock's one squared corner
+  is dropped, the owner's call**, so nothing else has to explain why a single corner is sharp;
+  recorded because a later reader with `1d` open would otherwise restore it. **Colours are derived,
+  never fresh** — the same rule DG5 ran on, and it pays out twice here: the slip's rule is
+  `WarningBorder` *exactly* (`#DCAF5E`) and its stock is `WarningSurface` to within a rounding step.
+  They are aliased under travel's own names rather than used as `warning*`, because a note is not a
+  warning and the borrowed name would read as a defect. Only the ink is new: `#6A5A3C`, deliberately
+  **not** `OnWarningSurface` — that is a banner's emphatic voice, and this is a paragraph.
+
+  **On a `note` item the whole card is the slip.** The card's own stock and rule become the amber
+  pair, and the note text then sits plainly on it rather than in a slip inside a slip. **This is what
+  settles the tap target**, which was the awkward part of the earlier ruling: *the note's container is
+  what you tap* — the amber slip inside an ordinary card, and the card itself when the card is the
+  slip. On an ordinary card that lifts a one-line note's target from ~19 dp of bare text to ~36 dp of
+  slip, and on a note card it clears 48 dp outright, so the exception recorded below now bites in one
+  place instead of two.
 
   **What a `note` actually is, since an earlier reading of it here was wrong and drove a ruling that
   has now been removed.** It was recorded as "its whole content *is* the note, so collapsed to one
