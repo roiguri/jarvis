@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.TravelPlaceDto
 import com.jarvis.app.data.apps.TravelWishlistGroupDto
 import com.jarvis.app.data.apps.TravelWishlistItemDto
+import com.jarvis.app.ui.components.TabRail
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -50,6 +51,93 @@ data class TravelWishlistEntry(val item: TravelWishlistItemDto, val category: St
 
 /** One chip on the filter strip. A null [category] is the `All` chip, which excludes nothing. */
 data class TravelWishlistFilter(val category: String?, val label: String, val count: Int)
+
+/**
+ * One tab on the city rail, and **three cases rather than a nullable city**.
+ *
+ * A nullable string cannot tell *everything* from *the ones filed nowhere* — both would be
+ * `null`, and the rail needs both at once. Written as a closed set, the third state cannot be
+ * confused with the first and no combination of fields can express a tab that is two of them.
+ */
+sealed interface TravelWishlistBucket {
+    val label: String
+
+    /** Every save, the placeless included. Leads the rail, as the strip's own `All` chip does. */
+    data object All : TravelWishlistBucket {
+        override val label = "All"
+    }
+
+    data class City(val city: String) : TravelWishlistBucket {
+        override val label get() = city
+    }
+
+    /** The saves carrying no city at all — an intention with no place yet, not a gap. */
+    data object Placeless : TravelWishlistBucket {
+        override val label = "Anywhere"
+    }
+}
+
+/**
+ * The city tabs, or **none at all**.
+ *
+ * **The rail exists when two of its tabs would narrow to different things, and the test is not
+ * "two cities".** `All` narrows nothing by construction, so a trip whose every save is in one
+ * city gives `All` and that city the same list — a control that cannot change what you see, which
+ * is the dead affordance §7b forbids. But **one city beside some placeless saves is three
+ * different lists**, and counting cities alone would hide the rail and leave those saves
+ * unreachable on their own. So what is counted is the groups that actually hold something.
+ * Most trips have one city and nothing placeless, and draw no rail at all.
+ *
+ * **`All` leads and `Anywhere` trails, which is not where the mock put the placeless ones.** The
+ * mock led with them, so no tab showed the whole list and the least-filed saves outranked a view
+ * of everything. Ordered this way the rail reads widest-first, and `Anywhere` appears only when
+ * something is actually in it.
+ *
+ * Cities sit between, in case-insensitive alphabetical order — **alphabetical, not by count**,
+ * since a rail that reorders itself as the list changes moves the tab you were about to press.
+ *
+ * **Cities are compared as sent, never folded.** The value is the owner's grouping override where
+ * one exists and Google's locality otherwise, so `Lisbon` and `Lisboa` are two tabs. Deciding they
+ * are one would be the client guessing at an equivalence nobody gave it.
+ */
+fun wishlistBuckets(entries: List<TravelWishlistEntry>): List<TravelWishlistBucket> {
+    val cities = entries.mapNotNull { it.item.city }.distinct()
+    val hasPlaceless = entries.any { it.item.city == null }
+    if (cities.size + (if (hasPlaceless) 1 else 0) < 2) return emptyList()
+    return listOf(TravelWishlistBucket.All) +
+        cities.sortedBy { it.lowercase() }.map { TravelWishlistBucket.City(it) } +
+        (if (hasPlaceless) listOf(TravelWishlistBucket.Placeless) else emptyList())
+}
+
+/**
+ * The saves one tab holds.
+ *
+ * A null bucket — no rail drawn at all — and [TravelWishlistBucket.All] share a branch: whether
+ * the rail exists changes what is *shown*, never what is *held*.
+ */
+fun filterByBucket(
+    entries: List<TravelWishlistEntry>,
+    bucket: TravelWishlistBucket?,
+): List<TravelWishlistEntry> = when (bucket) {
+    null, TravelWishlistBucket.All -> entries
+    TravelWishlistBucket.Placeless -> entries.filter { it.item.city == null }
+    is TravelWishlistBucket.City -> entries.filter { it.item.city == bucket.city }
+}
+
+/**
+ * Where the category filter lands after the city changes: **kept if the new city has it, `All`
+ * otherwise**.
+ *
+ * Dropping it every time would undo a choice the reader did not revisit; keeping it blindly would
+ * open a city on a category it holds none of, and since a chip only exists where it has entries,
+ * that state cannot be shown honestly — the strip would have no chip matching the list.
+ *
+ * Returns an index into the new city's own [wishlistFilters], so `0` is its `All`.
+ */
+fun categoryIndexAfterBucketChange(
+    filters: List<TravelWishlistFilter>,
+    category: String?,
+): Int = filters.indexOfFirst { it.category == category }.takeIf { it >= 0 } ?: 0
 
 /**
  * The order categories appear in, and it is **not alphabetical**: it walks food and drink, then
@@ -173,10 +261,20 @@ private val LIST_BOTTOM_SPACE = 24.dp
 @Composable
 fun TravelWishlist(groups: List<TravelWishlistGroupDto>, modifier: Modifier = Modifier) {
     val entries = remember(groups) { flattenWishlist(groups) }
-    val filters = remember(entries) { wishlistFilters(entries) }
+    val buckets = remember(entries) { wishlistBuckets(entries) }
+
+    var bucketIndex by rememberSaveable(buckets.size) { mutableStateOf(0) }
+    val bucket = buckets.getOrNull(bucketIndex)
+
+    // Everything below the rail is the open city's, which is why this is the list the chips are
+    // counted over: a count spanning cities you are not looking at describes a list you cannot
+    // see.
+    val inBucket = remember(entries, bucket) { filterByBucket(entries, bucket) }
+    val filters = remember(inBucket) { wishlistFilters(inBucket) }
+
     var selected by rememberSaveable(entries.size) { mutableStateOf(0) }
     val category = filters.getOrNull(selected)?.category
-    val shown = remember(entries, category) { filterWishlist(entries, category) }
+    val shown = remember(inBucket, category) { filterWishlist(inBucket, category) }
 
     if (entries.isEmpty()) {
         WishlistEmpty(modifier = modifier.fillMaxSize())
@@ -184,6 +282,22 @@ fun TravelWishlist(groups: List<TravelWishlistGroupDto>, modifier: Modifier = Mo
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        if (buckets.isNotEmpty()) {
+            TabRail(
+                labels = buckets.map { it.label },
+                selectedIndex = bucketIndex,
+                onSelect = { index ->
+                    // Read the category off the strip being left, then re-find it in the strip
+                    // being entered — the index means nothing across two cities with different
+                    // chips, and carrying it over would land on whichever category happened to
+                    // sit in that slot.
+                    val keeping = filters.getOrNull(selected)?.category
+                    val next = filterByBucket(entries, buckets[index])
+                    selected = categoryIndexAfterBucketChange(wishlistFilters(next), keeping)
+                    bucketIndex = index
+                },
+            )
+        }
         TravelChipStrip(
             items = filters,
             selectedIndex = selected,

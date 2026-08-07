@@ -38,16 +38,23 @@ data class TravelWishlistGroupDto(
 )
 
 /**
- * One saved place. **Only what the card and the filter read**: `place_id` draws nowhere, and
- * `city` and `priority` are deliberately absent — nothing orders or groups by either yet
- * (`P25.17`, `P25.18`), and a field nothing reads is not carried.
+ * One saved place. **Only what the card and the two filters read**: `place_id` draws nowhere, and
+ * `priority` is deliberately absent — nothing orders by it, and a field nothing reads is not
+ * carried.
  *
  * The category is the *group's*, not the item's, which is why it is not here.
+ *
+ * **`city` is one string standing for two different facts**, and the client cannot tell them
+ * apart: the agent sends the owner's own grouping override where one was set, and Google's
+ * locality for the place otherwise. It is therefore grouped on **exactly as sent** — two
+ * spellings of one city are two groups, because folding them would be inventing an equivalence
+ * nobody supplied, and the correction belongs where the value does.
  */
 @Serializable
 data class TravelWishlistItemDto(
     @SerialName("wishlist_id") val wishlistId: Int,
     val title: String,
+    val city: String? = null,
     val address: String? = null,
     @SerialName("maps_url") val mapsUrl: String? = null,
     val lat: Double? = null,

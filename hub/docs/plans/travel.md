@@ -548,12 +548,24 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   axis, so neither axis is ever hidden behind the other, and the count on each chip can mean *within
   this city* instead of *across all of them*.
 
-  **Present only when two or more distinct cities exist** among the trip's saves — a one-city trip
-  draws no rail at all, which is what keeps the control from appearing on the majority of trips that
-  do not need it. An **`Anywhere`** tab leads the row when any save carries no city; cities follow
-  alphabetically. **Switching city keeps the category only if the new city carries it**, and
-  otherwise falls back to `All` — a filter that survives into a city with nothing under it would
-  show an empty list the user did not ask for.
+  **The row is `All`, then the cities alphabetically, then `Anywhere` — and that is two departures
+  from the mock, both the owner's, both taken on glass.** The mock leads with `Anywhere`, its bucket
+  for saves carrying no city, and has no all-cities tab at all: every tab narrows, so **no tab shows
+  the whole list**, and the least-filed saves outrank a view of everything. So `All` leads and means
+  every save, the placeless included, matching the chip strip's own `All` directly below it;
+  `Anywhere` keeps its meaning but moves to the tail, and appears only when something is in it.
+
+  **The rail is drawn when two of its tabs would narrow to different things, which is not the same
+  as "two cities".** `All` narrows nothing by construction, so a trip whose every save sits in one
+  city gives `All` and that city the same list — a control that cannot change what you see, and the
+  dead affordance §7b forbids. But **one city beside some placeless saves is three different
+  lists**, and a city count alone would hide the rail and strand those saves with no way to reach
+  them. So the count is of groups that hold something: `cities + (1 if any placeless)`, and the rail
+  needs two. Most trips are one city and nothing else, and draw nothing.
+
+  **Switching city keeps the category only if the new city carries it**, and otherwise falls back to
+  `All` — a filter that survived into a city with nothing under it would show an empty list the user
+  did not ask for, under a chip the strip does not even draw there.
 
   *(Previously struck through as cut with `P25.18`; that line no longer exists — the work came up
   into the bin as `M14.11`. Blocks it.)*
@@ -908,16 +920,29 @@ as *what kind* it is — without either axis hiding the other.
 `data/apps/TravelDto.kt` · `test/…/ui/apps/travel/TravelWishlistTest.kt`
 
 **Done when.** DG12's tab row sits above the existing chip row, both visible. `TravelWishlistItemDto`
-grows `city`, which nothing has read until now. The rail draws **only when two or more distinct
-cities exist** among the trip's saves; an `Anywhere` tab leads it when any save carries none, and
-cities follow alphabetically. The chip strip is computed **within the open city**, so its counts say
-*here* rather than *anywhere*, and switching city keeps the chosen category only if the new city
-carries it. All of it is pure and unit-tested off Compose: which tabs exist, what each narrows to,
-and the category's survival across a switch.
+grows `city`, which nothing has read until now. The rail runs `All`, the cities alphabetically, then
+`Anywhere` when anything is placeless, and is drawn only when two of its tabs would narrow to
+different things — DG12 has the reasoning and the cases. The chip strip is computed **within the
+open tab**, so its counts say *here* rather than *anywhere*, and switching tab keeps the chosen
+category only if the new one carries it. All of it is pure and unit-tested off Compose: which tabs
+exist, what each narrows to, the category's survival across a switch, and — as a property over the
+whole rail — that **no tab is inert**, every one after `All` landing strictly between one entry and
+all of them.
+
+**A bucket is a closed set of three, not a nullable city.** `All` and `Anywhere` would both be a
+null city, and the rail needs both at once; written as `All | City | Placeless` the third state
+cannot be confused with the first, no combination of fields can express a tab that is two of them,
+and the filter is an exhaustive `when` the compiler checks.
 
 **The rail goes to `ui/components/` on its first caller**, per the kind test above — a tab row is a
 primitive, not travel vocabulary. It is text and an underline over a horizontally scrolling row,
-and it knows nothing about cities.
+and it knows nothing about cities. **Two things in it are worth not rediscovering.** Its rail is
+sized by an intrinsic rather than `fillMaxWidth`, because a scrolling row hands its children an
+unbounded width and `fillMaxWidth` against an unbounded constraint fills nothing — the underline
+measured to zero and silently never drew. And it carries **no indication at all**: a tab has no
+fill or outline to ripple onto, so any indication is a bare rectangle over text, which is the very
+block of ink CLAUDE.md's second half exists to prevent. The 48 dp box stays; the feedback is the
+selection changing weight, ink and rail on one frame.
 
 **What `city` actually holds was settled from the agent's source, not guessed** — full reasoning in
 ARCH §9, Stage 25. In short: the payload sends `COALESCE(w.city, p.city)`; `wishlist.city` is a
