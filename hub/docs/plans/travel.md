@@ -308,16 +308,43 @@ draws it.** Detail is given so each can be designed without re-reading the paylo
   remark* where a badge would have claimed a kind it does not have. The ragged left edge survives in
   a milder form — a note's title is indented past a bare glyph rather than a chip — and is accepted.
   *Blocks `M14.3`, `M14.7`.*
-- **DG3 · The day's pinned frame — now two kinds of thing, not one.** Pinned above the timeline, no
-  time, no dot, no connector: **a stay** (from `lodging`) and **a continuation** (an item running all
-  day, from `days[].items`). Decided: they share the frame; a continuation says `day 2 of 3`, derived
-  client-side from `start_date`/`end_date` against the day, which is the one thing it can say that a
-  stay cannot. **Placement settled by the v2 mock: fixed chrome under the date strip, not inside the
-  scroll** — so it never scrolls away, reversing an earlier call in favour of the hotel address being
-  reachable at any scroll position. **Settled: a continuation uses the stay's own card**, told apart by its category icon, and
-  **detail degrades with count** — one item keeps the full card (icon, name, sub-line, action), two or
-  more collapse to one line each. Forced by the arithmetic: the fixed chrome above the scroll is
-  already ~330 dp of 908, and each extra card costs ~54 more. Available: `title`, `start_date`, `end_date`, `confirmation_code`, `place`.
+- **DG3 · The day's pinned frame — redesigned wholesale by the frame-library mock, and most of what
+  this entry used to say is superseded.** Pinned above the timeline as **fixed chrome under the date
+  strip** — that part stands, and the reason stands with it: the hotel address stays reachable at any
+  scroll position. Everything about *what a row is* changed.
+
+  **One row model, one or two cells, five tones.** A row holds one cell normally and **two side by
+  side for a handover**, split by a hairline — **dashed** when the right cell is a cliff, solid
+  otherwise. The tones are `stay · out · in · event · cliff`, and **the tone carries the meaning
+  rather than the shape**: `out` is the only one with a background (a faint wash) and a muted name,
+  because the bed you have left should recede; `in` is green with a full-ink name, because the bed
+  you are going to is the live one; `cliff` is amber with a muted name; `event` takes the category's
+  own colour. So a day mixing them stacks with no new rules.
+
+  **Four contents on that one row.** A **stay** (`TONIGHT`, or `LAST NIGHT` on the final night, meta
+  `night 3 of 5`) · a **handover** (`OUT` and `IN`, meta the check-out and check-in times) · a
+  **cliff** (`NO BED` after a checkout with nothing following, or `NO STAY` for a day with no lodging
+  at all) · a **multi-day event** (`ALL DAY`, meta `day 2 of 3`, from `days[].items`).
+
+  **Collapsed is 29 dp; expanded adds a label line, a name, and the note.** Three deliberate
+  departures from the mock, all the owner's:
+  - **Always collapsed by default**, including a lone row — the mock opens a solo row expanded
+    ("density follows count"), and that is dropped.
+  - **One row expanded at a time**, which the mock left open. Together with the above this **retires
+    the height problem** that forced DG3's old degrade-with-count rule: at most one row is ever tall,
+    so the arithmetic that made collapsing compulsory no longer applies and collapsing is now a
+    default the user overrides by tapping.
+  - **The note is outlined, not filled** — the same treatment the in-card note already took, so a
+    stay's note and an event's note stay the same object in two places.
+
+  **`confirmation_code` is settled out for good.** This was the slice that might have wanted it;
+  the design puts the **address in the note slip** (`address · notes`) and never draws the code. So
+  nothing in this bin reads it and it stays out of the DTO — closing the loose end DG9 left open.
+
+  **Check-in and check-out times have no defined field, and that is being fixed agent-side rather
+  than designed around** (owner's call). A lodging row's `start_time`/`end_time` become check-in and
+  check-out — the two columns already exist and already reach the payload, so this is a meaning and a
+  constraint change, not a wire change, and both sides meet at the same two fields.
   *Blocks `M14.6`.*
 - **DG4 · ~~The date strip's edge chips~~ — cut, not designed.** Out-of-window days are not shown,
   so the strip holds only numbered trip days. Kept numbered so the others do not shift.
@@ -657,17 +684,39 @@ produce, and the fix belongs agent-side — `P25.22`. DG9 first.
 
 ### M14.6 · The day's pinned frame — `after M14.3`
 
-**Goal.** What has no moment reads as the day's frame, not as its first stop.
+**Goal.** What has no moment reads as the day's frame, not as its first stop — and a day where one
+bed ends and another begins reads as one handover rather than two unrelated facts.
 
-**Files.** `ui/apps/travel/TravelDayFrame.kt`
+**Files.** `ui/apps/travel/TravelDayFrame.kt` · `ui/apps/travel/TravelPlaceCard.kt` (the note slip
+becomes shared) · `data/apps/TravelDto.kt` · `test/…/ui/apps/travel/TravelFrameTest.kt`
 
-**Done when.** A stay (`role = "stay"`, from `lodging`) and a continuation (`role = "continuation"`,
-from `days[].items`) both draw in **fixed chrome under the date strip** — outside the scroll, so they
-stay reachable at any position — with no time, no dot and no connector, on every day they cover, and
-**neither ever appears as a slot**. A continuation shows `day 2 of 3`,
-derived here rather than sent. A day with neither shows no frame; a day with several draws them all.
-**The day-meta line counts stops, so nothing in the frame is counted** — a rest day under a hotel and
-a festival still reads as having no stops, which is true. DG3 first.
+**Done when.** The frame draws in **fixed chrome under the date strip** — outside the scroll, so it
+stays reachable at any position — with no time, no dot and no connector, and **nothing in it ever
+appears as a slot**. It draws DG3's one row model over four contents:
+
+- a **stay** on every night it covers — `TONIGHT`, or `LAST NIGHT` on the final one, meta `night N of M`
+- a **handover** as one row of two cells when a checkout and a check-in fall on the same day
+- a **cliff** — `NO BED` beside a checkout with nothing following, `NO STAY` on a day with no lodging
+- a **multi-day event** from `role = "continuation"` — `ALL DAY`, meta `day N of M`, derived here
+
+**Nights are `start_date`..`end_date - 1`, and the checkout day is its own thing** — a 2→5 May
+booking is three nights and a checkout, not four days, which is why the naive span arithmetic is
+wrong and why the `OUT` cell exists at all.
+
+**Collapsed at 29 dp, always collapsed on arrival, one row expanded at a time.** Expanding shows the
+label line, the name, and the note — **the timeline's own note slip, outlined**, extracted from
+`TravelPlaceCard` rather than reimplemented, and consuming its own tap so it never toggles the row.
+Maps is the row's only action: **`Find stays` does not ship** (`P25.15`) and neither does the
+design's `Edit in chat` (`P25.13`, whose mechanism does not exist) — and **a cliff row must read
+complete without a button**, which it does, since the amber alert and `3 nights still unbooked` are
+the whole statement.
+
+**A day with none of the four shows no frame at all.** **The day-meta line counts stops, so nothing
+in the frame is counted** — a rest day under a hotel and a festival still reads as having no stops,
+which is true, and `stopCount` already excludes continuations.
+
+Row and cell construction is pure and unit-tested off-device — the night arithmetic, the handover
+pairing and the cliff detection are where this slice can be wrong. DG3 first.
 
 ### M14.7 · The wishlist tab — `after M14.3, M14.4`
 
