@@ -18,11 +18,13 @@ class TravelScheduleTest {
         role: String = TravelItemDto.ROLE_SINGLE,
         itemType: String = "place",
         startDate: String = "2027-05-02",
+        endDate: String? = null,
     ) = TravelItemDto(
         entryId = entryId,
         itemType = itemType,
         title = title,
         startDate = startDate,
+        endDate = endDate,
         startTime = startTime,
         endTime = endTime,
         role = role,
@@ -135,6 +137,67 @@ class TravelScheduleTest {
         assertFalse(isDayEmpty(d))
     }
 
+    @Test
+    fun `untimed items do not save a day from the empty panel — they are not a timeline`() {
+        val d = day(items = listOf(item(entryId = 1, title = "Buy a Suica card")))
+        assertTrue(isDayEmpty(d))
+    }
+
+    // ---------------------------------------------------------------- untimedItems
+
+    @Test
+    fun `an untimed single is the drawer's, and nothing else on the day is`() {
+        val timed = item(entryId = 1, title = "Lunch", startTime = "12:00")
+        val loose = item(entryId = 2, title = "Post the cards")
+        val continuation = item(entryId = 3, role = TravelItemDto.ROLE_CONTINUATION)
+        val d = day(items = listOf(timed, loose, continuation))
+        assertEquals(listOf(loose), untimedItems(d))
+    }
+
+    @Test
+    fun `an untimed edge of a multi-day item belongs to the frame, never the drawer`() {
+        // The agent tags a three-day event start / continuation / end. All three are the day's
+        // frame; taking only the middle one is what once dropped its first and last days.
+        val d = day(
+            items = listOf(
+                item(entryId = 1, role = TravelItemDto.ROLE_START, startDate = "2027-05-02", endDate = "2027-05-04"),
+                item(entryId = 2, role = TravelItemDto.ROLE_END, startDate = "2027-05-02", endDate = "2027-05-04"),
+            ),
+        )
+        assertTrue(untimedItems(d).isEmpty())
+    }
+
+    @Test
+    fun `an overnight leg's edges stay on the timeline, since both carry real times`() {
+        val departure = item(
+            entryId = 1, title = "Sleeper out", role = TravelItemDto.ROLE_START,
+            startTime = "21:10", endTime = "08:45",
+        )
+        val d = day(items = listOf(departure))
+        assertTrue(untimedItems(d).isEmpty())
+    }
+
+    @Test
+    fun `the three readings of a day partition its items — none drawn twice, none dropped`() {
+        val items = listOf(
+            item(entryId = 1, title = "Arrives", role = TravelItemDto.ROLE_END, endTime = "06:10"),
+            item(entryId = 2, title = "Lunch", startTime = "12:30"),
+            item(entryId = 3, title = "Festival", role = TravelItemDto.ROLE_CONTINUATION),
+            item(entryId = 4, title = "Untimed edge", role = TravelItemDto.ROLE_START),
+            item(entryId = 5, title = "Post the cards"),
+        )
+        val d = day(items = items)
+        val drawn = scheduleOrder(items) + items.filter(::isFrameEvent) + untimedItems(d)
+        assertEquals(items.size, drawn.size)
+        assertEquals(items.toSet(), drawn.toSet())
+    }
+
+    @Test
+    fun `the pill counts and says nothing else, singular included`() {
+        assertEquals("1 more", untimedPillText(1))
+        assertEquals("3 more", untimedPillText(3))
+    }
+
     // ---------------------------------------------------------------- defaultDayIndex
 
     @Test
@@ -208,6 +271,12 @@ class TravelScheduleTest {
     @Test
     fun `the meta line reads nothing planned rather than zero stops`() {
         assertEquals("Sun 2 May · nothing planned", dayMetaText(day(date = "2027-05-02")))
+    }
+
+    @Test
+    fun `a day of untimed items alone is the date alone — no count, and never nothing planned`() {
+        val d = day(date = "2027-05-02", items = listOf(item(entryId = 1, title = "Post the cards")))
+        assertEquals("Sun 2 May", dayMetaText(d))
     }
 
     @Test

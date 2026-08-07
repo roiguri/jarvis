@@ -848,15 +848,26 @@ The date arithmetic is pure and unit-tested, including the rollover. DG15 first.
 
 **Goal.** The items with no clock position, off the timeline and reachable.
 
-**Files.** `ui/apps/travel/TravelUntimedSheet.kt`
+**Files.** `ui/apps/travel/TravelUntimedSheet.kt` · `ui/components/BottomDrawer.kt`
 
-**Done when.** A `N with no time` pill sits beside the day-meta line when the day has any, and opens
-a bottom sheet listing them. **The pill and the sheet land together** — neither ships without the
-other. `dayEmpty` is false when a day has untimed items and nothing else, so such a day shows the
-pill rather than the empty state. **The rows reuse `TravelPlaceCard`**; the v2 mock draws them
-slightly smaller with a leading dot, and *if that difference is kept it is a parameter on the shared
-card, never a third card* — a third rendering of title/notes/address is exactly what `P15.2` warns
-about. DG9's card work covers it.
+**Done when.** An `N more` pill sits beside the day-meta line when the day has any, and opens a
+bottom sheet listing them. **The pill and the sheet land together** — neither ships without the
+other. **The rows reuse `TravelPlaceCard` unchanged**: the v2 mock draws them a step smaller with a
+bare dot for the category chip, and **that difference is not kept**. The timeline supplies the time
+column and connector *around* the card, so a card in the drawer is already missing nothing a card on
+the timeline has — shrinking it would have been the only difference between two renderings of one
+thing, which is what `P15.2` warns about. DG9's card work covers it.
+
+**`dayEmpty` is unchanged, and that reverses an earlier call in this file.** The empty panel was to
+be suppressed on a day holding only untimed items; on glass the opposite is right. The panel stands
+in for the **timeline**, which such a day genuinely has none of, and *nothing planned* stays true
+beside a drawer — those items are on the day, just not planned for an hour of it. The pill is drawn
+from the same list, so the panel never appears alone on a day that has something.
+
+**The meta line drops its clause on such a day** and is the date alone. There is no honest count:
+*nothing planned* is already said by the panel three lines below, and `0 stops` reads as a figure
+that failed to arrive. So `dayMetaText` deliberately does **not** read `dayEmpty` though both turn
+on the same count — the panel is about the timeline, the line is about what the day holds.
 
 ---
 
@@ -904,3 +915,10 @@ same move every prior phase made:
 And one line belongs in that doc's **directory rule** section instead: `ui/apps/` grew by two —
 `CompactPill` and the state notices — **on a second caller's evidence, never on the first's**, which
 is the test the chip strip was kept local by.
+
+**`ui/components/BottomDrawer.kt` is the one promotion made on a first caller, and it was the
+owner's call rather than the rule being missed.** Travel's untimed drawer is its only caller today.
+What it holds is a *widget*, not travel vocabulary — scrim, sheet, handle, heading, close — and it
+is the layer the directory rule already reserves for whole-app primitives beside `StatusChip` and
+`InlineBanner`. The second caller is expected, not hypothetical; if it never arrives, the thing to
+question is the file's location, never the drawer.

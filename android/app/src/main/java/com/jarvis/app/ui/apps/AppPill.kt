@@ -1,14 +1,18 @@
 package com.jarvis.app.ui.apps
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -16,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +47,8 @@ fun CompactPill(
     onClick: () -> Unit,
     colors: JarvisColors,
     modifier: Modifier = Modifier,
+    contentColor: Color = colors.textSecondary,
+    @DrawableRes trailingIcon: Int? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
 
@@ -55,16 +63,31 @@ fun CompactPill(
             .wrapContentHeight(Alignment.CenterVertically),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = colors.textSecondary,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(colors.chipBackground)
                 .indication(interactions, ripple())
-                .padding(horizontal = 13.dp, vertical = 7.dp),
-        )
+                // The trailing glyph is inset less than the text is: a chevron's own bounds
+                // carry whitespace the letters do not, so equal padding reads lopsided.
+                .padding(start = 13.dp, top = 7.dp, end = if (trailingIcon == null) 13.dp else 9.dp, bottom = 7.dp),
+        ) {
+            Text(
+                text = text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = contentColor,
+            )
+            if (trailingIcon != null) {
+                Icon(
+                    painter = painterResource(trailingIcon),
+                    // Decorative: the pill's own words say what it does.
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.padding(start = 5.dp).size(13.dp),
+                )
+            }
+        }
     }
 }

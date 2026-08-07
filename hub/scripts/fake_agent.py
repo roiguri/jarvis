@@ -328,6 +328,53 @@ _TRAVEL_TRIP_BEFORE = {
                     "role": "start",
                 },
                 {
+                    # No time on either end, and a `single` — so neither the timeline nor the
+                    # frame takes it, and the day's pill is the only way to reach it. Carries a
+                    # place, an address and a Maps link, so the drawer's card is a full one.
+                    "entry_id": 7,
+                    "item_type": "place",
+                    "title": "Feira da Ladra",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Tuesdays and Saturdays only; the far end is where the tiles are.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 7,
+                        "title": "Feira da Ladra",
+                        "address": "Campo de Santa Clara, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=7",
+                        "lat": None,
+                        "lng": None,
+                        "category": "market",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    # A second untimed one, so the pill reads "2 with no time" — and a note
+                    # rather than a place, so the drawer proves it draws the same content
+                    # variants the timeline does rather than one kind of card.
+                    "entry_id": 8,
+                    "item_type": "note",
+                    "title": "Book the Sintra tickets",
+                    "start_date": "2027-05-02",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Pena palace sells a timed entry and the morning slots go first.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
                     # A note: no place, so no address and no Maps, and the room those leave is
                     # what its three collapsed lines spend. Its own text overflows even those.
                     "entry_id": 5,
@@ -359,11 +406,13 @@ _TRAVEL_TRIP_BEFORE = {
             "is_today": False,
             # No timed items on purpose: must read as "nothing planned", never as "failed to
             # load" — and the continuation below is deliberately NOT a stop, so the meta line
-            # still says so while the frame above it is not empty.
+            # still says so while the frame above it is not empty. No pill either: a
+            # continuation is the frame's, not the untimed drawer's.
             #
             # The real agent also emits this entry on 2 and 4 May with roles `start` and `end`.
-            # Both are untimed, so the timeline drops them and nothing draws them until M14.10's
-            # drawer; only the `continuation` day reaches the frame, which is what this exercises.
+            # Being untimed those two reach the frame as well, which is what makes the event
+            # count "day 1 of 3" through "day 3 of 3" rather than appearing on the middle day
+            # alone.
             "items": [
                 {
                     "entry_id": 30,
@@ -440,6 +489,189 @@ _TRAVEL_TRIP_BEFORE = {
                         "type_label": None,
                     },
                     "role": "end",
+                },
+                # Eight untimed items on one day, which no real trip is likely to hold and which
+                # is the point: the drawer has to scroll, stop at its own height rather than the
+                # window's, and keep its heading fixed while it does. The lengths are deliberately
+                # uneven — a note long enough to fold, several with none, one with no address —
+                # so the rows are not all the same height when they scroll past.
+                {
+                    "entry_id": 60,
+                    "item_type": "place",
+                    "title": "Pasteis de Belem",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": (
+                        "The queue on the street is for takeaway; the room at the back seats you "
+                        "in two minutes and nobody standing outside seems to know it."
+                    ),
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 60,
+                        "title": "Pasteis de Belem",
+                        "address": "R. de Belem 84, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=60",
+                        "lat": None,
+                        "lng": None,
+                        "category": "dessert",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 61,
+                    "item_type": "place",
+                    "title": "Miradouro da Senhora do Monte",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 61,
+                        "title": "Miradouro da Senhora do Monte",
+                        "address": "Largo Monte, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=61",
+                        "lat": None,
+                        "lng": None,
+                        "category": "outdoors",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 62,
+                    "item_type": "place",
+                    "title": "A Vida Portuguesa",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Soap and tinned fish; the Intendente shop is the quiet one.",
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 62,
+                        "title": "A Vida Portuguesa",
+                        "address": "Largo do Intendente 23, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=62",
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 63,
+                    "item_type": "note",
+                    "title": "Cash for the market",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": "Most stalls are cash only and the nearest machine charges a fee.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    "entry_id": 64,
+                    "item_type": "place",
+                    "title": "Ginjinha Sem Rival",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 64,
+                        "title": "Ginjinha Sem Rival",
+                        "address": "R. das Portas de Santo Antao 7, Lisboa",
+                        "maps_url": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "bar",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    "entry_id": 65,
+                    "item_type": "transit",
+                    "title": "Tram 28 end to end",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": "Martim Moniz",
+                    "to_location": "Campo Ourique",
+                    "confirmation_code": None,
+                    "notes": "Board at the terminus or you will not get a seat.",
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
+                },
+                {
+                    "entry_id": 66,
+                    "item_type": "place",
+                    "title": "Fabrica Coffee Roasters",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 66,
+                        "title": "Fabrica Coffee Roasters",
+                        "address": "R. das Portas de Santo Antao 136, Lisboa",
+                        "maps_url": "https://maps.google.com/?cid=66",
+                        "lat": None,
+                        "lng": None,
+                        "category": "cafe",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+                {
+                    # No place at all, so no address and no Maps — the shortest row in the list,
+                    # against the folding note at the top of it.
+                    "entry_id": 67,
+                    "item_type": "place",
+                    "title": "Post the cards home",
+                    "start_date": "2027-05-04",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": None,
+                    "role": "single",
                 },
                 {
                     # A half route. The payload should not be able to express this (P25.22), so
@@ -537,13 +769,46 @@ _TRAVEL_TRIP_BEFORE = {
         # empty meta column, 8 May counts a night as usual, 9 May's last night falls back to the
         # night count rather than previewing a checkout it cannot name, and 10 May is a checkout
         # with no time beside the second cliff.
+        # 7 May holds ONE untimed item and nothing else — the day that must not draw the empty
+        # panel, since "nothing planned" beside a pill counting one errand is a claim the screen
+        # cannot make. It is also the singular pill: "1 with no time".
         {
             "date": "2027-05-07",
             "day_number": 6,
             "outside_window": False,
             "is_today": False,
-            "items": [],
+            "items": [
+                {
+                    "entry_id": 9,
+                    "item_type": "place",
+                    "title": "Livraria Lello",
+                    "start_date": "2027-05-07",
+                    "end_date": None,
+                    "start_time": None,
+                    "end_time": None,
+                    "from_location": None,
+                    "to_location": None,
+                    "confirmation_code": None,
+                    # No maps_url and no coordinates: the drawer's card must render with no
+                    # Maps action, exactly as the timeline's does.
+                    "notes": None,
+                    "crosses_midnight": False,
+                    "place": {
+                        "place_id": 9,
+                        "title": "Livraria Lello",
+                        "address": "R. das Carmelitas 144, Porto",
+                        "maps_url": None,
+                        "lat": None,
+                        "lng": None,
+                        "category": "shopping",
+                        "type_label": None,
+                    },
+                    "role": "single",
+                },
+            ],
         },
+        # 8 May stays wholly empty — the control for the day above it: no pill, and the dashed
+        # empty panel still drawn.
         {
             "date": "2027-05-08",
             "day_number": 7,

@@ -51,10 +51,32 @@ fun defaultDayIndex(days: List<TravelDayDto>, position: String): Int {
  */
 fun scheduleOrder(items: List<TravelItemDto>): List<TravelItemDto> = items
     .asSequence()
-    .filter { it.role != TravelItemDto.ROLE_CONTINUATION }
-    .filter { it.startTime != null || it.endTime != null }
+    .filter(::isScheduled)
     .sortedBy { scheduleMinutes(it) }
     .toList()
+
+/** Whether an item holds a clock position on the day it is drawn on, which is what a timeline
+ * row is. Extracted so [untimedItems] can be defined as what this and [isFrameEvent] leave. */
+private fun isScheduled(item: TravelItemDto): Boolean =
+    item.role != TravelItemDto.ROLE_CONTINUATION && (item.startTime != null || item.endTime != null)
+
+/**
+ * A day's items that are on no clock at all — an errand nobody has scheduled, rather than
+ * something late in the day.
+ *
+ * **Defined as what the other two readings leave**, never by a role test of its own. A day's
+ * items are read three times — the timeline, the frame, the drawer — and the day those three
+ * are written independently is the day one item is drawn twice and another nowhere. Stated as
+ * a complement, the three partition the day by construction: [isFrameEvent] is true only where
+ * [isScheduled] is false, so nothing can fall into both and nothing can fall out of all three.
+ */
+fun untimedItems(day: TravelDayDto): List<TravelItemDto> =
+    day.items.filterNot { isScheduled(it) || isFrameEvent(it) }
+
+/** The pill beside the day-meta line. **The count is the whole of it** — the meta line it sits on
+ * has just said how many stops the day holds, so "more" is read against that number and needs no
+ * second explanation of what these items are. The drawer's own heading is where that is said. */
+fun untimedPillText(count: Int): String = "$count more"
 
 /**
  * The single instant an item occupies on the day it is drawn on. `end` reads its arrival
@@ -82,9 +104,16 @@ private fun minutesOfDay(time: String?): Int {
  * an all-day continuation pinned to the frame is never counted as one. */
 fun stopCount(day: TravelDayDto): Int = scheduleOrder(day.items).size
 
-/** Whether a day has nothing to draw on its timeline. Reads the schedule alone: a day whose
- * only items are untimed has nothing on this screen to point to yet, so it reads the same as
- * a day with no items at all. */
+/**
+ * Whether a day has nothing to draw on its timeline. **Reads the schedule alone** — untimed
+ * items do not save a day from this, because the panel is what stands in for the timeline and
+ * the timeline is exactly what such a day has none of.
+ *
+ * The panel says *nothing planned*, which stays true beside a drawer: those items are on this
+ * day and are not planned *for an hour of it*. The pill on the line above is what keeps the
+ * pairing honest — it is drawn from the same list, so the panel never appears alone on a day
+ * that has something.
+ */
 fun isDayEmpty(day: TravelDayDto): Boolean = stopCount(day) == 0
 
 private val WEEKDAY_DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
@@ -107,13 +136,22 @@ fun fullDate(isoDate: String): String {
  * number is missing from an in-window day. */
 fun dayChipLabel(day: TravelDayDto): String = day.dayNumber?.let { "Day $it" } ?: shortDate(day.date)
 
-/** The meta line under the day header: the full date, and how many stops the schedule holds
- * — singular at one, "nothing planned" rather than "0 stops" when there are none. */
+/**
+ * The meta line under the day header: the full date, and how many stops the schedule holds —
+ * singular at one.
+ *
+ * **A day whose only items are untimed drops the clause entirely** and is the date alone. It has
+ * no stops, so there is no honest count to give: "nothing planned" is already said by the panel
+ * below, and saying it twice on one screen makes the line look like a caption for the pill
+ * beside it. "0 stops" reads as a figure that failed to arrive rather than as a fact.
+ *
+ * **So this does not read [isDayEmpty]**, though both turn on the same count. The panel is about
+ * the timeline; this line is about what the day holds, and the untimed drawer is part of that.
+ */
 fun dayMetaText(day: TravelDayDto): String {
     val date = fullDate(day.date)
-    val count = stopCount(day)
-    return when (count) {
-        0 -> "$date · nothing planned"
+    return when (val count = stopCount(day)) {
+        0 -> if (untimedItems(day).isEmpty()) "$date · nothing planned" else date
         1 -> "$date · 1 stop"
         else -> "$date · $count stops"
     }

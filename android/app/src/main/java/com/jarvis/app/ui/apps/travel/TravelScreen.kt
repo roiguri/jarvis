@@ -71,6 +71,7 @@ import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -219,6 +220,10 @@ private fun Itinerary(
     val colors = LocalJarvisColors.current
     val day = days.getOrNull(selectedDay) ?: return
 
+    // Keyed on the day, so moving along the strip closes a drawer belonging to the day you
+    // just left rather than re-labelling it under the new one.
+    var untimedOpen by rememberSaveable(day.date) { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TravelChipStrip(
             items = days,
@@ -242,14 +247,38 @@ private fun Itinerary(
             modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 11.dp),
         )
 
-        Text(
-            text = dayMetaText(day),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.06.em,
-            color = colors.textTertiary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        )
+        val untimed = remember(day) { untimedItems(day) }
+
+        // The pill sits on the meta line rather than in the scroll, because what it opens is
+        // the day's, not any one row's — and the line already states what the day holds.
+        // Its own 48 dp box is what sets this row's height, so the text's vertical padding
+        // is dropped when it is present rather than stacking with it.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+        ) {
+            Text(
+                text = dayMetaText(day),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.06.em,
+                color = colors.textTertiary,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = if (untimed.isEmpty()) 10.dp else 0.dp),
+            )
+            if (untimed.isNotEmpty()) {
+                CompactPill(
+                    text = untimedPillText(untimed.size),
+                    onClick = { untimedOpen = true },
+                    colors = colors,
+                    // A control's own tone, not a caption's: at the meta line's weight this pill
+                    // would read as more of the line it sits on rather than as something to tap.
+                    contentColor = colors.iconPrimary,
+                    trailingIcon = R.drawable.ic_chevron_up,
+                )
+            }
+        }
 
         if (isDayEmpty(day)) {
             EmptyDay(day, modifier = Modifier.padding(horizontal = 14.dp))
@@ -297,6 +326,16 @@ private fun Itinerary(
                     }
                 }
             }
+        }
+
+        // Composed only while open: the sheet brings its own window, so leaving it in the tree
+        // dismissed would run its state machine and its scrim on every day the strip visits.
+        if (untimedOpen && untimed.isNotEmpty()) {
+            TravelUntimedSheet(
+                day = day,
+                items = untimed,
+                onDismiss = { untimedOpen = false },
+            )
         }
     }
 }
