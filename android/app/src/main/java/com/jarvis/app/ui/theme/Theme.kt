@@ -79,6 +79,11 @@ data class JarvisColors(
     val travelNoteSurface: Color,
     val travelNoteBorder: Color,
     val travelNoteInk: Color,
+    val fitnessGridLevel1: Color,
+    val fitnessGridLevel2: Color,
+    val fitnessGridLevel3: Color,
+    val fitnessGridLevel4: Color,
+    val fitnessStreak: Color,
 )
 
 private val warmColors = JarvisColors(
@@ -140,6 +145,11 @@ private val warmColors = JarvisColors(
     travelNoteSurface = TravelNoteSurface,
     travelNoteBorder = TravelNoteBorder,
     travelNoteInk = TravelNoteInk,
+    fitnessGridLevel1 = FitnessGridLevel1,
+    fitnessGridLevel2 = FitnessGridLevel2,
+    fitnessGridLevel3 = FitnessGridLevel3,
+    fitnessGridLevel4 = FitnessGridLevel4,
+    fitnessStreak = FitnessStreak,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { warmColors }
