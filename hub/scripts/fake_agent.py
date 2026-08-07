@@ -262,8 +262,29 @@ _TRAVEL_TRIP_BEFORE = {
                     "start_date": "2027-05-02", "end_date": None,
                     "start_time": "20:00", "end_time": None,
                     "from_location": None, "to_location": None,
-                    "confirmation_code": None, "notes": None,
+                    "confirmation_code": None,
+                    # Long enough to overflow one line, so the expand tap has something to do.
+                    "notes": (
+                        "Go early — the queue outside is half an hour by eight, and they "
+                        "do not take bookings for two."
+                    ),
                     "crosses_midnight": False, "place": _TRAVEL_PLACE_RAMIRO, "role": "single",
+                },
+                {
+                    # A note: no place, so no address and no Maps, and the room those leave is
+                    # what its three collapsed lines spend. Its own text overflows even those.
+                    "entry_id": 5, "item_type": "note", "title": "Pick up the Lisboa card",
+                    "start_date": "2027-05-02", "end_date": None,
+                    "start_time": "09:30", "end_time": None,
+                    "from_location": None, "to_location": None,
+                    "confirmation_code": None,
+                    "notes": (
+                        "The kiosk at Restauradores opens at nine and takes cash only. Three "
+                        "days unlimited covers the trams and the lifts, and the 28 is included "
+                        "— which is the whole reason to bother, since buying singles on board "
+                        "costs three times as much and the driver will not break a note."
+                    ),
+                    "crosses_midnight": False, "place": None, "role": "single",
                 },
             ],
         },
@@ -280,8 +301,20 @@ _TRAVEL_TRIP_BEFORE = {
                     "start_date": "2027-05-04", "end_date": None,
                     "start_time": "11:00", "end_time": None,
                     "from_location": None, "to_location": None,
-                    "confirmation_code": None, "notes": None,
+                    "confirmation_code": None,
+                    # Short enough to fit: this is the card that must offer no tap at all.
+                    "notes": "Cash only.",
                     "crosses_midnight": False, "place": _TRAVEL_PLACE_MERCADO, "role": "single",
+                },
+                {
+                    # A half route. The payload should not be able to express this (P25.22), so
+                    # the client guards: the endpoint it has, and no arrow pointing at nothing.
+                    "entry_id": 6, "item_type": "transit", "title": "Train back into town",
+                    "start_date": "2027-05-04", "end_date": None,
+                    "start_time": "17:20", "end_time": "17:55",
+                    "from_location": "Cascais", "to_location": None,
+                    "confirmation_code": None, "notes": None,
+                    "crosses_midnight": False, "place": None, "role": "single",
                 },
             ],
         },

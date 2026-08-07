@@ -35,9 +35,12 @@ data class TravelDayDto(
 )
 
 /**
- * One entry on a day. **Only what the timeline and the place card read**: `fromLocation`,
- * `toLocation` and `confirmationCode` draw nowhere yet, and arrive with the transit/note
- * cards that read them.
+ * One entry on a day. **Only what the timeline and the place card read.** `confirmationCode` is in
+ * the payload and is deliberately absent here: nothing draws it, and the slice that may want it is
+ * the one that draws a stay.
+ *
+ * `fromLocation`/`toLocation` are a transit leg's two ends, and are **independently nullable** — a
+ * half route is expressible, which is a payload gap rather than a case worth drawing (`P25.22`).
  *
  * `role` decides placement, then which of [TravelTimeColumn]'s cases a timed item takes —
  * `"single" | "start" | "end" | "continuation"`. `startTime`/`endTime` are what a card is
@@ -50,6 +53,8 @@ data class TravelItemDto(
     val title: String,
     @SerialName("start_time") val startTime: String? = null,
     @SerialName("end_time") val endTime: String? = null,
+    @SerialName("from_location") val fromLocation: String? = null,
+    @SerialName("to_location") val toLocation: String? = null,
     val notes: String? = null,
     val place: TravelPlaceDto? = null,
     val role: String,
