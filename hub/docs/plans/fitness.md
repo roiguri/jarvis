@@ -3,106 +3,99 @@
 Branch `fitness`, based on `travel`. App-only: no contract change, no hub change, no migration.
 Adding an app is a folder under `ui/apps/` and one line in `AppCatalog.entries`.
 
-**The mock owns style, the agent owns data** — `M14`'s rule, inherited. Where the mock
-describes a route (`// GET /v1/tiles/fitness`) or builds a value client-side (its `FRIENDS`
-table), it is describing its fixture; the relay and the payload are authoritative.
+**The data contract is the agent's and already exists.** `gateway/apps/fitness.py` in
+`roiguri/jarvis-agent`, with `docs/plans/archive/FITNESS_APP_PLAN.md` as its source of truth —
+every sample in its handoff is a real response. **The mock owns style, the agent owns data**
+(`M14`'s rule): where the mock builds a value itself, it is describing its fixture.
 
-Source: `Jarvis Fitness.dc.html` and `Jarvis Fitness - Stats Card.dc.html`.
+Five `GET` entries, `GET /v1/apps/fitness/q/<entry>`:
+
+| Entry | Params | Answers |
+|---|---|---|
+| `dashboard` | — | `{plans, upcoming}` |
+| `history` | `before` (cursor, optional) | `{sessions, next_before}` |
+| `session` | `workout_id` | one row's full detail |
+| `exercises` | — | `{exercises}` — the browse step |
+| `exercise_log` | `exercise_name` | `{exercise_name, entries}` — the fetch step |
 
 ---
 
 ## M15.0 — The app exists and answers · independent
 
-**Goal.** Fitness is a tile on the grid that opens a screen, loads through the relay, and is
-honest about all four outcomes.
+**Goal.** Fitness is a tile on the grid that opens a screen, loads `dashboard` through the relay,
+and is honest about all four outcomes.
 
 **Files.** `ui/apps/AppCatalog.kt` · `ui/apps/fitness/FitnessScreen.kt` ·
-`ui/apps/fitness/FitnessViewModel.kt` · `data/apps/FitnessDto.kt` ·
-test `FitnessViewModelTest.kt`
+`ui/apps/fitness/FitnessViewModel.kt` · `data/apps/FitnessDto.kt` · `scripts/fake_agent.py`
 
 **Done when.** The tile appears only when the agent declares `fitness`; the screen wears the
-shared `AppHeader` and the shared loading / didn't-answer / error-with-retry notices; the
-header subtitle comes from the payload; `toFitnessUiState` is unit-tested over every
-`NetworkOutcome`. `ic_app_fitness.webp` already exists — `M8.0` extracted all seven icons.
+shared `AppHeader` and the shared notices; `toDashboardState` is unit-tested over every
+`NetworkOutcome`; `FitnessDtoTest` parses the handoff's **real** responses verbatim, so a wire
+name that drifts fails here rather than on staging. `ic_app_fitness.webp` already exists.
 
-*Agent handoff #1 first: declare the `fitness` namespace and its `tile` entry.*
+## M15.1 — The plan cards · after M15.0
 
-## M15.1 — The plan stats card · after M15.0
+**Goal.** One card per active plan: this week against its target, the streak, and the year.
 
-**Goal.** The year grid and the plan rows — the one card that answers "how is training going".
+**Files.** `ui/apps/fitness/FitnessStatsCard.kt` · `ui/apps/fitness/FitnessYearGrid.kt`
 
-**Files.** `ui/apps/fitness/FitnessStatsCard.kt` · `ui/apps/fitness/FitnessYearGrid.kt` ·
-test `FitnessYearGridTest.kt`
+**Done when.** A card per plan — `marks` are plan-scoped and blending them was rejected
+agent-side. Columns are the real calendar months each `week_start` falls in. `streak_weeks` reads
+in **weeks**; a plan with no `weekly_target_count` has both it and the streak null and draws
+marks alone.
 
-**Done when.** A column per month, a square per week, five-level ramp; short months pad with
-spacers so columns align; the footer shows the range start and the year total. Plan rows show
-streak, short name and done/target, with done ≥ target changing the count's colour. Three plans
-or fewer do not scroll; more scroll under a bottom fade — same card height either way.
+## M15.2 — Upcoming · after M15.0
 
-## M15.2 — Next 72 hours · after M15.0
-
-**Goal.** The upcoming sessions list.
+**Goal.** The booked-class list from `dashboard.upcoming`.
 
 **Files.** `ui/apps/fitness/FitnessSessionRows.kt`
 
-**Done when.** Each card draws the kind pill, title, when, registration status and the friends
-line when the payload carries one; the section count matches the list. **Cards are not tappable
-in this slice** — the sheet is `M15.6` — and each reads as complete without a tap affordance.
+**Done when.** Kind pill, when, and the posted WOD — **no status pill and no friends line**, since
+the payload carries neither. A null `description` reads "Not posted yet". Times are Asia/Jerusalem
+(`FitnessFormat.FITNESS_ZONE`), never the device's zone.
 
-## M15.3 — History, the Workouts tab · after M15.0
+## M15.3 — History · after M15.0
 
-**Goal.** The segmented tabs, and the session log behind the first one.
+**Goal.** The segmented tabs, and the paged session list.
 
 **Files.** `ui/apps/fitness/FitnessScreen.kt` · `ui/apps/fitness/FitnessSessionRows.kt`
 
-**Done when.** Tabs reuse `ui/components/SegmentedSwitch.kt` unchanged. Each row draws the kind
-pill, title, date and summary; a missed session is dimmed and carries the Missed tag. Paging
-shows "Load N more · M earlier" while more exist and the all-loaded line once none do.
+**Done when.** Tabs reuse `ui/components/SegmentedSwitch.kt` unchanged. Paging follows
+`next_before` until it is null — no total is carried, so nothing counts down. `summary` is drawn
+whole; there is no title and it is not re-split.
 
-## M15.4 — History, the Lifts & PRs tab · after M15.3
+## M15.4 — Exercises · after M15.3
 
-**Goal.** Per-exercise logged history, searchable.
+**Goal.** Browse every exercise; open one for its full log.
 
 **Files.** `ui/components/SearchField.kt` (new, shared) · `ui/apps/fitness/FitnessLifts.kt`
 
-**Done when.** The search field is a **shared** component, not fitness's own — it is the second
-filter-a-visible-list control in the app and `JarvisTextField` is onboarding's labelled form
-field, not this. It filters by exercise name and clears; each exercise card shows its entry
-count and its entries with date, load, reps, the PB badge and the note; a search matching
-nothing draws the no-match state naming the query.
+**Done when.** The search field is **shared**, not fitness's own. Filtering is client-side over
+`exercises` (the agent has no search entry). Opening a row fetches `exercise_log` and discloses it
+in place. **PB is derived here** from the heaviest weight — the agent computes none.
 
 ## M15.5 — The states the mock does not draw · after M15.4
 
-**Goal.** Design each unfixtured state, then build it. The mock draws one populated fixture and
-nothing else, so each of these is decided before it is coded rather than invented in passing.
+**Done when.** No active plans · nothing booked · empty history · nothing ever logged (which is
+**not** M15.4's search miss) each has a drawn treatment, and none reads as a failed load.
 
-**Done when.** No plans (the card is omitted, not drawn hollow) · no upcoming sessions · empty
-history · no lifts logged at all — which is **not** `M15.4`'s search miss, and collapsing the
-two would tell a first-time reader their search failed · and the whole tile empty, which is one
-screen with nothing on it rather than four stacked empty states. None reads as a failed load.
+## M15.6 — The session sheet · after M15.5 **and** the rebase onto travel's shared drawer
 
-## M15.6 — The session sheet · after M15.5 **and** after the rebase onto travel's shared drawer
+**Goal.** `session` detail behind a tap, in travel's `BottomDrawer`.
 
-**Goal.** The detail sheet, and the tap that opens it.
-
-**Files.** `ui/apps/fitness/FitnessSessionSheet.kt` · edits to `FitnessSessionRows.kt`
-
-**Done when.** The sheet is travel's shared drawer, not a second one. An upcoming session shows
-its WOD and friends line; a history session shows result, notes, exercise log, cardio grid and
-the pain row. The cards from `M15.2` and `M15.3` open it.
+**Done when.** The sheet is travel's drawer, not a second one. A crossfit session shows its WOD,
+notes, result and exercise log; a run shows its cardio grid and pain level; an upcoming class
+shows only its WOD, which is how "nothing logged yet" is told from "logged, nothing recorded".
 
 ---
 
 ## Not in this bin
 
-Every action button the mock draws — the header **Ask**, **Cancel registration** with its
-confirm step and toast, and **Ask Jarvis to modify / about this**. The fitness entry is a
-`GET`, so each is either a write it cannot express or a sentence pushed into the composer, and
-a button that opens the chat without the pre-fill is the same failure `P25.12`–`P25.16` are
-parked on. Every screen's shipped state reads as complete without them.
+Every action button the mock draws — the header **Ask**, **Cancel registration**, and **Ask Jarvis
+to modify / about this** — filed as **`P25.28`** and **`P25.29`**. The agent's own plan confirms
+two are architecturally blocked rather than merely unwired: **no write tool against the booking
+system exists at all**.
 
-Filed as **`P25.28`** (cancelling a registration) and **`P25.29`** (the three composer
-pre-fills) — because this file is deleted at the bin's close, and `P25.23` is the precedent for
-what that loses.
-
-The chat view and the in-chat fitness tile are the mock showing navigation, not fitness work.
+Also designed ahead of the backend and therefore absent: attending friends, a registration status
+on an upcoming class, and a planned run. Recorded in ARCH §9 so the deletion of this file does not
+lose them — `P25.23`'s lesson.
