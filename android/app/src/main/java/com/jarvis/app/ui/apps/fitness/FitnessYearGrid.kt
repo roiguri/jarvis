@@ -15,11 +15,8 @@ data class FitnessGridWeek(
     val description: String = "",
 )
 
-/** One month's column, oldest first. [initial] labels the axis beneath it. */
-data class FitnessGridMonth(
-    val initial: String,
-    val weeks: List<FitnessGridWeek>,
-)
+/** One month's column, oldest first. */
+data class FitnessGridMonth(val weeks: List<FitnessGridWeek>)
 
 /**
  * A plan's year of marks: a column per calendar month, a square per week.
@@ -57,7 +54,6 @@ fun buildYearGrid(marks: List<FitnessMarkDto>): List<FitnessGridMonth> {
             )
         }
         FitnessGridMonth(
-            initial = monthInitial(weeks.first().second.weekStart),
             // Padding goes at the top, so the newest week in every column sits on the same
             // baseline — a column padded at the bottom would put a short month's last week
             // level with another month's middle.

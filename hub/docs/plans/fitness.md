@@ -39,10 +39,12 @@ name that drifts fails here rather than on staging. `ic_app_fitness.webp` alread
 
 **Files.** `ui/apps/fitness/FitnessStatsCard.kt` · `ui/apps/fitness/FitnessYearGrid.kt`
 
-**Done when.** A card per plan — `marks` are plan-scoped and blending them was rejected
-agent-side. Columns are the real calendar months each `week_start` falls in. `streak_weeks` reads
-in **weeks**; a plan with no `weekly_target_count` has both it and the streak null and draws
-marks alone.
+**Done when.** One card: the year's grid on the left, a row per plan on the right. **The grid is
+the dashboard's own `marks`/`total_year`** — every completed workout with no filter by plan or
+plan status — because summing the per-plan arrays cannot reach a session on a stopped plan or on
+no plan. Columns are the real calendar months each `week_start` falls in. `streak_weeks` reads in
+**weeks**, dimmed at zero; a plan with no `weekly_target_count` has both it and the streak null
+and shows neither.
 
 ## M15.2 — Upcoming · after M15.0
 

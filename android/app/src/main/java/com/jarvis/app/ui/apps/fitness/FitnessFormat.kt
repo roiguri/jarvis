@@ -27,7 +27,6 @@ private val WIRE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENG
 private val TIME_ONLY = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-private val MONTH_INITIAL = DateTimeFormatter.ofPattern("MMMMM", Locale.ENGLISH)
 private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM ''yy", Locale.ENGLISH)
 private val MONTH_TIP = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
 
@@ -71,10 +70,6 @@ fun shortDateText(timestamp: String?): String =
 /** The month a week belongs to, for the grid's axis: `AUG '25`. */
 fun monthYearLabel(weekStart: String?): String =
     parseFitnessDate(weekStart)?.format(MONTH_YEAR)?.uppercase(Locale.ENGLISH) ?: ""
-
-/** A single letter under a month column — `J`, `F`, `M` — the widest an axis this dense fits. */
-fun monthInitial(weekStart: String?): String =
-    parseFitnessDate(weekStart)?.format(MONTH_INITIAL) ?: ""
 
 private fun monthName(weekStart: String?): String =
     parseFitnessDate(weekStart)?.format(MONTH_TIP) ?: ""

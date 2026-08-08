@@ -97,12 +97,4 @@ class FitnessYearGridTest {
         assertEquals("", monthYearLabel("last August"))
     }
 
-    @Test
-    fun `each column is labelled with its month's initial`() {
-        val grid = buildYearGrid(year())
-
-        assertEquals("A", grid.first().initial)
-        assertEquals(13, grid.count { it.initial.isNotEmpty() })
-    }
 }
-
