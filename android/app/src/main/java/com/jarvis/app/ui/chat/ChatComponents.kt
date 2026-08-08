@@ -94,18 +94,20 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
- * Top bar: the app's own mark, the wordmark beside it, the menu on the right, on the shared
- * [ChatBar] housing (height, inset handling, horizontal padding) with a bottom hairline.
+ * Top bar: the menu on the leading edge, the wordmark and the app's own mark on the trailing
+ * one, on the shared [ChatBar] housing (height, inset handling, horizontal padding).
  *
- * **This is the launcher icon's foreground, not a re-crop of the source art** — the face
- * in the app has to be the face on the home screen. It sits straight on the page with no
- * circle: the icon's background layer is the app's own cream background colour, so a disc
- * drawn behind it would be invisible anyway — and a ring around it turned out to be a
- * border in search of a reason.
+ * **The menu button leads because the drawer it opens arrives from that same edge.** A control
+ * on one side opening a panel from the other makes the button and the panel disagree about which
+ * edge the menu lives on, and the gesture people reach for next is the wrong one.
  *
- * [MARK_CANVAS] / [TOP_BAR_START_PADDING] / [TOP_BAR_TITLE_SIZE] are shared with the menu
- * header (`ui/components/TopBarMetrics.kt`), so the title does not jump when one screen
- * becomes the other.
+ * **The mark is the launcher icon's foreground, not a re-crop of the source art** — the face in
+ * the app has to be the face on the home screen. It sits straight on the page with no circle: the
+ * icon's background layer is the app's own cream background colour, so a disc drawn behind it
+ * would be invisible anyway — and a ring around it turned out to be a border in search of a
+ * reason. It stays the outermost thing on its side, so the wordmark reads inward from it.
+ *
+ * [MARK_CANVAS] still sets the mark's size and, through [ChatBar], the bar's content height.
  */
 @Composable
 fun ChatTopBar(onOpenMenu: () -> Unit) {
@@ -116,28 +118,6 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
         // transparent shape shows through the bar that cast it.
         backgroundColor = MaterialTheme.colorScheme.background,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The leading slot. Its width is the contract with the menu's header. On a cold
-            // start into Chat this icon is what the system splash's own centered icon dissolves
-            // onto as the splash fades out (see MainActivity) — same drawable, so the hand-off
-            // is seamless with nothing here to animate.
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier.size(MARK_CANVAS),
-            )
-            Text(
-                text = "Jarvis",
-                fontSize = TOP_BAR_TITLE_SIZE,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (BuildConfig.DEBUG) {
-                Spacer(modifier = Modifier.width(8.dp))
-                DebugBadge()
-            }
-        }
-
         // No search icon. Search is a later phase, with server-side FTS — a box that can
         // only see the cached tail of your history invites the one question it is
         // guaranteed to answer badly.
@@ -151,6 +131,27 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
                 imageVector = Icons.Filled.Menu,
                 contentDescription = "Menu",
                 tint = colors.textSecondary,
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (BuildConfig.DEBUG) {
+                DebugBadge()
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = "Jarvis",
+                fontSize = TOP_BAR_TITLE_SIZE,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            // On a cold start into Chat this icon is what the system splash's own centered icon
+            // dissolves onto as the splash fades out (see MainActivity) — same drawable, so the
+            // hand-off is seamless with nothing here to animate.
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size(MARK_CANVAS),
             )
         }
     }

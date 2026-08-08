@@ -105,10 +105,10 @@ fun MenuPanelScreen(
                     ),
                 ),
         ) {
-            // The header deliberately mirrors the chat's top bar, because it REPLACES it:
-            // a leading slot exactly MARK_CANVAS wide, then the title at the same size.
-            // Left to their own layouts the two titles land ~30dp apart and two points
-            // apart in size, and the transition between the screens shows that as a lurch.
+            // Back arrow then title, in the ordinary full-screen shape. It used to mirror the
+            // chat's top bar slot for slot, because it replaced it in place and any difference
+            // showed as a lurch on the way in. The chat bar now leads with the menu instead, so
+            // there is no longer a layout to mirror — only the title's size is still shared.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
