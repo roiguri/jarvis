@@ -76,12 +76,11 @@ class AppCatalogTest {
     }
 
     @Test
-    fun `the shipped catalog registers memory and travel with an icon and a screen`() {
-        val memory = AppCatalog.entries.getValue("memory")
-        val travel = AppCatalog.entries.getValue("travel")
-
-        assertEquals(setOf("memory", "travel"), AppCatalog.entries.keys)
-        assertTrue(memory.icon != 0)
-        assertTrue(travel.icon != 0)
+    fun `every shipped catalog entry carries an icon`() {
+        assertEquals(setOf("memory", "travel", "fitness"), AppCatalog.entries.keys)
+        // An entry with no icon is a half-registered app, which is the thing the one-entry
+        // shape exists to make inexpressible — so it is asserted over the whole map rather
+        // than app by app, and a new app inherits the check.
+        assertTrue(AppCatalog.entries.values.all { it.icon != 0 })
     }
 }

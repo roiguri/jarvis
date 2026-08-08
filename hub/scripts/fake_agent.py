@@ -19,7 +19,7 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-App queries (memory's `list`/`read`, travel's `tile`) are answered on their own
+App queries (memory's `list`/`read`, travel's `tile`, fitness's five) are answered on
 path and are instant by default, which is its own problem: a screen's loading
 state — the one place a client's honesty about "the agent hasn't answered yet"
 actually shows — flashes past too fast to look at. `--query-delay` adds the
@@ -60,6 +60,7 @@ import signal
 import sys
 import time
 
+import fake_agent_fitness as fitness
 import httpx
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
@@ -136,6 +137,17 @@ APPS = [
         "name": "Travel",
         "entries": [
             {"id": "tile", "method": "GET", "params": ["trip_id"]},
+        ],
+    },
+    {
+        "ns": "fitness",
+        "name": "Fitness",
+        "entries": [
+            {"id": "dashboard", "method": "GET", "params": []},
+            {"id": "history", "method": "GET", "params": ["before"]},
+            {"id": "session", "method": "GET", "params": ["workout_id"]},
+            {"id": "exercises", "method": "GET", "params": []},
+            {"id": "exercise_log", "method": "GET", "params": ["exercise_name"]},
         ],
     },
 ]
@@ -2597,6 +2609,12 @@ TRAVEL_TRIPS: dict[str, dict] = {
     "none": _TRAVEL_TRIP_NONE,
 }
 
+# ---------------------------------------------------------------- fitness fixtures
+#
+# The data lives in `fake_agent_fitness.py`. This file is the protocol — the poll loop,
+# the queues, the delivery — and the fixtures are the half that grows every time a screen
+# needs a state to be seen; keeping them apart stops each making the other harder to read.
+
 CARD_BLOCK = {
     "kind": "card",
     "summary": "Signal Lost — Sci-fi thriller, 2h 04m",
@@ -3208,7 +3226,7 @@ class _AppError(Exception):
 
 
 async def _answer_app_query(
-    client: httpx.AsyncClient, update: dict, travel_state: dict[str, str], query_delay: float
+    client: httpx.AsyncClient, update: dict, app_state: dict[str, str], query_delay: float
 ) -> None:
     """Answer one `app_query` and post the result.
 
@@ -3239,9 +3257,39 @@ async def _answer_app_query(
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         elif update["ns"] == "travel":
             if update["entry_id"] == "tile":
-                body = {"data": TRAVEL_TRIPS[travel_state["trip"]]}
+                body = {"data": TRAVEL_TRIPS[app_state["trip"]]}
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
+        elif update["ns"] == "fitness":
+            state = app_state["fitness"]
+            entry = update["entry_id"]
+            if entry == "dashboard":
+                body = {"data": fitness.dashboard(state)}
+            elif entry == "history":
+                body = {"data": fitness.history(state, (params.get("before") or "").strip())}
+            elif entry == "exercises":
+                body = {"data": fitness.exercises(state)}
+            elif entry == "session":
+                workout_id = (params.get("workout_id") or "").strip()
+                if not workout_id.isdigit():
+                    raise _AppError("invalid_request", "workout_id must be a positive integer.")
+                detail = fitness.SESSIONS.get(int(workout_id))
+                if detail is None:
+                    raise _AppError("not_found", f"No workout {workout_id}")
+                body = {"data": detail}
+            elif entry == "exercise_log":
+                name = (params.get("exercise_name") or "").strip()
+                if not name:
+                    raise _AppError("invalid_request", "exercise_name is required")
+                # Exact match, case-insensitive — the agent's rule, not the chat
+                # tool's substring LIKE. The client always got this name from an
+                # `exercises` row, so a near-miss here is a client bug worth seeing.
+                entries = fitness.exercise_log(name)
+                if entries is None:
+                    raise _AppError("not_found", f"No logs for exercise {name!r}")
+                body = {"data": {"exercise_name": name, "entries": entries}}
+            else:
+                raise _AppError("not_found", f"No such entry: {entry}")
         else:
             raise _AppError("not_found", f"No such app: {update['ns']}")
     except _AppError as exc:
@@ -3257,7 +3305,7 @@ async def _answer_app_query(
 async def _app_query_loop(
     client: httpx.AsyncClient,
     queue: asyncio.Queue,
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
     query_delay: float,
 ) -> None:
     """Drains app queries only. Separate from the turn consumer so a query is
@@ -3268,7 +3316,7 @@ async def _app_query_loop(
     while True:
         update = await queue.get()
         try:
-            await _answer_app_query(client, update, travel_state, query_delay)
+            await _answer_app_query(client, update, app_state, query_delay)
         except Exception as exc:  # noqa: BLE001 — one bad query must not kill the loop
             print(f"[fake-agent] app query failed: {exc}", file=sys.stderr)
         finally:
@@ -3327,12 +3375,21 @@ def _travel_trip_name(text: str) -> str | None:
     return name if name in TRAVEL_TRIPS else None
 
 
+def _fitness_tile_name(text: str) -> str | None:
+    """The `fitness <name>` counterpart of [_travel_trip_name], over [fake_agent_fitness.STATES]."""
+    parts = text.split()
+    if len(parts) != 2 or parts[0].lower() != "fitness":
+        return None
+    name = parts[1].lower()
+    return name if name in fitness.STATES else None
+
+
 async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
     confirmations: dict[str, dict],
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
 ) -> None:
     text = update["message"].get("text") or ""
     lowered = text.lower()
@@ -3343,10 +3400,18 @@ async def _run_turn(
         # with, so every travel pill state and the null trip are reachable without
         # staging. Not declared as a slash command — this is for whoever is driving
         # `fake_agent` locally, not for the app's own menu.
-        travel_state["trip"] = travel_name
+        app_state["trip"] = travel_name
         if think_delay:
             await asyncio.sleep(think_delay)
         await _bot_send(client, {"text": f"Travel trip set to: {travel_name}"})
+        return
+
+    fitness_name = _fitness_tile_name(text)
+    if fitness_name is not None:
+        app_state["fitness"] = fitness_name
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Fitness state set to: {fitness_name}"})
         return
 
     seed_n = _seed_count(text)
@@ -3529,7 +3594,7 @@ async def _consume_loop(
     queue: asyncio.Queue,
     think_delay: float,
     confirmations: dict[str, dict],
-    travel_state: dict[str, str],
+    app_state: dict[str, str],
 ) -> None:
     while True:
         update = await queue.get()
@@ -3542,7 +3607,7 @@ async def _consume_loop(
                 # leaves a heartbeat ticking behind it for the next one to inherit.
                 beat = asyncio.create_task(_thinking_beat_loop(client))
                 try:
-                    await _run_turn(client, update, think_delay, confirmations, travel_state)
+                    await _run_turn(client, update, think_delay, confirmations, app_state)
                 finally:
                     beat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -3626,14 +3691,12 @@ async def run(
     # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
     # the same reason `confirmations` is: the turn consumer writes it and the query
     # consumer reads it, and threading it explicitly avoids a module-level global.
-    travel_state: dict[str, str] = {"trip": "before"}
+    app_state: dict[str, str] = {"trip": "before", "fitness": "full"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(
-        _consume_loop(client, queue, think_delay, confirmations, travel_state)
+        _consume_loop(client, queue, think_delay, confirmations, app_state)
     )
-    app_consumer = asyncio.create_task(
-        _app_query_loop(client, app_queue, travel_state, query_delay)
-    )
+    app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))
     sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
 
     await stop.wait()
@@ -3670,7 +3733,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--query-delay",
         type=float,
         default=float(os.environ.get("FAKE_AGENT_QUERY_DELAY", "0")),
-        help="seconds each app query (memory list/read, travel tile) takes to answer; "
+        help="seconds each app query (memory list/read, travel tile, fitness dashboard/"
+        "history/session/exercises/exercise_log) takes "
+        "to answer; "
         "raise it to see a screen's loading state instead of an instant flash",
     )
     parser.add_argument(

@@ -247,3 +247,20 @@ val TravelCategoryTransitSurface = Accent.copy(alpha = 0.13f)
 // `other`'s pin and `lodging`'s reused stay glyph carry no colour family on purpose, so they
 // draw on the neutral pairing the rest of the app already reaches for — [IconPrimary] over
 // [ChipBackground] — rather than a fifth family for two categories.
+
+/**
+ * The training grid's five steps. Level 0 is [ChipBackground] outright — a week with nothing
+ * logged is the same faint ink wash every other resting surface uses — and the four above it
+ * are a blue ramp the mock supplies and nothing else in the app does. [Accent] sits between
+ * levels 2 and 3, so it cannot stand in for any single step without collapsing two of them.
+ */
+val FitnessGridLevel1 = Color(0xFFD6DEE6)
+val FitnessGridLevel2 = Color(0xFFA9BBCA)
+val FitnessGridLevel3 = Color(0xFF7A96AE)
+val FitnessGridLevel4 = Color(0xFF4C6C87)
+
+/**
+ * The streak flame. Warmer and brighter than [TravelCategoryFoodFg], which is the nearest
+ * thing already here and reads muddy at 12dp beside the grid's blues.
+ */
+val FitnessStreak = Color(0xFFD2703A)
