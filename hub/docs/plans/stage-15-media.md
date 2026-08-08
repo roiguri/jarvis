@@ -14,10 +14,16 @@ Reasoning: ARCH §9 Stage 15. Invariants: `docs/design/attachments.md`.
 **Shared** — both surfaces need identical behaviour, and a second copy is the drift ARCH §9
 `P15.2` already records: the zoom transform math (`ImageZoomState.kt`, already pure and
 type-agnostic), the pinch/pan detector, the pan-vs-page gating, the per-page zoom map and its
-saver, the thumbnail strip and its centre-the-tile effect.
+saver, the thumbnail tile's own treatment, and the centre-the-tile effect.
 
 **Not shared** — the two screens, their top bars, the caption/send bar, the save affordance, the
-page counter. Different jobs, not different skins.
+page counter, **and the thumbnail strips themselves**. Different jobs, not different skins.
+
+The strips were planned as one and are not, on evidence found while building: they differ in six
+of nine properties, and the two fixes they were meant to share land on different surfaces —
+`P15.4`'s ✕ exists only in the preview, and `P15.5`'s legibility problem cannot exist there at
+all, since that strip sits on the screen's own scrim below the pager rather than over the photo.
+Unifying them would mean a component whose parameters mostly describe how its two callers differ.
 
 **Generalised, not moved**: the gating is keyed to `GalleryImage`/`attachmentId` today and becomes
 a plain `String` key — the gallery passes `attachmentId`, the preview passes
@@ -88,22 +94,25 @@ and paging is gated at fit exactly as the gallery is; double-tap toggles fit ↔
 resets its zoom; a rotation mid-zoom reopens on the same slide. And the preview's own existing
 behaviour is intact — the remove badge, the caption, the send FAB, the discard confirm.
 
-## S4 — one thumbnail strip, not two · `after S3`
+## S4 — share the tile and the centring, not the strip · `after S3`
 
-**Goal** `PreviewThumbnailStrip` (`MediaPreviewScreen.kt:387-439`) and `GalleryThumbnailStrip`
-(`FullscreenImageViewer.kt:667-714`) are near-duplicate composables, and their centre-the-tile
-`LaunchedEffect`s are duplicated verbatim. One strip, taking a key + image model per tile and an
-optional per-tile overlay slot (the preview's ✕ rides in that slot; the gallery passes none). The
-gallery loads through `attachmentImageRequest`, the preview from a raw `Uri` — that stays the
-caller's, passed in. **No visual change intended in this slice**; it is the place `S5` and `S6`
-then land once instead of twice.
+**Goal** `PreviewThumbnailStrip` (`MediaPreviewScreen.kt`) and `GalleryThumbnailStrip`
+(`FullscreenImageViewer.kt`) look like one component and are not — see *Where the shared base
+stops* above for why the one-strip plan was dropped. Extract only what is genuinely identical:
+the centre-the-tile `LaunchedEffect`, currently duplicated **verbatim** in both screens, and the
+tile's own treatment — the dim-when-unselected alpha, the clip, the border on the selected tile,
+and the click. Everything the two strips actually disagree about (tile size, content padding, key,
+image model, click label, touch target, the preview's ✕ overlay) stays at the call site, and the
+two `LazyRow`s stay where they are.
 
-**Files** New `MediaThumbnailStrip.kt`, `MediaPreviewScreen.kt`, `FullscreenImageViewer.kt`
+**No visual change intended in this slice.**
+
+**Files** New `MediaThumbnailTile.kt`, `MediaPreviewScreen.kt`, `FullscreenImageViewer.kt`
 
 **Done when** Both strips render and behave exactly as before on glass — tap to page, the current
-tile bordered and centred, the rest dimmed, the preview's ✕ on the current tile only; the two
-centring effects are one; a diff of the deleted composables against the new one shows nothing
-dropped.
+tile bordered and centred, the rest dimmed, the preview's ✕ on the current tile only. The centring
+effect exists once. The tile treatment exists once. What remains per-strip is only what genuinely
+differs, and a reader can tell which is which without diffing.
 
 ## S5 — the ✕ on a staged image sits centred, and its target is honest (`P15.4`) · `after S4`
 
@@ -116,14 +125,14 @@ target *and* moving press feedback back onto the drawn circle are two separate f
 holding is no evidence for the other. Also resolve the inconsistency `S4` will have surfaced —
 preview tiles carry no `minimumInteractiveComponentSize` at all while gallery tiles do.
 
-**Files** `MediaThumbnailStrip.kt`, `MediaPreviewScreen.kt`
+**Files** `MediaPreviewScreen.kt`, possibly `MediaThumbnailTile.kt`
 
 **Done when** The ✕ glyph is centred in its drawn circle at rest; the drawn circle does not inflate
 and the tile does not widen; a tap anywhere in a 48 dp region around it removes the pick; the
 ripple paints the circle, never the target's rectangle; a neighbouring tile's tap area is not
 swallowed. Both halves demonstrated separately on glass.
 
-## S6 — the viewer's thumbnail strip stops fighting the image (`P15.5`) · `after S4` · **stop first**
+## S6 — the viewer's thumbnail strip stops fighting the image (`P15.5`) · `after S4`
 
 **Goal** `GalleryThumbnailStrip` has no backdrop at all: tiles sit straight on the paged image,
 non-selected at `THUMBNAIL_DIMMED_ALPHA` 0.5. ARCH §9 flags the prior art — the composer's staged
@@ -131,16 +140,17 @@ count indicator, tuned across five rounds and then removed on the finding that a
 inside a scrolling row fights its contents, every fix for one costing the other — and says that if
 the answer is *stop overlaying*, this is a layout change, not an alpha tweak.
 
-**This slice stops for the user's call before any code.** Three options, pros and cons each: raise
-the dimmed alpha; give the strip its own scrim band behind it; or adopt the preview's own layout,
-where the strip is already a plain `Column` child in its own band and never overlays anything —
-which the ARCH note does not name and which `S4` has just made cheap. The third costs the viewer's
-full-bleed character; the first is the smallest and is what the prior art says does not hold.
+**Two options, not the three first written here.** Raise the dimmed alpha, or give the strip its
+own scrim band behind it. The third — adopt the preview's banded `Column` layout — is **withdrawn
+on evidence**: `P15.13` records that same layout squeezing the photo to a sliver in landscape, and
+the gallery is the surface where the image matters most. Both survivors stay inside the overlay,
+so this is a smaller decision than the plan first promised and does not need its own stop: build
+the stronger of the two and show it. The prior art (ARCH §9) says a bare alpha change is what does
+not hold, which points at the scrim.
 
-**Files** `MediaThumbnailStrip.kt`, `FullscreenImageViewer.kt`, possibly `GalleryPagerState.kt`
-(`THUMBNAIL_DIMMED_ALPHA`)
+**Files** `FullscreenImageViewer.kt`, possibly `GalleryPagerState.kt` (`THUMBNAIL_DIMMED_ALPHA`)
 
-**Done when** The approach is the user's, taken before code. On glass: the strip is legible over a
+**Done when** On glass: the strip is legible over a
 bright image and over a dark one; the current tile still reads as current; the chrome still fades
 out entirely on a tap and cannot be tapped while hidden; landscape does not break.
 
@@ -165,7 +175,7 @@ to name rather than assume: a *share* arriving while a preview is open would now
 its own text would meet a caption already typed — decide what that does.
 
 **Files** `MediaPreviewState.kt`, `ChatViewModel.kt`, `MediaPreviewScreen.kt`,
-`MediaThumbnailStrip.kt`, `MediaPreviewStateTest.kt`
+`MediaPreviewStateTest.kt`
 
 **Done when** The affordance and the camera question are the user's calls, taken before code. Unit
 tests cover append, the cap's overflow count, index movement and focus preservation. On glass: add
