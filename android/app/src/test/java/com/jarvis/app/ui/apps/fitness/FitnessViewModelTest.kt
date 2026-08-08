@@ -63,39 +63,6 @@ class FitnessUiStateTest {
     }
 }
 
-class FitnessHeaderTest {
-
-    private fun plan(name: String, done: Int, target: Int?) = FitnessPlanDto(
-        planId = name.hashCode(),
-        name = name,
-        thisWeekDone = done,
-        weeklyTargetCount = target,
-    )
-
-    @Test
-    fun `the subtitle counts every plan against its target`() {
-        val dashboard = FitnessDashboardDto(
-            plans = listOf(plan("Weekly CrossFit", 3, 4), plan("Running", 1, 2)),
-        )
-
-        assertEquals("3/4 Weekly CrossFit · 1/2 Running", headerSubtitle(dashboard))
-    }
-
-    @Test
-    fun `a plan with no target contributes nothing rather than a zero over zero`() {
-        val dashboard = FitnessDashboardDto(
-            plans = listOf(plan("Weekly CrossFit", 3, 4), plan("Running", 1, null)),
-        )
-
-        assertEquals("3/4 Weekly CrossFit", headerSubtitle(dashboard))
-    }
-
-    @Test
-    fun `no active plans is an empty subtitle, not a fabricated one`() {
-        assertEquals("", headerSubtitle(FitnessDashboardDto()))
-    }
-}
-
 class FitnessWhenTextTest {
 
     private val now = LocalDateTime.parse("2026-08-06T09:00:00")

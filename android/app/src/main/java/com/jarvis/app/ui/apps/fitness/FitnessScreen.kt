@@ -100,8 +100,13 @@ fun FitnessApp(args: AppScreenArgs) {
             AppHeader(
                 icon = args.icon,
                 name = args.name,
-                subtitle = (state as? FitnessUiState.Loaded)?.let { headerSubtitle(it.dashboard) }
-                    ?: args.tagline,
+                // **The tagline, always — never swapped for data.** It used to carry each plan
+                // against its target, which fitted at one plan and was silently truncated
+                // mid-word at six, hiding whichever the agent happened to order last. It also
+                // changed the moment the payload landed, in a slot given a reserved height
+                // precisely so nothing jumps. A line that says what the app is cannot go stale
+                // as the data grows.
+                subtitle = args.tagline,
                 onBack = args.onBack,
             )
             Box(modifier = Modifier.weight(1f)) {
@@ -139,15 +144,6 @@ fun FitnessApp(args: AppScreenArgs) {
         }
     }
 }
-
-/**
- * The header's second line — every active plan against its weekly target. A plan with no target
- * contributes nothing rather than a `0/0`.
- */
-fun headerSubtitle(dashboard: FitnessDashboardDto): String =
-    dashboard.plans
-        .filter { it.weeklyTargetCount != null }
-        .joinToString(" · ") { "${it.thisWeekDone}/${it.weeklyTargetCount} ${it.name}" }
 
 @Composable
 private fun FitnessContent(
