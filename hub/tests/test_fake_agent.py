@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import sys
 from pathlib import Path
 
 import httpx
@@ -34,7 +35,16 @@ from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
 
-_FAKE_AGENT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "fake_agent.py"
+_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+# `fake_agent` imports its sibling `fake_agent_fitness` the way a script imports
+# a module beside it, which resolves because running a script seeds `sys.path`
+# with the script's own directory. Loading it from a file below does not, so the
+# directory goes on the path here or the sibling import fails at module level —
+# taking the whole suite's collection with it, not just this file's.
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+_FAKE_AGENT_PATH = _SCRIPTS_DIR / "fake_agent.py"
 _spec = importlib.util.spec_from_file_location("fake_agent", _FAKE_AGENT_PATH)
 fake_agent = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fake_agent)
