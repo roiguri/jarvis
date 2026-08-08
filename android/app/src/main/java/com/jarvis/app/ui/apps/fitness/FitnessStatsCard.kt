@@ -8,15 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -26,8 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -43,14 +38,6 @@ private val CARD_SHAPE = RoundedCornerShape(20.dp)
 private val SQUARE = 10.dp
 private val SQUARE_GAP = 2.5.dp
 private val SQUARE_RADIUS = 2.5.dp
-
-/**
- * The plan list is a fixed height whether it scrolls or not, so the card does not change size with
- * how many plans exist. A card that grew with its content would move everything below it on every
- * load, and the grid beside it is a fixed height regardless.
- */
-private val PLAN_LIST_HEIGHT = 94.dp
-private val FADE_HEIGHT = 18.dp
 
 /** The flame reads as a flame at this size; smaller and the path collapses into a wedge. */
 private val FLAME_SIZE = 11.dp
@@ -81,7 +68,10 @@ fun FitnessStatsCard(dashboard: FitnessDashboardDto, modifier: Modifier = Modifi
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, colors.borderCard, CARD_SHAPE)
             .padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Top,
+        // Centred, not top-aligned: the card is now as tall as its plan list, so a short list
+        // beside a fixed-height grid would otherwise leave the grid pinned high with the gap all
+        // below it. Neither side is the one the other should hang from.
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (grid.isNotEmpty()) {
             // **Sized to the grid, not to the card.** The footer below fills its parent's width,
@@ -152,37 +142,27 @@ private fun FooterText(text: String) {
     )
 }
 
+/**
+ * **Every plan, at whatever height that takes — this list does not scroll.**
+ *
+ * It used to: a fixed-height box with its own `verticalScroll` and a fade at the bottom. Inside a
+ * `LazyColumn` that is a vertical scroller nested in a vertical scroller, and the two fight. The
+ * inner one hands the gesture to the page the moment it bottoms out, so a flick that starts on the
+ * plans finishes by moving the whole screen, and which one a given drag reaches is a coin toss.
+ * Tuning the chaining only makes that less bad.
+ *
+ * So the card grows instead and the page scrolls, which is the one scroll surface there was ever a
+ * reason to have. The cost is a card whose height varies with how many plans exist — real, and far
+ * cheaper than a gesture that cannot be relied on.
+ */
 @Composable
 private fun PlanList(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier) {
-    // **Always scrollable, and the fade asks the scroll state rather than counting rows.** It was
-    // gated on a row count before, which is a guess about height dressed up as a rule: three rows
-    // fit only until a longer name wraps or the type scale changes, and the row that stopped
-    // fitting was then unreachable with nothing to say so.
-    val scrollState = rememberScrollState()
-
-    Box(modifier = modifier.height(PLAN_LIST_HEIGHT)) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {
-            plans.forEachIndexed { index, plan ->
-                if (index > 0) {
-                    HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
-                }
-                PlanRow(plan)
+    Column(modifier = modifier) {
+        plans.forEachIndexed { index, plan ->
+            if (index > 0) {
+                HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
             }
-        }
-        if (scrollState.canScrollForward) {
-            // Says the list continues past the card's edge. Without it a row clipped mid-height
-            // reads as a rendering fault rather than as more to scroll to.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(FADE_HEIGHT)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, MaterialTheme.colorScheme.surface),
-                        ),
-                    ),
-            )
+            PlanRow(plan)
         }
     }
 }
