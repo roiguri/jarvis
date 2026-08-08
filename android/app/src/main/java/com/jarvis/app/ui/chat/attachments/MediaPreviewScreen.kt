@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -83,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
@@ -108,6 +111,11 @@ private val PREVIEW_SLIDE_CORNER = 6.dp
 private val PREVIEW_DOT_SIZE = 6.dp
 private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
 private val PREVIEW_THUMBNAIL_SIZE = 52.dp
+
+/** The add-another tiles' corner and glyph — the corner matches a thumbnail's so the row reads as
+ * one run rather than two kinds of thing. */
+private val PREVIEW_ADD_TILE_CORNER = 8.dp
+private val PREVIEW_ADD_GLYPH_SIZE = 20.dp
 private val PREVIEW_REMOVE_BADGE_VISUAL_SIZE = 21.dp
 private val PREVIEW_REMOVE_ICON_SIZE = 11.dp
 
@@ -127,13 +135,16 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  * whole composable) reopens on the same picks, page and caption rather than discarding them.
  *
  * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
- * screen is full-bleed over the whole device, status bar included, each piece of chrome taking
- * its own `safeDrawing` edge rather than the tree consuming one shared inset (see the top/bottom
- * bars below).
+ * screen is full-bleed over the whole device, status bar included, and — like the viewer — the
+ * photo owns that whole area while the chrome floats **over** it on [ChromeEdgeScrim] bands.
+ * Stacked in a column instead, as this screen was first built, every bar's fixed height came out
+ * of the picture; landscape shrinks the screen without shrinking the bars, which left a sliver.
  *
- * The bundle-only chrome (dots, prev/next arrows, thumbnail strip) renders only once
- * [MediaPreviewState.picks] holds more than one pick — a single pick has nothing to page between,
- * so none of it would have anything to do (§7b).
+ * The bundle-only chrome (dots, prev/next arrows) renders only once [MediaPreviewState.picks]
+ * holds more than one pick — a single pick has nothing to page between, so it would have nothing
+ * to do (§7b). **The thumbnail strip is not bundle-only any more**: it carries the add-another
+ * tiles, which a single-pick preview needs most — reaching a second photo used to mean backing
+ * out through the discard confirm and losing the caption.
  *
  * Each slide pinches, pans and double-taps through the same [zoomableImageGestures] the sent-image
  * gallery uses, on the same pan-vs-page arbitration: the pager stops scrolling once the settled
@@ -161,6 +172,8 @@ internal fun MediaPreviewScreen(
     onRemoveCurrent: () -> Unit,
     onCaptionChange: (String) -> Unit,
     onCaptionFocusTaken: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onCapturePhoto: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -219,19 +232,15 @@ internal fun MediaPreviewScreen(
         // Every page is laid out at this same size, so one measurement serves them all.
         var viewportSize by remember { mutableStateOf(Size.Zero) }
 
-        Column(
+        // The photo owns the whole screen and the chrome floats over it, rather than the two
+        // sharing a column: stacked, every bar's fixed height came out of the picture, and in
+        // landscape — where the bars do not shrink but the screen does — that left a sliver.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.imageViewerScrim),
         ) {
-            PreviewTopBar(
-                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
-                currentIndex = pagerState.currentPage,
-                pickCount = state.picks.size,
-                onBack = onRequestDiscard,
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 HorizontalPager(
                     state = pagerState,
                     // `settledPage`, never the live `currentPage` — see `settledPageScale` for the
@@ -289,25 +298,51 @@ internal fun MediaPreviewScreen(
                         GalleryArrowButton(
                             direction = GalleryArrowDirection.PREVIOUS,
                             onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp),
+                            modifier = Modifier.align(Alignment.CenterStart).arrowEdgeInset(),
                         )
                     }
                     if (canGoToNextPage(pagerState.currentPage, state.picks.size)) {
                         GalleryArrowButton(
                             direction = GalleryArrowDirection.NEXT,
                             onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 6.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd).arrowEdgeInset(),
                         )
                     }
-                    PreviewDotsIndicator(
-                        count = state.picks.size,
-                        currentIndex = pagerState.currentPage,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                    )
                 }
             }
 
-            if (isBundle) {
+            // Both bands are drawn before the chrome that sits on them, and take no inset of their
+            // own — see [ChromeEdgeScrim].
+            ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
+            ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
+
+            PreviewTopBar(
+                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
+                currentIndex = pagerState.currentPage,
+                pickCount = state.picks.size,
+                onBack = onRequestDiscard,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+
+            // The dots, the strip and the caption row travel together as one bottom stack, so the
+            // keyboard lifts all three rather than sliding the caption out from under them.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (isBundle) {
+                    PreviewDotsIndicator(
+                        count = state.picks.size,
+                        currentIndex = pagerState.currentPage,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+
                 val thumbnailListState = rememberLazyListState()
                 var thumbnailStripWidthPx by remember { mutableStateOf(0) }
                 ThumbnailStripFollowsPager(
@@ -321,24 +356,27 @@ internal fun MediaPreviewScreen(
                     currentIndex = pagerState.currentPage,
                     imageLoader = imageLoader,
                     listState = thumbnailListState,
+                    canAddMore = state.picks.size < MAX_ATTACHMENTS_PER_MESSAGE,
                     onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
                     onRemoveCurrent = onRemoveCurrent,
+                    onAddPhotos = onAddPhotos,
+                    onCapturePhoto = onCapturePhoto,
                     modifier = Modifier
                         .fillMaxWidth()
                         .onSizeChanged { thumbnailStripWidthPx = it.width }
                         .padding(vertical = 10.dp),
                 )
-            }
 
-            PreviewBottomBar(
-                caption = state.caption,
-                captionFocusPending = state.captionFocusPending,
-                onCaptionFocusTaken = onCaptionFocusTaken,
-                onCaptionChange = onCaptionChange,
-                scopeHint = mediaPreviewScopeHint(state.picks.size),
-                sendBadgeCount = state.picks.size,
-                onSend = onSend,
-            )
+                PreviewBottomBar(
+                    caption = state.caption,
+                    captionFocusPending = state.captionFocusPending,
+                    onCaptionFocusTaken = onCaptionFocusTaken,
+                    onCaptionChange = onCaptionChange,
+                    scopeHint = mediaPreviewScopeHint(state.picks.size),
+                    sendBadgeCount = state.picks.size,
+                    onSend = onSend,
+                )
+            }
         }
     }
 
@@ -385,7 +423,7 @@ private fun PreviewTopBar(
                 .minimumInteractiveComponentSize()
                 .size(PREVIEW_BACK_BUTTON_VISUAL_SIZE)
                 .clip(CircleShape)
-                .background(colors.imageViewerCloseFill)
+                .background(colors.imageViewerScrimChromeFill)
                 .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Close preview", onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -444,8 +482,11 @@ private fun PreviewThumbnailStrip(
     currentIndex: Int,
     imageLoader: ImageLoader,
     listState: LazyListState,
+    canAddMore: Boolean,
     onSelect: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onCapturePhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
@@ -479,6 +520,54 @@ private fun PreviewThumbnailStrip(
                 }
             }
         }
+        // Two tiles rather than one: reaching the camera through a picker is the case ARCH calls
+        // sharpest — "take another" — and burying it under a chooser would cost the common case a
+        // tap to spare the rarer one. Both disappear at the cap rather than refusing on tap: a
+        // control that cannot act is not offered (§7b).
+        if (canAddMore) {
+            item(key = "add-photos") {
+                PreviewAddTile(onClickLabel = "Add more photos", onClick = onAddPhotos) { tint ->
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(PREVIEW_ADD_GLYPH_SIZE),
+                    )
+                }
+            }
+            item(key = "add-capture") {
+                PreviewAddTile(onClickLabel = "Take another photo", onClick = onCapturePhoto) { tint ->
+                    // The attach sheet's own camera glyph, not a second drawing of one — the two
+                    // controls start the same capture.
+                    CameraGlyph(tint = tint, modifier = Modifier.size(PREVIEW_ADD_GLYPH_SIZE))
+                }
+            }
+        }
+    }
+}
+
+/** An add-another tile at the end of the strip — the same footprint and corner as a thumbnail so
+ * the row reads as one run, but drawn as an outlined placeholder rather than a picture, since it
+ * stands for a photo that does not exist yet. */
+@Composable
+private fun PreviewAddTile(
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    glyph: @Composable (tint: Color) -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    val shape = RoundedCornerShape(PREVIEW_ADD_TILE_CORNER)
+    Box(
+        modifier = modifier
+            .size(PREVIEW_THUMBNAIL_SIZE)
+            .clip(shape)
+            .background(colors.imageViewerScrimChromeFill)
+            .border(1.dp, colors.imageViewerCloseStroke.copy(alpha = 0.4f), shape)
+            .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        glyph(colors.imageViewerCloseStroke)
     }
 }
 
@@ -547,10 +636,9 @@ private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** The caption field + send FAB. Only the bottom edge (and the sides) takes `safeDrawing` here —
- * this is the LAST element in the column, so it alone absorbs the keyboard/nav-bar inset; a
- * thumbnail strip above it never also claims that same inset (see `PreviewTopBar`'s own note on
- * why each edge is claimed exactly once).
+/** The caption field + send FAB. The bottom/keyboard inset is taken by the bottom stack this sits
+ * in, not here: the dots, the strip and this row rise together when the keyboard opens, and an
+ * inset claimed twice would double it.
  *
  * `verticalAlignment = Bottom` (the design's own `flex-end`): the caption field grows upward as
  * its text wraps past one line, and the FAB — fixed size, never taller than a couple of lines —
@@ -571,7 +659,6 @@ private fun PreviewBottomBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

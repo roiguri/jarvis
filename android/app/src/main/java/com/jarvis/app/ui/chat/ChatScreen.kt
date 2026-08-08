@@ -1755,6 +1755,11 @@ fun ChatScreen(
             onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
             onCaptionChange = viewModel::setMediaPreviewCaption,
             onCaptionFocusTaken = viewModel::onCaptionFocused,
+            // The same two producers the attach sheet already uses. Both come back through
+            // `stage(landing = Preview)`, which adds to an open preview instead of replacing it,
+            // so neither needed a path of its own for this.
+            onAddPhotos = onPickPhotos,
+            onCapturePhoto = onCapturePhoto,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,

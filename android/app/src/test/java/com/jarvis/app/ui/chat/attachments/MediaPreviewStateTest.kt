@@ -21,6 +21,59 @@ class MediaPreviewStateTest {
         height = 100,
     )
 
+    // ---------------------------------------------------------------- addPicksToPreview
+
+    @Test
+    fun `added picks land after the ones already staged`() {
+        val state = mediaPreviewFor(listOf(pick("a"), pick("b")))!!
+        val added = addPicksToPreview(state, listOf(pick("c")))
+        assertEquals(listOf("a", "b", "c"), added.state.picks.map { it.localId })
+        assertEquals(0, added.droppedByCap)
+    }
+
+    @Test
+    fun `the carousel moves to the first newly-added pick`() {
+        val state = mediaPreviewFor(listOf(pick("a"), pick("b")))!!
+        val added = addPicksToPreview(state, listOf(pick("c"), pick("d")))
+        assertEquals(2, added.state.currentIndex)
+    }
+
+    @Test
+    fun `the cap trims the batch's tail and says how much it dropped`() {
+        val staged = (1..9).map { pick("p$it") }
+        val added = addPicksToPreview(mediaPreviewFor(staged)!!, listOf(pick("x"), pick("y"), pick("z")))
+        assertEquals(10, added.state.picks.size)
+        assertEquals("x", added.state.picks.last().localId)
+        assertEquals(2, added.droppedByCap)
+    }
+
+    @Test
+    fun `a full preview accepts nothing, keeps every staged pick, and holds its page`() {
+        val staged = (1..10).map { pick("p$it") }
+        val state = withCurrentIndex(mediaPreviewFor(staged)!!, 3)
+        val added = addPicksToPreview(state, listOf(pick("x")))
+        assertEquals(staged.map { it.localId }, added.state.picks.map { it.localId })
+        assertEquals(1, added.droppedByCap)
+        // Nothing was added, so there is nothing new to move to — the page must not jump.
+        assertEquals(3, added.state.currentIndex)
+    }
+
+    @Test
+    fun `adding never disturbs the caption or the focus it is still owed`() {
+        val state = mediaPreviewFor(listOf(pick("a")), caption = "from a share")
+        val added = addPicksToPreview(state!!, listOf(pick("b")))
+        assertEquals("from a share", added.state.caption)
+        assertEquals(true, added.state.captionFocusPending)
+    }
+
+    @Test
+    fun `adding to a preview the user has already typed in leaves that caption alone`() {
+        val typed = mediaPreviewFor(listOf(pick("a")))!!.copy(caption = "my own words")
+        val added = addPicksToPreview(typed, listOf(pick("b")))
+        assertEquals("my own words", added.state.caption)
+        assertEquals(false, added.state.captionFocusPending)
+    }
+
     // ---------------------------------------------------------------- mediaPreviewFor
 
     @Test

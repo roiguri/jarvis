@@ -43,6 +43,7 @@ import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
@@ -590,8 +591,11 @@ class ChatViewModel internal constructor(
             // The request's own text becomes the caption rather than the draft: it describes
             // these photos, and the draft sits behind a fullscreen preview where it cannot be
             // read or edited alongside them.
-            openMediaPreview(request.attachments, request.text)
-            StagingOutcome(accepted = request.attachments)
+            val droppedByCap = openMediaPreview(request.attachments, request.text)
+            StagingOutcome(
+                accepted = request.attachments.dropLast(droppedByCap),
+                droppedByCap = droppedByCap,
+            )
         }
 
         ComposerLanding.Chips -> {
@@ -1105,9 +1109,27 @@ class ChatViewModel internal constructor(
     private val mediaPreviewFlow = MutableStateFlow<MediaPreviewState?>(null)
     internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
 
-    /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
-    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = "") {
-        mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
+    /**
+     * Opens the preview on a fresh batch of picks, or **adds to the one already open** — a no-op
+     * when the producer returned none. Returns how many the per-message cap left out, so the
+     * caller can say so out loud (§7b).
+     *
+     * The open case is what makes adding from inside the preview work at all: the picker and the
+     * camera both come back through here, so neither needed its own path. It also decides what a
+     * *share* arriving mid-compose does — it appends, and **its text is dropped rather than
+     * replacing a caption already being typed**. Losing words the user wrote themselves is the
+     * worse of the two, and there is nowhere to put both.
+     */
+    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = ""): Int {
+        if (picks.isEmpty()) return 0
+        val existing = mediaPreviewFlow.value
+        if (existing == null) {
+            mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
+            return 0
+        }
+        val added = addPicksToPreview(existing, picks)
+        mediaPreviewFlow.value = added.state
+        return added.droppedByCap
     }
 
     /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only

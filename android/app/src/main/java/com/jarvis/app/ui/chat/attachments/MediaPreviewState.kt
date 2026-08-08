@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat.attachments
 
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 
 /**
@@ -54,6 +55,41 @@ internal fun mediaPreviewFor(picks: List<PendingAttachment>, caption: String = "
 /** The caption field has taken the focus this preview opened owing it; it is not owed again. */
 internal fun captionFocusConsumed(state: MediaPreviewState): MediaPreviewState =
     if (state.captionFocusPending) state.copy(captionFocusPending = false) else state
+
+/**
+ * The result of adding to an open preview: the grown state, and how many additions the
+ * per-message cap left out — what lets the caller say so out loud (§7b) instead of silently
+ * dropping the tail, the same shape [addPickedFiles] already returns for the composer's chip row.
+ */
+internal data class PreviewAddition(val state: MediaPreviewState, val droppedByCap: Int)
+
+/**
+ * Appends [additions] to an already-open preview, capped at [MAX_ATTACHMENTS_PER_MESSAGE].
+ * Already-staged picks are never evicted to make room; the batch is trimmed from its tail.
+ *
+ * **The carousel moves to the first newly-added pick** rather than holding position: the add was
+ * a deliberate act and its result is what the user is looking for. It holds only when the cap let
+ * nothing in, since there is nothing new to move to.
+ *
+ * [MediaPreviewState.caption] and [MediaPreviewState.captionFocusPending] are both carried
+ * through untouched. That matters for the second in particular: adding is not arriving, so a
+ * preview the user has already typed in must not have its keyboard re-raised, and one that opened
+ * owing focus must not have that debt cleared by an unrelated act.
+ */
+internal fun addPicksToPreview(
+    state: MediaPreviewState,
+    additions: List<PendingAttachment>,
+): PreviewAddition {
+    val room = (MAX_ATTACHMENTS_PER_MESSAGE - state.picks.size).coerceAtLeast(0)
+    val accepted = additions.take(room)
+    return PreviewAddition(
+        state = state.copy(
+            picks = state.picks + accepted,
+            currentIndex = if (accepted.isEmpty()) state.currentIndex else state.picks.size,
+        ),
+        droppedByCap = additions.size - accepted.size,
+    )
+}
 
 /** [index] clamped into the CURRENT pick list — what keeps a settled pager page from ever
  * pointing past a list a removal just shrank out from under it. */
