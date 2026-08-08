@@ -120,7 +120,7 @@ import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.oversizedMessage
-import com.jarvis.app.ui.chat.attachments.cameraCaptureUri
+import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
@@ -415,12 +415,14 @@ fun ChatScreen(
     }
 
     // A fresh cache file + its `FileProvider` URI, per shot. Both `newCameraCaptureFile` (creates
-    // the cache subdirectory on first touch) and `cameraCaptureUri` (a `getCanonicalPath()` disk
-    // read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
+    // the cache subdirectory on first touch) and `attachmentFileProviderUri` (a `getCanonicalPath()`
+    // disk read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
     // `launch`, which starts the camera activity, runs back on it.
     val launchCameraCapture: () -> Unit = {
         viewModel.viewModelScope.launch {
-            val uri = withContext(Dispatchers.IO) { cameraCaptureUri(context, newCameraCaptureFile(context.cacheDir)) }
+            val uri = withContext(Dispatchers.IO) {
+                attachmentFileProviderUri(context, newCameraCaptureFile(context.cacheDir))
+            }
             pendingCameraUri = uri
             cameraCaptureLauncher.launch(uri)
         }

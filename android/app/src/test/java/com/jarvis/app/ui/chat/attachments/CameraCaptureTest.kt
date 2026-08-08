@@ -57,7 +57,7 @@ class CameraCaptureTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = newCameraCaptureFile(context.cacheDir)
 
-        val uri = cameraCaptureUri(context, file)
+        val uri = attachmentFileProviderUri(context, file)
         assertEquals("content", uri.scheme)
 
         // What `rememberLauncherForActivityResult(ActivityResultContracts.TakePicture())` builds
