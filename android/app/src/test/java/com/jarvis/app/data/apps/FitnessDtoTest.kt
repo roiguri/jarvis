@@ -30,6 +30,12 @@ private const val DASHBOARD_JSON = """
   "upcoming": [
     { "workout_id": 1606, "scheduled_time": "2026-08-06 19:00:00", "session_type": "crossfit",
       "description": "[WOD NEVE TZEDEK] every 1:30 x 8 sets", "source": "arbox" }
+  ],
+  "total_year": 40,
+  "marks": [
+    { "week_start": "2025-08-10", "count": 2 },
+    { "week_start": "2026-07-26", "count": 1 },
+    { "week_start": "2026-08-02", "count": 0 }
   ]
 }
 """
@@ -78,16 +84,30 @@ class FitnessDashboardDtoTest {
         assertEquals(2, plan.weeklyTargetCount)
         assertEquals(0, plan.thisWeekDone)
         assertEquals(0, plan.streakWeeks)
-        assertEquals(13, plan.totalYear)
     }
 
     @Test
-    fun `marks carry the week they belong to, which is what the grid buckets on`() {
-        val marks = dashboard.plans.single().marks
+    fun `the year is the dashboard's own, and it exceeds what the plans account for`() {
+        // The whole point of the top-level series: 40 completed workouts against a plan that
+        // accounts for 13. The difference is sessions on stopped plans and on no plan at all —
+        // which appear in no plan's array, so summing the plans could never have found them.
+        assertEquals(40, dashboard.totalYear)
+        assertEquals(3, dashboard.marks.size)
+        assertEquals("2025-08-10", dashboard.marks.first().weekStart)
+        assertEquals(2, dashboard.marks.first().count)
+    }
 
-        assertEquals(3, marks.size)
-        assertEquals("2025-08-10", marks.first().weekStart)
-        assertEquals(1, marks[1].count)
+    @Test
+    fun `a dashboard with no year series still parses`() {
+        // Older agents predate the field; ignoreUnknownKeys cuts one way only, so the default
+        // has to be a usable empty rather than a crash.
+        val old: FitnessDashboardDto = protocolJson.decodeFromString(
+            FitnessDashboardDto.serializer(),
+            """{"plans": [], "upcoming": []}""",
+        )
+
+        assertEquals(0, old.totalYear)
+        assertTrue(old.marks.isEmpty())
     }
 
     @Test

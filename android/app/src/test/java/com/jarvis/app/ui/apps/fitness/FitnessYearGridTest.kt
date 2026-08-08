@@ -1,7 +1,6 @@
 package com.jarvis.app.ui.apps.fitness
 
 import com.jarvis.app.data.apps.FitnessMarkDto
-import com.jarvis.app.data.apps.FitnessPlanDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,62 +106,3 @@ class FitnessYearGridTest {
     }
 }
 
-class FitnessCombinedMarksTest {
-
-    private fun plan(id: Int, weeks: List<Pair<String, Int>>, total: Int = 0) = FitnessPlanDto(
-        planId = id,
-        name = "Plan $id",
-        totalYear = total,
-        marks = weeks.map { (w, c) -> FitnessMarkDto(weekStart = w, count = c) },
-    )
-
-    @Test
-    fun `a week trained under two plans is one darker square, not two strips`() {
-        val combined = combineMarks(
-            listOf(
-                plan(1, listOf("2026-07-26" to 2)),
-                plan(3, listOf("2026-07-26" to 1)),
-            ),
-        )
-
-        assertEquals(1, combined.size)
-        assertEquals(3, combined.single().count)
-    }
-
-    @Test
-    fun `weeks are matched on their date, never by position`() {
-        // A plan started later has a shorter history; zipping by index would file its first
-        // week against the other plan's second.
-        val combined = combineMarks(
-            listOf(
-                plan(1, listOf("2026-07-19" to 1, "2026-07-26" to 1)),
-                plan(3, listOf("2026-07-26" to 5)),
-            ),
-        )
-
-        assertEquals(listOf("2026-07-19", "2026-07-26"), combined.map { it.weekStart })
-        assertEquals(listOf(1, 6), combined.map { it.count })
-    }
-
-    @Test
-    fun `the combined series comes out oldest first, whatever order the plans arrived in`() {
-        val combined = combineMarks(
-            listOf(plan(1, listOf("2026-08-02" to 1)), plan(3, listOf("2026-01-04" to 1))),
-        )
-
-        assertEquals(listOf("2026-01-04", "2026-08-02"), combined.map { it.weekStart })
-    }
-
-    @Test
-    fun `the year total sums what each plan reported rather than recounting the marks`() {
-        // Each plan's own total is the agent's arithmetic over its own window; re-deriving it
-        // from the marks would silently disagree the day the two stop matching.
-        assertEquals(89, combinedYearTotal(listOf(plan(1, emptyList(), 76), plan(3, emptyList(), 13))))
-    }
-
-    @Test
-    fun `no plans combines to nothing rather than an empty week`() {
-        assertTrue(combineMarks(emptyList()).isEmpty())
-        assertEquals(0, combinedYearTotal(emptyList()))
-    }
-}

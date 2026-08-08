@@ -499,6 +499,22 @@ for _name, _extra in _OLDER_LIFTS.items():
 EXERCISES.sort(key=lambda e: e["last_logged_at"], reverse=True)
 
 
+# Every completed workout in the last 52 weeks, with no filter by plan or plan status.
+# **Deliberately larger than the plans account for**: the difference is training on plans since
+# stopped and classes never attached to one, which appear in no plan's own array — so a client
+# that summed the per-plan series could never reach this number, which is the bug the field
+# exists to fix.
+_YEAR_MARKS = _marks("1122334454553455354535451445534555543455244553554544")
+_YEAR_TOTAL = sum(m["count"] for m in _YEAR_MARKS)
+
+
+def _with_year(state: dict[str, Any]) -> dict[str, Any]:
+    """A state with no plans has nothing logged either, so its year is empty too."""
+    if not state["plans"]:
+        return {**state, "total_year": 0, "marks": []}
+    return {**state, "total_year": _YEAR_TOTAL, "marks": _YEAR_MARKS}
+
+
 STATES: dict[str, dict[str, Any]] = {
     "full": {"plans": [_CROSSFIT_PLAN, _RUNNING_PLAN, _MOBILITY_PLAN], "upcoming": _UPCOMING},
     # Two plans and nothing booked — the state after the day's class has passed.
@@ -511,7 +527,7 @@ STATES: dict[str, dict[str, Any]] = {
 
 
 def dashboard(state: str) -> dict[str, Any]:
-    return STATES.get(state, STATES["full"])
+    return _with_year(STATES.get(state, STATES["full"]))
 
 
 def history(state: str, before: str) -> dict[str, Any]:

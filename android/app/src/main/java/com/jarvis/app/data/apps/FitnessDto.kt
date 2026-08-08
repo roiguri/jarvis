@@ -21,6 +21,17 @@ import kotlinx.serialization.Serializable
 data class FitnessDashboardDto(
     val plans: List<FitnessPlanDto> = emptyList(),
     val upcoming: List<FitnessUpcomingDto> = emptyList(),
+    /**
+     * **Every completed workout in the last 52 weeks, full stop** — no filter by plan and none by
+     * plan status. This is what the grid and its total are drawn from.
+     *
+     * A plan's own counts could never answer this: a session on a plan since stopped, or one never
+     * attached to a plan at all, belongs to no active plan's series and so was **structurally
+     * uncountable** rather than merely undercounted. Summing the per-plan arrays here — which the
+     * client used to do — reproduced exactly that hole.
+     */
+    @SerialName("total_year") val totalYear: Int = 0,
+    val marks: List<FitnessMarkDto> = emptyList(),
 )
 
 /**
@@ -46,10 +57,9 @@ data class FitnessPlanDto(
     @SerialName("weekly_target_count") val weeklyTargetCount: Int? = null,
     @SerialName("this_week_done") val thisWeekDone: Int = 0,
     @SerialName("streak_weeks") val streakWeeks: Int? = null,
-    /** Completed sessions over the 52 weeks in [marks] — their sum, not an all-time figure. */
-    @SerialName("total_year") val totalYear: Int = 0,
-    /** Exactly 52, oldest first. **Plan-scoped**: a week counts only this plan's sessions. */
-    val marks: List<FitnessMarkDto> = emptyList(),
+    // The payload also carries this plan's own `total_year` and `marks`, and both are deliberately
+    // absent: the grid and its total are the dashboard's plan-independent series, so nothing reads
+    // the per-plan copies. What a plan is still needed for is the streak and the quota above.
 )
 
 /** One week of one plan. [weekStart] is the Sunday the agent's week boundary starts on. */

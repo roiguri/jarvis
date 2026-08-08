@@ -181,8 +181,8 @@ private fun FitnessContent(
         // One card over every plan — the grid combines them, the rows beside it keep them apart.
         // No active plan means no targets, no streaks and no marks, so there is nothing for the
         // card to say and it is omitted rather than drawn as an empty frame.
-        if (dashboard.plans.isNotEmpty()) {
-            item(key = "stats") { FitnessStatsCard(dashboard.plans) }
+        if (dashboard.plans.isNotEmpty() || dashboard.marks.isNotEmpty()) {
+            item(key = "stats") { FitnessStatsCard(dashboard) }
         }
 
         item(key = "upcoming-head") {

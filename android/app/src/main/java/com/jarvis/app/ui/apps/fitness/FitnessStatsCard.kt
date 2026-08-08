@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.data.apps.FitnessPlanDto
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -55,18 +56,20 @@ private const val PLANS_WITHOUT_SCROLL = 3
  * How training is going: a year of every session on the left, and each plan's own standing on the
  * right.
  *
- * **The grid combines all plans and the rows keep them apart, and that split is the whole design.**
- * The strip answers *how much did I train*, which is one question over everything — a week you did
- * CrossFit and a run is a darker square, not two strips to read against each other. *Which plan is
- * behind* is a different question, and it is answered by the target and streak on that plan's own
- * row, inches away. The agent sends marks per plan and declines to blend them; that keeps the
- * per-plan truth available, and how the client draws it is the client's.
+ * **The grid is all training and the rows keep the plans apart, and that split is the whole design.**
+ * The strip answers *how much did I train* — one question over everything, and the agent counts it
+ * directly with no filter by plan or plan status. *Which plan is behind* is a different question,
+ * answered by the target and streak on that plan's own row inches away.
+ *
+ * **The client used to sum the per-plan series and that was structurally wrong**, not merely
+ * approximate: a session on a stopped plan, or one never attached to a plan, appears in no plan's
+ * array at all, so no amount of summing could reach it.
  */
 @Composable
-fun FitnessStatsCard(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier) {
+fun FitnessStatsCard(dashboard: FitnessDashboardDto, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
-    val combined = combineMarks(plans)
-    val grid = buildYearGrid(combined)
+    val plans = dashboard.plans
+    val grid = buildYearGrid(dashboard.marks)
 
     Row(
         modifier = modifier
@@ -89,9 +92,9 @@ fun FitnessStatsCard(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier)
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    FooterText(monthYearLabel(combined.firstOrNull()?.weekStart))
+                    FooterText(monthYearLabel(dashboard.marks.firstOrNull()?.weekStart))
                     Spacer(Modifier.width(10.dp))
-                    FooterText("${combinedYearTotal(plans)} / YR")
+                    FooterText("${dashboard.totalYear} / YR")
                 }
             }
             Spacer(Modifier.width(13.dp))
