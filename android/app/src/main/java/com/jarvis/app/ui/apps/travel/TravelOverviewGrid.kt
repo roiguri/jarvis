@@ -29,6 +29,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -84,10 +85,14 @@ private val BED_GLYPH_SIZE = 17.dp
 fun TravelOverview(
     days: List<TravelDayDto>,
     lodging: List<TravelItemDto>,
+    onOpenDay: (Int) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onExit)
+    // Only the grid's own back: with a day's sheet up, back closes that first. Dismissing the sheet
+    // and leaving the lens on one press would lose the grid you were reading.
+    var openDate by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = openDate == null, onBack = onExit)
 
     val weeks = remember(days, lodging) { overviewWeeks(days, lodging) }
 
@@ -163,11 +168,30 @@ fun TravelOverview(
                             modifier = Modifier.width(RAIL_WIDTH),
                         )
                         visible.forEach { week ->
-                            OverviewCell(cell = week.cells[row], modifier = Modifier.weight(1f))
+                            val cell = week.cells[row]
+                            OverviewCell(
+                                cell = cell,
+                                onClick = cell.day?.let { { openDate = it.date } },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
             }
+        }
+
+        val open = days.firstOrNull { it.date == openDate }
+        if (open != null) {
+            TravelOverviewSheet(
+                day = open,
+                days = days,
+                lodging = lodging,
+                onOpenDay = {
+                    openDate = null
+                    onOpenDay(days.indexOfFirst { it.date == open.date })
+                },
+                onDismiss = { openDate = null },
+            )
         }
     }
 }
@@ -267,7 +291,11 @@ private fun NavButton(
  * claiming something the other one denies.
  */
 @Composable
-private fun OverviewCell(cell: TravelOverviewCell, modifier: Modifier = Modifier) {
+private fun OverviewCell(
+    cell: TravelOverviewCell,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalJarvisColors.current
     Column(
         modifier = modifier
@@ -282,6 +310,9 @@ private fun OverviewCell(cell: TravelOverviewCell, modifier: Modifier = Modifier
                     Modifier.border(CELL_BORDER_WIDTH, colors.borderDivider, CELL_SHAPE)
                 },
             )
+            // After the clip, so the ripple is bounded by the cell rather than by its row. The cell
+            // is well past the touch floor at 74 dp, so it needs no box around it.
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

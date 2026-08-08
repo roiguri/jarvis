@@ -228,3 +228,17 @@ fun overviewWeekLabel(week: TravelOverviewWeek): String =
     "Week of ${week.start.month.display(TextStyle.SHORT)} ${week.start.dayOfMonth}"
 
 private fun java.time.Month.display(style: TextStyle): String = getDisplayName(style, Locale.ENGLISH)
+
+/**
+ * The sheet's second line: where the day sits in the trip, and what it holds.
+ *
+ * `day_number` is read rather than a position in the list, the same reason [dayChipLabel] reads it —
+ * the list is already filtered to in-window days and an index would silently renumber around a gap
+ * in the payload. Where it is missing there is no honest "day N of M" to give, so the line is the
+ * day's contents alone rather than a guess.
+ */
+fun overviewSheetSubtitle(day: TravelDayDto, days: List<TravelDayDto>): String {
+    val stops = overviewStopLine(day)
+    val number = day.dayNumber ?: return stops
+    return "Day $number of ${days.size} · $stops"
+}

@@ -310,4 +310,28 @@ class TravelOverviewTest {
         assertEquals("no times yet", cellOn("2026-08-05", cells).stops)
         assertEquals("nothing planned", cellOn("2026-08-06", cells).stops)
     }
+
+    @Test
+    fun `the sheet says where the day sits in the trip and what it holds`() {
+        val trip = days("2026-08-04", "2026-08-07").map {
+            if (it.date == "2026-08-05") {
+                withItems(it, listOf(timed("2026-08-05", "08:40"), timed("2026-08-05", "19:30")))
+            } else {
+                it
+            }
+        }
+        val day = trip.first { it.date == "2026-08-05" }
+
+        assertEquals("Day 2 of 4 · 2 stops · 08:40–19:30", overviewSheetSubtitle(day, trip))
+    }
+
+    @Test
+    fun `a day with no number claims no position in the trip`() {
+        val trip = days("2026-08-04", "2026-08-07")
+        // An in-window day the payload numbered nothing: "Day null of 4" would be worse than
+        // saying only what the day holds.
+        val unnumbered = trip.first { it.date == "2026-08-05" }.copy(dayNumber = null)
+
+        assertEquals("nothing planned", overviewSheetSubtitle(unnumbered, trip))
+    }
 }

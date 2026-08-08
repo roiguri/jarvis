@@ -237,6 +237,13 @@ fun TravelApp(args: AppScreenArgs) {
                                     TravelOverview(
                                         days = days,
                                         lodging = loaded.tile.lodging,
+                                        // The lens is a way of reading one trip, so opening a day
+                                        // moves the strip's selection rather than carrying a day
+                                        // of its own back to it.
+                                        onOpenDay = { index ->
+                                            selectedDay = index
+                                            lens = TravelLens.ITINERARY
+                                        },
                                         onExit = { lens = TravelLens.ITINERARY },
                                     )
                                 } else {
@@ -361,39 +368,13 @@ private fun Itinerary(
                 contentPadding = PaddingValues(bottom = TIMELINE_BOTTOM_SPACE),
             ) {
                 itemsIndexed(items, key = { _, it -> it.entryId }) { index, item ->
-                    Row(
-                        // The column draws the connector down to the next row, so it has to
-                        // know its own height — which only exists once the card beside it has
-                        // set one. Min-intrinsic is what makes that height available here.
-                        modifier = Modifier
-                            .height(IntrinsicSize.Min)
-                            .padding(horizontal = 14.dp),
-                    ) {
-                        TravelTimeColumn(
-                            role = item.role,
-                            startTime = item.startTime,
-                            endTime = item.endTime,
-                            startDate = item.startDate,
-                            endDate = item.endDate,
-                            drawLineBelow = index < items.lastIndex,
-                            drawLineAbove = index > 0,
-                            dotColor = categoryColors(
-                                categoryGlyph(
-                                    resolveBadge(item.itemType, item.place?.category),
-                                )?.family,
-                            ).first,
-                        )
-                        TravelPlaceCard(
-                            itemType = item.itemType,
-                            title = item.title,
-                            notes = item.notes,
-                            place = item.place,
-                            modifier = Modifier.padding(start = 10.dp, bottom = ROW_GAP),
-                            edge = cardEdgeForRole(item.role),
-                            fromLocation = item.fromLocation,
-                            toLocation = item.toLocation,
-                        )
-                    }
+                    TravelTimelineRow(
+                        item = item,
+                        drawLineAbove = index > 0,
+                        drawLineBelow = index < items.lastIndex,
+                        bottomGap = ROW_GAP,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
                 }
             }
         }

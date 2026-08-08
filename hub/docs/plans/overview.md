@@ -118,7 +118,9 @@ content: the later slices fill a grid this one proves is correctly shaped.
   (`categoryColors(categoryGlyph(resolveBadge(…)))`), never the mock's separate five-colour map.
 - **Untimed items are named, not dropped** — the sheet is the day's whole content, and the three
   readings of a day must still partition it.
-- **Open the full day** sets the strip's selection to that day and leaves the overview. Pure
+- **Open in itinerary** sets the strip's selection to that day and leaves the overview. **Not the
+  mock's "Open the full day"** — the sheet reuses the frame and the timeline rather than a compact
+  variant, so it already *is* the full day and the control names where it goes instead. Pure
   in-process state: no `AppDestination`, no nav entry.
 
 ---
