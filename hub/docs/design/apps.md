@@ -253,20 +253,30 @@ yet"*. **A third app is not a new trigger — it is this one, older.**
 called; a blank name is the one thing it cannot be trusted for, and the namespace is the only other
 name there is. This is also what keeps `name` from being a contract field nothing reads.
 
-**Tile order is the catalog's, so the grid does not reshuffle when an agent goes away and comes
-back.** The owner's arrangement persists client-local in DataStore, **written on every drop, never
-on Done** — Done is only a way to leave, so backing out or dying mid-arrangement loses nothing. A
-newly declared app **appends**, after everything the owner placed; slotting it into catalog position
-would push their tiles sideways, which is what arranging them was meant to stop. An app that stops
-being declared is forgotten and leaves no gap, because the order is rebuilt by walking what exists
-rather than by indexing into remembered places.
+**Row order is the catalog's, so the list does not reshuffle when an agent goes away and comes
+back.** The owner's arrangement persists client-local in DataStore, **written on every swap** —
+there is no session to commit at the end of, so leaving the drawer or dying mid-drag loses nothing.
+A newly declared app **appends**, after everything the owner placed; slotting it into catalog
+position would push their rows down, which is what arranging them was meant to stop. An app that
+stops being declared is forgotten and leaves no gap, because the order is rebuilt by walking what
+exists rather than by indexing into remembered places.
 
-**Dragging is owned by the grid, not by the tiles.** A tile that owns its own drag listens for
-moves while the reorder it just caused slides it elsewhere, so every position arrives measured from
-a different origin — which costs an accumulated offset, a correction per swap, and a gesture
-detector torn down mid-drag. One listener on a container that never moves has one coordinate space
-for the whole gesture: the dragged tile is hidden and a **ghost drawn at the finger's raw position**
-is what the eye follows.
+**Dragging is owned by the list, not by the rows.** A row that owns its own drag listens for moves
+while the reorder it just caused slides it elsewhere, so every position arrives measured from a
+different origin. One listener on a container that never moves has one coordinate space for the
+whole gesture.
+
+**The dragged row is what lifts — there is no ghost.** It carries its own elevation, scale and
+translation and stays under the finger. Every part of that lift is applied only while the drag
+runs: a layer left holding an elevation over the page's own colour derives its shadow from the
+content's alpha instead of its outline, which paints a faint offset copy of the icon and name under
+the row after it settles. And because the list scrolls, a finger held near either edge scrolls it
+underneath, the row travelling by exactly what the scroll consumed — without that, only the rows
+already on screen can ever be reached.
+
+**There is no edit mode.** The hold begins and ends the rearrange, so there is no state to leave —
+no Done, no disabled footer, nothing on screen that has to announce a mode. `navigation.md` carries
+why that is the better shape than a mode with a `BackHandler` to get out of.
 
 ## The memory app, as the first one
 

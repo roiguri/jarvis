@@ -132,6 +132,30 @@ predictive-back handler while open. A second handler would only race it.
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
 
+## Crossing to an app pushes; everything else fades
+
+The framework default is a cross-fade, and it is right for most of this graph and wrong for exactly
+one boundary. Chat and an app screen are both opaque and both wear a bar in the same place, so
+mid-fade there are two top bars, and two bodies, at half opacity on top of each other — a dissolve
+rather than going somewhere. A slide never overlaps translucently: the arriving screen is opaque
+the whole way and covers what it passes.
+
+So `Chat` and `AppScreen` declare a push **against each other only**, per-destination rather than
+on the `NavHost`. Everything else keeps the fade, and two of those are deliberate rather than
+merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
+steps. **Movement inside an app keeps it too** — a memory file opening over its listing is the same
+app going deeper, and pushing it makes a file read as far away as a whole app.
+
+*The obvious simplification is wrong, and it type-checks.* A single "is this the chat or an app"
+predicate reads better than testing the two sides separately, and it also matches **both ends of an
+app-to-app move** — so a file would push. The sides are tested apart for that reason alone.
+
+The guards also carry a case that has nothing to do with apps: **signing out leaves the chat too**,
+and must not animate as though it were going one level deeper.
+
+Reduced motion degrades to no transition rather than a faster one, matching what `Motion.kt`
+already commits to for every other entrance.
+
 ## What re-reads the app list
 
 The registry rule is `apps.md`'s: a list is re-read on every open, because the hub forgets

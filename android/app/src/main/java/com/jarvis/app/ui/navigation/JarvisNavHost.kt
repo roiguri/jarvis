@@ -372,7 +372,7 @@ fun JarvisNavHost(
         ) { backStackEntry ->
             val route = backStackEntry.toRoute<AppScreen>()
             val entry = AppCatalog.entries[route.ns]
-            // The grid only ever navigates with a namespace it drew, so a miss here means
+            // The drawer only ever navigates with a namespace it drew, so a miss here means
             // a restored back stack naming an app this build no longer registers.
             if (entry == null) {
                 LaunchedEffect(route.ns) { navController.popBackStack() }
@@ -381,7 +381,7 @@ fun JarvisNavHost(
                 entry.screen(
                     AppScreenArgs(
                         ns = route.ns,
-                        // The agent's own name for the app, which the grid is already
+                        // The agent's own name for the app, which the drawer is already
                         // showing; the namespace is the only other name there is.
                         name = container.appsCache.lastKnown()
                             .firstOrNull { it.ns == route.ns }
