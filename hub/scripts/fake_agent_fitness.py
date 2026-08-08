@@ -415,7 +415,13 @@ def _detail(workout: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in workout.items() if k != "source"}
 
 
-_UPCOMING = [_upcoming_row(w) for w in _WORKOUTS if w["status"] == "scheduled"]
+# **Soonest first**, which is the opposite of everything else here: the agent orders
+# upcoming ASC and history DESC, and `_WORKOUTS` is written newest-first for history's
+# sake. Inheriting that order put next Tuesday's class above tonight's.
+_UPCOMING = sorted(
+    (_upcoming_row(w) for w in _WORKOUTS if w["status"] == "scheduled"),
+    key=lambda r: r["scheduled_time"],
+)
 _LOGGED = [w for w in _WORKOUTS if w["status"] in ("completed", "missed")]
 _HISTORY = [_history_row(w) for w in _LOGGED]
 SESSIONS = {w["workout_id"]: _detail(w) for w in _WORKOUTS}
