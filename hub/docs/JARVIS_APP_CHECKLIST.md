@@ -112,7 +112,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [ ] **P14.10** Transcribing voice messages — open question; reasoning in ARCH §9
 
 ## Stage 15 — Attachments & media
-Reasoning for all five: ARCH §9, Stage 15.
+Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
 
 - [ ] **P15.1** Widen the attachment mime allowlist — **HEIC puts this on the common photo path**; needs an ARCH §4 amendment, so stop-and-ask
 - [ ] **P15.2** A failed message's images stay stacked instead of collapsing into the grid
@@ -123,6 +123,7 @@ Reasoning for all five: ARCH §9, Stage 15.
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** A global media gallery across the thread
 - [ ] **P15.9** Pinch-zoom/pan in the pre-send preview — the sent-image gallery has it, the preview has none
+- [ ] **P15.11** The preview's caption field does not share the composer's text properties — a Hebrew caption gets an LTR caret and placeholder
 - [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
 
 ## Stage 16 — Sending & delivery
