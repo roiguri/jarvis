@@ -168,10 +168,11 @@ label in a third gives three registration points that must agree, no compiler ch
 and a failure mode of an app that draws with the wrong icon or an icon that opens nothing. One map
 makes a half-registered app unrepresentable.
 
-**Navigation carries one route parameterised by namespace, not one per app**, and resolves the
-screen through the catalog. Without this, registering an app means a catalog line *and* a
-destination *and* a `composable<…>` block — the same three-way drift, reintroduced through the back
-door. `AppScreenArgs` is one object rather than a widening parameter list, for the same reason.
+The graph is what keeps that promise: it carries **one route parameterised by namespace**, so
+registering an app never also means a destination and a `composable<…>` block — the same
+three-way drift, reintroduced through the back door. That route's own rules are
+`navigation.md`'s. `AppScreenArgs` is one object rather than a widening parameter list, for the
+reason above.
 
 ### Where a shared thing goes — two tests, not one
 

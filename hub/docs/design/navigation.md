@@ -1,0 +1,97 @@
+# Navigation — invariants
+
+The client's screen graph: what stacks on what, what pops it, and who answers the back
+press. What follows is what must stay true, and what breaks if it changes.
+
+Two neighbouring docs own the parts this one deliberately does not. **`onboarding.md`**
+owns the connect flow's own rules — confirm-before-credential, the pairing link as an
+event, the ordered session swap, and why startup routing runs before the first frame.
+**`apps.md`** owns the app registry and who owns an app's data. This doc owns only the
+shape of the stack.
+
+## One flat graph, entered at a computed root
+
+Every destination is a sibling in a single `NavHost`. There are no nested graphs, and the
+route type is the destination (`kotlinx.serialization`, already a dependency), so a
+destination that takes an argument takes it in its constructor rather than in a string.
+
+**The root is variable.** `toStartDestination` resolves the persisted session to `Welcome`,
+`SignIn` or `Chat` before the first frame, and the graph is built with that as its start.
+So "the start destination" is not a screen — it is whichever of the three this launch
+computed.
+
+## The onboarding pops name the graph's start destination, never a screen
+
+`popUpTo(navController.graph.startDestinationId)` is written that way in every onboarding
+pop, and it must stay that way. Because the root is variable, naming `Welcome` outright
+would be correct only for a user who has never paired. A `NeedsSignIn` user — signed out,
+or a pairing interrupted before sign-in finished — is rooted at `SignIn`, and a pop aimed
+at a `Welcome` that is not on their stack clears nothing.
+
+The `inclusive` flag is what separates the two uses, and they are not interchangeable:
+
+- **Inclusive** on reaching `Chat` — from sign-in success, and from a confirm screen for a
+  server the user is already signed in to. The onboarding stack is gone, so back from the
+  chat does not walk into sign-in.
+- **Not inclusive** on "edit the address" from a failed verify. The flow returns to
+  wherever it *began* rather than to the failure, whether that is `Welcome` or the
+  `SignIn` a deep link arrived over — which is also the case that has no `ConnectUrl`
+  behind it to pop back to at all.
+
+## Chat is the signed-in landing, and that is a seam
+
+Every path into a signed-in session lands on `Chat`: a fresh sign-in, an already-paired
+device confirming a known server, and a cold start straight into it. That makes the `Chat`
+composable **the one place that needs to know a session now exists**, which is why the push
+token registration and the once-per-install `POST_NOTIFICATIONS` ask hang off it rather
+than off each entry path.
+
+*Break it* — add a fourth way into a session that does not land here — and both of those
+run for some users and not others, with the failure being a device that silently never
+receives a notification.
+
+## An app is one route, and only a file is a destination
+
+`AppScreen` carries a namespace and resolves the screen through `AppCatalog`. There is no
+route per app: registering one stays a single catalog entry instead of also growing the
+destination list and the graph.
+
+**A folder is in-screen state; a file is a destination.** An app that browses a tree walks
+it inside its own screen and intercepts back to walk back up, so a path is not a stack of
+destinations. The cost is paid where it falls: the folder is no longer restored by the
+platform, so the screen saves it itself (`rememberSaveable`) and replays it into its model.
+
+A namespace the catalog does not know **pops itself** rather than drawing an error. It is
+not reachable by tapping — the list only ever navigates with a namespace it drew — so the
+only way to arrive at one is a restored back stack naming an app this build no longer
+registers.
+
+## Sign-out pops the whole signed-in stack
+
+Sign-out navigates to `Welcome` with `popUpTo(Chat) { inclusive = true }`. Popping less —
+just the screen sign-out was pressed on — strands `Chat` behind it, still holding the
+session that was revoked a moment ago, one back-press from re-appearing.
+
+The revocation itself is `SessionRepository.signOut`'s, and its rules are `onboarding.md`'s.
+
+## Transient state answers back before the screen does
+
+A mode that lives inside a screen takes the back press ahead of the screen popping, via
+`BackHandler` gated on that mode being active. This is the pattern across the app, not a
+local choice: message selection, the slash-command popover, the attachment sheet, the
+fullscreen image viewer, an unsaved media preview, a folder inside the memory app, and
+arranging the apps list.
+
+Two things make it non-optional. A user's model of back is *undo the last thing that
+changed the screen*, and a mode that ignores it drops them out of a screen when they meant
+to leave a state. And a popup drawn in its own window — the slash menu — never sees the
+press at all unless something inside it asks for it.
+
+The rule composes downward: the innermost active mode wins, and it must, or arranging the
+apps list would put the owner one press from the chat with the rows still lifted.
+
+## Today's shape
+
+`Menu` is a full-screen destination pushed over `Chat`, and `AppScreen` is pushed over
+`Menu` — so an app is two levels from the thread, and reaching the chat from an app is two
+presses.
