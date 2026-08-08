@@ -31,11 +31,8 @@ data class ConnectVerify(val baseUrl: String) : Destination
 @Serializable
 data class SignIn(val baseUrl: String) : Destination
 
-@Serializable
-data object Menu : Destination
-
 /**
- * An app's own screen, opened from the menu's grid.
+ * An app's own screen, opened from the apps drawer.
  *
  * One route carrying a namespace, rather than a route per app: the screen is resolved
  * through the app catalog, so registering an app stays a single entry there instead of
@@ -50,7 +47,12 @@ data class AppScreen(
     val file: Boolean = false,
 ) : Destination
 
-/** The chat thread — the signed-in landing. The menu opens from its top bar. */
+/**
+ * The chat thread — the signed-in landing.
+ *
+ * The apps drawer opens over it from its top bar and is **not** a destination of its own, which
+ * is what keeps the thread from ever being popped; `docs/design/navigation.md` carries why.
+ */
 @Serializable
 data object Chat : Destination
 

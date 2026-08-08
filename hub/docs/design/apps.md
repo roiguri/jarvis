@@ -49,10 +49,14 @@ declare that supersedes it seconds later. A drafted `apps` table was refused on 
 **The registry refills only on the agent's reconnect**, and that is what forbids caching the list
 client-side for the process: a fetch inside that window succeeds with an empty body, and a cached
 empty list leaves the screen blank until a force-quit. `AppsCache` therefore holds the last good
-list for instant redraw but re-reads on every menu open. A **failed** refresh keeps the previous
-list; an **empty success** replaces it, because that is the hub saying the registry really is
-empty. *A stale list cannot be honest* — "the agent is not offering this" is not something a list
-from ten minutes ago can speak to.
+list for instant redraw but re-reads **every time the apps drawer is opened**. A **failed** refresh
+keeps the previous list; an **empty success** replaces it, because that is the hub saying the
+registry really is empty. *A stale list cannot be honest* — "the agent is not offering this" is not
+something a list from ten minutes ago can speak to.
+
+That re-read is no longer something the navigation does for free, and `navigation.md` carries why:
+the drawer is state inside the chat screen rather than a destination, so its view-model outlives
+every open and nothing re-runs unless it is asked to.
 
 ## The relay
 
@@ -168,10 +172,11 @@ label in a third gives three registration points that must agree, no compiler ch
 and a failure mode of an app that draws with the wrong icon or an icon that opens nothing. One map
 makes a half-registered app unrepresentable.
 
-**Navigation carries one route parameterised by namespace, not one per app**, and resolves the
-screen through the catalog. Without this, registering an app means a catalog line *and* a
-destination *and* a `composable<…>` block — the same three-way drift, reintroduced through the back
-door. `AppScreenArgs` is one object rather than a widening parameter list, for the same reason.
+The graph is what keeps that promise: it carries **one route parameterised by namespace**, so
+registering an app never also means a destination and a `composable<…>` block — the same
+three-way drift, reintroduced through the back door. That route's own rules are
+`navigation.md`'s. `AppScreenArgs` is one object rather than a widening parameter list, for the
+reason above.
 
 ### Where a shared thing goes — two tests, not one
 
@@ -248,20 +253,30 @@ yet"*. **A third app is not a new trigger — it is this one, older.**
 called; a blank name is the one thing it cannot be trusted for, and the namespace is the only other
 name there is. This is also what keeps `name` from being a contract field nothing reads.
 
-**Tile order is the catalog's, so the grid does not reshuffle when an agent goes away and comes
-back.** The owner's arrangement persists client-local in DataStore, **written on every drop, never
-on Done** — Done is only a way to leave, so backing out or dying mid-arrangement loses nothing. A
-newly declared app **appends**, after everything the owner placed; slotting it into catalog position
-would push their tiles sideways, which is what arranging them was meant to stop. An app that stops
-being declared is forgotten and leaves no gap, because the order is rebuilt by walking what exists
-rather than by indexing into remembered places.
+**Row order is the catalog's, so the list does not reshuffle when an agent goes away and comes
+back.** The owner's arrangement persists client-local in DataStore, **written on every swap** —
+there is no session to commit at the end of, so leaving the drawer or dying mid-drag loses nothing.
+A newly declared app **appends**, after everything the owner placed; slotting it into catalog
+position would push their rows down, which is what arranging them was meant to stop. An app that
+stops being declared is forgotten and leaves no gap, because the order is rebuilt by walking what
+exists rather than by indexing into remembered places.
 
-**Dragging is owned by the grid, not by the tiles.** A tile that owns its own drag listens for
-moves while the reorder it just caused slides it elsewhere, so every position arrives measured from
-a different origin — which costs an accumulated offset, a correction per swap, and a gesture
-detector torn down mid-drag. One listener on a container that never moves has one coordinate space
-for the whole gesture: the dragged tile is hidden and a **ghost drawn at the finger's raw position**
-is what the eye follows.
+**Dragging is owned by the list, not by the rows.** A row that owns its own drag listens for moves
+while the reorder it just caused slides it elsewhere, so every position arrives measured from a
+different origin. One listener on a container that never moves has one coordinate space for the
+whole gesture.
+
+**The dragged row is what lifts — there is no ghost.** It carries its own elevation, scale and
+translation and stays under the finger. Every part of that lift is applied only while the drag
+runs: a layer left holding an elevation over the page's own colour derives its shadow from the
+content's alpha instead of its outline, which paints a faint offset copy of the icon and name under
+the row after it settles. And because the list scrolls, a finger held near either edge scrolls it
+underneath, the row travelling by exactly what the scroll consumed — without that, only the rows
+already on screen can ever be reached.
+
+**There is no edit mode.** The hold begins and ends the rearrange, so there is no state to leave —
+no Done, no disabled footer, nothing on screen that has to announce a mode. `navigation.md` carries
+why that is the better shape than a mode with a `BackHandler` to get out of.
 
 ## The memory app, as the first one
 
@@ -357,24 +372,32 @@ and are absent on a trip whose weeks already fit. A day inside a drawn week but 
 dimmed and inert, **including one the payload carries as `outside_window`**: the itinerary filters
 those out entirely, and a cell claiming one would be the two lenses contradicting each other.
 
-## Verifying a grid that ships one app
+## Verifying a list longer than the catalog ships
 
-**The multi-app behaviour is covered permanently, because the logic is pure.** The reorder function
-and the saved-order↔declared-set merge are pure over namespace strings, so their tests take as many
-apps as they like with no icons, no Compose and no agent.
+**The multi-app behaviour is covered permanently, because the logic is pure.** The reorder
+arithmetic, the row-under-the-finger arithmetic and the saved-order↔declared-set merge are pure
+over namespace strings and pixel offsets, so their tests take as many apps as they like with no
+icons, no Compose and no agent.
 
-**Only the on-glass feel needs real tiles** — wiggle, drag, the ghost — and that is a scratchpad
-patch seeding the catalog with the rest of the roster, applied for a walkthrough and reverted
-before any commit. It lives as a patch file outside the repo, never a stash or a branch, because
-anything that looks like work-in-progress eventually gets committed by someone tidying up.
+**Only the on-glass feel needs real rows** — the hold that lifts one, the swap under the finger,
+and how a list behaves once it is longer than the drawer — and that is a scratchpad patch seeding
+the roster, applied for a walkthrough and reverted before any commit. It lives as a patch file
+outside the repo, never a stash or a branch, because anything that looks like work-in-progress
+eventually gets committed by someone tidying up.
 
-**`AppCatalogTest` pins the shipped catalog to exactly `memory`, and that pin is the guard** — a
-build carrying the extra entries cannot go green. This was found by it firing rather than designed,
-and it is better than the intended grep because it cannot be forgotten.
+**That patch has to seed both sides.** A row needs the namespace in `AppCatalog` *and* in what the
+agent declared, so seeding the catalog alone changes nothing on screen — `scripts/fake_agent.py`'s
+`APPS` has to grow to match, which means the walkthrough runs against the local dev loop rather
+than a real agent.
+
+**`AppCatalogTest` pins the shipped catalog to exactly the set that ships, and that pin is the
+guard** — a build carrying the extra entries cannot go green. So the walkthrough patch is knowingly
+test-red, and the test is never "fixed" to accommodate it. This was found by it firing rather than
+designed, and it is better than the intended grep because it cannot be forgotten.
 
 **A `src/debug/` source set was considered and refused.** It would compile the extra apps into
 debug builds only, which sounds tidier — but it needs an injection seam in the catalog, and a seam
-whose only caller is a test is the dead configuration §7c refuses. Worse, the grid proven on glass
-would not be the grid that ships.
+whose only caller is a test is the dead configuration §7c refuses. Worse, the list proven on glass
+would not be the list that ships.
 
 **The Compose half of every screen here has no tests**: this repo has no Compose harness.

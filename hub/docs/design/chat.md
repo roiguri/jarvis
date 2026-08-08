@@ -106,10 +106,24 @@ connect + Paging refresh on start, disconnect on stop) — a background socket i
 and a leak, and §6b's foreground sync is the same refresh. The load-bearing subtlety:
 `EventSource.readMessage()` **blocks**, and `invokeOnCompletion` does not fire while a
 coroutine is blocked in a native read. So cancellation cannot close the source from the
-reading coroutine — a **sibling coroutine** (`launch(UNDISPATCHED) { awaitCancellation()
-finally close() }`) does. Without it, `disconnect()` returns but the socket stays open, and
-every foreground cycle leaks another connection. This was a real bug caught in review and
-verified fixed on-device (connection count returns to baseline on background).
+reading coroutine — a **sibling coroutine** (`launch(Dispatchers.IO, start = UNDISPATCHED) {
+awaitCancellation() finally close() }`) does. Without it, `disconnect()` returns but the socket
+stays open, and every foreground cycle leaks another connection. This was a real bug caught in
+review and verified fixed on-device (connection count returns to baseline on background).
+
+**That sibling needs both halves of its declaration, and each guards a different failure.**
+`UNDISPATCHED` runs the body inline as far as `awaitCancellation()`, which is what has the closer
+*installed* before the read below begins — win the race the other way and the close arrives after
+the read has already blocked, which is the deadlock the sibling exists to avoid. `Dispatchers.IO`
+is where the resume after cancellation lands, and closing a socket is network work: this whole
+stream is launched from `viewModelScope`, so without it the teardown runs on the main thread and
+StrictMode logs a `NetworkViolation` on every background. The dispatcher reads like noise beside
+`UNDISPATCHED` and is not.
+
+**The same applies to the close in `listen`'s own `finally`**, which runs after the `IO` block has
+returned and is therefore back on the main thread too. It is wrapped in `NonCancellable` as well as
+`IO` — the usual way to reach that `finally` *is* cancellation, and a plain `withContext` in a
+cancelled scope throws before closing anything, leaking the connection the block exists to release.
 
 ## The "Jarvis is thinking" indicator rides the newest row — it is not a list item
 

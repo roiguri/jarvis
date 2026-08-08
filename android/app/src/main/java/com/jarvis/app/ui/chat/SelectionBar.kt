@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.chat.attachments.DownloadGlyph
+import com.jarvis.app.ui.components.TopBar
 
 /** The dimmed alpha a disabled selection-bar icon draws at —
  * [com.jarvis.app.ui.chat.attachments.MediaPreviewScreen]'s own inactive chrome uses the same
@@ -39,10 +40,10 @@ private const val DISABLED_ICON_ALPHA = 0.38f
  * [MessageSelection.isActive] holds, and dispatches [onExit] from both the ✕ here and the system
  * back gesture — the two collapse to the same `clear()`.
  *
- * Built on [ChatBar], the same base [ChatTopBar] renders inside — so this bar's height, its
+ * Built on [TopBar], the same base [ChatTopBar] renders inside — so this bar's height, its
  * `safeDrawing` inset handling, and its horizontal padding match `ChatTopBar`'s by construction,
  * and the swap between the two never jumps the thread beneath the status bar or, in landscape,
- * the display cutout. [ChatBar]'s own `Row` arranges its direct children `SpaceBetween` — the
+ * the display cutout. [TopBar]'s own `Row` arranges its direct children `SpaceBetween` — the
  * same shape [ChatTopBar] uses for its own leading group and trailing button — so the ✕+count
  * group and a Copy+Share+Save group are the only two children here, pushed to opposite ends with
  * no extra spacer needed; the three actions sit together inside their own group so `SpaceBetween`
@@ -85,14 +86,18 @@ fun SelectionBar(
     saveEnabled: Boolean = true,
     saving: Boolean = false,
 ) {
-    ChatBar(
+    TopBar(
         backgroundColor = MaterialTheme.colorScheme.primary,
         modifier = modifier,
+        // A solid accent field already separates itself from the page; a dark hairline along its
+        // bottom would read as a smudge. The shadow is unchanged, so swapping to this bar and back
+        // does not step the elevation.
+        hairline = false,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             // `minimumInteractiveComponentSize()`, not a fixed `.size(48.dp)`: the touch target
             // is guaranteed to be at least the app's 48dp floor without pinning the button's own
-            // visual box to that size — so a `ChatBar` height smaller than 48dp (none exists
+            // visual box to that size — so a `TopBar` height smaller than 48dp (none exists
             // today) still cannot clip these buttons down; the touch region grows past the
             // visual bar instead.
             IconButton(onClick = onExit, modifier = Modifier.minimumInteractiveComponentSize()) {

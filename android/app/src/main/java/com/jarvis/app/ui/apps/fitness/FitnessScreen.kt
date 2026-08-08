@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -90,13 +92,9 @@ fun FitnessApp(args: AppScreenArgs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
+        // The bar consumes the top inset itself, so it runs under the status bar rather than
+        // starting below it — see [AppHeader]. That is why this column no longer asks for top.
+        topBar = {
             AppHeader(
                 icon = args.icon,
                 name = args.name,
@@ -109,6 +107,18 @@ fun FitnessApp(args: AppScreenArgs) {
                 subtitle = args.tagline,
                 onBack = args.onBack,
             )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
+                ),
+        ) {
             Box(modifier = Modifier.weight(1f)) {
                 when (val current = state) {
                     // A reload after a successful one keeps the screen it is refreshing; only a

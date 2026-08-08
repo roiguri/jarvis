@@ -7,15 +7,15 @@ import org.junit.Test
 /**
  * The arrangement logic, exercised with more apps than the catalog ships. This is the
  * only place the multi-app behaviour is covered at all: on a phone the grid currently
- * holds one tile, so dragging cannot demonstrate any of it.
+ * holds one row, so dragging cannot demonstrate any of it.
  */
 class AppOrderTest {
 
-    private fun tile(ns: String) = AppTileModel(ns = ns, label = ns, icon = 0)
+    private fun row(ns: String) = AppRowModel(ns = ns, label = ns, icon = 0)
 
-    private val catalogOrder = listOf(tile("memory"), tile("lists"), tile("travel"), tile("skills"))
+    private val catalogOrder = listOf(row("memory"), row("lists"), row("travel"), row("skills"))
 
-    private fun nsOf(tiles: List<AppTileModel>) = tiles.map { it.ns }
+    private fun nsOf(rows: List<AppRowModel>) = rows.map { it.ns }
 
     @Test
     fun `no saved order leaves the catalog's own order alone`() {
@@ -56,17 +56,17 @@ class AppOrderTest {
     }
 
     @Test
-    fun `moving a tile forward shuffles the ones it passes back`() {
+    fun `moving a row forward shuffles the ones it passes back`() {
         assertEquals(listOf("b", "c", "a", "d"), moveItem(listOf("a", "b", "c", "d"), 0, 2))
     }
 
     @Test
-    fun `moving a tile backward shuffles the ones it passes forward`() {
+    fun `moving a row backward shuffles the ones it passes forward`() {
         assertEquals(listOf("a", "d", "b", "c"), moveItem(listOf("a", "b", "c", "d"), 3, 1))
     }
 
     @Test
-    fun `moving a tile onto itself changes nothing`() {
+    fun `moving a row onto itself changes nothing`() {
         val items = listOf("a", "b", "c")
 
         assertSame(items, moveItem(items, 1, 1))

@@ -782,7 +782,7 @@ private const val SCROLL_THUMB_ALPHA = 0.4f
  * [LocalClipboard]. A 48dp touch target ([COPY_BUTTON_TOUCH_TARGET]) around a visually
  * smaller glyph ([CopyGlyph]) — the app's touch-target floor, same as every other
  * [androidx.compose.material3.IconButton] in this app (`ChatComponents.kt`'s menu button,
- * `MenuPanelScreen.kt`'s back button). [CodeBlockCard] places this as a card-level overlay
+ * `AppsDrawer.kt`'s close button). [CodeBlockCard] places this as a card-level overlay
  * that overflows past the (much shorter) header strip, so [CopyGlyph] is pinned to the *top*
  * of the 48dp box — via the inner `Box(contentAlignment = Alignment.TopCenter)`, which
  * overrides [IconButton]'s own default centring by claiming the full touch target with

@@ -31,48 +31,48 @@ class AppCatalogTest {
 
     @Test
     fun `a declared app in the catalog is drawn`() {
-        assertEquals(listOf("memory"), appTiles(declared("memory"), catalog).map { it.ns })
+        assertEquals(listOf("memory"), appRows(declared("memory"), catalog).map { it.ns })
     }
 
     @Test
     fun `a catalogued app the agent did not declare is not drawn`() {
-        val tiles = appTiles(declared("memory"), catalog)
+        val rows = appRows(declared("memory"), catalog)
 
-        assertTrue("lists" !in tiles.map { it.ns })
-        assertTrue("travel" !in tiles.map { it.ns })
+        assertTrue("lists" !in rows.map { it.ns })
+        assertTrue("travel" !in rows.map { it.ns })
     }
 
     @Test
     fun `a declared app the catalog does not know is not drawn at all`() {
-        val tiles = appTiles(declared("memory", "fitness"), catalog)
+        val rows = appRows(declared("memory", "fitness"), catalog)
 
-        assertEquals(listOf("memory"), tiles.map { it.ns })
+        assertEquals(listOf("memory"), rows.map { it.ns })
     }
 
     @Test
-    fun `a tile is labelled with the name the agent declared`() {
+    fun `a row is labelled with the name the agent declared`() {
         val declared = listOf(AppDto(ns = "memory", name = "Jarvis memory", entries = listOf(GET)))
 
-        assertEquals("Jarvis memory", appTiles(declared, catalog).single { it.ns == "memory" }.label)
+        assertEquals("Jarvis memory", appRows(declared, catalog).single { it.ns == "memory" }.label)
     }
 
     @Test
-    fun `a blank declared name falls back to the namespace, never an unlabelled tile`() {
+    fun `a blank declared name falls back to the namespace, never an unlabelled row`() {
         val declared = listOf(AppDto(ns = "memory", name = "   ", entries = listOf(GET)))
 
-        assertEquals("memory", appTiles(declared, catalog).single { it.ns == "memory" }.label)
+        assertEquals("memory", appRows(declared, catalog).single { it.ns == "memory" }.label)
     }
 
     @Test
-    fun `tile order follows the catalog, not what the agent happened to declare`() {
-        val tiles = appTiles(declared("travel", "memory"), catalog)
+    fun `row order follows the catalog, not what the agent happened to declare`() {
+        val rows = appRows(declared("travel", "memory"), catalog)
 
-        assertEquals(listOf("memory", "travel"), tiles.map { it.ns })
+        assertEquals(listOf("memory", "travel"), rows.map { it.ns })
     }
 
     @Test
     fun `nothing declared draws nothing, which is what the empty state stands in for`() {
-        assertEquals(emptyList<String>(), appTiles(emptyList(), catalog).map { it.ns })
+        assertEquals(emptyList<String>(), appRows(emptyList(), catalog).map { it.ns })
     }
 
     @Test

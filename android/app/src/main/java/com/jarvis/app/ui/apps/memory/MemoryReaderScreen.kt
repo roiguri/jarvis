@@ -75,17 +75,9 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                    ),
-                ),
-        ) {
+        // The bar consumes the top inset itself, so it runs under the status bar rather than
+        // starting below it — see [AppHeader]. That is why this column asks only for horizontal.
+        topBar = {
             AppHeader(
                 icon = args.icon,
                 name = vm.fileName,
@@ -101,7 +93,16 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
                     }
                 },
             )
-
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                ),
+        ) {
             when (val current = state) {
                 MemoryFileUiState.Loading -> AppSpinner(modifier = Modifier.fillMaxSize())
 

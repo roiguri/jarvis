@@ -9,8 +9,8 @@ import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppCatalogEntry
-import com.jarvis.app.ui.apps.AppTileModel
-import com.jarvis.app.ui.apps.appTiles
+import com.jarvis.app.ui.apps.AppRowModel
+import com.jarvis.app.ui.apps.appRows
 import com.jarvis.app.ui.apps.applySavedOrder
 import com.jarvis.app.ui.apps.moveItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,28 +23,26 @@ data class MenuUiState(
     val displayName: String = "",
     val signingOut: Boolean = false,
     val signedOut: Boolean = false,
-    val apps: List<AppTileModel> = emptyList(),
+    val apps: List<AppRowModel> = emptyList(),
     val appsLoaded: Boolean = false,
-    val editingApps: Boolean = false,
 )
 
 /**
- * The menu panel's state, and the only place sign-out lives.
+ * The apps drawer's state, and the only place sign-out lives.
  *
  * `SessionRepository.signOut()` carries its own security reasoning (revoke the device on
  * the server, but never let an unreachable server trap a user signed in) — not
  * re-litigated here.
  *
- * The app list is re-read every time this panel is opened rather than held for the
- * process: the server forgets its registry on restart and an app is drawn as unavailable
- * exactly when the agent is not offering it, so a list that is merely old would draw a
- * working tile for an agent that has gone away.
+ * **This outlives the drawer it draws.** It is scoped to the chat screen the drawer opens over,
+ * not to a destination, so it is built once per visit to chat and survives every open and close.
+ * See [opened] for what that costs and who has to pay it.
  */
 class MenuViewModel(
     private val sessionRepository: SessionRepository,
     private val appsCache: AppsCache,
     private val appOrderStore: AppOrderStore,
-    // Defaulted, and injectable for the same reason `appTiles` takes it: the shipped
+    // Defaulted, and injectable for the same reason `appRows` takes it: the shipped
     // catalog holds one app, so rearranging cannot be exercised against it at all.
     private val catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
 ) : ViewModel() {
@@ -56,10 +54,39 @@ class MenuViewModel(
     private var savedOrder: List<String> = emptyList()
 
     init {
-        // Whatever was seen last, drawn before the network is asked, so re-opening the
-        // menu does not blink through an empty grid on the way to the same content.
-        val known = appsCache.lastKnown()
-        _state.update { it.copy(apps = appTiles(known, catalog), appsLoaded = known.isNotEmpty()) }
+        opened()
+    }
+
+    /**
+     * Re-reads the app list. **Called every single time the drawer is opened, and that call is
+     * the invariant** — `apps.md` requires it, because the hub forgets its registry on restart
+     * and a list that is merely old would draw a working row for an agent that has gone away.
+     *
+     * It used to cost nothing to honour: the menu was a destination, so every open built a new
+     * view-model and this ran in `init`. The drawer is state inside the chat screen, so this
+     * view-model now outlives every open and **nothing re-runs unless the caller asks**. A
+     * `MenuViewModel` that quietly stopped refreshing would look completely normal right up
+     * until an agent disappeared, which is why `MenuViewModelTest` opens twice and counts.
+     */
+    fun opened() {
+        // Whatever was seen last, drawn before the network is asked, so opening does not blink
+        // through an empty list on the way to the same content.
+        //
+        // **Seeded only when there is nothing drawn yet, and in the owner's order.** Re-seeding on
+        // every open used to rebuild the list in CATALOG order and let the coroutine below re-sort
+        // it a frame later, so every open visibly flashed the rows back to their original
+        // positions and then shuffled them. A list already on screen is already right — the
+        // refresh below is what corrects it, and it replaces the list without an empty state in
+        // between.
+        if (_state.value.apps.isEmpty()) {
+            val known = appsCache.lastKnown()
+            _state.update {
+                it.copy(
+                    apps = applySavedOrder(appRows(known, catalog), savedOrder),
+                    appsLoaded = known.isNotEmpty(),
+                )
+            }
+        }
 
         viewModelScope.launch {
             savedOrder = appOrderStore.order()
@@ -75,24 +102,16 @@ class MenuViewModel(
             }
             val declared = appsCache.refresh(session.connection.baseUrl, session.token)
             _state.update {
-                it.copy(apps = applySavedOrder(appTiles(declared, catalog), savedOrder), appsLoaded = true)
+                it.copy(apps = applySavedOrder(appRows(declared, catalog), savedOrder), appsLoaded = true)
             }
         }
-    }
-
-    fun enterEditMode() {
-        _state.update { it.copy(editingApps = true) }
-    }
-
-    fun exitEditMode() {
-        _state.update { it.copy(editingApps = false) }
     }
 
     /**
      * Applies one completed drag, and writes it out immediately.
      *
-     * Persisting here rather than on Done keeps Done a way to leave rather than a commit:
-     * backing out of the menu, or the process dying mid-arrangement, loses nothing.
+     * Written on every swap rather than at the end of some arrangement session, because there is
+     * no session to end: backing out of the menu, or the process dying mid-drag, loses nothing.
      */
     fun moveApp(from: Int, to: Int) {
         val reordered = moveItem(_state.value.apps, from, to)

@@ -155,28 +155,29 @@ fun TravelApp(args: AppScreenArgs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                    ),
-                ),
-        ) {
-            // Fixed for the whole screen: the app's identity never moves, only the tagline
-            // beneath it, and that tagline names the app rather than today's trip — a
-            // subtitle stating trip facts would say twice what the card beneath it says
-            // once, and would claim a trip exists on the one day there isn't one.
+        // Fixed for the whole screen: the app's identity never moves, only the tagline
+        // beneath it, and that tagline names the app rather than today's trip — a
+        // subtitle stating trip facts would say twice what the card beneath it says
+        // once, and would claim a trip exists on the one day there isn't one. The bar consumes
+        // the top inset itself, so it runs under the status bar rather than starting below it —
+        // see [AppHeader]. That is why this column asks only for horizontal.
+        topBar = {
             AppHeader(
                 icon = args.icon,
                 name = args.name,
                 subtitle = args.tagline,
                 onBack = args.onBack,
             )
-
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                ),
+        ) {
             val loaded = state as? TravelUiState.Loaded
             val trip = loaded?.tile?.trip
             val days = loaded?.let { inWindowDays(it.tile.days) }.orEmpty()

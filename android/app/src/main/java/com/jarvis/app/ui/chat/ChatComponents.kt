@@ -71,8 +71,8 @@ import com.jarvis.app.ui.chat.blocks.ConfirmationTapState
 import com.jarvis.app.ui.chat.blocks.UnknownBlockChip
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
-import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
+import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -94,63 +94,37 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
- * Top bar: the app's own mark, the wordmark beside it, the menu on the right, on the shared
- * [ChatBar] housing (height, inset handling, horizontal padding) with a bottom hairline.
+ * Top bar: the menu on the leading edge, the wordmark and the app's own mark on the trailing
+ * one, on the shared [TopBar] housing (height, inset handling, horizontal padding).
  *
- * **This is the launcher icon's foreground, not a re-crop of the source art** — the face
- * in the app has to be the face on the home screen. It sits straight on the page with no
- * circle: the icon's background layer is the app's own cream background colour, so a disc
- * drawn behind it would be invisible anyway — and a ring around it turned out to be a
- * border in search of a reason.
+ * **The menu button leads because the drawer it opens arrives from that same edge.** A control
+ * on one side opening a panel from the other makes the button and the panel disagree about which
+ * edge the menu lives on, and the gesture people reach for next is the wrong one.
  *
- * [MARK_CANVAS] / [TOP_BAR_START_PADDING] / [TOP_BAR_TITLE_SIZE] are shared with the menu
- * header (`ui/components/TopBarMetrics.kt`), so the title does not jump when one screen
- * becomes the other.
+ * **The mark is the launcher icon's foreground, not a re-crop of the source art** — the face in
+ * the app has to be the face on the home screen. It sits straight on the page with no circle: the
+ * icon's background layer is the app's own cream background colour, so a disc drawn behind it
+ * would be invisible anyway — and a ring around it turned out to be a border in search of a
+ * reason. It stays the outermost thing on its side, so the wordmark reads inward from it.
+ *
+ * [MARK_CANVAS] sets the mark's size and nothing else. It used to set the bar's content height as
+ * well, which is how this bar ended up 13dp taller than every app's — [TopBar] owns that now, and
+ * the mark is sized to sit inside it.
  */
 @Composable
-fun ChatTopBar(onOpenMenu: () -> Unit) {
+fun ChatTopBar(onOpenDrawer: () -> Unit) {
     val colors = LocalJarvisColors.current
-    ChatBar(
-        backgroundColor = Color.Transparent,
-        // The bar's bottom edge. Drawn at the bar's full, un-padded bounds (see [ChatBar]) —
-        // measured lower down, past the content's own padding, the line would stop short of
-        // both screen edges and float above the bar's real bottom.
-        decoration = {
-            val thickness = 1.dp.toPx()
-            drawRect(
-                color = colors.borderHairline,
-                topLeft = Offset(0f, size.height - thickness),
-                size = Size(size.width, thickness),
-            )
-        },
+    TopBar(
+        // The page's own colour, painted rather than left transparent. Visually identical — the
+        // screen behind is this colour — but the bar now casts a shadow, and a shadow cast by a
+        // transparent shape shows through the bar that cast it.
+        backgroundColor = MaterialTheme.colorScheme.background,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The leading slot. Its width is the contract with the menu's header. On a cold
-            // start into Chat this icon is what the system splash's own centered icon dissolves
-            // onto as the splash fades out (see MainActivity) — same drawable, so the hand-off
-            // is seamless with nothing here to animate.
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier.size(MARK_CANVAS),
-            )
-            Text(
-                text = "Jarvis",
-                fontSize = TOP_BAR_TITLE_SIZE,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (BuildConfig.DEBUG) {
-                Spacer(modifier = Modifier.width(8.dp))
-                DebugBadge()
-            }
-        }
-
         // No search icon. Search is a later phase, with server-side FTS — a box that can
         // only see the cached tail of your history invites the one question it is
         // guaranteed to answer badly.
         IconButton(
-            onClick = onOpenMenu,
+            onClick = onOpenDrawer,
             // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
             // the tappable box grows.
             modifier = Modifier.size(48.dp),
@@ -159,6 +133,27 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
                 imageVector = Icons.Filled.Menu,
                 contentDescription = "Menu",
                 tint = colors.textSecondary,
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (BuildConfig.DEBUG) {
+                DebugBadge()
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = "Jarvis",
+                fontSize = TOP_BAR_TITLE_SIZE,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            // On a cold start into Chat this icon is what the system splash's own centered icon
+            // dissolves onto as the splash fades out (see MainActivity) — same drawable, so the
+            // hand-off is seamless with nothing here to animate.
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size(MARK_CANVAS),
             )
         }
     }
