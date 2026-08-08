@@ -9,8 +9,8 @@ import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppCatalogEntry
-import com.jarvis.app.ui.apps.AppTileModel
-import com.jarvis.app.ui.apps.appTiles
+import com.jarvis.app.ui.apps.AppRowModel
+import com.jarvis.app.ui.apps.appRows
 import com.jarvis.app.ui.apps.applySavedOrder
 import com.jarvis.app.ui.apps.moveItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +23,7 @@ data class MenuUiState(
     val displayName: String = "",
     val signingOut: Boolean = false,
     val signedOut: Boolean = false,
-    val apps: List<AppTileModel> = emptyList(),
+    val apps: List<AppRowModel> = emptyList(),
     val appsLoaded: Boolean = false,
 )
 
@@ -42,7 +42,7 @@ class MenuViewModel(
     private val sessionRepository: SessionRepository,
     private val appsCache: AppsCache,
     private val appOrderStore: AppOrderStore,
-    // Defaulted, and injectable for the same reason `appTiles` takes it: the shipped
+    // Defaulted, and injectable for the same reason `appRows` takes it: the shipped
     // catalog holds one app, so rearranging cannot be exercised against it at all.
     private val catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
 ) : ViewModel() {
@@ -82,7 +82,7 @@ class MenuViewModel(
             val known = appsCache.lastKnown()
             _state.update {
                 it.copy(
-                    apps = applySavedOrder(appTiles(known, catalog), savedOrder),
+                    apps = applySavedOrder(appRows(known, catalog), savedOrder),
                     appsLoaded = known.isNotEmpty(),
                 )
             }
@@ -102,7 +102,7 @@ class MenuViewModel(
             }
             val declared = appsCache.refresh(session.connection.baseUrl, session.token)
             _state.update {
-                it.copy(apps = applySavedOrder(appTiles(declared, catalog), savedOrder), appsLoaded = true)
+                it.copy(apps = applySavedOrder(appRows(declared, catalog), savedOrder), appsLoaded = true)
             }
         }
     }

@@ -81,37 +81,37 @@ object AppCatalog {
 }
 
 /** One row in the apps list: an app this build can open, that the agent is offering. */
-data class AppTileModel(
+data class AppRowModel(
     val ns: String,
     val label: String,
     @DrawableRes val icon: Int,
 )
 
 /**
- * Pairs what the agent declared against what this build can open. A tile needs both.
+ * Pairs what the agent declared against what this build can open. A row needs both.
  *
- * - declared **and** in the catalog → a tile, labelled with the agent's own name.
+ * - declared **and** in the catalog → a row, labelled with the agent's own name.
  * - declared, **not** in the catalog → no icon and no screen to give it, so it is not
  *   drawn. A build older than the app the agent offers simply does not show it.
  * - in the catalog, **not** declared → not drawn either. **A disabled rendering was
  *   built for this case and then removed**: with one app catalogued it could never
  *   appear, because an app that is not on offer leaves nothing available and the
- *   section falls back to its empty state before any tile is drawn. The catalog now
+ *   section falls back to its empty state before any row is drawn. The catalog now
  *   holds two entries and the case is reachable — restoring it was put to the owner and
  *   declined, so an agent not offering `travel` still reads as "no apps yet" rather than
- *   showing a disabled tile for it.
+ *   showing a disabled row for it.
  *
  * Catalog order decides row order, so the list does not reshuffle when an agent goes
  * away and comes back.
  */
-fun appTiles(
+fun appRows(
     declared: List<AppDto>,
     catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
-): List<AppTileModel> {
+): List<AppRowModel> {
     val declaredByNs = declared.associateBy { it.ns }
     return catalog.mapNotNull { (ns, entry) ->
         val manifest = declaredByNs[ns] ?: return@mapNotNull null
-        AppTileModel(
+        AppRowModel(
             ns = ns,
             // The agent owns what its app is called. A blank name is the one thing it
             // cannot be trusted for, and the namespace is the only other name there is.

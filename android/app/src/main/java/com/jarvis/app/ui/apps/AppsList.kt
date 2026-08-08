@@ -154,7 +154,7 @@ fun rowAt(y: Float, stride: Float, count: Int): Int {
  */
 @Composable
 fun AppsList(
-    tiles: List<AppTileModel>,
+    rows: List<AppRowModel>,
     scrollState: ScrollState,
     onOpen: (String) -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -173,7 +173,7 @@ fun AppsList(
 
     // The gesture callbacks outlive the composition that installed them (`pointerInput(Unit)`),
     // so they must not close over a stale list or a stale callback.
-    val latestTiles by rememberUpdatedState(tiles)
+    val latestRows by rememberUpdatedState(rows)
     val latestOnMove by rememberUpdatedState(onMove)
 
     /**
@@ -183,7 +183,7 @@ fun AppsList(
      */
     fun settle() {
         if (dragIndex < 0) return
-        val target = reorderTarget(dragIndex, dragOffset, stride, latestTiles.size)
+        val target = reorderTarget(dragIndex, dragOffset, stride, latestRows.size)
         if (target != dragIndex) {
             latestOnMove(dragIndex, target)
             // Rebase onto the slot just reached: the row's home moved with it, and the next swap
@@ -214,7 +214,7 @@ fun AppsList(
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { start ->
-                        val index = rowAt(start.y, stride, latestTiles.size)
+                        val index = rowAt(start.y, stride, latestRows.size)
                         if (index >= 0) {
                             dragIndex = index
                             dragOffset = 0f
@@ -254,9 +254,9 @@ fun AppsList(
             },
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
-        tiles.forEachIndexed { index, tile ->
+        rows.forEachIndexed { index, row ->
             AppRow(
-                tile = tile,
+                row = row,
                 dragging = index == dragIndex,
                 offsetY = if (index == dragIndex) dragOffset else 0f,
                 // **Guarded on a row being lifted, and the ordering is the reason.** `clickable`
@@ -264,7 +264,7 @@ fun AppsList(
                 // event reaches the child first — so on release from a hold that never moved,
                 // the click would fire before the drag detector ever sees the finger lift, and a
                 // rearrange would end on a screen nobody asked for.
-                onClick = { if (dragIndex < 0) onOpen(tile.ns) },
+                onClick = { if (dragIndex < 0) onOpen(row.ns) },
             )
         }
     }
@@ -272,7 +272,7 @@ fun AppsList(
 
 @Composable
 private fun AppRow(
-    tile: AppTileModel,
+    row: AppRowModel,
     dragging: Boolean,
     offsetY: Float,
     onClick: () -> Unit,
@@ -322,7 +322,7 @@ private fun AppRow(
         horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
     ) {
         Image(
-            painter = painterResource(tile.icon),
+            painter = painterResource(row.icon),
             contentDescription = null,
             modifier = Modifier
                 .size(ICON)
@@ -335,7 +335,7 @@ private fun AppRow(
                 .clip(ICON_SHAPE),
         )
         Text(
-            text = tile.label,
+            text = row.label,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,

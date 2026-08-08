@@ -267,7 +267,7 @@ fun AppsDrawer(
             Column(modifier = Modifier.verticalScroll(scrollState)) {
                 if (state.apps.isNotEmpty()) {
                     AppsList(
-                        tiles = state.apps,
+                        rows = state.apps,
                         scrollState = scrollState,
                         onOpen = onOpenApp,
                         onMove = onMoveApp,

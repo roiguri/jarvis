@@ -176,7 +176,7 @@ class MenuViewModelTest {
     }
 
     @Test
-    fun `an agent offering nothing leaves no tiles, so the empty state stands in`() = runTest {
+    fun `an agent offering nothing leaves no rows, so the empty state stands in`() = runTest {
         val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(), FakeAppOrderStore())
         advanceUntilIdle()
 
@@ -244,7 +244,7 @@ class MenuViewModelTest {
     }
 
     @Test
-    fun `a reorder is reflected in the tiles immediately, not only on reload`() = runTest {
+    fun `a reorder is reflected in the rows immediately, not only on reload`() = runTest {
         val vm = MenuViewModel(
             FakeSessionRepository(activeSession("Alex")),
             appsCache(memory, lists, travel),
