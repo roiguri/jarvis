@@ -95,8 +95,11 @@ fun JarvisNavHost(
     //
     // **An app screen is now the only signed-in destination this can apply to.** The menu used to
     // be a second one; it is a drawer over the chat now, so a share arriving while it is open
-    // finds the chat already current and needs the drawer dismissed instead of a navigation —
-    // which is why the `Chat` destination below closes it on the same pending request.
+    // finds the chat already current and needs the drawer dismissed rather than a navigation.
+    // That cannot be driven from this value: with the chat composed, its own collector claims the
+    // request and empties this flow before a recomposition ever carries the non-null through. The
+    // drawer closes off `ChatScreen`'s `onComposerRequestApplied` instead, which fires from the
+    // collector that did the claiming.
     //
     // The signed-in surface is named rather than the onboarding ones, and the direction is the
     // point: an unlisted destination added later simply does not route, where an unlisted
@@ -300,13 +303,6 @@ fun JarvisNavHost(
                 if (drawerState.targetValue == DrawerValue.Open) menuVm.opened()
             }
 
-            // A share landing while the drawer is open used to route out of the menu, because the
-            // menu was a screen. It is a panel over this one now, so there is nothing to navigate
-            // away from — and without this the composer it is being routed to would be sitting
-            // behind it, with the owner left to work out that they have to close the drawer first.
-            LaunchedEffect(pendingRequest) {
-                if (pendingRequest != null) drawerState.close()
-            }
 
             LaunchedEffect(menuState.signedOut) {
                 if (menuState.signedOut) {
@@ -359,6 +355,11 @@ fun JarvisNavHost(
                     composerRequests = composerRequests,
                     onContentReady = onChatContentReady,
                     onChatForegrounded = { container.notifier.cancelAll() },
+                    // A share landing while the drawer is open used to route out of the menu,
+                    // because the menu was a screen. It is a panel over this one now, so there is
+                    // nothing to navigate away from — and the composer the share just went into is
+                    // behind it until this closes it.
+                    onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
                 )
             }
         }

@@ -221,6 +221,12 @@ fun ChatScreen(
     composerRequests: ComposerRequests,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
+    /**
+     * A share has just landed in the composer. For whatever is covering this screen and has to get
+     * out of the way — the apps drawer, today. Fired from the collector that claims the request,
+     * because by then it is already gone from [composerRequests] and cannot be observed there.
+     */
+    onComposerRequestApplied: () -> Unit = {},
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -475,6 +481,10 @@ fun ChatScreen(
     LaunchedEffect(Unit) {
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
+            // Announced from here rather than left for the caller to spot on `pending`, because
+            // `consume` has already emptied it by this line — anything watching that value for a
+            // share landing is racing this collector and will usually lose.
+            onComposerRequestApplied()
             if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
             // A preview-landing request's text has already become the caption — putting it in the
             // draft as well would leave the same words in two places, one of them hidden behind
