@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -48,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -219,6 +222,9 @@ internal fun FullscreenImageViewer(
     // rebuild the list on every recomposition a zoom triggers.
     val pageKeys = remember(target.images) { target.images.map { it.attachmentId } }
 
+    /** Whether the gallery-only chrome has anything to do — see the class KDoc. */
+    val isGallery = target.images.size > 1
+
     // `settledPage`, not `currentPage` — see `settledPageScale`'s own KDoc for the bug that comes
     // from gating on the live scroll position instead.
     val settledPageScale = settledPageScale(pageKeys, pagerState.settledPage, pageTransforms)
@@ -284,6 +290,17 @@ internal fun FullscreenImageViewer(
             exit = fadeOut(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Drawn first, so every control below sits ON these rather than under them. They
+                // deliberately take no `safeDrawingPadding`: a band that stopped at the status bar
+                // would draw its own edge across the photo, which is the hard line the gradient
+                // exists to avoid. The bottom band is gallery-only, matching the strip and counter
+                // it grounds — a single-image viewer shows neither, so it would darken a corner of
+                // the photo for nothing.
+                ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
+                if (isGallery) {
+                    ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
+                }
+
                 ViewerCloseButton(
                     onClick = onDismiss,
                     modifier = Modifier
@@ -324,7 +341,7 @@ internal fun FullscreenImageViewer(
                 )
 
                 // Gallery-only chrome — a single-image target renders none of it (class KDoc).
-                if (target.images.size > 1) {
+                if (isGallery) {
                     Text(
                         text = pageCounterLabel(pagerState.currentPage, target.images.size),
                         color = colors.imageViewerCloseStroke,
@@ -343,7 +360,7 @@ internal fun FullscreenImageViewer(
                             onClick = {
                                 scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
                             },
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 8.dp),
+                            modifier = Modifier.align(Alignment.CenterStart).arrowEdgeInset(),
                         )
                     }
                     if (canGoToNextPage(pagerState.currentPage, target.images.size)) {
@@ -352,7 +369,7 @@ internal fun FullscreenImageViewer(
                             onClick = {
                                 scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                             },
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 8.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd).arrowEdgeInset(),
                         )
                     }
 
@@ -395,7 +412,7 @@ private fun ViewerCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(CLOSE_BUTTON_VISUAL_SIZE)
             .clip(CircleShape)
-            .background(colors.imageViewerCloseFill)
+            .background(colors.imageViewerPhotoChromeFill)
             .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
             .clickable(role = Role.Button, onClickLabel = "Close", onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -440,7 +457,7 @@ private fun ViewerSaveButton(
             .size(SAVE_BUTTON_VISUAL_SIZE)
             .alpha(if (affordance == ImageSaveAffordance.DISABLED) THUMBNAIL_DIMMED_ALPHA else 1f)
             .clip(CircleShape)
-            .background(colors.imageViewerCloseFill)
+            .background(colors.imageViewerPhotoChromeFill)
             .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
             .then(
                 if (affordance == ImageSaveAffordance.IDLE) {
@@ -530,7 +547,7 @@ internal fun GalleryArrowButton(
             .minimumInteractiveComponentSize()
             .size(ARROW_BUTTON_VISUAL_SIZE)
             .clip(CircleShape)
-            .background(colors.imageViewerArrowBackground)
+            .background(colors.imageViewerPhotoChromeFill)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
