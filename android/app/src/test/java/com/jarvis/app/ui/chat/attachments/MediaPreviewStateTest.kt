@@ -59,18 +59,36 @@ class MediaPreviewStateTest {
     }
 
     @Test
-    fun `adding never disturbs the caption or the focus it is still owed`() {
+    fun `adding without words of its own leaves the caption and its owed focus alone`() {
         val state = mediaPreviewFor(listOf(pick("a")), caption = "from a share")
         val added = addPicksToPreview(state!!, listOf(pick("b")))
         assertEquals("from a share", added.state.caption)
         assertEquals(true, added.state.captionFocusPending)
+        assertEquals(false, added.captionTaken)
     }
 
     @Test
-    fun `adding to a preview the user has already typed in leaves that caption alone`() {
+    fun `a share's words fill an empty caption, and say they were taken`() {
+        val blank = mediaPreviewFor(listOf(pick("a")))!!
+        val added = addPicksToPreview(blank, listOf(pick("b")), caption = "look at these")
+        assertEquals("look at these", added.state.caption)
+        assertEquals(true, added.captionTaken)
+    }
+
+    @Test
+    fun `a share never overwrites a caption already typed, and says it did not take it`() {
+        // The false here is what stops the caller dropping those words on the floor: it still
+        // owns them, and puts them in the draft instead.
         val typed = mediaPreviewFor(listOf(pick("a")))!!.copy(caption = "my own words")
-        val added = addPicksToPreview(typed, listOf(pick("b")))
+        val added = addPicksToPreview(typed, listOf(pick("b")), caption = "from a share")
         assertEquals("my own words", added.state.caption)
+        assertEquals(false, added.captionTaken)
+    }
+
+    @Test
+    fun `taking a caption does not raise the keyboard over photos being looked at`() {
+        val blank = mediaPreviewFor(listOf(pick("a")))!!
+        val added = addPicksToPreview(blank, listOf(pick("b")), caption = "look at these")
         assertEquals(false, added.state.captionFocusPending)
     }
 

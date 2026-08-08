@@ -61,7 +61,13 @@ internal fun captionFocusConsumed(state: MediaPreviewState): MediaPreviewState =
  * per-message cap left out — what lets the caller say so out loud (§7b) instead of silently
  * dropping the tail, the same shape [addPickedFiles] already returns for the composer's chip row.
  */
-internal data class PreviewAddition(val state: MediaPreviewState, val droppedByCap: Int)
+internal data class PreviewAddition(
+    val state: MediaPreviewState,
+    val droppedByCap: Int,
+    /** Whether [addPicksToPreview] took the incoming text as the caption. `false` means the caller
+     * still owns those words and must put them somewhere, or they are lost (§7b). */
+    val captionTaken: Boolean,
+)
 
 /**
  * Appends [additions] to an already-open preview, capped at [MAX_ATTACHMENTS_PER_MESSAGE].
@@ -71,23 +77,32 @@ internal data class PreviewAddition(val state: MediaPreviewState, val droppedByC
  * a deliberate act and its result is what the user is looking for. It holds only when the cap let
  * nothing in, since there is nothing new to move to.
  *
- * [MediaPreviewState.caption] and [MediaPreviewState.captionFocusPending] are both carried
- * through untouched. That matters for the second in particular: adding is not arriving, so a
- * preview the user has already typed in must not have its keyboard re-raised, and one that opened
- * owing focus must not have that debt cleared by an unrelated act.
+ * **[caption] is taken only into a preview that has none**, and [PreviewAddition.captionTaken]
+ * says which happened, because the caller cannot infer it. Words arriving with a share belong in
+ * an empty caption; they must never overwrite one the user has typed, and when they cannot be
+ * taken the caller has to put them somewhere rather than let them evaporate (§7b). A picker or the
+ * camera passes nothing here and the question never arises.
+ *
+ * [MediaPreviewState.captionFocusPending] is carried through untouched even when a caption *is*
+ * taken. Adding is not arriving: the reader is already on this screen looking at the photos, and
+ * raising the keyboard over them uninvited is the behaviour that flag exists to prevent.
  */
 internal fun addPicksToPreview(
     state: MediaPreviewState,
     additions: List<PendingAttachment>,
+    caption: String = "",
 ): PreviewAddition {
     val room = (MAX_ATTACHMENTS_PER_MESSAGE - state.picks.size).coerceAtLeast(0)
     val accepted = additions.take(room)
+    val takesCaption = caption.isNotBlank() && state.caption.isBlank()
     return PreviewAddition(
         state = state.copy(
             picks = state.picks + accepted,
             currentIndex = if (accepted.isEmpty()) state.currentIndex else state.picks.size,
+            caption = if (takesCaption) caption else state.caption,
         ),
         droppedByCap = additions.size - accepted.size,
+        captionTaken = takesCaption,
     )
 }
 

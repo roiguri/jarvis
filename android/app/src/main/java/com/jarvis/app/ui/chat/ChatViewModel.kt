@@ -43,6 +43,7 @@ import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.PreviewAddition
 import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
@@ -591,10 +592,12 @@ class ChatViewModel internal constructor(
             // The request's own text becomes the caption rather than the draft: it describes
             // these photos, and the draft sits behind a fullscreen preview where it cannot be
             // read or edited alongside them.
-            val droppedByCap = openMediaPreview(request.attachments, request.text)
+            val added = openMediaPreview(request.attachments, request.text)
+            val droppedByCap = added?.droppedByCap ?: 0
             StagingOutcome(
                 accepted = request.attachments.dropLast(droppedByCap),
                 droppedByCap = droppedByCap,
+                textLandedAsCaption = added?.captionTaken ?: false,
             )
         }
 
@@ -1116,20 +1119,21 @@ class ChatViewModel internal constructor(
      *
      * The open case is what makes adding from inside the preview work at all: the picker and the
      * camera both come back through here, so neither needed its own path. It also decides what a
-     * *share* arriving mid-compose does — it appends, and **its text is dropped rather than
-     * replacing a caption already being typed**. Losing words the user wrote themselves is the
-     * worse of the two, and there is nowhere to put both.
+     * *share* arriving mid-compose does — it appends, and its text fills an empty caption but
+     * never overwrites one already being typed. [PreviewAddition.captionTaken] rides back out for
+     * exactly that case: the caller has to know whether those words still need a home.
      */
-    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = ""): Int {
-        if (picks.isEmpty()) return 0
+    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = ""): PreviewAddition? {
+        if (picks.isEmpty()) return null
         val existing = mediaPreviewFlow.value
         if (existing == null) {
-            mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
-            return 0
+            val opened = mediaPreviewFor(picks, caption) ?: return null
+            mediaPreviewFlow.value = opened
+            return PreviewAddition(opened, droppedByCap = 0, captionTaken = caption.isNotBlank())
         }
-        val added = addPicksToPreview(existing, picks)
+        val added = addPicksToPreview(existing, picks, caption)
         mediaPreviewFlow.value = added.state
-        return added.droppedByCap
+        return added
     }
 
     /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only

@@ -16,6 +16,14 @@ internal data class StagingOutcome(
     val unsupported: List<PendingAttachment> = emptyList(),
     val oversized: List<PendingAttachment> = emptyList(),
     val droppedByCap: Int = 0,
+    /**
+     * Whether the request's own text was taken as a media preview's caption. **The caller cannot
+     * work this out from the landing**, which is what it used to do: a preview-landing share opens
+     * a fresh preview *or* adds to one already open, and only the first always claims the text. A
+     * `false` here means those words still belong to the caller — dropping them because a preview
+     * was involved is how a share silently loses its message (§7b).
+     */
+    val textLandedAsCaption: Boolean = false,
 ) {
     val hasRefusals: Boolean
         get() = unsupported.isNotEmpty() || oversized.isNotEmpty() || droppedByCap > 0

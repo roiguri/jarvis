@@ -485,11 +485,19 @@ fun ChatScreen(
             // `consume` has already emptied it by this line — anything watching that value for a
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
-            if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
-            // A preview-landing request's text has already become the caption — putting it in the
-            // draft as well would leave the same words in two places, one of them hidden behind
-            // the preview and neither of them the one that sends.
-            if (request.text.isNotBlank() && request.landing != ComposerLanding.Preview) {
+            // Whether the text became a caption is ANSWERED by staging, never inferred from the
+            // landing: a preview-landing share opens a fresh preview or adds to one already open,
+            // and only the first always claims those words. Inferring it dropped the text of any
+            // share that arrived while a preview was up.
+            var textLandedAsCaption = false
+            if (request.attachments.isNotEmpty()) {
+                val outcome = viewModel.stage(request)
+                sayStagingRefusals(outcome)
+                textLandedAsCaption = outcome.textLandedAsCaption
+            }
+            // Whatever no caption took still has to go somewhere — the draft, behind the preview
+            // if one is open, but never nowhere (§7b).
+            if (request.text.isNotBlank() && !textLandedAsCaption) {
                 draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
                 if (!voiceLocked && !voiceGestureActive) {
                     withFrameNanos {}
