@@ -83,6 +83,46 @@ _MOBILITY_PLAN = {
 }
 
 
+# Three more, so the card is visibly taller than the grid beside it — which is the only way to
+# see that it grows with its plans, that the page (not the list) scrolls, and that the grid is
+# centred against the rows rather than hung from their top.
+_SWIM_PLAN = {
+    "plan_id": 7,
+    "name": "Open Water Swim",
+    "tracking_mode": "flexible_quota",
+    "weekly_target_count": 1,
+    "this_week_done": 1,
+    "streak_weeks": 3,
+    "total_year": 21,
+    "marks": _marks("0000000101010101010101011010101010101010101010101011"),
+}
+
+# A long name, to prove the row ellipsises rather than shoving the numbers off the card.
+_PHYSIO_PLAN = {
+    "plan_id": 9,
+    "name": "Shoulder Rehab & Prehab Programme",
+    "tracking_mode": "flexible_quota",
+    "weekly_target_count": 4,
+    "this_week_done": 4,
+    "streak_weeks": 11,
+    "total_year": 44,
+    "marks": _marks("0011112121212121221212121212212121212122121212121221"),
+}
+
+# A streak longer than the 52-week window the marks cover: the streak is uncapped agent-side and
+# the grid is only a display window, so "68w" beside a fully-lit strip is correct, not a bug.
+_YOGA_PLAN = {
+    "plan_id": 11,
+    "name": "Yoga",
+    "tracking_mode": "flexible_quota",
+    "weekly_target_count": 1,
+    "this_week_done": 0,
+    "streak_weeks": 68,
+    "total_year": 52,
+    "marks": _marks("1111111111111111111111111111111111111111111111111111"),
+}
+
+
 def _pace(seconds: int) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}/km"
 
@@ -500,11 +540,12 @@ EXERCISES.sort(key=lambda e: e["last_logged_at"], reverse=True)
 
 
 # Every completed workout in the last 52 weeks, with no filter by plan or plan status.
-# **Deliberately larger than the plans account for**: the difference is training on plans since
+# **Deliberately larger than the plans account for** — every workout belongs to at most one
+# plan, so this must exceed their sum: the difference is training on plans since
 # stopped and classes never attached to one, which appear in no plan's own array — so a client
 # that summed the per-plan series could never reach this number, which is the bug the field
 # exists to fix.
-_YEAR_MARKS = _marks("1122334454553455354535451445534555543455244553554544")
+_YEAR_MARKS = _marks("5477433474655355575557643567674747736434446473577764")
 _YEAR_TOTAL = sum(m["count"] for m in _YEAR_MARKS)
 
 
@@ -516,7 +557,17 @@ def _with_year(state: dict[str, Any]) -> dict[str, Any]:
 
 
 STATES: dict[str, dict[str, Any]] = {
-    "full": {"plans": [_CROSSFIT_PLAN, _RUNNING_PLAN, _MOBILITY_PLAN], "upcoming": _UPCOMING},
+    "full": {
+        "plans": [
+            _CROSSFIT_PLAN,
+            _RUNNING_PLAN,
+            _MOBILITY_PLAN,
+            _SWIM_PLAN,
+            _PHYSIO_PLAN,
+            _YOGA_PLAN,
+        ],
+        "upcoming": _UPCOMING,
+    },
     # Two plans and nothing booked — the state after the day's class has passed.
     "quiet": {"plans": [_CROSSFIT_PLAN, _RUNNING_PLAN], "upcoming": []},
     # A single plan with no target: marks alone, no quota, no streak.

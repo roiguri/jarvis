@@ -42,6 +42,17 @@ private val SQUARE_RADIUS = 2.5.dp
 /** The flame reads as a flame at this size; smaller and the path collapses into a wedge. */
 private val FLAME_SIZE = 11.dp
 
+private val FOOTER_SIZE = 9.5.sp
+private val GRID_FOOTER_GAP = 7.dp
+
+/**
+ * Balances the footer, and exists so the **grid** ends up centred rather than the column holding
+ * it. Centring the column puts the squares high by exactly the footer's own height, because that
+ * height is all below them — and the squares are what the eye centres on, not the caption under
+ * them. Mirroring the footer above the grid makes the two cancel.
+ */
+private val FOOTER_BALANCE = GRID_FOOTER_GAP + 13.dp
+
 /**
  * How training is going: a year of every session on the left, and each plan's own standing on the
  * right.
@@ -79,8 +90,9 @@ fun FitnessStatsCard(dashboard: FitnessDashboardDto, modifier: Modifier = Modifi
             // the footer claims all of it and the weighted plan list beside it collapses to
             // nothing. `IntrinsicSize.Min` pins the Column to its widest child, which is the grid.
             Column(modifier = Modifier.width(IntrinsicSize.Min)) {
+                Spacer(Modifier.height(FOOTER_BALANCE))
                 YearGrid(grid)
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(GRID_FOOTER_GAP))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -136,7 +148,7 @@ private fun FooterText(text: String) {
     if (text.isEmpty()) return
     Text(
         text = text,
-        fontSize = 9.5.sp,
+        fontSize = FOOTER_SIZE,
         fontWeight = FontWeight.ExtraBold,
         color = LocalJarvisColors.current.textQuaternary,
     )
