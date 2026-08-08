@@ -48,20 +48,29 @@ caller of `borderDivider` / `borderHairline` outside these two bars changed.
 
 ---
 
-## N2 — Apps become a list, not a grid · `after N1`
+## N2 — Apps become a list, not a grid · `after N1` · **shipped**
 
 **Goal.** The mock's single-column rows — 38dp icon, name, one axis — replace the 4-column
-grid, still inside today's full-screen menu panel. Hold lifts a row, grip dots fade in
-across the list, rows swap under the finger, and the order persists as it does today.
+grid, still inside today's full-screen menu panel. Hold lifts a row, rows swap under the
+finger, and the order persists as it does today.
 
-**Files.** New `ui/apps/AppsList.kt` · delete `ui/apps/AppsGrid.kt` ·
-`ui/menu/MenuPanelScreen.kt` · `ui/apps/AppsEditMode.kt` (the wiggle goes with the grid) ·
-new `AppsListTest.kt`.
+**Files.** New `ui/apps/AppsList.kt` · delete `ui/apps/AppsGrid.kt` and
+`ui/apps/AppsEditMode.kt` · `ui/menu/MenuPanelScreen.kt` · `ui/menu/AppsSection.kt` ·
+`ui/menu/MenuViewModel.kt` · `ui/navigation/JarvisNavHost.kt` · new `AppsListTest.kt`.
 
 **Done when.** The row-index-from-offset helper is extracted and unit-tested at its
 boundaries (above the first row, below the last, exactly on a row edge); `AppOrderTest`
-still passes untouched; on glass a hold reorders and the new order survives a force-quit;
-a vertical drag *before* the hold fires scrolls the list instead of reordering.
+still passes untouched; on glass a hold reorders and the new order survives a force-quit.
+
+**Two changes to the slice, both the owner's, both taken mid-build.** The mock's drag
+handle is **not built** — a hold is the only way to move a row. That left edit mode with
+nothing on screen announcing it while it silently disabled every tap, so **edit mode is
+deleted too**: no mode, no Done, no greyed footer. A tap always opens.
+
+**One criterion could not be met here and moves to N4:** *a vertical drag before the hold
+scrolls instead of reordering*. The gesture is built for it, but the panel's card sizes to
+its contents and the catalog holds three apps, so there is nothing to scroll until the
+drawer owns the list.
 
 ---
 
@@ -104,8 +113,12 @@ the empty state survives, narrowed) · `ui/menu/MenuViewModel.kt` · `ui/chat/Ch
   landscape and at the largest font scale.
 - Back closes an open drawer before it does anything else; with it closed, back from chat
   still leaves the app.
-- Sign-out keeps its confirmation dialog, is still unreachable while reordering, and still
-  clears the whole signed-in stack — verified by signing out and pressing back.
+- A vertical drag *before* the hold fires scrolls the list instead of reordering — N2's
+  one deferred criterion, testable here because the drawer is what gives the list a scroll.
+- Sign-out keeps its confirmation dialog and still clears the whole signed-in stack —
+  verified by signing out and pressing back. It is **no longer** taken out of reach during
+  a drag: N2 deleted edit mode, and a `clickable` cannot fire from a press that started on
+  another row.
 - No Settings row: it is still unimplemented, and a dead row is what the drawer is not.
 - **The docs move first, in their own commit, before the code.**
   `docs/design/navigation.md` gains what N0 could not know: the drawer is **state inside
