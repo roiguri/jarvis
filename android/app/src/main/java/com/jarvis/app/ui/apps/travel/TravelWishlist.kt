@@ -243,9 +243,6 @@ fun filterWishlist(
     if (category == null) entries else entries.filter { it.category == category }
 
 private val FILTER_CHIP_HEIGHT = 34.dp
-
-/** CLAUDE.md's floor, named where it is spent rather than left as a bare number. */
-private val MIN_TOUCH_TARGET = 48.dp
 private val FILTER_ICON_SIZE = 15.dp
 private const val INACTIVE_ICON_ALPHA = 0.72f
 private const val ACTIVE_BORDER_ALPHA = 0.34f

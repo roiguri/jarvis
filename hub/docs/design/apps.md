@@ -193,6 +193,26 @@ went wrong.**
 noticed they were the same one. That history is the argument for stating it as two tests rather than
 one.
 
+### Moving around inside an app
+
+**An app's internal levels are its own, and a destination is not how you reach them.**
+`AppDestination` addresses the app from *outside* a screen — an Intent today, a widget or a
+notification later — which is why it is parsed at the activity edge, dispatched by the nav host,
+and **consumed once**, so a rotation cannot replay it. A control inside a composed screen has the
+same producer and consumer as the state it changes; routing it through that layer would be a letter
+posted to oneself, since the router's only lever is `navigate` and the finest thing it can reach is
+the screen the control is already on. **A destination therefore seeds screen state and a control
+mutates it** — one piece of state, two producers — so an external link that later wants to open a
+particular day sets exactly what the in-screen control sets.
+
+**No shared holder owns those levels, because they are not the same thing twice.** Memory's levels
+are *query* state: the path lives in its ViewModel and every level change issues a load, which is
+what its `savedPath` replay exists to restore. Travel's overview is *view* state over a tile
+already in hand and fetches nothing. A holder over both would unify one `BackHandler` line and
+leave everything that made them differ exactly where it is. **The trigger to extract one is a
+second app wanting the same shape, not a second app having levels** — which is the `ui/apps/` test
+above, applied to a convention rather than to a widget.
+
 ## What is drawn, and what is not
 
 **A tile needs both halves — catalogued *and* declared.** Declared but uncatalogued is not drawn:
@@ -302,6 +322,40 @@ smaller variant.
 **A null category draws no chip, while the wishlist files the same place under `unsorted`.** This
 looks like an inconsistency and is not: a heading is compulsory and a chip is not. The list must put
 every place somewhere; the timeline has no such obligation and stays silent rather than guess.
+
+**The trip overview is a second lens on one tile, not a second screen.** It reads the
+`TravelViewModel` the itinerary is already using, so opening it costs no relayed query and the two
+views cannot disagree about the trip; `AppHeader` and `TripCard` stay put, and only the area beneath
+them swaps. A pushed destination would have bought the platform's back button for the price of a
+second ViewModel and a second `GET tile` — so back is ours here, exactly as it is for memory's
+folder walk.
+
+**The card is the one exception, and only laid on its side.** In landscape the overview drops it:
+seven rows of a week need the card's ~99 dp more than the trip needs naming a second time, and the
+card is one back press away. It costs the tab switch while the grid is up in that orientation,
+which is the same back press — the header, which is what says where you are, never moves in either
+orientation.
+
+**One derivation of what bed a date has**, shared with the day frame (`stayRoleOn`). Two views of
+one fact with two derivations is how they come to disagree, and the frame's version already knows
+the things a single day cannot answer on its own: that the trip's last day is a departure rather
+than an unbooked night, and how many nights across the trip no booking covers.
+
+**A cell shows one tag and a count, and the mark pinned to the strip carries no word.** Both are the
+same constraint met twice. Two chips and a count share about 138 dp in portrait, which leaves each
+name eight characters — two half-words where one whole one fits, and the day sheet is where the full
+set is read anyway. A word under the mark stood it taller than the day chips beside it and spent
+width the days want back, so it draws the mark alone and speaks its name rather than printing it.
+**The count is the part that may never be dropped**: it is the cell's own admission that it is not
+showing everything, and a fixed-height cell clips in silence, so any layout that can push the count
+past the bottom edge is one that lies about the day.
+
+**The grid is the trip's weeks, Sunday to Saturday, and it pages rather than squeezes.** There is no
+month to page through — `tile` returns the trip window and nothing else, so arrows walking real
+calendar months would lead to blank screens forever (§7b). They page the trip's own weeks instead,
+and are absent on a trip whose weeks already fit. A day inside a drawn week but outside the trip is
+dimmed and inert, **including one the payload carries as `outside_window`**: the itinerary filters
+those out entirely, and a cell claiming one would be the two lenses contradicting each other.
 
 ## Verifying a grid that ships one app
 

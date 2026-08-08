@@ -336,7 +336,7 @@ private fun stayNote(item: TravelItemDto): String? {
  * leave, so having no bed then is correct rather than a gap, and a cliff row there would invent a
  * problem.
  */
-private fun isNight(day: TravelDayDto, days: List<TravelDayDto>): Boolean =
+internal fun isNight(day: TravelDayDto, days: List<TravelDayDto>): Boolean =
     days.isNotEmpty() && day.date != days.last().date
 
 /** How many of the trip's nights no booking covers — what a cliff row reports. */

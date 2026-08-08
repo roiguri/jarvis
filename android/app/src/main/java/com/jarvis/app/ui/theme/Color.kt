@@ -79,6 +79,20 @@ val TravelNoteBorder = WarningBorder.copy(alpha = 0.34f)
 val TravelNoteInk = Color(0xFF6A5A3C)
 
 /**
+ * A day tag's chip in the trip overview — the same warm stock as the note slip, at a chip's values
+ * rather than a paragraph's.
+ *
+ * **Its own names rather than the note's, for exactly the reason the note has its own rather than
+ * `warning*`**: a tag is what kind of day this is, a note is a remark somebody wrote, and one
+ * borrowing the other's token would tell the next person through that they are the same thing. The
+ * values differ anyway — the rule is a step firmer than [TravelNoteBorder], and the ink is lighter
+ * than [TravelNoteInk], which is sized for body copy where this carries one short word.
+ */
+val TravelTagSurface = WarningSurface
+val TravelTagBorder = WarningBorder.copy(alpha = 0.42f)
+val TravelTagInk = Color(0xFF8A7A5C)
+
+/**
  * The thinking indicator at rest. How long a turn has been running is neither a warning nor a
  * destructive signal, so this is its own token rather than a borrowed [Warning] or [Destructive] —
  * and the hues that escalate from it are deliberate near-misses of those two, not reuse.
@@ -105,6 +119,17 @@ val MenuFooter = Color(0xFFF5F1E9)
 
 /** The dashed "nothing here yet" card. A shade UP from Background, to lift it forward. */
 val EmptyStateSurface = Color(0xFFFBF8F1)
+
+/**
+ * A control drawn in its place but with nowhere to go — the trip overview's paging arrows, at the
+ * first page and the last.
+ *
+ * **A recessed grey rather than a faded copy of the live control.** Fading reads as *not ready
+ * yet*, as though something were still loading; sitting the control back reads as *there is
+ * nothing that way*, which is what is true. Deeper than [MenuFooter], which sets a whole panel
+ * back where this has to separate one small control from the card tone beside it.
+ */
+val ControlInertSurface = Color(0xFFEAE5DB)
 
 /** The chat top bar's bottom edge. The faintest line in the system, by design. */
 val BorderHairline = Color(0x0D1C1815)

@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.apps.travel
 
+import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +57,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +90,32 @@ private val CHIP_RADIUS = 12.dp
 private val EMPTY_DAY_RADIUS = 18.dp
 
 /**
+ * What a day chip is built from — the two line heights it stacks, and the padding around them.
+ *
+ * Named because [chipDrawnHeight] measures the chip from exactly these, so the pinned control can
+ * be the same height as the days without either one being a number somebody guessed. A literal
+ * here would go stale the moment a line height changed and nobody thought about the control.
+ */
+private val CHIP_LABEL_LINE_HEIGHT = 16.25.sp
+private val CHIP_DATE_LINE_HEIGHT = 13.65.sp
+private val CHIP_PADDING_TOP = 7.dp
+private val CHIP_PADDING_BOTTOM = 8.dp
+
+/**
+ * The height the pinned control falls back to until a day chip has reported its own.
+ *
+ * **Only ever a seed for the first frame.** Two figures were tried here and both were wrong on a
+ * real device — a flat 45 dp, then the two line heights plus the padding — because what a `Text`
+ * lays out to is the text engine's answer, not arithmetic anyone can do from the style. So the
+ * control is sized by [DayChip]'s measured height instead, and this is what it draws before the
+ * first measurement arrives.
+ */
+@Composable
+private fun chipHeightSeed(): Dp =
+    with(LocalDensity.current) { CHIP_LABEL_LINE_HEIGHT.toDp() + CHIP_DATE_LINE_HEIGHT.toDp() } +
+        CHIP_PADDING_TOP + CHIP_PADDING_BOTTOM
+
+/**
  * Today's ring stands off the chip rather than hugging it. The gap is what makes it read:
  * tight to the edge it would vanish into the selected fill, and without the offset it would
  * be mistaken for the unselected chip's own hairline.
@@ -94,7 +124,7 @@ private val TODAY_RING_WIDTH = 1.5.dp
 private val TODAY_RING_GAP = 2.dp
 
 /** CLAUDE.md's floor, named where it is spent rather than left as a bare number. */
-private val MIN_TOUCH_TARGET = 48.dp
+internal val MIN_TOUCH_TARGET = 48.dp
 
 private val ROW_GAP = 10.dp
 private val TIMELINE_BOTTOM_SPACE = 24.dp
@@ -164,6 +194,11 @@ fun TravelApp(args: AppScreenArgs) {
                 mutableIntStateOf(trip?.let { defaultDayIndex(days, it.position) } ?: 0)
             }
 
+            // Not keyed on anything: which lens you last read the trip through is a preference for
+            // the visit, and a refetch that leaves you where you were should not put the day view
+            // back under you.
+            var lens by rememberSaveable { mutableStateOf(TravelLens.ITINERARY) }
+
             // Until a tile has arrived once, waiting and failing both take everything below
             // the header — there is no card yet to keep on screen around the notice, the
             // same reasoning MemoryListScreen applies to its own pinned row and folder
@@ -177,22 +212,47 @@ fun TravelApp(args: AppScreenArgs) {
                     } else if (trip == null) {
                         NoTrip(modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
                     } else {
-                        TripCard(
-                            trip = trip,
-                            tab = tab,
-                            onTabChange = { tab = it },
-                            modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp),
-                        )
+                        val showingOverview =
+                            tab == TravelTab.ITINERARY && lens == TravelLens.OVERVIEW && days.isNotEmpty()
+                        val landscape = LocalConfiguration.current.orientation ==
+                            Configuration.ORIENTATION_LANDSCAPE
+
+                        // The card is fixed furniture in portrait, where there is height to spare.
+                        // Laid on its side there is not: seven rows of a week need the card's own
+                        // ~99 dp more than the trip needs naming twice, and the grid is one back
+                        // press from the card either way.
+                        if (!(showingOverview && landscape)) {
+                            TripCard(
+                                trip = trip,
+                                tab = tab,
+                                onTabChange = { tab = it },
+                                modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp),
+                            )
+                        }
                         when (tab) {
                             TravelTab.ITINERARY ->
                                 if (days.isEmpty()) {
                                     NoDays(modifier = Modifier.padding(horizontal = 14.dp))
+                                } else if (lens == TravelLens.OVERVIEW) {
+                                    TravelOverview(
+                                        days = days,
+                                        lodging = loaded.tile.lodging,
+                                        // The lens is a way of reading one trip, so opening a day
+                                        // moves the strip's selection rather than carrying a day
+                                        // of its own back to it.
+                                        onOpenDay = { index ->
+                                            selectedDay = index
+                                            lens = TravelLens.ITINERARY
+                                        },
+                                        onExit = { lens = TravelLens.ITINERARY },
+                                    )
                                 } else {
                                     Itinerary(
                                         days = days,
                                         selectedDay = selectedDay,
                                         onSelectDay = { selectedDay = it },
                                         lodging = loaded.tile.lodging,
+                                        onOpenOverview = { lens = TravelLens.OVERVIEW },
                                     )
                                 }
                             TravelTab.WISHLIST -> TravelWishlist(
@@ -219,6 +279,7 @@ private fun Itinerary(
     selectedDay: Int,
     lodging: List<TravelItemDto>,
     onSelectDay: (Int) -> Unit,
+    onOpenOverview: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     val day = days.getOrNull(selectedDay) ?: return
@@ -227,17 +288,30 @@ private fun Itinerary(
     // just left rather than re-labelling it under the new one.
     var untimedOpen by rememberSaveable(day.date) { mutableStateOf(false) }
 
+    // The pinned control is square, and the side it wants is whatever a day chip turned out to be.
+    // Not saved across process death on purpose: it is a measurement of the current layout, and a
+    // restored one taken at a different font scale or density would be worse than none.
+    var chipDrawnHeightPx by remember { mutableIntStateOf(0) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TravelChipStrip(
             items = days,
             selectedIndex = selectedDay,
             modifier = Modifier.padding(top = 6.dp),
             contentPadding = STRIP_PADDING,
+            leading = {
+                OverviewChip(onClick = onOpenOverview, drawnHeightPx = chipDrawnHeightPx)
+            },
         ) { chipDay, index, selected ->
             DayChip(
                 day = chipDay,
                 selected = selected,
                 onClick = { onSelectDay(index) },
+                onDrawnHeight = { height ->
+                    // Every visible chip reports the same figure; taking it only when it changes
+                    // keeps a scroll from recomposing the control on each one.
+                    if (height > 0 && height != chipDrawnHeightPx) chipDrawnHeightPx = height
+                },
             )
         }
 
@@ -294,39 +368,13 @@ private fun Itinerary(
                 contentPadding = PaddingValues(bottom = TIMELINE_BOTTOM_SPACE),
             ) {
                 itemsIndexed(items, key = { _, it -> it.entryId }) { index, item ->
-                    Row(
-                        // The column draws the connector down to the next row, so it has to
-                        // know its own height — which only exists once the card beside it has
-                        // set one. Min-intrinsic is what makes that height available here.
-                        modifier = Modifier
-                            .height(IntrinsicSize.Min)
-                            .padding(horizontal = 14.dp),
-                    ) {
-                        TravelTimeColumn(
-                            role = item.role,
-                            startTime = item.startTime,
-                            endTime = item.endTime,
-                            startDate = item.startDate,
-                            endDate = item.endDate,
-                            drawLineBelow = index < items.lastIndex,
-                            drawLineAbove = index > 0,
-                            dotColor = categoryColors(
-                                categoryGlyph(
-                                    resolveBadge(item.itemType, item.place?.category),
-                                )?.family,
-                            ).first,
-                        )
-                        TravelPlaceCard(
-                            itemType = item.itemType,
-                            title = item.title,
-                            notes = item.notes,
-                            place = item.place,
-                            modifier = Modifier.padding(start = 10.dp, bottom = ROW_GAP),
-                            edge = cardEdgeForRole(item.role),
-                            fromLocation = item.fromLocation,
-                            toLocation = item.toLocation,
-                        )
-                    }
+                    TravelTimelineRow(
+                        item = item,
+                        drawLineAbove = index > 0,
+                        drawLineBelow = index < items.lastIndex,
+                        bottomGap = ROW_GAP,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
                 }
             }
         }
@@ -353,7 +401,12 @@ private fun Itinerary(
  * hairline.
  */
 @Composable
-private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
+private fun DayChip(
+    day: TravelDayDto,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onDrawnHeight: (Int) -> Unit,
+) {
     val colors = LocalJarvisColors.current
     val background = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface
     val interactions = remember { MutableInteractionSource() }
@@ -376,11 +429,19 @@ private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
                             width = TODAY_RING_WIDTH,
                             color = colors.travelTodayRing,
                             shape = RoundedCornerShape(CHIP_RADIUS + TODAY_RING_GAP),
-                        ).padding(TODAY_RING_GAP)
+                        )
                     } else {
                         Modifier
                     },
                 )
+                // Outside the condition, so the ring's room is reserved on every chip and only
+                // *painted* on today. Inside it, today's chip measured larger than the rest and a
+                // lazy row takes its height from the tallest item it is showing — so the whole
+                // strip, and everything under it, moved as today scrolled into view.
+                .padding(TODAY_RING_GAP)
+                // Reported from here, inside the ring's reserved gap and outside the clip, so what
+                // travels is the size of the shape that is actually drawn.
+                .onSizeChanged { onDrawnHeight(it.height) }
                 .clip(RoundedCornerShape(CHIP_RADIUS))
                 .background(background)
                 .border(
@@ -392,12 +453,17 @@ private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
                 // that included it would paint over the one thing marking today.
                 .indication(interactions, ripple())
                 .widthIn(min = 64.dp)
-                .padding(start = 11.dp, top = 7.dp, end = 11.dp, bottom = 8.dp),
+                .padding(
+                    start = 11.dp,
+                    top = CHIP_PADDING_TOP,
+                    end = 11.dp,
+                    bottom = CHIP_PADDING_BOTTOM,
+                ),
         ) {
             Text(
                 text = dayChipLabel(day),
                 fontSize = 13.sp,
-                lineHeight = 16.25.sp,
+                lineHeight = CHIP_LABEL_LINE_HEIGHT,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.2).sp,
                 color = if (selected) {
@@ -409,10 +475,63 @@ private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
             Text(
                 text = shortDate(day.date),
                 fontSize = 10.5.sp,
-                lineHeight = 13.65.sp,
+                lineHeight = CHIP_DATE_LINE_HEIGHT,
                 fontWeight = FontWeight.SemiBold,
                 color = if (selected) colors.travelChipSelectedDateText else colors.textTertiary,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * The way into the overview, pinned at the head of the day strip.
+ *
+ * **It sits where the question comes up.** You reach for the whole trip while sliding along the
+ * days looking for one, so the control cannot be something that scrolls off the left edge with
+ * them — it costs its width for the life of the strip, and that is what it buys.
+ *
+ * **The mark carries it alone.** A word under the mark stacked taller than the day chip beside it
+ * and spent strip width the days want back; the description is what says the same thing to anyone
+ * not reading the shape. It is square, so the width it costs is the height the strip already has.
+ *
+ * The drawn chip is under the touch floor, so the target is an unpainted box around it and the
+ * ripple is put back on the clipped shape by hand.
+ */
+@Composable
+private fun OverviewChip(onClick: () -> Unit, drawnHeightPx: Int) {
+    val colors = LocalJarvisColors.current
+    val interactions = remember { MutableInteractionSource() }
+    val seed = chipHeightSeed()
+    val drawnHeight = if (drawnHeightPx > 0) {
+        with(LocalDensity.current) { drawnHeightPx.toDp() }
+    } else {
+        seed
+    }
+    Box(
+        modifier = Modifier
+            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .heightIn(min = MIN_TOUCH_TARGET)
+            .wrapContentHeight(Alignment.CenterVertically),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                // The same room every day chip reserves for the today ring. Nothing is ever drawn
+                // in it here, and it is spent anyway: without it this chip's drawn square sits
+                // 4 dp larger than the ones beside it and the strip is uneven again.
+                .padding(TODAY_RING_GAP)
+                .size(drawnHeight)
+                .clip(RoundedCornerShape(CHIP_RADIUS))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(CARD_BORDER_WIDTH, colors.borderCard, RoundedCornerShape(CHIP_RADIUS))
+                .indication(interactions, ripple()),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_travel_calendar),
+                contentDescription = "Trip overview",
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(19.dp),
             )
         }
     }
@@ -474,7 +593,7 @@ private fun EmptyPanel(
 @Composable
 private fun EmptyDay(day: TravelDayDto, modifier: Modifier = Modifier) {
     EmptyPanel(
-        icon = R.drawable.ic_travel_empty_day,
+        icon = R.drawable.ic_travel_calendar,
         title = emptyDayTitle(day),
         subtitle = emptyDaySubtitle(day),
         modifier = modifier.padding(top = 4.dp),
@@ -514,7 +633,7 @@ private fun NoTrip(modifier: Modifier = Modifier) {
 @Composable
 private fun NoDays(modifier: Modifier = Modifier) {
     EmptyPanel(
-        icon = R.drawable.ic_travel_empty_day,
+        icon = R.drawable.ic_travel_calendar,
         title = "Nothing to schedule yet",
         subtitle = "The days appear once this trip has dates.",
         modifier = modifier.padding(top = 12.dp),
