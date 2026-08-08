@@ -133,8 +133,9 @@ Reasoning for all three: ARCH §9, Stage 16.
 - [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
 
 ## Stage 17 — Chat surface & motion
-Reasoning for all seven: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
+Reasoning for the seven `P17.x`: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
 
+- [x] **M16** The apps drawer — the menu stops being a screen and the apps list moves into a drawer over the chat, so an app is one level from the thread rather than two. Verified on glass. Invariants: **[navigation.md](design/navigation.md), which this bin created**. Filed here rather than under Stage 25 because what it settles is the chat's place in the stack; the grid becoming a list is the consequence. **The bin's plan file is deleted**; the commits are the record
 - [ ] **P17.1** First-open read behaviour on a fresh box
 - [ ] **P17.2** Divider recompute trigger — should foregrounding re-snapshot it?
 - [ ] **P17.3** Collapse repeated per-minute timestamps
@@ -207,8 +208,8 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **A6.2** The query relay — park, enqueue `app_query`, return what `/results` brings
 - [x] **M8** Apps section + first app views — the client half
   - [x] **M8.0** The seven app icons + the extraction script
-  - [x] **M8.1** The icon grid in the menu panel body
-  - [x] **M8.2** Edit mode — long-press, drag to rearrange, order client-local
+  - [x] **M8.1** The icon grid in the menu panel body *(superseded by `M16`)*
+  - [x] **M8.2** Edit mode — long-press, drag to rearrange, order client-local *(the mode is gone in `M16`; the rearrange survives)*
   - [x] **M8.3** The memory app — directory listing + markdown detail
   - [x] **M8.4** Memory app polish — real glyphs, compact pinned tiles, in-picker folder browsing
 - [x] **B6** Agent answers `app_query` *(Track B)*
