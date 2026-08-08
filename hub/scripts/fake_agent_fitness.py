@@ -109,15 +109,17 @@ _PHYSIO_PLAN = {
     "marks": _marks("0011112121212121221212121212212121212122121212121221"),
 }
 
-# A streak longer than the 52-week window the marks cover: the streak is uncapped agent-side and
-# the grid is only a display window, so "68w" beside a fully-lit strip is correct, not a bug.
+# **The largest streak the agent can emit**, so the row is seen against its own worst case rather
+# than a comfortable one. `_STREAK_SAFETY_CAP` in `gateway/apps/fitness.py` bounds the walk at
+# 1500 weeks, so four digits is reachable — and a streak longer than the 52-week marks window is
+# correct rather than a bug, since the window is a display choice and the streak is uncapped.
 _YOGA_PLAN = {
     "plan_id": 11,
     "name": "Yoga",
     "tracking_mode": "flexible_quota",
     "weekly_target_count": 1,
     "this_week_done": 0,
-    "streak_weeks": 68,
+    "streak_weeks": 1490,
     "total_year": 52,
     "marks": _marks("1111111111111111111111111111111111111111111111111111"),
 }
