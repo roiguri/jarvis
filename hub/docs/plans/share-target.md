@@ -88,9 +88,13 @@ is built from our own `FileProvider` URI, the path a camera capture already take
 `createFromCapture` skips the persist). Files — PDF, video, anything else on the allowlist — land
 as chips via slice 2's applier; with text, the draft is filled and focused alongside them.
 
-One refusal is the ingest's own rather than the applier's, because it has to happen *before* the
-copy: a stream over the 50 MB cap is refused by name off the provider's `SIZE`, spending no disk
-proving what the hub would reject anyway.
+**Two refusals are the ingest's own rather than the applier's, because both have to happen before
+the copy.** A stream over the 50 MB cap is refused by name off the provider's `SIZE`, spending no
+disk proving what the hub would reject anyway. A stream shared **with no session** is refused the
+same way: copying it would leave files on the device with no account to send them to and no sweep
+to reclaim them if onboarding is abandoned, which is why shared *text* is held across sign-in and
+a shared stream is not (`P11.1`). The copy already runs off the main thread, so both gates sit on
+a path that is asynchronous anyway.
 
 **Files** — `AndroidManifest.xml` (`application/pdf`, `video/*`, the rest of the allowlist) ·
 `res/xml/file_paths.xml` · `data/composer/ShareIntake.kt` (new — parse pure, copy on IO) ·
@@ -100,9 +104,10 @@ proving what the hub would reject anyway.
 **Done when** — a shared PDF becomes a chip and sends; a shared video becomes a chip (kind
 `file`) and sends; **the app can be killed between the share and the send and the upload still
 succeeds** — the one observation that proves the copy, since a task-scoped grant would be gone by
-then; a 200 MB video is refused by name with nothing copied; a HEIC is refused by name, through
-slice 2's ladder rather than a second one. Covered: the parse, the classify, the pre-copy size
-gate.
+then; a 200 MB video is refused by name with nothing copied; a file shared while signed out is
+refused by name with nothing copied, while shared text in the same state is still held; a HEIC is
+refused by name, through slice 2's ladder rather than a second one. Covered: the parse, the
+classify, and both pre-copy gates.
 
 ---
 
@@ -130,9 +135,8 @@ say so; a rotation inside the preview keeps picks, page and caption.
 **Goal** — the share routing table becomes one pure classifier with a refusal branch. **Images +
 files in one share is refused and named** — no message in this app can carry both (`send()` takes
 the chips, `sendMediaPreview()` takes the preview's picks; there is no path carrying both), so
-taking half or splitting it would promise something the composer cannot express. A share arriving
-**signed out** lands on onboarding and says the share was not kept, rather than swallowing it —
-the honest floor under `P11.1`'s deferral.
+taking half or splitting it would promise something the composer cannot express. The signed-out
+case is **not** here: it is a gate on the byte copy, so it lands with the ingest in slice 3.
 
 **The refusal belongs to the share classifier, never to slice 2's applier.** The Files picker can
 already pick an image and a PDF together and stage both as chips, correctly — pushing this rule
@@ -142,9 +146,9 @@ down into the shared path would break a working picker.
 `data/composer/ShareIntake.kt` · `MainActivity.kt` · `ui/chat/ChatScreen.kt`
 
 **Done when** — three photos and a PDF shared together are refused with a sentence naming why,
-and nothing is half-staged behind it; a share while signed out says so and does not vanish
-silently; picking an image and a PDF together in Files still stages both as chips; the full matrix
-from slices 1–4 still holds. Covered: the classifier, every row of the table, as pure units.
+and nothing is half-staged behind it; picking an image and a PDF together in Files still stages
+both as chips; the full matrix from slices 1–4 still holds. Covered: the classifier, every row of
+the table, as pure units.
 
 ---
 
