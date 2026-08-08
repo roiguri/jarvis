@@ -236,6 +236,7 @@ fun TravelApp(args: AppScreenArgs) {
                                 } else if (lens == TravelLens.OVERVIEW) {
                                     TravelOverview(
                                         days = days,
+                                        lodging = loaded.tile.lodging,
                                         onExit = { lens = TravelLens.ITINERARY },
                                     )
                                 } else {

@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.travel
 
 import com.jarvis.app.data.apps.TravelDayDto
+import com.jarvis.app.data.apps.TravelItemDto
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -12,7 +13,38 @@ import java.util.Locale
  * cells are dimmed and answer no touch: the itinerary drops days outside the window entirely, and a
  * cell claiming one would be the two lenses contradicting each other about the same trip.
  */
-data class TravelOverviewCell(val date: LocalDate, val inTrip: Boolean)
+data class TravelOverviewCell(
+    val date: LocalDate,
+    /** The payload's day, or null where the trip does not reach. [inTrip] is the readable form. */
+    val day: TravelDayDto?,
+    val bed: TravelOverviewBed?,
+    /** The tag names the cell has room for, longest-standing first, as the payload ordered them. */
+    val tags: List<String>,
+    /** How many tags the cell is not showing — what its `+N` counts. */
+    val hiddenTags: Int,
+    val stops: String,
+) {
+    val inTrip: Boolean get() = day != null
+}
+
+/**
+ * What a date's night looks like — **null where there is no night to report**, which is both a day
+ * outside the trip and the trip's own last day. You check out and fly home, so having no bed then
+ * is correct rather than a gap, and saying so would invent a problem.
+ */
+sealed interface TravelOverviewBed {
+    data class Booked(val name: String) : TravelOverviewBed
+    data object Unbooked : TravelOverviewBed
+}
+
+/**
+ * How many tags a cell draws before the rest become a count.
+ *
+ * **One, because the cell is one row wide for this.** Two chips and a count share ~138 dp in
+ * portrait, which leaves each name about eight characters — two half-words where one whole one
+ * fits, and the day sheet is where the full set is read anyway.
+ */
+const val OVERVIEW_TAG_LIMIT = 1
 
 /** One column of the grid: the Sunday it opens on, and its seven days in order. */
 data class TravelOverviewWeek(val start: LocalDate, val cells: List<TravelOverviewCell>)
@@ -35,9 +67,13 @@ val TRAVEL_OVERVIEW_WEEKDAYS: List<String> = listOf("S", "M", "T", "W", "T", "F"
  * Takes the in-window list ([inWindowDays]), so an `outside_window` day an item merely touches
  * never pulls an extra week into the grid.
  */
-fun overviewWeeks(days: List<TravelDayDto>): List<TravelOverviewWeek> {
-    val tripDates = days.mapTo(sortedSetOf()) { LocalDate.parse(it.date) }
-    return tripDates
+fun overviewWeeks(
+    days: List<TravelDayDto>,
+    lodging: List<TravelItemDto>,
+): List<TravelOverviewWeek> {
+    val byDate = days.associateBy { LocalDate.parse(it.date) }
+    return byDate.keys
+        .sorted()
         .map(::weekStart)
         .distinct()
         .map { start ->
@@ -45,11 +81,85 @@ fun overviewWeeks(days: List<TravelDayDto>): List<TravelOverviewWeek> {
                 start = start,
                 cells = (0L..6L).map { offset ->
                     val date = start.plusDays(offset)
-                    TravelOverviewCell(date = date, inTrip = date in tripDates)
+                    cellFor(byDate[date], days, lodging, date)
                 },
             )
         }
 }
+
+private fun cellFor(
+    day: TravelDayDto?,
+    days: List<TravelDayDto>,
+    lodging: List<TravelItemDto>,
+    date: LocalDate,
+): TravelOverviewCell {
+    if (day == null) {
+        return TravelOverviewCell(date, null, null, emptyList(), 0, "")
+    }
+    val names = day.tags.map { it.title }
+    return TravelOverviewCell(
+        date = date,
+        day = day,
+        bed = overviewBed(day, days, lodging),
+        tags = names.take(OVERVIEW_TAG_LIMIT),
+        hiddenTags = (names.size - OVERVIEW_TAG_LIMIT).coerceAtLeast(0),
+        stops = overviewStopLine(day),
+    )
+}
+
+/**
+ * Which bed a date's night has.
+ *
+ * **Read through [stayRoleOn], the day frame's own function**, so the two views of one trip cannot
+ * disagree about where you sleep. Tonight's bed is the stay arriving today or already under way —
+ * a checkout alone is this morning's bed, not tonight's — which is the same pair of roles
+ * [unbookedNightCount] counts by.
+ */
+fun overviewBed(
+    day: TravelDayDto,
+    days: List<TravelDayDto>,
+    lodging: List<TravelItemDto>,
+): TravelOverviewBed? {
+    val tonight = lodging.firstOrNull {
+        when (stayRoleOn(day.date, it)) {
+            TravelFrameTone.IN, TravelFrameTone.STAY -> true
+            else -> false
+        }
+    }
+    if (tonight != null) return TravelOverviewBed.Booked(tonight.title)
+    return if (isNight(day, days)) TravelOverviewBed.Unbooked else null
+}
+
+/**
+ * The cell's bottom line: how many stops the day holds, and the window they run across.
+ *
+ * **Never `0 stops`** — a figure that reads as one that failed to arrive rather than as a fact,
+ * which is the reasoning [dayMetaText] already applies to the same absence. The two empty cases are
+ * kept apart because they are different days: one has nothing on it at all, the other has things
+ * nobody has put a time to, and collapsing them would claim the second day is empty.
+ *
+ * The times come from [timeColumnContent], so the window's ends are the moments *this day* sees —
+ * an arrival reads when it lands, not when it left — which is also what [scheduleOrder] sorted by.
+ */
+fun overviewStopLine(day: TravelDayDto): String {
+    val scheduled = scheduleOrder(day.items)
+    if (scheduled.isEmpty()) {
+        return if (untimedItems(day).isEmpty()) "nothing planned" else "no times yet"
+    }
+    val count = if (scheduled.size == 1) "1 stop" else "${scheduled.size} stops"
+    val first = dayTimeOf(scheduled.first())
+    val last = dayTimeOf(scheduled.last())
+    val window = when {
+        first == null -> null
+        last == null || last == first -> first
+        else -> "$first–$last"
+    }
+    return if (window == null) count else "$count · $window"
+}
+
+/** The moment an item occupies on the day it is drawn on, as the timeline itself reads it. */
+private fun dayTimeOf(item: TravelItemDto): String? =
+    timeColumnContent(item.role, item.startTime, item.endTime, item.startDate, item.endDate)?.primary
 
 /**
  * The Sunday a date belongs to. `DayOfWeek.value` counts Monday as 1 through Sunday as 7, so the

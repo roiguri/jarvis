@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.TravelDayDto
+import com.jarvis.app.data.apps.TravelItemDto
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CELL_HEIGHT = 74.dp
@@ -66,6 +67,9 @@ private val MIN_COLUMN_WIDTH = 140.dp
 private val GRID_PADDING = 14.dp
 private val NAV_BUTTON_SIZE = 30.dp
 private val NAV_BUTTON_SHAPE = RoundedCornerShape(9.dp)
+/** The stadium the itinerary's own tag chips are drawn in. */
+private val TAG_SHAPE = RoundedCornerShape(percent = 50)
+private val BED_GLYPH_SIZE = 17.dp
 
 /**
  * The trip's weeks as columns, weekdays down the side.
@@ -79,12 +83,13 @@ private val NAV_BUTTON_SHAPE = RoundedCornerShape(9.dp)
 @Composable
 fun TravelOverview(
     days: List<TravelDayDto>,
+    lodging: List<TravelItemDto>,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onExit)
 
-    val weeks = remember(days) { overviewWeeks(days) }
+    val weeks = remember(days, lodging) { overviewWeeks(days, lodging) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // The rail and the gap that follows it are not the grid's to divide, so they come off
@@ -279,16 +284,113 @@ private fun OverviewCell(cell: TravelOverviewCell, modifier: Modifier = Modifier
             )
             .padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 7.dp),
     ) {
-        Text(
-            text = cell.date.dayOfMonth.toString(),
-            fontSize = 14.sp,
-            fontWeight = if (cell.inTrip) FontWeight.Black else FontWeight.SemiBold,
-            letterSpacing = (-0.3).sp,
-            color = if (cell.inTrip) {
-                MaterialTheme.colorScheme.onBackground
-            } else {
-                colors.textTertiary
-            },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = cell.date.dayOfMonth.toString(),
+                fontSize = 14.sp,
+                fontWeight = if (cell.inTrip) FontWeight.Black else FontWeight.SemiBold,
+                letterSpacing = (-0.3).sp,
+                color = if (cell.inTrip) {
+                    MaterialTheme.colorScheme.onBackground
+                } else {
+                    colors.textTertiary
+                },
+            )
+            val bed = cell.bed
+            if (bed != null) {
+                // The frame's own bed mark, not a second one: a name on its own read as any other
+                // label the cell might carry, where the glyph says which fact it is at a glance.
+                Icon(
+                    painter = painterResource(R.drawable.ic_travel_cat_lodging),
+                    contentDescription = null,
+                    tint = when (bed) {
+                        is TravelOverviewBed.Booked -> colors.textTertiary
+                        TravelOverviewBed.Unbooked -> colors.onWarningSurface
+                    },
+                    modifier = Modifier.size(BED_GLYPH_SIZE).padding(start = 6.dp),
+                )
+                Text(
+                    text = when (bed) {
+                        is TravelOverviewBed.Booked -> bed.name
+                        TravelOverviewBed.Unbooked -> "No bed"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.1).sp,
+                    // The frame says an absent bed in this tone; the two views of one missing
+                    // night should not be two different colours.
+                    color = when (bed) {
+                        is TravelOverviewBed.Booked -> colors.textSecondary
+                        TravelOverviewBed.Unbooked -> colors.onWarningSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 3.dp),
+                )
+            }
+        }
+
+        if (cell.tags.isNotEmpty()) {
+            // One row, never wrapped. A cell is a fixed height, so a second chip row pushed the
+            // count and the stop line past the bottom edge and both were simply clipped away —
+            // the count in particular has to be the one thing that cannot be crowded out, since
+            // it is what admits the cell is not showing everything.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+            ) {
+                cell.tags.forEach { TagChip(it, modifier = Modifier.weight(1f, fill = false)) }
+                if (cell.hiddenTags > 0) {
+                    // Text, not another chip: it is not a tag, and a chip saying "+3" reads as one.
+                    Text(
+                        text = "+${cell.hiddenTags}",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.textTertiary,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
+        }
+
+        if (cell.inTrip) {
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = cell.stops,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
+}
+
+/**
+ * One day tag: the stadium the itinerary's own chips are drawn in, filled with the warm stock the
+ * design gives a tag.
+ *
+ * **The shape is the itinerary's and the fill is not**, which is the point of it. A chip in a grid
+ * cell has a fraction of the width the frame's scrolling row has and sits among a day's other
+ * facts rather than in a row of its own, so the tint is what separates it from the bed above and
+ * the stop count below without spending any width on doing so.
+ */
+@Composable
+private fun TagChip(name: String, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Text(
+        text = name,
+        fontSize = 9.5.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.1).sp,
+        color = colors.travelTagInk,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .clip(TAG_SHAPE)
+            .background(colors.travelTagSurface)
+            .border(CELL_BORDER_WIDTH, colors.travelTagBorder, TAG_SHAPE)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
 }
