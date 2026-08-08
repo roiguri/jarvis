@@ -17,6 +17,13 @@ class ComposerRequestMergeTest {
         kind = "file",
     )
 
+    private fun image(id: String) = PendingAttachment(
+        localId = id,
+        uri = "content://ours/$id",
+        mimeType = "image/jpeg",
+        kind = "image",
+    )
+
     @Test
     fun `text folds through the composer's own append rule`() {
         val merged = mergedRequest(ComposerRequest(text = "first"), ComposerRequest(text = "second"))
@@ -88,5 +95,39 @@ class ComposerRequestMergeTest {
         requests.notify(emptyList())
 
         assertEquals(emptyList<String>(), requests.notices.value)
+    }
+
+    // ------------------------------------------- the landing a merge produces, not one it inherits
+
+    @Test
+    fun `a file waiting and a photo arriving do not send the file into the image carousel`() {
+        val waitingFile = ComposerRequest(attachments = listOf(attachment("pdf")), landing = ComposerLanding.Chips)
+        val arrivingPhoto = ComposerRequest(attachments = listOf(image("photo")), landing = ComposerLanding.Preview)
+
+        val merged = mergedRequest(waitingFile, arrivingPhoto)
+
+        // The preview draws a non-image as a blank tile with no error, so the PDF would simply
+        // disappear. Chips can draw both.
+        assertEquals(ComposerLanding.Chips, merged.landing)
+        assertEquals(2, merged.attachments.size)
+    }
+
+    @Test
+    fun `a photo waiting and a file arriving lands on the surface that can draw both`() {
+        val waitingPhoto = ComposerRequest(attachments = listOf(image("photo")), landing = ComposerLanding.Preview)
+        val arrivingFile = ComposerRequest(attachments = listOf(attachment("pdf")), landing = ComposerLanding.Chips)
+
+        assertEquals(ComposerLanding.Chips, mergedRequest(waitingPhoto, arrivingFile).landing)
+    }
+
+    @Test
+    fun `two photo shares merging still open the preview`() {
+        val first = ComposerRequest(attachments = listOf(image("a")), landing = ComposerLanding.Preview)
+        val second = ComposerRequest(attachments = listOf(image("b")), landing = ComposerLanding.Preview)
+
+        val merged = mergedRequest(first, second)
+
+        assertEquals(ComposerLanding.Preview, merged.landing)
+        assertEquals(2, merged.attachments.size)
     }
 }

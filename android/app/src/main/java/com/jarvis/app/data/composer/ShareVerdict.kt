@@ -24,18 +24,6 @@ internal sealed interface ShareVerdict {
 }
 
 /**
- * Judges a shared bundle against everything knowable without reading a byte of it: whether there is
- * an account to send to at all, how many attachments one message may carry, the mime allowlist, and
- * the per-attachment size cap — every one of which a provider answers from metadata alone.
- *
- * **A share with no session is refused outright rather than held.** Text costs nothing to keep in
- * memory until sign-in, but a stream would have to be written to disk first, and an onboarding
- * abandoned after that leaves bytes nobody can reach or reclaim.
- *
- * The cap is applied before the allowlist, so a bundle far past the limit is not described by
- * whichever of its discarded tail happened to be an unsupported type.
- */
-/**
  * Which composing surface a shared bundle opens into. Images get the media preview — a carousel
  * with a caption over the photos themselves — and everything else the chip row, which is the same
  * split the Photo Picker and Files already sit on either side of (`docs/design/chat.md`).
@@ -55,6 +43,18 @@ internal fun shareLanding(accepted: List<PendingAttachment>): ComposerLanding =
         ComposerLanding.Chips
     }
 
+/**
+ * Judges a shared bundle against everything knowable without reading a byte of it: whether there is
+ * an account to send to at all, how many attachments one message may carry, the mime allowlist, and
+ * the per-attachment size cap — every one of which a provider answers from metadata alone.
+ *
+ * **A share with no session is refused outright rather than held.** Text costs nothing to keep in
+ * memory until sign-in, but a stream would have to be written to disk first, and an onboarding
+ * abandoned after that leaves bytes nobody can reach or reclaim.
+ *
+ * The cap is applied before the allowlist, so a bundle far past the limit is not described by
+ * whichever of its discarded tail happened to be an unsupported type.
+ */
 internal fun shareVerdict(
     candidates: List<PendingAttachment>,
     signedIn: Boolean,

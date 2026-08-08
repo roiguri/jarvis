@@ -58,12 +58,21 @@ class ComposerRequests {
  * How two unclaimed requests fold into one. Text goes through the composer's own append rule;
  * attachments accumulate in arrival order.
  *
- * **The landing follows the attachments**, because it only ever describes where attachments go: a
- * text-only request arriving behind a staged bundle must not re-route that bundle to the draft.
+ * **The landing is re-derived from the combined attachments, never inherited from either side.**
+ * Merging can produce a bundle neither request was: a file share waiting for the chat and a photo
+ * share arriving behind it become one request holding both, and taking the newer request's landing
+ * would send that PDF into an image carousel — which draws a non-image as a blank tile with no
+ * error, so the file would vanish without a word. Asking [shareLanding] the same question it
+ * answers for a single share is what keeps the merged bundle on a surface that can draw it.
+ *
+ * With nothing attached there is nothing to re-derive from, so the waiting request keeps its own
+ * landing: text arriving behind a staged bundle must not re-route that bundle to the draft.
  */
-internal fun mergedRequest(waiting: ComposerRequest, arriving: ComposerRequest): ComposerRequest =
-    ComposerRequest(
+internal fun mergedRequest(waiting: ComposerRequest, arriving: ComposerRequest): ComposerRequest {
+    val attachments = waiting.attachments + arriving.attachments
+    return ComposerRequest(
         text = appendedDraft(waiting.text, arriving.text),
-        attachments = waiting.attachments + arriving.attachments,
-        landing = if (arriving.attachments.isNotEmpty()) arriving.landing else waiting.landing,
+        attachments = attachments,
+        landing = if (attachments.isEmpty()) waiting.landing else shareLanding(attachments),
     )
+}
