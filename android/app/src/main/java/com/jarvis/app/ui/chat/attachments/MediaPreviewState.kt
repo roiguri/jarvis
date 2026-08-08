@@ -17,15 +17,43 @@ internal data class MediaPreviewState(
      * than being remembered in the composable, for the same reason [picks]/[caption] do — a
      * rotation must reopen on the dialog still showing, not silently drop it. */
     val discardPending: Boolean = false,
+    /**
+     * Set once, at open, when this preview arrived already holding words — and cleared the moment
+     * the caption field takes focus ([captionFocusConsumed]).
+     *
+     * **It records where the preview came from, which is not the same question as whether the
+     * caption is currently empty**, and reading the latter instead is a bug this has already had:
+     * a rotation rebuilds the whole screen, so "focus while there is text" re-fires every time —
+     * forcing the keyboard back onto a user who had just dismissed it, and stealing focus in a
+     * picker-opened preview the moment they typed a caption by hand, which is the one case that
+     * must never happen.
+     */
+    val captionFocusPending: Boolean = false,
 )
 
 /**
- * Opens fresh, at the first pick with a blank caption — or not at all: a picker the user backed
- * out of without choosing anything returns an empty list, and that must never open an empty
- * carousel.
+ * Opens fresh at the first pick — or not at all: a picker the user backed out of without choosing
+ * anything returns an empty list, and that must never open an empty carousel.
+ *
+ * [caption] is blank for a picker, which has no words to bring. A share does: prose that arrived
+ * alongside the images belongs *in* the caption rather than in the composer's draft behind the
+ * preview, where it would be out of sight of the photos it describes.
  */
-internal fun mediaPreviewFor(picks: List<PendingAttachment>): MediaPreviewState? =
-    if (picks.isEmpty()) null else MediaPreviewState(picks = picks, currentIndex = 0, caption = "")
+internal fun mediaPreviewFor(picks: List<PendingAttachment>, caption: String = ""): MediaPreviewState? =
+    if (picks.isEmpty()) {
+        null
+    } else {
+        MediaPreviewState(
+            picks = picks,
+            currentIndex = 0,
+            caption = caption,
+            captionFocusPending = caption.isNotBlank(),
+        )
+    }
+
+/** The caption field has taken the focus this preview opened owing it; it is not owed again. */
+internal fun captionFocusConsumed(state: MediaPreviewState): MediaPreviewState =
+    if (state.captionFocusPending) state.copy(captionFocusPending = false) else state
 
 /** [index] clamped into the CURRENT pick list — what keeps a settled pager page from ever
  * pointing past a list a removal just shrank out from under it. */

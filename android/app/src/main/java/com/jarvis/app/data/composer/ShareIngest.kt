@@ -70,7 +70,7 @@ class ShareIngest(
                         ComposerRequest(
                             text = text.orEmpty(),
                             attachments = copied,
-                            landing = ComposerLanding.Chips,
+                            landing = shareLanding(copied),
                         ),
                     )
                 }

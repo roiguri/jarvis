@@ -35,6 +35,26 @@ internal sealed interface ShareVerdict {
  * The cap is applied before the allowlist, so a bundle far past the limit is not described by
  * whichever of its discarded tail happened to be an unsupported type.
  */
+/**
+ * Which composing surface a shared bundle opens into. Images get the media preview — a carousel
+ * with a caption over the photos themselves — and everything else the chip row, which is the same
+ * split the Photo Picker and Files already sit on either side of (`docs/design/chat.md`).
+ *
+ * **Decided from the whole bundle, never per attachment**, because one share becomes one message
+ * and a message stages on one surface. A mixture therefore has no correct answer here, and takes
+ * the chip row rather than a carousel that could not draw half of what it was given.
+ *
+ * The kinds this reads are resolved per URI from each provider's own type, never from the single
+ * type the sending app put on the intent — so a bundle mislabelled as all-images by a careless
+ * sender still lands somewhere it can be drawn, instead of trusting a claim it made about itself.
+ */
+internal fun shareLanding(accepted: List<PendingAttachment>): ComposerLanding =
+    if (accepted.isNotEmpty() && accepted.all { it.kind == "image" }) {
+        ComposerLanding.Preview
+    } else {
+        ComposerLanding.Chips
+    }
+
 internal fun shareVerdict(
     candidates: List<PendingAttachment>,
     signedIn: Boolean,

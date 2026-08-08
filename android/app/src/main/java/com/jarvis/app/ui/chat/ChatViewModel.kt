@@ -49,6 +49,7 @@ import com.jarvis.app.ui.chat.attachments.addPickedFiles
 import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
+import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
@@ -586,7 +587,10 @@ class ChatViewModel internal constructor(
         ComposerLanding.Draft -> StagingOutcome(accepted = emptyList())
 
         ComposerLanding.Preview -> {
-            openMediaPreview(request.attachments)
+            // The request's own text becomes the caption rather than the draft: it describes
+            // these photos, and the draft sits behind a fullscreen preview where it cannot be
+            // read or edited alongside them.
+            openMediaPreview(request.attachments, request.text)
             StagingOutcome(accepted = request.attachments)
         }
 
@@ -1102,14 +1106,20 @@ class ChatViewModel internal constructor(
     internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
 
     /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
-    private fun openMediaPreview(picks: List<PendingAttachment>) {
-        mediaPreviewFor(picks)?.let { mediaPreviewFlow.value = it }
+    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = "") {
+        mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
     }
 
     /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only
      * ever reports a pager's `settledPage`), so a rotation reopens on the same slide. */
     fun setMediaPreviewIndex(index: Int) {
         mediaPreviewFlow.update { it?.let { state -> withCurrentIndex(state, index) } }
+    }
+
+    /** The caption field has taken the focus a seeded preview opened owing it. Claimed once, so a
+     * rotation cannot re-raise the keyboard over photos the user was looking at. */
+    fun onCaptionFocused() {
+        mediaPreviewFlow.update { it?.let(::captionFocusConsumed) }
     }
 
     fun setMediaPreviewCaption(caption: String) {

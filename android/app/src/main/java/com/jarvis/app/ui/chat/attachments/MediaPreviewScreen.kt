@@ -56,10 +56,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -142,6 +145,7 @@ internal fun MediaPreviewScreen(
     onIndexChange: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
     onCaptionChange: (String) -> Unit,
+    onCaptionFocusTaken: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -273,6 +277,8 @@ internal fun MediaPreviewScreen(
 
             PreviewBottomBar(
                 caption = state.caption,
+                captionFocusPending = state.captionFocusPending,
+                onCaptionFocusTaken = onCaptionFocusTaken,
                 onCaptionChange = onCaptionChange,
                 scopeHint = mediaPreviewScopeHint(state.picks.size),
                 sendBadgeCount = state.picks.size,
@@ -472,6 +478,8 @@ private fun PreviewBottomBar(
     caption: String,
     onCaptionChange: (String) -> Unit,
     scopeHint: String?,
+    captionFocusPending: Boolean,
+    onCaptionFocusTaken: () -> Unit,
     sendBadgeCount: Int,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
@@ -488,6 +496,8 @@ private fun PreviewBottomBar(
             caption = caption,
             onCaptionChange = onCaptionChange,
             scopeHint = scopeHint,
+            focusPending = captionFocusPending,
+            onFocusTaken = onCaptionFocusTaken,
             modifier = Modifier.weight(1f),
         )
         PreviewSendFab(count = sendBadgeCount, onClick = onSend)
@@ -514,16 +524,34 @@ private fun CaptionField(
     caption: String,
     onCaptionChange: (String) -> Unit,
     scopeHint: String?,
+    focusPending: Boolean,
+    onFocusTaken: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     val light = colors.imageViewerCloseStroke
 
+    // `TextFieldState` seeds its selection at the end of the initial text, so a caption that
+    // arrived with a share opens ready to keep typing rather than with the caret ahead of it.
     val textFieldState = rememberTextFieldState(initialText = caption)
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }
             .distinctUntilChanged()
             .collect(onCaptionChange)
+    }
+
+    // A preview handed words by something outside the app opens ready to finish them; one opened
+    // from a picker starts blank and must NOT steal focus, since the photos are the thing to look
+    // at. [focusPending] answers *where this preview came from* and is claimed once — asking
+    // instead whether the caption currently has text would re-fire on every rotation, and would
+    // fire in a picker-opened preview the moment the user typed one by hand.
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (focusPending) {
+            onFocusTaken()
+            withFrameNanos {}
+            focusRequester.requestFocus()
+        }
     }
     val scrollState = rememberScrollState()
     var viewportPx by remember { mutableStateOf(0) }
@@ -551,6 +579,7 @@ private fun CaptionField(
                 scrollState = scrollState,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focusRequester)
                     .onSizeChanged { viewportPx = it.height },
             )
             HiddenContentIndicator(scrollState = scrollState, viewportPx = viewportPx, thumbColor = light)

@@ -476,7 +476,10 @@ fun ChatScreen(
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
             if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
-            if (request.text.isNotBlank()) {
+            // A preview-landing request's text has already become the caption — putting it in the
+            // draft as well would leave the same words in two places, one of them hidden behind
+            // the preview and neither of them the one that sends.
+            if (request.text.isNotBlank() && request.landing != ComposerLanding.Preview) {
                 draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
                 if (!voiceLocked && !voiceGestureActive) {
                     withFrameNanos {}
@@ -1741,6 +1744,7 @@ fun ChatScreen(
             onIndexChange = viewModel::setMediaPreviewIndex,
             onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
             onCaptionChange = viewModel::setMediaPreviewCaption,
+            onCaptionFocusTaken = viewModel::onCaptionFocused,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
