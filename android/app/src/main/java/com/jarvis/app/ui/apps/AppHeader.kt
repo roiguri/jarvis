@@ -3,16 +3,9 @@ package com.jarvis.app.ui.apps
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.app.ui.components.topBarSurface
+import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val HEADER_ICON = 46.dp
@@ -42,17 +35,16 @@ private val HEADER_ICON = 46.dp
  * its root, and where you are once you are deeper in. One slot doing two jobs, rather
  * than a second row that is empty most of the time.
  *
- * It separates from the app's content through the same [topBarSurface] the chat's own bar uses,
- * so the two bars sit at the same elevation over their pages.
+ * **Built on [TopBar], the same housing the chat's own bar and the selection bar use** — so its
+ * height, its window insets, its horizontal padding and its boundary are not merely *similar* to
+ * the chat's, they are the same numbers. Laid out independently it came to 59dp against the chat
+ * bar's 72dp, and every push into an app jumped the page 13dp and slid the leading control 6dp
+ * sideways; nothing looked wrong about either bar until you moved between them.
  *
- * **This belongs in a `Scaffold`'s `topBar` slot, and consumes its own window insets to get
- * there** — exactly as `ChatBar` does, for the same two reasons. The slot is drawn after the
- * content, so the shadow lands *on* the page instead of under it. And owning the inset is what
- * runs the fill up under the status bar: placed inside a content column that had already applied
- * the inset, the bar would start below the status bar and cast a shadow UPWARD onto the strip
- * above it — a seam that was invisible only while the bar and that strip were the same flat
- * colour. `safeDrawing`, top AND horizontal, never `statusBars`: in landscape the cutout moves to
- * the side, where a top-only inset leaves the back button underneath it.
+ * It belongs in a `Scaffold`'s `topBar` slot, which is where [TopBar]'s own inset handling
+ * assumes it sits: the slot is drawn after the content, so the shadow lands *on* the page, and
+ * owning the top inset is what runs the fill up under the status bar rather than starting below
+ * it and casting a shadow upward onto the strip above.
  */
 @Composable
 fun AppHeader(
@@ -65,18 +57,7 @@ fun AppHeader(
 ) {
     val colors = LocalJarvisColors.current
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .topBarSurface()
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                ),
-            )
-            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    TopBar(modifier = modifier) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,

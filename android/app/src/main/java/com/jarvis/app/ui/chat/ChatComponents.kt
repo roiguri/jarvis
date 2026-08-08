@@ -71,8 +71,8 @@ import com.jarvis.app.ui.chat.blocks.ConfirmationTapState
 import com.jarvis.app.ui.chat.blocks.UnknownBlockChip
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
-import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
+import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -95,7 +95,7 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 
 /**
  * Top bar: the menu on the leading edge, the wordmark and the app's own mark on the trailing
- * one, on the shared [ChatBar] housing (height, inset handling, horizontal padding).
+ * one, on the shared [TopBar] housing (height, inset handling, horizontal padding).
  *
  * **The menu button leads because the drawer it opens arrives from that same edge.** A control
  * on one side opening a panel from the other makes the button and the panel disagree about which
@@ -107,12 +107,14 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
  * would be invisible anyway — and a ring around it turned out to be a border in search of a
  * reason. It stays the outermost thing on its side, so the wordmark reads inward from it.
  *
- * [MARK_CANVAS] still sets the mark's size and, through [ChatBar], the bar's content height.
+ * [MARK_CANVAS] sets the mark's size and nothing else. It used to set the bar's content height as
+ * well, which is how this bar ended up 13dp taller than every app's — [TopBar] owns that now, and
+ * the mark is sized to sit inside it.
  */
 @Composable
 fun ChatTopBar(onOpenDrawer: () -> Unit) {
     val colors = LocalJarvisColors.current
-    ChatBar(
+    TopBar(
         // The page's own colour, painted rather than left transparent. Visually identical — the
         // screen behind is this colour — but the bar now casts a shadow, and a shadow cast by a
         // transparent shape shows through the bar that cast it.
