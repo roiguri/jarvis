@@ -175,18 +175,6 @@ class MenuViewModelTest {
     )
 
     @Test
-    fun `edit mode is entered and left`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), FakeAppOrderStore())
-        advanceUntilIdle()
-
-        assertFalse(vm.state.value.editingApps)
-        vm.enterEditMode()
-        assertTrue(vm.state.value.editingApps)
-        vm.exitEditMode()
-        assertFalse(vm.state.value.editingApps)
-    }
-
-    @Test
     fun `a saved order is applied to what the agent declared`() = runTest {
         val store = FakeAppOrderStore(listOf("lists", "memory"))
         val vm = MenuViewModel(

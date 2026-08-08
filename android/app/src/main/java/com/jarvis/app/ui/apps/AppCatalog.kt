@@ -57,7 +57,7 @@ data class AppScreenArgs(
  *
  * An entry means *this build can open it*, which is why it is not seeded with every icon
  * in the tree. The remaining icons have no agent behind them yet; each joins this map on
- * the day its data side exists, and until then the grid simply does not show it.
+ * the day its data side exists, and until then the list simply does not show it.
  */
 object AppCatalog {
 
@@ -80,7 +80,7 @@ object AppCatalog {
     )
 }
 
-/** One tile on the apps grid: an app this build can open, that the agent is offering. */
+/** One row in the apps list: an app this build can open, that the agent is offering. */
 data class AppTileModel(
     val ns: String,
     val label: String,
@@ -101,7 +101,7 @@ data class AppTileModel(
  *   declined, so an agent not offering `travel` still reads as "no apps yet" rather than
  *   showing a disabled tile for it.
  *
- * Catalog order decides tile order, so the grid does not reshuffle when an agent goes
+ * Catalog order decides row order, so the list does not reshuffle when an agent goes
  * away and comes back.
  */
 fun appTiles(

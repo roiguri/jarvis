@@ -37,18 +37,17 @@ private val SECTION_SHAPE = RoundedCornerShape(18.dp)
 /**
  * The menu's Apps section: the heading and the card beneath it.
  *
- * The card is the section, not a decoration on one state of it — it holds the app grid
+ * The card is the section, not a decoration on one state of it — it holds the app list
  * and the nothing-on-offer copy alike, so the section keeps its shape and position on
  * screen whether or not the agent is offering anything. Swapping the card itself in and
  * out would make an agent reconnecting look like the panel rebuilding.
  *
- * Content supplies its own inner padding: a grid and a centred paragraph want different
+ * Content supplies its own inner padding: a list and a centred paragraph want different
  * insets, and a single padding here would be wrong for one of them.
  */
 @Composable
 fun AppsSection(
     modifier: Modifier = Modifier,
-    editing: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalJarvisColors.current
@@ -69,17 +68,6 @@ fun AppsSection(
                 letterSpacing = 1.sp,
                 color = colors.textTertiary,
             )
-
-            // Says what the wiggle means. The animation alone announces that something
-            // changed without saying what can now be done about it.
-            if (editing) {
-                Text(
-                    text = " · drag to move",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textTertiary,
-                )
-            }
         }
 
         Column(
@@ -102,7 +90,7 @@ fun AppsSection(
  * without it the panel is a header, a void, and a sign-out link, which reads as
  * unfinished rather than as deliberate.
  *
- * It is preferred over a grid of switched-off icons for the same reason: with nothing
+ * It is preferred over a list of switched-off rows for the same reason: with nothing
  * available, a screen of things you cannot press reads as broken, and this reads as idle.
  */
 @Composable

@@ -1,7 +1,7 @@
 package com.jarvis.app.ui.apps
 
 /**
- * Arranges the grid's tiles into the order the owner saved.
+ * Arranges the apps into the order the owner saved.
  *
  * The saved order and the tiles being drawn are allowed to disagree, and each way of
  * disagreeing has one answer:

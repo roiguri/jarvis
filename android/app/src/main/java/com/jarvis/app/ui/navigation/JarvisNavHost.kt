@@ -294,8 +294,6 @@ fun JarvisNavHost(
                 onBack = { navController.popBackStack() },
                 onSignOut = vm::signOut,
                 onOpenApp = { ns -> navController.navigate(AppScreen(ns)) },
-                onEnterEditApps = vm::enterEditMode,
-                onExitEditApps = vm::exitEditMode,
                 onMoveApp = vm::moveApp,
             )
         }

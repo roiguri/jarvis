@@ -25,7 +25,6 @@ data class MenuUiState(
     val signedOut: Boolean = false,
     val apps: List<AppTileModel> = emptyList(),
     val appsLoaded: Boolean = false,
-    val editingApps: Boolean = false,
 )
 
 /**
@@ -57,7 +56,7 @@ class MenuViewModel(
 
     init {
         // Whatever was seen last, drawn before the network is asked, so re-opening the
-        // menu does not blink through an empty grid on the way to the same content.
+        // menu does not blink through an empty list on the way to the same content.
         val known = appsCache.lastKnown()
         _state.update { it.copy(apps = appTiles(known, catalog), appsLoaded = known.isNotEmpty()) }
 
@@ -80,19 +79,11 @@ class MenuViewModel(
         }
     }
 
-    fun enterEditMode() {
-        _state.update { it.copy(editingApps = true) }
-    }
-
-    fun exitEditMode() {
-        _state.update { it.copy(editingApps = false) }
-    }
-
     /**
      * Applies one completed drag, and writes it out immediately.
      *
-     * Persisting here rather than on Done keeps Done a way to leave rather than a commit:
-     * backing out of the menu, or the process dying mid-arrangement, loses nothing.
+     * Written on every swap rather than at the end of some arrangement session, because there is
+     * no session to end: backing out of the menu, or the process dying mid-drag, loses nothing.
      */
     fun moveApp(from: Int, to: Int) {
         val reordered = moveItem(_state.value.apps, from, to)

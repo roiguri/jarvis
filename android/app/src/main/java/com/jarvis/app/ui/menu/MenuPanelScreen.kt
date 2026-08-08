@@ -1,6 +1,5 @@
 package com.jarvis.app.ui.menu
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,14 +35,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
-import com.jarvis.app.ui.apps.AppsGrid
-import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.apps.AppsList
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
@@ -78,18 +75,11 @@ fun MenuPanelScreen(
     onBack: () -> Unit,
     onSignOut: () -> Unit,
     onOpenApp: (String) -> Unit,
-    onEnterEditApps: () -> Unit,
-    onExitEditApps: () -> Unit,
     onMoveApp: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     var confirming by rememberSaveable { mutableStateOf(false) }
-
-    // Back leaves arranging before it leaves the panel — the same expectation any
-    // transient mode sets, and it means the owner is never one press from the chat while
-    // the icons are still wiggling.
-    BackHandler(enabled = state.editingApps, onBack = onExitEditApps)
 
     Scaffold(
         modifier = modifier,
@@ -149,18 +139,9 @@ fun MenuPanelScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-
-                // Leaving arranging is a screen-level action, so it sits in the screen's
-                // own bar rather than on the Apps heading — and quiet rather than accented,
-                // because it ends a mode instead of confirming anything.
-                if (state.editingApps) {
-                    // The 48dp minimum lives on the box, not the pill: put it on the pill
-                    // and the drawn shape inflates to 48dp tall around four characters.
-                    CompactPill(text = "Done", onClick = onExitEditApps, colors = colors)
-                }
             }
 
-            // The grid appears once the agent is actually offering something this build
+            // The list appears once the agent is actually offering something this build
             // can open; with nothing on offer the empty state explains itself instead.
             // Settings does NOT render: that one is still a real dead row.
             //
@@ -171,14 +152,11 @@ fun MenuPanelScreen(
                 modifier = Modifier
                     .padding(horizontal = MENU_CONTENT_MARGIN)
                     .padding(top = 8.dp),
-                editing = state.editingApps,
             ) {
                 if (state.apps.isNotEmpty()) {
-                    AppsGrid(
+                    AppsList(
                         tiles = state.apps,
-                        editing = state.editingApps,
                         onOpen = onOpenApp,
-                        onEnterEdit = onEnterEditApps,
                         onMove = onMoveApp,
                     )
                 } else {
@@ -193,11 +171,6 @@ fun MenuPanelScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Faded and unreachable while arranging. Sign-out is the most
-                    // destructive thing on this screen and dragging happens with a finger
-                    // travelling across it, so it is taken out of reach for the duration
-                    // rather than left one stray release away.
-                    .alpha(if (state.editingApps) 0.35f else 1f)
                     // Colour FIRST, inset SECOND. The background is painted across the full
                     // height including the gesture-bar strip; only the contents are pushed
                     // up clear of it. Reverse the order and the strip goes back to page
@@ -228,7 +201,7 @@ fun MenuPanelScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textTertiary,
                     modifier = Modifier
-                        .clickable(enabled = !state.signingOut && !state.editingApps) { confirming = true }
+                        .clickable(enabled = !state.signingOut) { confirming = true }
                         .heightIn(min = 48.dp)
                         .wrapContentHeight(Alignment.CenterVertically)
                         .padding(horizontal = 8.dp),
