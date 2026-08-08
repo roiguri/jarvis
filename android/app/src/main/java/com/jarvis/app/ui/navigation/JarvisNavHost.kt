@@ -16,11 +16,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.jarvis.app.JarvisApplication
+import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.messaging.shouldAskNotificationPermission
@@ -50,6 +53,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun JarvisNavHost(
     healthApi: HealthApi,
+    composerRequests: ComposerRequests,
     startDestination: Destination = Welcome,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
@@ -74,6 +78,27 @@ fun JarvisNavHost(
                 launchSingleTop = true
             }
             onPairingHandled()
+        }
+    }
+
+    // A share is delivered to whatever the app was last showing — the activity is singleTask, so
+    // nothing about the intent moves the user off the menu or an app screen. Only the chat can
+    // compose it, so a request waiting while one of those is on top routes there.
+    //
+    // The signed-in surfaces are named rather than the onboarding ones, and the direction is the
+    // point: an unlisted destination added later simply does not route, where an unlisted
+    // ONBOARDING destination would send a share into a chat with no session behind it.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val pendingRequest by composerRequests.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingRequest, currentEntry) {
+        val destination = currentEntry?.destination ?: return@LaunchedEffect
+        if (pendingRequest == null) return@LaunchedEffect
+        if (!destination.hasRoute<Menu>() && !destination.hasRoute<AppScreen>()) return@LaunchedEffect
+        navController.navigate(Chat) {
+            // Return to the chat already on the stack rather than stacking a second one over it,
+            // which would leave two Chat entries and two of everything they own.
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
         }
     }
 
@@ -237,6 +262,7 @@ fun JarvisNavHost(
                 fileDownloader = container.attachmentFileDownloader,
                 audioPlayback = container.audioPlaybackController,
                 attachmentSaver = container.attachmentSaver,
+                composerRequests = composerRequests,
                 onContentReady = onChatContentReady,
                 onChatForegrounded = { container.notifier.cancelAll() },
             )

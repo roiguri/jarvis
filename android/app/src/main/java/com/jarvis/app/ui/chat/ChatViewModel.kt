@@ -17,11 +17,15 @@ import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.composer.ComposerLanding
+import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.connect.ContractGuard
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.connect.RebuildVerdict
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
+import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.network.NetworkOutcome
@@ -40,8 +44,12 @@ import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
+import com.jarvis.app.ui.chat.attachments.localFileUri
+import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
+import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
@@ -560,6 +568,38 @@ class ChatViewModel internal constructor(
         return update.droppedByCap
     }
 
+    /**
+     * The one way attachments reach a composing surface, whatever produced them — a picker, the
+     * camera, or content another app shared. Returns what was refused, so the caller says it out
+     * loud (§7b) from one wording rather than a copy per producer.
+     *
+     * **The landing is the request's and is never inferred from the picks.** The same mime type
+     * stages as a chip when Files produced it and opens the preview when a share did, which is
+     * the two-composition-paths split (`docs/design/chat.md`) — nothing about the bytes can say
+     * which one was meant.
+     *
+     * Only the chip row refuses here. That asymmetry is inherited, not chosen: a media pick is
+     * refused later, at the preview's own send FAB. See [partitionSendable].
+     */
+    internal fun stage(request: ComposerRequest): StagingOutcome = when (request.landing) {
+        // Nothing to stage: the text field lives in the composition, not here, so the draft is
+        // the screen's own to fold text into.
+        ComposerLanding.Draft -> StagingOutcome(accepted = emptyList())
+
+        ComposerLanding.Preview -> {
+            // The request's own text becomes the caption rather than the draft: it describes
+            // these photos, and the draft sits behind a fullscreen preview where it cannot be
+            // read or edited alongside them.
+            openMediaPreview(request.attachments, request.text)
+            StagingOutcome(accepted = request.attachments)
+        }
+
+        ComposerLanding.Chips -> {
+            val refused = partitionSendable(request.attachments, ATTACHMENT_MIME_ALLOWLIST, ATTACHMENT_MAX_BYTES)
+            refused.copy(droppedByCap = addStagedDocuments(refused.accepted.map(::PickedFile)))
+        }
+    }
+
     /** The chip's own ✕ — drops exactly the one document tapped, leaving the rest staged. */
     fun removeStagedDocument(localId: String) {
         stagedDocumentsFlow.update { removePickedFile(it, localId) }
@@ -1066,14 +1106,20 @@ class ChatViewModel internal constructor(
     internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
 
     /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
-    fun openMediaPreview(picks: List<PendingAttachment>) {
-        mediaPreviewFor(picks)?.let { mediaPreviewFlow.value = it }
+    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = "") {
+        mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
     }
 
     /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only
      * ever reports a pager's `settledPage`), so a rotation reopens on the same slide. */
     fun setMediaPreviewIndex(index: Int) {
         mediaPreviewFlow.update { it?.let { state -> withCurrentIndex(state, index) } }
+    }
+
+    /** The caption field has taken the focus a seeded preview opened owing it. Claimed once, so a
+     * rotation cannot re-raise the keyboard over photos the user was looking at. */
+    fun onCaptionFocused() {
+        mediaPreviewFlow.update { it?.let(::captionFocusConsumed) }
     }
 
     fun setMediaPreviewCaption(caption: String) {
@@ -1157,7 +1203,7 @@ private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAtta
     val mimeType = "audio/ogg"
     return PendingAttachment(
         localId = UUID.randomUUID().toString(),
-        uri = "file://${file.absolutePath}",
+        uri = localFileUri(file),
         mimeType = mimeType,
         kind = attachmentKindForMime(mimeType),
         displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",

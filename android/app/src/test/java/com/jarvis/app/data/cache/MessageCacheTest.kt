@@ -372,7 +372,7 @@ class MessageCacheTest {
 
         cache.discard(staged.localId)
 
-        assertFalse("the folder SentFileCache.copy wrote into must be gone", folder.exists())
+        assertFalse("the folder SentFileCache.promote wrote into must be gone", folder.exists())
     }
 
     @Test

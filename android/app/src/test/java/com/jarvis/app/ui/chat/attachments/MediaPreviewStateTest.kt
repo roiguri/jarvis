@@ -260,4 +260,44 @@ class MediaPreviewStateTest {
 
         assertEquals("A file isn't a supported file type (ZIP)", unsupportedMimeMessage(listOf(disallowed)))
     }
+
+    // ------------------------------------------------------- caption focus, once and only once
+
+    @Test
+    fun `a preview opened with words owes the caption its focus`() {
+        val state = mediaPreviewFor(listOf(pick("1")), caption = "look at this")
+
+        assertEquals(true, state?.captionFocusPending)
+        assertEquals("look at this", state?.caption)
+    }
+
+    @Test
+    fun `a preview opened blank owes nothing, because the photos are the thing to look at`() {
+        assertEquals(false, mediaPreviewFor(listOf(pick("1")))?.captionFocusPending)
+    }
+
+    @Test
+    fun `a caption of nothing but whitespace is not words`() {
+        assertEquals(false, mediaPreviewFor(listOf(pick("1")), caption = "   ")?.captionFocusPending)
+    }
+
+    @Test
+    fun `focus taken once is not owed again — a rotation must not re-raise the keyboard`() {
+        val opened = mediaPreviewFor(listOf(pick("1")), caption = "look at this")!!
+
+        val afterFocus = captionFocusConsumed(opened)
+
+        assertEquals(false, afterFocus.captionFocusPending)
+        assertEquals(false, captionFocusConsumed(afterFocus).captionFocusPending)
+    }
+
+    @Test
+    fun `typing a caption into a blank preview never makes focus owed`() {
+        val opened = mediaPreviewFor(listOf(pick("1")))!!
+
+        val typedInto = opened.copy(caption = "typed by hand")
+
+        assertEquals(false, typedInto.captionFocusPending)
+        assertEquals(false, captionFocusConsumed(typedInto).captionFocusPending)
+    }
 }

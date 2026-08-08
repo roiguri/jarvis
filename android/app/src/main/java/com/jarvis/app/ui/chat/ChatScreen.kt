@@ -69,9 +69,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -93,14 +95,18 @@ import coil3.ImageLoader
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.attachments.AttachmentSaveOutcome
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.composer.ComposerLanding
+import com.jarvis.app.data.composer.ComposerRequest
+import com.jarvis.app.data.composer.ComposerRequests
+import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
-import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -112,14 +118,14 @@ import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
-import com.jarvis.app.ui.chat.attachments.cameraCaptureUri
+import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.refusalMessages
+import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
 import com.jarvis.app.ui.chat.attachments.oversizedPick
-import com.jarvis.app.ui.chat.attachments.unsupportedMimeMessage
-import com.jarvis.app.ui.chat.attachments.unsupportedMimePick
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.InlineBanner
@@ -212,6 +218,7 @@ fun ChatScreen(
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
+    composerRequests: ComposerRequests,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
 ) {
@@ -332,6 +339,15 @@ fun ChatScreen(
     // the legacy multi-select picker does not enforce it there — so `capPicks` stays the one place
     // a bundle can never exceed the cap regardless of which picker path the device took.
     val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
+
+    // Everything a staging attempt turned away, said out loud (§7b). The wording lives in
+    // `refusalMessages` rather than here, so a pick and a share refuse in the same words.
+    val sayStagingRefusals: (StagingOutcome) -> Unit = { outcome ->
+        refusalMessages(outcome, ATTACHMENT_MAX_BYTES).forEach { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS_PER_MESSAGE),
     ) { uris ->
@@ -351,7 +367,10 @@ fun ChatScreen(
         // no preview and no signal, exactly the silent loss §7b forbids. The ViewModel outlives
         // that teardown, so the preview still opens once processing finishes.
         viewModel.viewModelScope.launch {
-            viewModel.openMediaPreview(capped.map { uri -> pendingAttachmentFactory.create(uri) })
+            val picks = capped.map { uri -> pendingAttachmentFactory.create(uri) }
+            sayStagingRefusals(
+                viewModel.stage(ComposerRequest(attachments = picks, landing = ComposerLanding.Preview)),
+            )
         }
     }
     val onPickPhotos: () -> Unit = {
@@ -373,7 +392,10 @@ fun ChatScreen(
         pendingCameraUri = null
         if (captured && uri != null) {
             viewModel.viewModelScope.launch {
-                viewModel.openMediaPreview(listOf(pendingAttachmentFactory.createFromCapture(uri)))
+                val pick = pendingAttachmentFactory.createFromCapture(uri)
+                sayStagingRefusals(
+                    viewModel.stage(ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview)),
+                )
             }
         }
         // `captured == false` is backing out of the camera app — a deliberate cancel, the same
@@ -381,12 +403,14 @@ fun ChatScreen(
     }
 
     // A fresh cache file + its `FileProvider` URI, per shot. Both `newCameraCaptureFile` (creates
-    // the cache subdirectory on first touch) and `cameraCaptureUri` (a `getCanonicalPath()` disk
-    // read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
+    // the cache subdirectory on first touch) and `attachmentFileProviderUri` (a `getCanonicalPath()`
+    // disk read inside `FileProvider.getUriForFile`) touch disk, so this resolves off Main; only
     // `launch`, which starts the camera activity, runs back on it.
     val launchCameraCapture: () -> Unit = {
         viewModel.viewModelScope.launch {
-            val uri = withContext(Dispatchers.IO) { cameraCaptureUri(context, newCameraCaptureFile(context.cacheDir)) }
+            val uri = withContext(Dispatchers.IO) {
+                attachmentFileProviderUri(context, newCameraCaptureFile(context.cacheDir))
+            }
             pendingCameraUri = uri
             cameraCaptureLauncher.launch(uri)
         }
@@ -437,6 +461,32 @@ fun ChatScreen(
     }
     LaunchedEffect(Unit) {
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
+    }
+
+    // Text reaching the draft from outside the composer. It is applied here rather than in the
+    // ViewModel because the draft itself lives here, and claimed atomically so a rotation cannot
+    // apply the same one twice.
+    //
+    // Two things gate the focus, not the text: the field is not in the tree at all while a voice
+    // take holds the pill, and a share can arrive on the very first composition, before the field
+    // has been placed — a `FocusRequester` cannot be used until it has. Waiting a frame covers the
+    // second; the take covers the first, and there the words still land, only the keyboard does not.
+    val composerFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        composerRequests.pending.filterNotNull().collect {
+            val request = composerRequests.consume() ?: return@collect
+            if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
+            // A preview-landing request's text has already become the caption — putting it in the
+            // draft as well would leave the same words in two places, one of them hidden behind
+            // the preview and neither of them the one that sends.
+            if (request.text.isNotBlank() && request.landing != ComposerLanding.Preview) {
+                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
+                if (!voiceLocked && !voiceGestureActive) {
+                    withFrameNanos {}
+                    composerFocusRequester.requestFocus()
+                }
+            }
+        }
     }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -544,39 +594,10 @@ fun ChatScreen(
         // this composable down, and a picked file must still reach the chip row rather than
         // vanishing with the coroutine that was decoding it.
         viewModel.viewModelScope.launch {
-            val picks = uris.map { uri -> pendingAttachmentFactory.createDocument(uri) }
-            // Refused before it ever stages, named rather than left to a silent-later upload
-            // failure (§7b): SAF's own MIME filter is arbitrary, so a pick here can be anything
-            // from a `.zip` to an `.apk` — types the hub's allowlist was never going to accept.
-            val (supported, unsupported) = picks.partition {
-                unsupportedMimePick(listOf(it.attachment), ATTACHMENT_MIME_ALLOWLIST) == null
-            }
-            if (unsupported.isNotEmpty()) {
-                Toast.makeText(context, unsupportedMimeMessage(unsupported.map { it.attachment }), Toast.LENGTH_SHORT).show()
-            }
-            val (accepted, oversized) = supported.partition {
-                oversizedPick(listOf(it.attachment), ATTACHMENT_MAX_BYTES) == null
-            }
-            if (oversized.isNotEmpty()) {
-                // §7b: refused before it ever stages, named rather than silently dropped —
-                // spending minutes of uplink to earn a 4xx the size already predicted.
-                val first = oversized.first().attachment.displayName ?: "A file"
-                val extra = if (oversized.size > 1) " (+${oversized.size - 1} more)" else ""
-                val verb = if (oversized.size > 1) "are" else "is"
-                Toast.makeText(
-                    context,
-                    "$first$extra $verb over the ${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            val droppedByCap = viewModel.addStagedDocuments(accepted)
-            if (droppedByCap > 0) {
-                Toast.makeText(
-                    context,
-                    "Only up to $MAX_ATTACHMENTS_PER_MESSAGE files can be attached to one message",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
+            val picks = uris.map { uri -> pendingAttachmentFactory.createDocument(uri).attachment }
+            sayStagingRefusals(
+                viewModel.stage(ComposerRequest(attachments = picks, landing = ComposerLanding.Chips)),
+            )
         }
     }
     val onPickFiles: () -> Unit = { documentPickerLauncher.launch(arrayOf("*/*")) }
@@ -1617,6 +1638,7 @@ fun ChatScreen(
             Column(modifier = Modifier.imePadding()) {
                 ChatInputBar(
                     state = draftState,
+                    focusRequester = composerFocusRequester,
                     onSend = {
                         viewModel.send(draftState.text.toString())
                         draftState.clearText()
@@ -1722,6 +1744,7 @@ fun ChatScreen(
             onIndexChange = viewModel::setMediaPreviewIndex,
             onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
             onCaptionChange = viewModel::setMediaPreviewCaption,
+            onCaptionFocusTaken = viewModel::onCaptionFocused,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,

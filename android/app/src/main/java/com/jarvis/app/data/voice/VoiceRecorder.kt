@@ -1,6 +1,7 @@
 package com.jarvis.app.data.voice
 
 import android.media.MediaRecorder
+import com.jarvis.app.ui.chat.attachments.stagedAttachmentFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,9 +10,9 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 
-/** Where a voice note's raw take lands before anything reads it — its own app-internal cache
- * subdirectory, the same "fresh file per attempt" shape `CameraCapture.kt`'s
- * `CAMERA_CAPTURE_CACHE_DIR` already uses for a photo on its way in. */
+/** Where a voice note's raw take lands before anything reads it — its own bucket among the
+ * staging directories ([stagedAttachmentFile]), distinct because a sent take is *moved* out of
+ * this one while a capture is left where it is. */
 private const val VOICE_NOTE_CACHE_DIR = "voice_notes"
 
 /** A release before this many ms in discards the take rather than keeping it. Deliberately
@@ -29,14 +30,11 @@ internal const val VOICE_NOTE_TICK_MS = 200L
 
 /**
  * A fresh destination for one take — a new, randomly-named file every time, so a re-record
- * (this take discarded, or simply a second hold) never collides with the file before it.
- *
- * **Never call on the main thread:** `mkdirs()` creates the cache subdirectory on first touch,
- * a disk write StrictMode flags on Main — same caveat as `CameraCapture.kt`'s own
- * `newCameraCaptureFile`.
+ * (this take discarded, or simply a second hold) never collides with the file before it. See
+ * [stagedAttachmentFile] for what it shares with a capture, and for the main-thread caveat.
  */
 internal fun newVoiceNoteFile(cacheDir: File): File =
-    File(cacheDir, "$VOICE_NOTE_CACHE_DIR/${UUID.randomUUID()}.ogg").also { it.parentFile?.mkdirs() }
+    stagedAttachmentFile(cacheDir, VOICE_NOTE_CACHE_DIR, "${UUID.randomUUID()}.ogg")
 
 /**
  * The one Android object [VoiceRecorder] touches — a thin seam over [android.media.MediaRecorder]

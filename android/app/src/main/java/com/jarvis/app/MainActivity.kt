@@ -1,20 +1,25 @@
 package com.jarvis.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
@@ -59,6 +64,11 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * The link is CONSUMED off the Intent once read. It is an event, not state: the
  * Intent outlives a config-change recreate, so leaving the link on it means onCreate
  * re-reads getIntent() after a rotation and routes the very same link a second time.
+ *
+ * Another app's share arrives the same two ways and is consumed for the same reason,
+ * but it does not route anywhere: it is handed to the composer-request holder, which
+ * outlives whichever destination happens to be on screen — including no signed-in
+ * destination at all.
  *
  * `darkTheme = false` is forced because there is no dark palette yet — only a
  * placeholder (see Theme.kt); `dynamicColor = false` keeps the wallpaper from
@@ -128,9 +138,22 @@ class MainActivity : ComponentActivity() {
         }
 
         readPairingLink(intent)
+        readShare(intent)
 
         enableEdgeToEdge()
         setContent {
+            // What a share could not bring with it, said here rather than on the chat: a refusal
+            // routinely lands while onboarding is on screen (a file shared into an app with no
+            // account), and the chat is not there to speak it.
+            LaunchedEffect(Unit) {
+                container.composerRequests.notices.collect { queued ->
+                    if (queued.isEmpty()) return@collect
+                    container.composerRequests.consumeNotices().forEach { message ->
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             JarvisTheme(darkTheme = false, dynamicColor = false) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -140,6 +163,7 @@ class MainActivity : ComponentActivity() {
                     startDestination?.let { start ->
                         JarvisNavHost(
                             healthApi = container.healthApi,
+                            composerRequests = container.composerRequests,
                             startDestination = start,
                             pendingPairing = pendingPairing,
                             onPairingHandled = { pendingPairing = null },
@@ -166,6 +190,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readPairingLink(intent)
+        readShare(intent)
     }
 
     /** Hands a pairing link to the NavHost, and consumes it so it cannot fire twice. */
@@ -174,4 +199,40 @@ class MainActivity : ComponentActivity() {
         intent.data = null
         pendingPairing = parsed
     }
+
+    /**
+     * Hands another app's share to the composer, and consumes it so it cannot fire twice.
+     *
+     * Text is submitted here and now — it is a string, and holding one costs nothing. Files go to
+     * the ingest instead, which copies their bytes off the main thread before anything is staged;
+     * the prose riding along travels with them, so a caption typed in the sending app arrives
+     * beside its files rather than ahead of them.
+     */
+    private fun readShare(intent: Intent?) {
+        if (intent == null) return
+        val container = (application as JarvisApplication).container
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+
+        ShareIntake.textRequest(intent.action, intent.type, text)?.let { request ->
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            container.composerRequests.submit(request)
+            return
+        }
+
+        if (!ShareIntake.isStreamShare(intent.action, intent.type)) return
+        val streams = sharedStreams(intent)
+        if (streams.isEmpty()) return
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        container.shareIngest.ingest(streams, text?.toString())
+    }
+
+    /** The shared URIs, however the sender packed them — one under ACTION_SEND, a list under
+     * ACTION_SEND_MULTIPLE. `IntentCompat` is what keeps the typed read available below API 33. */
+    private fun sharedStreams(intent: Intent): List<Uri> =
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        } else {
+            listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        }
 }

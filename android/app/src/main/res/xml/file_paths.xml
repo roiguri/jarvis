@@ -2,7 +2,9 @@
 <!-- The two paths this FileProvider ever exposes — never the app's whole cache, and never a
      public-storage path (a "view"/capture is not a "save"): `attachment_files` is a downloaded
      attachment's bytes on their way OUT to a viewer (AttachmentFileCache.kt); `camera_captures`
-     is a photo on its way IN from the camera app (CameraCapture.kt). -->
+     is a photo on its way IN from the camera app, which needs a URI here because the camera app
+     writes into it. `shared_streams` is deliberately absent: this app only ever reads its own
+     copy of a share, so it holds a plain path (StagedAttachmentFiles.kt) and hands out nothing. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="attachment_files" path="attachment_files/" />
     <cache-path name="camera_captures" path="camera_captures/" />

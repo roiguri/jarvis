@@ -28,6 +28,8 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryApiImpl
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
+import com.jarvis.app.data.composer.ComposerRequests
+import com.jarvis.app.data.composer.ShareIngest
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
@@ -64,6 +66,7 @@ import com.jarvis.app.data.session.SessionRepositoryImpl
 import com.jarvis.app.messaging.CoilAttachmentImageFetcher
 import com.jarvis.app.messaging.Notifier
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
+import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +103,22 @@ class AppContainer(context: Context) {
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
+
+    /** Lives here rather than on a screen or a ViewModel because a request can arrive while the
+     * composer is nowhere in the tree — see the class doc. */
+    val composerRequests: ComposerRequests by lazy { ComposerRequests() }
+
+    /** Copies a share's bytes in on [appScope], not a screen's: a share routinely arrives with a
+     * rotation or a navigation right behind it, and the copy has to outlive both. */
+    val shareIngest: ShareIngest by lazy {
+        ShareIngest(
+            resolver = appContext.contentResolver,
+            cacheDir = { appContext.cacheDir },
+            signedIn = { sessionRepository.currentSession() != null },
+            requests = composerRequests,
+            scope = appScope,
+        )
+    }
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
     val appsCache: AppsCache by lazy { AppsCache(appsApi) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }

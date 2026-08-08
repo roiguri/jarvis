@@ -97,7 +97,7 @@ class PendingAttachmentFactoryTest {
     @Test
     fun `a camera capture decodes its bounds and carries the fixed capture mime type`() = runTest {
         // A fake authority + a shadowed input stream, same as every other case in this file —
-        // `cameraCaptureUri`'s own real-`FileProvider` URI-building is CameraCaptureTest's job;
+        // `attachmentFileProviderUri`'s own real-`FileProvider` URI-building is CameraCaptureTest's job;
         // what this exercises is [PendingAttachmentFactory.createFromCapture]'s own contribution
         // over [PendingAttachmentFactory.create]: a fixed mime type with no resolver-reported one
         // to fall back on, and no [persistReadPermission] call for a URI this app already owns.
