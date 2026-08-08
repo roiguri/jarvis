@@ -7,31 +7,63 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 
 /**
- * The one way a request reaches the composer. It lives outside the Compose tree because it has
- * to outlive whatever was on screen when the request arrived: a share can land while the app is
- * showing another destination, or while there is no signed-in destination to show at all.
+ * The composer's inbox: content waiting to be composed, and anything that could not come with it.
  *
- * A request is an event, not state. [consume] takes it atomically and leaves nothing behind, so
- * two collectors racing the same value cannot both apply it, and a screen recreated by a rotation
- * cannot apply one that has already landed.
+ * It lives outside the Compose tree because both have to outlive whatever was on screen when they
+ * arrived — a share can land while the app is showing another destination, or while there is no
+ * signed-in destination to show at all.
  *
- * A second request arriving before the first is claimed is **merged**, not dropped: both are the
- * user's own content, and the composer's own append rule already knows how to hold two pieces of
- * text at once, so there is no case where the newer one silently erases the older.
+ * Both slots are events, not state. Each is claimed atomically and leaves nothing behind, so two
+ * collectors racing the same value cannot both apply it, and a screen recreated by a rotation
+ * cannot replay one that has already landed.
  */
 class ComposerRequests {
 
     private val pendingFlow = MutableStateFlow<ComposerRequest?>(null)
+    private val noticesFlow = MutableStateFlow<List<String>>(emptyList())
 
-    /** Signals that something is waiting. The value is claimed through [consume], never read here. */
+    /** Signals that content is waiting. The value is claimed through [consume], never read here. */
     val pending: StateFlow<ComposerRequest?> = pendingFlow.asStateFlow()
 
+    /** Signals that something needs saying. Claimed through [consumeNotices], never read here. */
+    val notices: StateFlow<List<String>> = noticesFlow.asStateFlow()
+
+    /**
+     * A second request arriving before the first is claimed is **merged**, never dropped: both are
+     * the user's own content, and nothing about arriving second makes the earlier one less wanted.
+     * [mergedRequest] is what merging means per field.
+     */
     fun submit(request: ComposerRequest) {
-        pendingFlow.update { waiting ->
-            if (waiting == null) request else ComposerRequest(appendedDraft(waiting.text, request.text))
-        }
+        pendingFlow.update { waiting -> if (waiting == null) request else mergedRequest(waiting, request) }
     }
 
     /** The pending request, if there is one — and it is gone from here by the time this returns. */
     fun consume(): ComposerRequest? = pendingFlow.getAndUpdate { null }
+
+    /**
+     * Queues what a producer must say out loud (§7b). Messages accumulate rather than replace, for
+     * the same reason requests merge: whoever speaks them says all of them, or the refusal is only
+     * half honest.
+     */
+    fun notify(messages: List<String>) {
+        if (messages.isEmpty()) return
+        noticesFlow.update { it + messages }
+    }
+
+    /** Everything queued to say — and it is gone from here by the time this returns. */
+    fun consumeNotices(): List<String> = noticesFlow.getAndUpdate { emptyList() }
 }
+
+/**
+ * How two unclaimed requests fold into one. Text goes through the composer's own append rule;
+ * attachments accumulate in arrival order.
+ *
+ * **The landing follows the attachments**, because it only ever describes where attachments go: a
+ * text-only request arriving behind a staged bundle must not re-route that bundle to the draft.
+ */
+internal fun mergedRequest(waiting: ComposerRequest, arriving: ComposerRequest): ComposerRequest =
+    ComposerRequest(
+        text = appendedDraft(waiting.text, arriving.text),
+        attachments = waiting.attachments + arriving.attachments,
+        landing = if (arriving.attachments.isNotEmpty()) arriving.landing else waiting.landing,
+    )

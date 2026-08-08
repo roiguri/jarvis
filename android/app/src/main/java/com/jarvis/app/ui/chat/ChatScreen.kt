@@ -119,14 +119,13 @@ import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
-import com.jarvis.app.ui.chat.attachments.oversizedMessage
+import com.jarvis.app.ui.chat.attachments.refusalMessages
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
 import com.jarvis.app.ui.chat.attachments.oversizedPick
-import com.jarvis.app.ui.chat.attachments.unsupportedMimeMessage
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.InlineBanner
@@ -341,22 +340,11 @@ fun ChatScreen(
     // a bundle can never exceed the cap regardless of which picker path the device took.
     val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
 
-    // Everything a staging attempt turned away, said out loud (§7b) — written once here rather
-    // than once per producer. The order is the order the refusals themselves happen in: what the
-    // hub would not accept, then what is too large for it, then what there was no room for.
+    // Everything a staging attempt turned away, said out loud (§7b). The wording lives in
+    // `refusalMessages` rather than here, so a pick and a share refuse in the same words.
     val sayStagingRefusals: (StagingOutcome) -> Unit = { outcome ->
-        if (outcome.unsupported.isNotEmpty()) {
-            Toast.makeText(context, unsupportedMimeMessage(outcome.unsupported), Toast.LENGTH_SHORT).show()
-        }
-        if (outcome.oversized.isNotEmpty()) {
-            Toast.makeText(context, oversizedMessage(outcome.oversized, ATTACHMENT_MAX_BYTES), Toast.LENGTH_SHORT).show()
-        }
-        if (outcome.droppedByCap > 0) {
-            Toast.makeText(
-                context,
-                "Only up to $MAX_ATTACHMENTS_PER_MESSAGE files can be attached to one message",
-                Toast.LENGTH_SHORT,
-            ).show()
+        refusalMessages(outcome, ATTACHMENT_MAX_BYTES).forEach { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -487,10 +475,13 @@ fun ChatScreen(
     LaunchedEffect(Unit) {
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
-            draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
-            if (!voiceLocked && !voiceGestureActive) {
-                withFrameNanos {}
-                composerFocusRequester.requestFocus()
+            if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
+            if (request.text.isNotBlank()) {
+                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
+                if (!voiceLocked && !voiceGestureActive) {
+                    withFrameNanos {}
+                    composerFocusRequester.requestFocus()
+                }
             }
         }
     }

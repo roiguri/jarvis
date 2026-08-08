@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat.attachments
 
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 
 /**
@@ -43,6 +44,22 @@ internal fun partitionSendable(
     val (supported, unsupported) = picks.partition { unsupportedMimePick(listOf(it), allowlist) == null }
     val (accepted, oversized) = supported.partition { oversizedPick(listOf(it), maxBytes) == null }
     return StagingOutcome(accepted = accepted, unsupported = unsupported, oversized = oversized)
+}
+
+/**
+ * Everything an outcome has to say out loud (§7b), in the order the refusals themselves happen:
+ * what the hub would not accept, then what is too large for it, then what there was no room for.
+ *
+ * One wording however the picks arrived — a picker speaks these as toasts on the spot, a share
+ * queues them for whichever surface is on screen by the time it is judged. A second copy of this
+ * list is a second copy to drift.
+ */
+internal fun refusalMessages(outcome: StagingOutcome, maxBytes: Long): List<String> = buildList {
+    if (outcome.unsupported.isNotEmpty()) add(unsupportedMimeMessage(outcome.unsupported))
+    if (outcome.oversized.isNotEmpty()) add(oversizedMessage(outcome.oversized, maxBytes))
+    if (outcome.droppedByCap > 0) {
+        add("Only up to $MAX_ATTACHMENTS_PER_MESSAGE files can be attached to one message")
+    }
 }
 
 /**

@@ -2,7 +2,9 @@ package com.jarvis.app.data.composer
 
 import android.content.Intent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShareIntakeTest {
@@ -66,5 +68,30 @@ class ShareIntakeTest {
         assertNull(
             ShareIntake.textRequest(action = Intent.ACTION_SEND, type = "text/plain", text = null),
         )
+    }
+
+    @Test
+    fun `one file under SEND is a stream share`() {
+        assertTrue(ShareIntake.isStreamShare(Intent.ACTION_SEND, "application/pdf"))
+    }
+
+    @Test
+    fun `several files under SEND_MULTIPLE are a stream share`() {
+        assertTrue(ShareIntake.isStreamShare(Intent.ACTION_SEND_MULTIPLE, "video/mp4"))
+    }
+
+    @Test
+    fun `prose is not a stream share, so it is never copied to disk`() {
+        assertFalse(ShareIntake.isStreamShare(Intent.ACTION_SEND, "text/plain"))
+    }
+
+    @Test
+    fun `a share with no declared type is not treated as files`() {
+        assertFalse(ShareIntake.isStreamShare(Intent.ACTION_SEND, null))
+    }
+
+    @Test
+    fun `another action is not a stream share`() {
+        assertFalse(ShareIntake.isStreamShare(Intent.ACTION_VIEW, "application/pdf"))
     }
 }

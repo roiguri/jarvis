@@ -65,7 +65,7 @@ internal fun attachmentCacheFile(cacheDir: File, attachment: Attachment): File {
  * attachment its own folder. [truncateToCacheLimit] is the only thing still allowed to shorten
  * what's left.
  */
-private fun safeCacheFilename(rawFilename: String?, fallbackId: String): String {
+internal fun safeCacheFilename(rawFilename: String?, fallbackId: String): String {
     val singleSegment = rawFilename?.replace('\\', '/')?.substringAfterLast('/') ?: ""
     val withoutControlChars = singleSegment.filterNot { it.isISOControl() }
     val safe = when (withoutControlChars) {

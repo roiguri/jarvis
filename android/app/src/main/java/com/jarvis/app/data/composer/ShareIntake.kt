@@ -24,4 +24,17 @@ object ShareIntake {
         if (shared.isEmpty()) return null
         return ComposerRequest(text = shared)
     }
+
+    /**
+     * Whether this share carries files rather than prose — one stream under `ACTION_SEND`, or
+     * several under `ACTION_SEND_MULTIPLE`.
+     *
+     * A share with no declared type is not treated as a stream share: the type is what the manifest
+     * matched on to bring us here, and guessing past its absence would mean opening a URI to find
+     * out what we were even handed.
+     */
+    fun isStreamShare(action: String?, type: String?): Boolean {
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return false
+        return type != null && !type.startsWith("text/")
+    }
 }

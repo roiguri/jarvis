@@ -1,18 +1,22 @@
 package com.jarvis.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
@@ -138,6 +142,18 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
+            // What a share could not bring with it, said here rather than on the chat: a refusal
+            // routinely lands while onboarding is on screen (a file shared into an app with no
+            // account), and the chat is not there to speak it.
+            LaunchedEffect(Unit) {
+                container.composerRequests.notices.collect { queued ->
+                    if (queued.isEmpty()) return@collect
+                    container.composerRequests.consumeNotices().forEach { message ->
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             JarvisTheme(darkTheme = false, dynamicColor = false) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -184,15 +200,39 @@ class MainActivity : ComponentActivity() {
         pendingPairing = parsed
     }
 
-    /** Hands another app's shared text to the composer, and consumes it so it cannot fire twice. */
+    /**
+     * Hands another app's share to the composer, and consumes it so it cannot fire twice.
+     *
+     * Text is submitted here and now — it is a string, and holding one costs nothing. Files go to
+     * the ingest instead, which copies their bytes off the main thread before anything is staged;
+     * the prose riding along travels with them, so a caption typed in the sending app arrives
+     * beside its files rather than ahead of them.
+     */
     private fun readShare(intent: Intent?) {
         if (intent == null) return
-        val request = ShareIntake.textRequest(
-            action = intent.action,
-            type = intent.type,
-            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
-        ) ?: return
+        val container = (application as JarvisApplication).container
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+
+        ShareIntake.textRequest(intent.action, intent.type, text)?.let { request ->
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            container.composerRequests.submit(request)
+            return
+        }
+
+        if (!ShareIntake.isStreamShare(intent.action, intent.type)) return
+        val streams = sharedStreams(intent)
+        if (streams.isEmpty()) return
+        intent.removeExtra(Intent.EXTRA_STREAM)
         intent.removeExtra(Intent.EXTRA_TEXT)
-        (application as JarvisApplication).container.composerRequests.submit(request)
+        container.shareIngest.ingest(streams, text?.toString())
     }
+
+    /** The shared URIs, however the sender packed them — one under ACTION_SEND, a list under
+     * ACTION_SEND_MULTIPLE. `IntentCompat` is what keeps the typed read available below API 33. */
+    private fun sharedStreams(intent: Intent): List<Uri> =
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        } else {
+            listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        }
 }

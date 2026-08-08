@@ -164,11 +164,32 @@ releases, when the app backgrounds, off the same foreground-only lifecycle hook 
 the SSE connection — so a clip resumes exactly where it was left rather than looking like nothing
 ever played.
 
+## A shared file is stored three times, and the audio shortcut deliberately misses it
+
+Bytes arriving from another app's share are copied into `shared_streams/` on receipt — the grant
+that came with them dies with the sending app's task and cannot be persisted, so there is no other
+way to still be allowed to read them when the send finally uploads. After a successful send those
+same bytes are copied *again* into `attachment_files/` by `SentFileCache`, so a shared file exists
+in three places: our share copy, our sent-file copy, and the hub. A SAF-picked document is already
+stored twice for the same reason (below); a share adds the third because it has to own the bytes
+before it may keep them at all. **The available fix is to move rather than copy what the app owns**
+— a shared file and a camera capture are both ours, unlike a SAF location — which is the trick
+`RecordedAudioCache` already uses, and it is not taken yet.
+
+**A shared `audio/ogg` takes the `file` path, not the voice-note one, and that is correct rather
+than a gap.** `MessageSender` branches on kind, and `RecordedAudioCache.promote` *moves* the file —
+but it returns early unless the URI starts with `file://`, and a shared stream carries our
+`FileProvider` `content://` URI. So nothing is moved out from under the outbox, and playback of a
+shared clip takes the ordinary round trip the first time it is reopened, exactly as a document
+does. That move exists for a recorder temp file this app made itself; a share is not that.
+
 ## Nothing evicts these caches, and both sides carry that debt on purpose, not by oversight
 
 The on-device attachment-bytes cache (`attachment_files/`) is unbounded: a downloaded file, a
 downloaded voice note, and a copied sent-document all accumulate there for the life of the install,
-with no cap and no LRU — only Coil's own image cache is bounded (~256 MB). The only eviction planned
+with no cap and no LRU — only Coil's own image cache is bounded (~256 MB). **`shared_streams/` is a
+third unbounded source and the newest**: nothing deletes a share's copy after its send, because the
+outbox may still need it for a retry and nothing watches for the moment it no longer can. The only eviction planned
 for either is a future manual "clear cache." The hub carries the same shape of debt on its own side:
 an uploaded attachment that a message never links (an abandoned pick, a killed app) is never swept —
 the per-upload size cap is the only bound today, and a reaper is future ops work, not tracked to a
