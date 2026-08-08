@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +34,7 @@ import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
-import com.jarvis.app.ui.menu.MenuPanelScreen
+import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmScreen
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmViewModel
@@ -46,9 +49,13 @@ import com.jarvis.app.ui.onboarding.welcome.WelcomeScreen
 import kotlinx.coroutines.launch
 
 /**
- * The navigation graph. It grows one destination at a time as screens land; this
- * increment carries Welcome, the connect sub-flow, sign-in, the chat thread (the
- * signed-in landing), and the menu that opens over it.
+ * The navigation graph: Welcome, the connect sub-flow, sign-in, the chat thread (the signed-in
+ * landing), and an app's own screen.
+ *
+ * **The apps drawer is not in it, and that is the point** — it is state on the chat screen, so
+ * opening it navigates nowhere and chat is never popped. `docs/design/navigation.md` owns the
+ * stack's rules, including why the drawer is scoped to `Chat` rather than wrapped around this
+ * whole graph.
  */
 @Composable
 fun JarvisNavHost(
@@ -82,10 +89,15 @@ fun JarvisNavHost(
     }
 
     // A share is delivered to whatever the app was last showing — the activity is singleTask, so
-    // nothing about the intent moves the user off the menu or an app screen. Only the chat can
-    // compose it, so a request waiting while one of those is on top routes there.
+    // nothing about the intent moves the user off an app screen. Only the chat can compose it, so
+    // a request waiting while an app is on top routes there.
     //
-    // The signed-in surfaces are named rather than the onboarding ones, and the direction is the
+    // **An app screen is now the only signed-in destination this can apply to.** The menu used to
+    // be a second one; it is a drawer over the chat now, so a share arriving while it is open
+    // finds the chat already current and needs the drawer dismissed instead of a navigation —
+    // which is why the `Chat` destination below closes it on the same pending request.
+    //
+    // The signed-in surface is named rather than the onboarding ones, and the direction is the
     // point: an unlisted destination added later simply does not route, where an unlisted
     // ONBOARDING destination would send a share into a chat with no session behind it.
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -93,7 +105,7 @@ fun JarvisNavHost(
     LaunchedEffect(pendingRequest, currentEntry) {
         val destination = currentEntry?.destination ?: return@LaunchedEffect
         if (pendingRequest == null) return@LaunchedEffect
-        if (!destination.hasRoute<Menu>() && !destination.hasRoute<AppScreen>()) return@LaunchedEffect
+        if (!destination.hasRoute<AppScreen>()) return@LaunchedEffect
         navController.navigate(Chat) {
             // Return to the chat already on the stack rather than stacking a second one over it,
             // which would leave two Chat entries and two of everything they own.
@@ -215,6 +227,15 @@ fun JarvisNavHost(
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val context = LocalContext.current
             val coroutineScope = rememberCoroutineScope()
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
+            val menuVm: MenuViewModel = viewModel(
+                factory = MenuViewModel.factory(
+                    container.sessionRepository,
+                    container.appsCache,
+                    container.appOrderStore,
+                ),
+            )
+            val menuState by menuVm.state.collectAsStateWithLifecycle()
             val vm: ChatViewModel = viewModel(
                 factory = ChatViewModel.factory(
                     container.messageCache,
@@ -255,47 +276,79 @@ fun JarvisNavHost(
                 }
             }
 
-            ChatScreen(
-                viewModel = vm,
-                onOpenMenu = { navController.navigate(Menu) },
-                imageLoader = container.attachmentImageLoader,
-                fileDownloader = container.attachmentFileDownloader,
-                audioPlayback = container.audioPlaybackController,
-                attachmentSaver = container.attachmentSaver,
-                composerRequests = composerRequests,
-                onContentReady = onChatContentReady,
-                onChatForegrounded = { container.notifier.cancelAll() },
-            )
-        }
-        composable<Menu> {
-            val container = (LocalContext.current.applicationContext as JarvisApplication).container
-            val vm: MenuViewModel = viewModel(
-                factory = MenuViewModel.factory(
-                    container.sessionRepository,
-                    container.appsCache,
-                    container.appOrderStore,
-                ),
-            )
-            val state by vm.state.collectAsStateWithLifecycle()
+            // The list is re-read on every open, and this is the seam that makes that true —
+            // the view-model is built once for this whole visit to Chat and would otherwise
+            // never refresh again. See MenuViewModel.opened().
+            //
+            // Keyed on `targetValue`, so it fires as the drawer STARTS opening rather than once
+            // it has landed: the refresh gets the whole slide-in to complete, and whatever it
+            // changes changes while the panel is still moving instead of twitching after it
+            // settles.
+            LaunchedEffect(drawerState.targetValue) {
+                if (drawerState.targetValue == DrawerValue.Open) menuVm.opened()
+            }
 
-            LaunchedEffect(state.signedOut) {
-                if (state.signedOut) {
-                    // Clear the whole signed-in stack — Menu and the Chat it opened over.
-                    // Popping only Menu would strand Chat, still holding the just-revoked
-                    // session, one back-press from re-appearing.
+            // A share landing while the drawer is open used to route out of the menu, because the
+            // menu was a screen. It is a panel over this one now, so there is nothing to navigate
+            // away from — and without this the composer it is being routed to would be sitting
+            // behind it, with the owner left to work out that they have to close the drawer first.
+            LaunchedEffect(pendingRequest) {
+                if (pendingRequest != null) drawerState.close()
+            }
+
+            LaunchedEffect(menuState.signedOut) {
+                if (menuState.signedOut) {
+                    // Clear the whole signed-in stack. Popping less would strand Chat, still
+                    // holding the just-revoked session, one back-press from re-appearing.
                     navController.navigate(Welcome) {
                         popUpTo(Chat) { inclusive = true }
                     }
                 }
             }
 
-            MenuPanelScreen(
-                state = state,
-                onBack = { navController.popBackStack() },
-                onSignOut = vm::signOut,
-                onOpenApp = { ns -> navController.navigate(AppScreen(ns)) },
-                onMoveApp = vm::moveApp,
-            )
+            // Back closing the drawer needs nothing here: ModalNavigationDrawer installs its own
+            // DrawerPredictiveBackHandler while it is open. A second handler would only race it.
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                // **One flag, two behaviours, and only one of them is unwanted.** `gesturesEnabled`
+                // governs the swipe AND whether tapping the scrim dismisses — so switching it off
+                // outright takes tap-to-close with it. Enabled only once the drawer is opening:
+                // closed, nothing can swipe it open, so an edge swipe stays the system's back
+                // gesture, which owns both edges and would otherwise be competing with us. Open,
+                // the scrim dismisses and the sheet can be swiped away, neither of which conflicts
+                // with anything — the drawer is covering the screen by then.
+                //
+                // `targetValue`, not `isOpen`: `isOpen` only turns true once the open animation
+                // has settled, leaving a tap during the slide-in doing nothing.
+                gesturesEnabled = drawerState.targetValue == DrawerValue.Open,
+                drawerContent = {
+                    AppsDrawer(
+                        state = menuState,
+                        onClose = { coroutineScope.launch { drawerState.close() } },
+                        onSignOut = menuVm::signOut,
+                        onOpenApp = { ns ->
+                            // Closed on the way out, not on the way back: the drawer is
+                            // state on this screen, so leaving it open would have it still
+                            // standing there behind the app the moment back returns.
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate(AppScreen(ns))
+                        },
+                        onMoveApp = menuVm::moveApp,
+                    )
+                },
+            ) {
+                ChatScreen(
+                    viewModel = vm,
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    imageLoader = container.attachmentImageLoader,
+                    fileDownloader = container.attachmentFileDownloader,
+                    audioPlayback = container.audioPlaybackController,
+                    attachmentSaver = container.attachmentSaver,
+                    composerRequests = composerRequests,
+                    onContentReady = onChatContentReady,
+                    onChatForegrounded = { container.notifier.cancelAll() },
+                )
+            }
         }
         composable<AppScreen> { backStackEntry ->
             val route = backStackEntry.toRoute<AppScreen>()

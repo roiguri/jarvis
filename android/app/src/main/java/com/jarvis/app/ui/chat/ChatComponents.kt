@@ -110,7 +110,7 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
  * [MARK_CANVAS] still sets the mark's size and, through [ChatBar], the bar's content height.
  */
 @Composable
-fun ChatTopBar(onOpenMenu: () -> Unit) {
+fun ChatTopBar(onOpenDrawer: () -> Unit) {
     val colors = LocalJarvisColors.current
     ChatBar(
         // The page's own colour, painted rather than left transparent. Visually identical — the
@@ -122,7 +122,7 @@ fun ChatTopBar(onOpenMenu: () -> Unit) {
         // only see the cached tail of your history invites the one question it is
         // guaranteed to answer badly.
         IconButton(
-            onClick = onOpenMenu,
+            onClick = onOpenDrawer,
             // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
             // the tappable box grows.
             modifier = Modifier.size(48.dp),

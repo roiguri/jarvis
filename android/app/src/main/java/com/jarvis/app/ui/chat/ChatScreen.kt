@@ -213,7 +213,7 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
-    onOpenMenu: () -> Unit,
+    onOpenDrawer: () -> Unit,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
@@ -1245,7 +1245,7 @@ fun ChatScreen(
                         saving = savingSelection,
                     )
                 } else {
-                    ChatTopBar(onOpenMenu = onOpenMenu)
+                    ChatTopBar(onOpenDrawer = onOpenDrawer)
                 }
             }
         },

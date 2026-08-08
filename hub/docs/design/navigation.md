@@ -111,11 +111,22 @@ the `NavHost` could be opened over an app screen, over sign-in, or over the pair
 confirmation — surfaces that have no menu and, in onboarding's case, no session to draw one
 from.
 
-**Opening is button-only** (`gesturesEnabled = false`). Android's gesture navigation owns
-both screen edges, so an edge-swipe would be competing with the system's own back gesture;
-the drawer would open on some swipes and the app would exit on others. Nothing in the UI
-offers a swipe, so nothing has to lie about it (§7b). The mock's "a left-edge swipe does
-the same" is the one part of it deliberately not built.
+**Opening is button-only; closing is not.** Android's gesture navigation owns both screen
+edges, so a swipe-to-open would be competing with the system's own back gesture — the
+drawer would open on some swipes and the app would exit on others. The mock's "a left-edge
+swipe does the same" is the one part of it deliberately not built, and nothing in the UI
+offers it, so nothing has to lie about it (§7b).
+
+Getting only that half is the fiddly part. `ModalNavigationDrawer`'s `gesturesEnabled`
+governs **both** the swipe and whether tapping the scrim dismisses, so switching it off
+outright takes tap-to-close with it — a modal panel you cannot dismiss by tapping outside.
+It is therefore enabled **only once the drawer is opening** (`targetValue == Open`, not
+`isOpen`, which lags until the slide-in settles). Closed, nothing can swipe it open; open,
+the scrim dismisses and the sheet can be swiped away, neither of which competes with
+anything, because the drawer is covering the screen by then.
+
+Back closes it too, and that needs no code of ours: the component installs its own
+predictive-back handler while open. A second handler would only race it.
 
 **Back closes an open drawer before it does anything else**, then behaves as it always did:
 with the drawer closed, back from chat leaves the app. This is the same rule as the section

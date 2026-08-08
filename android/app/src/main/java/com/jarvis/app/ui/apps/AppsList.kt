@@ -35,8 +35,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.sign
 
-/** A row's drawn height. Past the 48dp floor on its own, so the whole row is the touch target. */
-private val ROW_HEIGHT = 56.dp
+/**
+ * A row's drawn height. Past the 48dp floor on its own, so the whole row is the touch target, and
+ * tall enough to leave a margin around [ICON] rather than having the artwork touch both edges.
+ */
+private val ROW_HEIGHT = 60.dp
 
 /** Between rows. Small: the list reads as one column, not as a stack of cards. */
 private val ROW_GAP = 6.dp
@@ -47,7 +50,7 @@ private val ROW_PADDING = 12.dp
 /** The list's inset inside whatever holds it. */
 private val LIST_INSET = 8.dp
 
-private val ICON = 38.dp
+private val ICON = 46.dp
 private val ICON_GAP = 14.dp
 
 /**

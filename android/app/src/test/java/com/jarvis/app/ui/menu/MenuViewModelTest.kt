@@ -89,6 +89,36 @@ class MenuViewModelTest {
     private fun appsCache(vararg declared: AppDto) =
         AppsCache(FakeAppsApi(NetworkOutcome.Success(declared.toList())))
 
+    /**
+     * **The invariant this whole file exists to hold** (`apps.md`, `navigation.md`): the app list
+     * is re-read every single time the drawer is opened.
+     *
+     * It used to be free — the menu was a destination, so every open built a fresh view-model and
+     * `init` did the read. The drawer is state inside the chat screen and this view-model now
+     * outlives every open, so the refresh only happens because the caller asks for it. Nothing
+     * about a view-model that silently stopped asking would look wrong until an agent went away
+     * and its row kept working, so the count is asserted rather than the resulting state.
+     */
+    @Test
+    fun `every open re-reads the app list`() = runTest {
+        val api = FakeAppsApi(NetworkOutcome.Success(listOf(memory)))
+        val vm = MenuViewModel(
+            FakeSessionRepository(activeSession("Alex")),
+            AppsCache(api),
+            FakeAppOrderStore(),
+        )
+        advanceUntilIdle()
+        assertEquals(1, api.calls)
+
+        vm.opened()
+        advanceUntilIdle()
+        assertEquals(2, api.calls)
+
+        vm.opened()
+        advanceUntilIdle()
+        assertEquals(3, api.calls)
+    }
+
     private fun activeSession(displayName: String) = ActiveSession(
         connection = Connection(
             baseUrl = "https://jarvis.example.com",

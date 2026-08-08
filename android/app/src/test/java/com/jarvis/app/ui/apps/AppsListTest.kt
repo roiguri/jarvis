@@ -64,8 +64,8 @@ class AppsListTest {
 
     @Test
     fun `the gap under a row belongs to that row`() {
-        // Rows are 56dp with a 6dp gap. A press in the gap must start the hold on the row above
-        // rather than falling into a dead strip between two rows.
+        // A press in the gap between two rows must start the hold on the row above rather than
+        // falling into a dead strip. The ratio here is the rule; the dp values are the row's.
         assertEquals(0, rowAt(y = 58f, stride = stride, count = count))
     }
 
