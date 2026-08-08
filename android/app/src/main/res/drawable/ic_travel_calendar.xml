@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The empty-day panel's calendar glyph, tinted at draw time, see TravelDayEmptyPanel
-     in TravelScreen.kt. -->
+<!-- The calendar glyph, tinted at draw time: the empty-day and no-trip panels, and the
+     strip's pinned way into the overview. Named for the mark rather than for any one of
+     them, since it is the same drawing in every case. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

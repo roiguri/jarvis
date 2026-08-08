@@ -106,6 +106,17 @@ val MenuFooter = Color(0xFFF5F1E9)
 /** The dashed "nothing here yet" card. A shade UP from Background, to lift it forward. */
 val EmptyStateSurface = Color(0xFFFBF8F1)
 
+/**
+ * A control drawn in its place but with nowhere to go — the trip overview's paging arrows, at the
+ * first page and the last.
+ *
+ * **A recessed grey rather than a faded copy of the live control.** Fading reads as *not ready
+ * yet*, as though something were still loading; sitting the control back reads as *there is
+ * nothing that way*, which is what is true. Deeper than [MenuFooter], which sets a whole panel
+ * back where this has to separate one small control from the card tone beside it.
+ */
+val ControlInertSurface = Color(0xFFEAE5DB)
+
 /** The chat top bar's bottom edge. The faintest line in the system, by design. */
 val BorderHairline = Color(0x0D1C1815)
 

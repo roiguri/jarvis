@@ -330,6 +330,12 @@ them swaps. A pushed destination would have bought the platform's back button fo
 second ViewModel and a second `GET tile` — so back is ours here, exactly as it is for memory's
 folder walk.
 
+**The card is the one exception, and only laid on its side.** In landscape the overview drops it:
+seven rows of a week need the card's ~99 dp more than the trip needs naming a second time, and the
+card is one back press away. It costs the tab switch while the grid is up in that orientation,
+which is the same back press — the header, which is what says where you are, never moves in either
+orientation.
+
 **One derivation of what bed a date has**, shared with the day frame (`stayRoleOn`). Two views of
 one fact with two derivations is how they come to disagree, and the frame's version already knows
 the things a single day cannot answer on its own: that the trip's last day is a departure rather

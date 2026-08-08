@@ -12,6 +12,14 @@ import java.util.Locale
 enum class TravelTab { ITINERARY, WISHLIST }
 
 /**
+ * How the itinerary half is being read: a day at a time, or the trip's weeks at once.
+ *
+ * Both draw the same tile, which is why this is a lens rather than a destination — nothing is
+ * fetched when it changes, and the two can never disagree about the trip.
+ */
+enum class TravelLens { ITINERARY, OVERVIEW }
+
+/**
  * Which half the screen opens on. A trip with no dates has no days either — a day span is
  * seeded from the trip's start date, and nothing may be scheduled into a trip that has none —
  * so the wishlist is the only half it can fill. Takes the position rather than the trip for
