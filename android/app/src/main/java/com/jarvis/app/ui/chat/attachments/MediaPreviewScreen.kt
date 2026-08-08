@@ -63,7 +63,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -128,6 +130,13 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  * [MediaPreviewState.picks] holds more than one pick — a single pick has nothing to page between,
  * so none of it would have anything to do (§7b).
  *
+ * Each slide pinches, pans and double-taps through the same [zoomableImageGestures] the sent-image
+ * gallery uses, on the same pan-vs-page arbitration: the pager stops scrolling once the settled
+ * page is zoomed past fit, and a one-finger drag belongs to the pager until then. Zoom is keyed by
+ * a pick's own [PendingAttachment.localId], so removing a pick cannot leave its zoom behind on
+ * whichever pick takes its place. Unlike the gallery, a plain tap does nothing here — this screen
+ * has no chrome to hide, and the caption field below stays reachable either way.
+ *
  * The send FAB is a plain hand-off to [onSend] — this screen does not know, or need to know,
  * whether that callback stages the bundle for the outbox or instead refuses it (the caller's own
  * size pre-check may keep the preview open with nothing sent). Either way this composable's own
@@ -190,6 +199,21 @@ internal fun MediaPreviewScreen(
             }
         }
 
+        // Zoom, keyed by each pick's own local id rather than its page index — a removal
+        // renumbers the pages, and an index-keyed zoom would land on whichever pick shifted into
+        // the vacated slot. Saved, so a rotation reopens zoomed where it was.
+        var pageTransforms by rememberSaveable(stateSaver = PageZoomMapSaver) {
+            mutableStateOf(emptyMap<String, ImageZoomTransform>())
+        }
+        val pageKeys = remember(state.picks) { state.picks.map { it.localId } }
+        // Leaving a slide returns it to fit, and a removed pick's entry goes with it — the settled
+        // key is the only one kept, so nothing survives for a pick that is no longer in the list.
+        LaunchedEffect(pagerState.settledPage, pageKeys) {
+            pageTransforms = resetTransformsOnPageChange(pageTransforms, pageKeys.getOrNull(pagerState.settledPage))
+        }
+        // Every page is laid out at this same size, so one measurement serves them all.
+        var viewportSize by remember { mutableStateOf(Size.Zero) }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -205,12 +229,36 @@ internal fun MediaPreviewScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalPager(
                     state = pagerState,
+                    // `settledPage`, never the live `currentPage` — see `settledPageScale` for the
+                    // mid-drag cut-off that gating on the live scroll position causes.
+                    userScrollEnabled = pagerScrollEnabled(
+                        settledPageScale(pageKeys, pagerState.settledPage, pageTransforms),
+                    ),
                     key = { state.picks[it].localId },
                     pageSpacing = 10.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
+                    val pickId = state.picks[page].localId
+                    val transform = pageTransforms[pickId] ?: ImageZoomTransform()
                     Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp)
+                            // Measured here rather than on the pager: this is the box the image
+                            // actually fills, and the pan bounds are derived from it.
+                            .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
+                            // The getters read fresh on the frame a gesture fires — see
+                            // [zoomableImageGestures] for why a captured value goes stale here.
+                            // No `onTap`: this screen has no chrome overlay to toggle, and a bare
+                            // tap on a staged photo should do nothing.
+                            .zoomableImageGestures(
+                                pageKey = pickId,
+                                viewportSize = { viewportSize },
+                                currentTransform = { pageTransforms[pickId] ?: ImageZoomTransform() },
+                                onTransformChange = { updated ->
+                                    pageTransforms = pageTransforms + (pickId to updated)
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         AsyncImage(
@@ -220,7 +268,13 @@ internal fun MediaPreviewScreen(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER)),
+                                .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER))
+                                .graphicsLayer {
+                                    scaleX = transform.scale
+                                    scaleY = transform.scale
+                                    translationX = transform.offset.x
+                                    translationY = transform.offset.y
+                                },
                         )
                     }
                 }
