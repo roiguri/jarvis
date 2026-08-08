@@ -362,24 +362,32 @@ and are absent on a trip whose weeks already fit. A day inside a drawn week but 
 dimmed and inert, **including one the payload carries as `outside_window`**: the itinerary filters
 those out entirely, and a cell claiming one would be the two lenses contradicting each other.
 
-## Verifying a grid that ships one app
+## Verifying a list longer than the catalog ships
 
-**The multi-app behaviour is covered permanently, because the logic is pure.** The reorder function
-and the saved-order↔declared-set merge are pure over namespace strings, so their tests take as many
-apps as they like with no icons, no Compose and no agent.
+**The multi-app behaviour is covered permanently, because the logic is pure.** The reorder
+arithmetic, the row-under-the-finger arithmetic and the saved-order↔declared-set merge are pure
+over namespace strings and pixel offsets, so their tests take as many apps as they like with no
+icons, no Compose and no agent.
 
-**Only the on-glass feel needs real tiles** — wiggle, drag, the ghost — and that is a scratchpad
-patch seeding the catalog with the rest of the roster, applied for a walkthrough and reverted
-before any commit. It lives as a patch file outside the repo, never a stash or a branch, because
-anything that looks like work-in-progress eventually gets committed by someone tidying up.
+**Only the on-glass feel needs real rows** — the hold that lifts one, the swap under the finger,
+and how a list behaves once it is longer than the drawer — and that is a scratchpad patch seeding
+the roster, applied for a walkthrough and reverted before any commit. It lives as a patch file
+outside the repo, never a stash or a branch, because anything that looks like work-in-progress
+eventually gets committed by someone tidying up.
 
-**`AppCatalogTest` pins the shipped catalog to exactly `memory`, and that pin is the guard** — a
-build carrying the extra entries cannot go green. This was found by it firing rather than designed,
-and it is better than the intended grep because it cannot be forgotten.
+**That patch has to seed both sides.** A row needs the namespace in `AppCatalog` *and* in what the
+agent declared, so seeding the catalog alone changes nothing on screen — `scripts/fake_agent.py`'s
+`APPS` has to grow to match, which means the walkthrough runs against the local dev loop rather
+than a real agent.
+
+**`AppCatalogTest` pins the shipped catalog to exactly the set that ships, and that pin is the
+guard** — a build carrying the extra entries cannot go green. So the walkthrough patch is knowingly
+test-red, and the test is never "fixed" to accommodate it. This was found by it firing rather than
+designed, and it is better than the intended grep because it cannot be forgotten.
 
 **A `src/debug/` source set was considered and refused.** It would compile the extra apps into
 debug builds only, which sounds tidier — but it needs an injection seam in the catalog, and a seam
-whose only caller is a test is the dead configuration §7c refuses. Worse, the grid proven on glass
-would not be the grid that ships.
+whose only caller is a test is the dead configuration §7c refuses. Worse, the list proven on glass
+would not be the list that ships.
 
 **The Compose half of every screen here has no tests**: this repo has no Compose harness.
