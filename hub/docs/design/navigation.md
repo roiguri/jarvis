@@ -79,16 +79,20 @@ The revocation itself is `SessionRepository.signOut`'s, and its rules are `onboa
 A mode that lives inside a screen takes the back press ahead of the screen popping, via
 `BackHandler` gated on that mode being active. This is the pattern across the app, not a
 local choice: message selection, the slash-command popover, the attachment sheet, the
-fullscreen image viewer, an unsaved media preview, a folder inside the memory app, and
-arranging the apps list.
+fullscreen image viewer, an unsaved media preview, and a folder inside the memory app.
 
 Two things make it non-optional. A user's model of back is *undo the last thing that
 changed the screen*, and a mode that ignores it drops them out of a screen when they meant
 to leave a state. And a popup drawn in its own window — the slash menu — never sees the
 press at all unless something inside it asks for it.
 
-The rule composes downward: the innermost active mode wins, and it must, or arranging the
-apps list would put the owner one press from the chat with the rows still lifted.
+The rule composes downward: the innermost active mode wins.
+
+**The best version of this rule is not to have the mode.** Rearranging the apps list was
+one of these — a hold put the list into an edit mode, which then needed a `BackHandler`, a
+Done button and a disabled footer to get back out of. It now begins and ends with the hold
+itself, so there is no state to leave and nothing to intercept. Reach for a `BackHandler`
+when a mode has to outlive the gesture that started it, not as the standard cost of one.
 
 ## Today's shape
 
