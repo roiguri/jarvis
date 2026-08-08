@@ -74,7 +74,15 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot
 
 ## Stage 11 — OS integrations
-- [ ] **M11** Share target · Quick Settings tile
+- [~] **M11** Share target · Quick Settings tile — the share target is in progress on `m11-share-target`, built on a composer-request seam the existing pickers move onto first; the tile is untouched. Reasoning in ARCH §9, Stage 11
+  - [x] **M11.0** The doc stops promising what we will not build — ARCH §9's Stage 11 said the share payload survives an unauthenticated launch; it will not (`P11.1`), and the stage's own decisions are recorded in its place. Stage 12 gains the cross-reference it needs: promoting video to first-class media re-routes the share target with it
+  - [ ] **M11.1** The request exists, and shared text lands in a focused composer — `ComposerRequest` plus a consume-once holder in `AppContainer` that outlives navigation; text appends to the draft (never replaces) with the cursor at the end. **The composer has no `FocusRequester` today**, so that seam lands here
+  - [ ] **M11.2** One staging entrance, the three existing pickers moved onto it — **a pure move** (M14.0's rule): the Photo Picker, Camera and Files callbacks collapse onto one applier and one refusal outcome, lifted *unchanged* including the fact that Files refuses at pick time and the Photo Picker at the send FAB. Untested-in-a-composable orchestration becomes unit-testable, and share never carries a second copy of it *(after `M11.1`)*
+  - [ ] **M11.3** Shared bytes become ours, and files land in the chips — a shared stream's grant is task-scoped and unpersistable, so bytes are copied on receipt (the camera-capture shape); video rides here as a file. Proof is a kill between share and send that still uploads *(after `M11.2`)*
+  - [ ] **M11.4** Images land in the preview, with the caption already written — routed through `M11.2`'s applier, so a later change to the preview cannot reach back into the share target *(after `M11.3`)*
+  - [ ] **M11.5** The combinations are honest — the pure share classifier: a mixed image-and-file share refused by name, and a signed-out share dropped with a notice (`P11.1`'s floor). The refusal stays the classifier's; Files picking an image and a PDF together must still stage both *(after `M11.4`)*
+  - [ ] **M11.6** A second caller — **scope undecided**, deliberately: an in-app "ask about this" or a quote-and-reply is a feature of its own surface, not this bin's. May close as a decision rather than as code, since `M11.2` already leaves the seam exercised by four producers *(after `M11.1`)*
+- [ ] **P11.1** A share arriving while signed out is dropped rather than held across sign-in — deferred; reasoning in ARCH §9, Stage 11
 
 ## Stage 12 — Video playback
 - [ ] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
