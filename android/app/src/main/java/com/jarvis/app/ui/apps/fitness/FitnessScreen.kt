@@ -176,11 +176,9 @@ private fun FitnessContent(
         modifier = Modifier.fillMaxSize(),
         contentPadding = CONTENT_PADDING,
     ) {
-        // No active plan means no targets, no streaks and no marks — there is nothing for the
-        // card to say, so it is omitted rather than drawn as an empty frame.
-        // One card over every plan — the grid combines them, the rows beside it keep them apart.
-        // No active plan means no targets, no streaks and no marks, so there is nothing for the
-        // card to say and it is omitted rather than drawn as an empty frame.
+        // One card: the year's grid, and a row per plan beside it. With neither a plan nor a
+        // year there is nothing for it to say, so it is omitted rather than drawn as an empty
+        // frame.
         if (dashboard.plans.isNotEmpty() || dashboard.marks.isNotEmpty()) {
             item(key = "stats") { FitnessStatsCard(dashboard) }
         }

@@ -19,11 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.app.R
 import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.data.apps.FitnessPlanDto
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -49,8 +52,8 @@ private val SQUARE_RADIUS = 2.5.dp
 private val PLAN_LIST_HEIGHT = 94.dp
 private val FADE_HEIGHT = 18.dp
 
-/** Above this the list scrolls and wears the fade; at or below it, it simply fits. */
-private const val PLANS_WITHOUT_SCROLL = 3
+/** The flame reads as a flame at this size; smaller and the path collapses into a wedge. */
+private val FLAME_SIZE = 11.dp
 
 /**
  * How training is going: a year of every session on the left, and each plan's own standing on the
@@ -151,16 +154,14 @@ private fun FooterText(text: String) {
 
 @Composable
 private fun PlanList(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier) {
-    val scrolls = plans.size > PLANS_WITHOUT_SCROLL
+    // **Always scrollable, and the fade asks the scroll state rather than counting rows.** It was
+    // gated on a row count before, which is a guess about height dressed up as a rule: three rows
+    // fit only until a longer name wraps or the type scale changes, and the row that stopped
+    // fitting was then unreachable with nothing to say so.
+    val scrollState = rememberScrollState()
 
     Box(modifier = modifier.height(PLAN_LIST_HEIGHT)) {
-        Column(
-            modifier = if (scrolls) {
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            } else {
-                Modifier.fillMaxSize()
-            },
-        ) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {
             plans.forEachIndexed { index, plan ->
                 if (index > 0) {
                     HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
@@ -168,7 +169,7 @@ private fun PlanList(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier)
                 PlanRow(plan)
             }
         }
-        if (scrolls) {
+        if (scrollState.canScrollForward) {
             // Says the list continues past the card's edge. Without it a row clipped mid-height
             // reads as a rendering fault rather than as more to scroll to.
             Box(
@@ -241,8 +242,8 @@ private fun PlanRow(plan: FitnessPlanDto) {
 }
 
 /**
- * The streak glyph. Drawn rather than an icon resource because it is one shape used once, and a
- * vector asset for it would be a file to find before you could read this row.
+ * The streak glyph — the design's own flame path, not an approximation of it. A rounded box was
+ * tried first and read as a blob at this size.
  *
  * [lit] is the difference between a run in progress and none: unlit it takes the same neutral the
  * rest of the row's quiet text uses, so it reads as a slot waiting to be filled rather than as a
@@ -251,17 +252,10 @@ private fun PlanRow(plan: FitnessPlanDto) {
 @Composable
 private fun StreakFlame(lit: Boolean) {
     val colors = LocalJarvisColors.current
-    Box(
-        modifier = Modifier
-            .size(8.dp)
-            .clip(
-                RoundedCornerShape(
-                    topStart = 8.dp,
-                    topEnd = 3.dp,
-                    bottomStart = 8.dp,
-                    bottomEnd = 8.dp,
-                ),
-            )
-            .background(if (lit) colors.fitnessStreak else colors.textQuaternary),
+    Icon(
+        painter = painterResource(R.drawable.ic_fitness_streak),
+        contentDescription = null,
+        tint = if (lit) colors.fitnessStreak else colors.textQuaternary,
+        modifier = Modifier.size(FLAME_SIZE),
     )
 }

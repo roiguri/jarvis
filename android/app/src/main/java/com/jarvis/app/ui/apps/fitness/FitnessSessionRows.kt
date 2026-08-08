@@ -106,31 +106,27 @@ fun FitnessUpcomingCard(
         }
         Spacer(Modifier.height(8.dp))
         val wod = session.description?.takeIf { it.isNotBlank() }
-        if (wod != null) {
-            Text(
-                text = wod,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                fontFamily = FontFamily.Monospace,
-                color = colors.textSecondary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(WOD_SHAPE)
-                    .background(colors.chipBackground)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-            )
-        } else {
-            // The gym has not posted the workout yet — a real state, and distinct from a card
-            // that failed to load.
-            Text(
-                text = "Not posted yet",
-                fontSize = 12.5.sp,
-                fontStyle = FontStyle.Italic,
-                color = colors.textTertiary,
-            )
-        }
+        // **One container either way.** A posted WOD and a not-yet-posted one are the same slot in
+        // the card holding two states of the same fact, so the panel is drawn once and only its
+        // contents differ. Left as a bare line, the absence made the card change shape between two
+        // classes that are otherwise identical.
+        Text(
+            text = wod ?: "Not posted yet",
+            fontSize = if (wod != null) 12.sp else 12.5.sp,
+            lineHeight = 17.sp,
+            // Monospace is the workout's own formatting — rounds and reps line up under each
+            // other. There is nothing to line up in its absence.
+            fontFamily = if (wod != null) FontFamily.Monospace else FontFamily.Default,
+            fontStyle = if (wod != null) FontStyle.Normal else FontStyle.Italic,
+            color = if (wod != null) colors.textSecondary else colors.textTertiary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(WOD_SHAPE)
+                .background(colors.chipBackground)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+        )
     }
 }
 

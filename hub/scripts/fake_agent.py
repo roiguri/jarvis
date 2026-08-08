@@ -19,7 +19,7 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-App queries (memory's `list`/`read`, travel's and fitness's `tile`) are answered on
+App queries (memory's `list`/`read`, travel's `tile`, fitness's five) are answered on
 path and are instant by default, which is its own problem: a screen's loading
 state — the one place a client's honesty about "the agent hasn't answered yet"
 actually shows — flashes past too fast to look at. `--query-delay` adds the
@@ -3733,7 +3733,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--query-delay",
         type=float,
         default=float(os.environ.get("FAKE_AGENT_QUERY_DELAY", "0")),
-        help="seconds each app query (memory list/read, travel and fitness tile) takes "
+        help="seconds each app query (memory list/read, travel tile, fitness dashboard/"
+        "history/session/exercises/exercise_log) takes "
         "to answer; "
         "raise it to see a screen's loading state instead of an instant flash",
     )

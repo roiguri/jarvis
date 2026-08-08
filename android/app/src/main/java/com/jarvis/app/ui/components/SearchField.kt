@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val FIELD_SHAPE = RoundedCornerShape(14.dp)
-private val FIELD_HEIGHT = 46.dp
+/** The 48dp floor a finger needs. The field *is* the target here — unlike the clear button
+ * inside it, there is no smaller drawn shape to hang an invisible box around. */
+private val FIELD_HEIGHT = 48.dp
 private val LEADING_ICON = 18.dp
 private val CLEAR_DIAMETER = 22.dp
 private val CLEAR_GLYPH = 13.dp
