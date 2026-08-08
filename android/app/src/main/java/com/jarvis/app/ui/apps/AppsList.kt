@@ -1,9 +1,11 @@
 package com.jarvis.app.ui.apps
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +78,16 @@ private val ICON_ELEVATION = 2.dp
 /** The lifted row, while it is being dragged. */
 private val DRAG_ELEVATION = 12.dp
 private const val DRAG_SCALE = 1.03f
+
+/**
+ * How close to the viewport's edge a dragged row has to get before the list starts scrolling
+ * under it. Roughly a row: near enough that reaching for it is deliberate, far enough that the
+ * scroll begins before the row is already jammed against the edge.
+ */
+private val AUTO_SCROLL_EDGE = 64.dp
+
+/** The fastest the list travels per frame, at the very edge. Ramped in, never applied flat. */
+private val AUTO_SCROLL_MAX_STEP = 12.dp
 
 /**
  * The slot a row dragged [offsetY] from position [from] has reached.
@@ -129,10 +144,18 @@ fun rowAt(y: Float, stride: Float, count: Int): Int {
  * **There is no edit mode.** Rearranging begins and ends with the hold, so the list is never in a
  * state the owner has to leave — which is what a Done button and a greyed-out footer existed to
  * get them out of. Nothing on screen has to announce a mode that cannot be entered by accident.
+ *
+ * [scrollState] is the scroll this list sits inside, and it is a parameter rather than something
+ * owned here because **a reorder that cannot scroll can only reach the rows already on screen.**
+ * A finger held near the viewport's edge scrolls the list under the dragged row; without it, an
+ * app twelve rows down can never be dragged to the top however long you hold it. The caller keeps
+ * the `verticalScroll` modifier — it also needs this state to say whether there is more list
+ * above or below.
  */
 @Composable
 fun AppsList(
     tiles: List<AppTileModel>,
+    scrollState: ScrollState,
     onOpen: (String) -> Unit,
     onMove: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -140,16 +163,55 @@ fun AppsList(
     var dragIndex by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
 
+    /** Pixels per frame the list should travel under the finger; 0 when it should sit still. */
+    var autoScroll by remember { mutableFloatStateOf(0f) }
+
+    val density = LocalDensity.current
+    val stride = with(density) { (ROW_HEIGHT + ROW_GAP).toPx() }
+    val edge = with(density) { AUTO_SCROLL_EDGE.toPx() }
+    val maxStep = with(density) { AUTO_SCROLL_MAX_STEP.toPx() }
+
     // The gesture callbacks outlive the composition that installed them (`pointerInput(Unit)`),
     // so they must not close over a stale list or a stale callback.
     val latestTiles by rememberUpdatedState(tiles)
     val latestOnMove by rememberUpdatedState(onMove)
 
+    /**
+     * Applies whatever swap the current offset has earned. Shared by the drag and the auto-scroll,
+     * because scrolling the list under a still finger moves the row past its neighbours just as
+     * surely as moving the finger does.
+     */
+    fun settle() {
+        if (dragIndex < 0) return
+        val target = reorderTarget(dragIndex, dragOffset, stride, latestTiles.size)
+        if (target != dragIndex) {
+            latestOnMove(dragIndex, target)
+            // Rebase onto the slot just reached: the row's home moved with it, and the next swap
+            // has to be measured from where it is now.
+            dragOffset -= (target - dragIndex) * stride
+            dragIndex = target
+        }
+    }
+
+    // Runs only while a drag is parked in an edge zone. Each frame it scrolls, then carries the
+    // dragged row by exactly what the scroll consumed — the finger has not moved, but the content
+    // beneath it has, so the row has to travel that far to stay under the finger. `consumed`
+    // rather than the requested step, so hitting either end of the list stops the loop instead of
+    // spinning against a scroll that cannot go further.
+    LaunchedEffect(autoScroll != 0f) {
+        while (autoScroll != 0f) {
+            val consumed = scrollState.scrollBy(autoScroll)
+            if (consumed == 0f) break
+            dragOffset += consumed
+            settle()
+            withFrameNanos { }
+        }
+    }
+
     Column(
         modifier = modifier
             .padding(LIST_INSET)
             .pointerInput(Unit) {
-                val stride = (ROW_HEIGHT + ROW_GAP).toPx()
                 detectDragGesturesAfterLongPress(
                     onDragStart = { start ->
                         val index = rowAt(start.y, stride, latestTiles.size)
@@ -162,22 +224,31 @@ fun AppsList(
                         if (dragIndex < 0) return@detectDragGesturesAfterLongPress
                         change.consume()
                         dragOffset += delta.y
-                        val target = reorderTarget(dragIndex, dragOffset, stride, latestTiles.size)
-                        if (target != dragIndex) {
-                            latestOnMove(dragIndex, target)
-                            // Rebase onto the slot just reached: the row's home moved with it, and
-                            // the next swap has to be measured from where it is now.
-                            dragOffset -= (target - dragIndex) * stride
-                            dragIndex = target
+                        settle()
+
+                        // `change.position` is in CONTENT space — this node scrolls with the list
+                        // — so the scroll offset has to come back out of it to know where the
+                        // finger is against the viewport's own edges.
+                        val viewportY = change.position.y - scrollState.value
+                        val viewport = scrollState.viewportSize
+                        autoScroll = when {
+                            viewport <= 0 -> 0f
+                            viewportY < edge ->
+                                -maxStep * ((edge - viewportY) / edge).coerceIn(0f, 1f)
+                            viewportY > viewport - edge ->
+                                maxStep * ((viewportY - (viewport - edge)) / edge).coerceIn(0f, 1f)
+                            else -> 0f
                         }
                     },
                     onDragEnd = {
                         dragIndex = -1
                         dragOffset = 0f
+                        autoScroll = 0f
                     },
                     onDragCancel = {
                         dragIndex = -1
                         dragOffset = 0f
+                        autoScroll = 0f
                     },
                 )
             },

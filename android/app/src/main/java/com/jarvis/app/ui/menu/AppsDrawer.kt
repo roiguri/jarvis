@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.menu
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -46,8 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,6 +100,62 @@ private val FOOTER_ICON = 28.dp
 /** The close mark itself. The touch target around it is 48dp and invisible — see the header. */
 private val CLOSE_GLYPH = 24.dp
 
+/** How far the hidden-content fade reaches in from an edge. */
+private val SCROLL_FADE = 28.dp
+
+/**
+ * Says an app is hidden past an edge, by fading the list into the page there.
+ *
+ * **A scrollbar was the alternative and is worse here.** The drawer is narrow, so a track would
+ * either crowd the names or be too thin to read, and it answers "how far down am I" — a question
+ * nobody asked. What is actually unclear on a panel whose content ends flush against a header and
+ * a footer is simply *whether there is more*, which an edge either fades at or does not.
+ *
+ * Drawn as an overlay rather than laid out, so it costs no space and, having no pointer input of
+ * its own, never eats a scroll that starts on top of it. Each edge appears only when the list can
+ * actually travel that way, and animates so a list that is exactly long enough cannot flicker its
+ * fade on and off as it settles.
+ */
+@Composable
+private fun Modifier.scrollEdgeFades(scrollState: ScrollState, pageColor: Color): Modifier {
+    val topAlpha by animateFloatAsState(
+        targetValue = if (scrollState.value > 0) 1f else 0f,
+        label = "topFade",
+    )
+    val bottomAlpha by animateFloatAsState(
+        targetValue = if (scrollState.value < scrollState.maxValue) 1f else 0f,
+        label = "bottomFade",
+    )
+
+    return drawWithContent {
+        drawContent()
+        val fade = SCROLL_FADE.toPx().coerceAtMost(size.height / 2f)
+        if (topAlpha > 0f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(pageColor, Color.Transparent),
+                    startY = 0f,
+                    endY = fade,
+                ),
+                size = Size(size.width, fade),
+                alpha = topAlpha,
+            )
+        }
+        if (bottomAlpha > 0f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, pageColor),
+                    startY = size.height - fade,
+                    endY = size.height,
+                ),
+                topLeft = Offset(0f, size.height - fade),
+                size = Size(size.width, fade),
+                alpha = bottomAlpha,
+            )
+        }
+    }
+}
+
 /**
  * The apps drawer: the app list, and sign-out on its floor.
  *
@@ -118,6 +181,7 @@ fun AppsDrawer(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
+    val scrollState = rememberScrollState()
     var confirming by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -192,19 +256,25 @@ fun AppsDrawer(
         // footer leave and scrolls inside it, rather than growing past them and carrying sign-out
         // off the bottom of the screen. It claims that space even when short, which is what keeps
         // the footer on the floor instead of riding up under a three-app list.
-        Column(
+        //
+        // The scroll state is hoisted because two things need it: the list itself, to scroll under
+        // a row dragged to an edge, and the fades below, to say an app is hidden that way.
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .scrollEdgeFades(scrollState, MaterialTheme.colorScheme.background),
         ) {
-            if (state.apps.isNotEmpty()) {
-                AppsList(
-                    tiles = state.apps,
-                    onOpen = onOpenApp,
-                    onMove = onMoveApp,
-                )
-            } else {
-                AppsEmptyContent()
+            Column(modifier = Modifier.verticalScroll(scrollState)) {
+                if (state.apps.isNotEmpty()) {
+                    AppsList(
+                        tiles = state.apps,
+                        scrollState = scrollState,
+                        onOpen = onOpenApp,
+                        onMove = onMoveApp,
+                    )
+                } else {
+                    AppsEmptyContent()
+                }
             }
         }
 
