@@ -132,27 +132,28 @@ and the tile does not widen; a tap anywhere in a 48 dp region around it removes 
 ripple paints the circle, never the target's rectangle; a neighbouring tile's tap area is not
 swallowed. Both halves demonstrated separately on glass.
 
-## S6 — the viewer's thumbnail strip stops fighting the image (`P15.5`) · `after S4`
+## S6 — the viewer's overlay chrome stops fighting the image (`P15.5`) · `after S4`
 
-**Goal** `GalleryThumbnailStrip` has no backdrop at all: tiles sit straight on the paged image,
-non-selected at `THUMBNAIL_DIMMED_ALPHA` 0.5. ARCH §9 flags the prior art — the composer's staged
-count indicator, tuned across five rounds and then removed on the finding that anything overlaid
-inside a scrolling row fights its contents, every fix for one costing the other — and says that if
-the answer is *stop overlaying*, this is a layout change, not an alpha tweak.
+**Goal** All of it, not the strip alone — widened on glass, ARCH §9 amended to match. The strip
+has no backdrop at all (tiles sit straight on the paged image, unselected at
+`THUMBNAIL_DIMMED_ALPHA` 0.5), and the close-X and Save fill is `ImageViewerCloseFill` =
+`0x1FFFFFFF`, 12% white, which vanishes over a bright photo. The arrows already got
+`0x80000000` and a comment saying an arrow can sit over any part of the image — so the split is
+real, undocumented, and exactly what tuning half a surface produces. **Judge all four together
+against the same photos**; the viewer should read as one surface.
 
-**Two options, not the three first written here.** Raise the dimmed alpha, or give the strip its
-own scrim band behind it. The third — adopt the preview's banded `Column` layout — is **withdrawn
-on evidence**: `P15.13` records that same layout squeezing the photo to a sliver in landscape, and
-the gallery is the surface where the image matters most. Both survivors stay inside the overlay,
-so this is a smaller decision than the plan first promised and does not need its own stop: build
-the stronger of the two and show it. The prior art (ARCH §9) says a bare alpha change is what does
-not hold, which points at the scrim.
+**Inside the overlay, both options.** A real backing (what the prior art points at) or a stronger
+alpha. Un-overlaying is **withdrawn** — see `P15.13`. Small enough to build and show rather than
+stop over.
 
-**Files** `FullscreenImageViewer.kt`, possibly `GalleryPagerState.kt` (`THUMBNAIL_DIMMED_ALPHA`)
+**Files** `FullscreenImageViewer.kt`, `Color.kt`/`Theme.kt` (the chrome tokens),
+possibly `MediaThumbnailTile.kt` (`THUMBNAIL_DIMMED_ALPHA`)
 
-**Done when** On glass: the strip is legible over a
-bright image and over a dark one; the current tile still reads as current; the chrome still fades
-out entirely on a tap and cannot be tapped while hidden; landscape does not break.
+**Done when** On glass, over a bright photo and a dark one: the strip, the close-X, the Save
+button and the arrows are all legible, and read as one family rather than four tunings. The
+current tile still reads as current. The chrome still fades out entirely on a tap and cannot be
+tapped while hidden. Landscape does not break. The send preview, which shares none of these
+tokens' problems, is unchanged.
 
 ## S7 — add more pictures from the preview (`P15.3`) · `after S4` · **stop first**
 

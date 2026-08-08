@@ -118,7 +118,7 @@ Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
 - [ ] **P15.2** A failed message's images stay stacked instead of collapsing into the grid
 - [ ] **P15.3** Add more pictures from the send preview
 - [ ] **P15.4** The ✕ on a staged image sits off-centre
-- [ ] **P15.5** The fullscreen viewer's thumbnail strip is too translucent
+- [ ] **P15.5** The fullscreen viewer's overlay chrome is too translucent — the thumbnail strip, and the close-X and Save button with it
 - [ ] **P15.6** In-composer image editor — rotate · crop · draw
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** A global media gallery across the thread
