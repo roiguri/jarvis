@@ -12,6 +12,7 @@ migrations are for.
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -19,6 +20,20 @@ from pathlib import Path
 
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BASELINE_VERSION = 0
+
+# How long `_switch_to_wal` keeps retrying, and how long it pauses between
+# tries. Generous rather than tight: what it waits out is the *conversion*
+# another connection is performing, which takes microseconds — never that
+# connection's own write transaction, which may run for as long as a migration
+# does (see `_switch_to_wal`). A budget this far above the wait it actually
+# needs is what keeps a real fault loud instead of slow.
+_WAL_RETRY_BUDGET_S = 1.0
+_WAL_RETRY_PAUSE_S = 0.005
+
+# The two ways SQLite says "someone else is holding this right now" — the only
+# conditions worth retrying. Every other OperationalError (an unopenable path, a
+# read-only file, a disk error) is a fault that a retry can only delay.
+_LOCK_ERROR_NAMES = frozenset({"SQLITE_BUSY", "SQLITE_LOCKED"})
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -29,23 +44,60 @@ def connect(path: str | Path) -> sqlite3.Connection:
     # which is the condition this flag actually relaxes.
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    # busy_timeout FIRST, and the order is load-bearing. Writers serialize in
-    # SQLite; without a timeout the loser of a race for a lock gets an
-    # immediate "database is locked" instead of waiting its turn. That
-    # includes the very next line: switching a database into WAL takes a
-    # brief EXCLUSIVE lock, so two processes opening a fresh file at the same
-    # moment — which is exactly what booting more than one worker does — race
-    # there. Set the timeout second and it is armed one line too late to
-    # cover the statement most likely to need it: observed for real, with one
-    # worker dying on `journal_mode=WAL` and leaving a created-but-empty
-    # database behind for the other.
+    # busy_timeout first, so every statement below it queues for a held lock
+    # rather than failing on the spot. It does NOT cover the line after it —
+    # see `_switch_to_wal`, which has to do its own waiting.
     conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA journal_mode=WAL")
+    _switch_to_wal(conn)
     # SQLite silently ignores `ON DELETE CASCADE` unless this is set on every
     # connection that touches the database — there is no per-database way to
     # turn it on once.
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def _switch_to_wal(conn: sqlite3.Connection) -> None:
+    """Put the database file into WAL mode, waiting out a concurrent boot.
+
+    WAL is a property of the *file*, not the connection: once set it stays set,
+    so on all but the very first connection to a new database this pragma is a
+    no-op that cannot fail — it succeeds even while another connection holds the
+    write lock. Converting a file that is *not* yet in WAL is the opposite: it
+    needs the file to itself, and **`busy_timeout` is not consulted for it**.
+    Measured, since the line above reads as though it were: with a writer
+    holding the lock, an ordinary write waits the full 5s before failing, while
+    this pragma fails after 0.000s. So the waiting is done here, by hand.
+
+    What this waits for is the winning boot's *conversion*, not its write
+    transaction — the moment that connection has flipped the file, this one's
+    pragma becomes the no-op above and succeeds regardless of what else the
+    winner is still holding. That is why the budget can be short.
+
+    Two things it must never do, both of which look like kindness. It must not
+    retry a failure that is not contention (`_LOCK_ERROR_NAMES`), which would
+    turn an unopenable path into the same error one second later. And it must
+    not give up quietly: a connection that failed to convert is still in the
+    pre-WAL mode where writers block readers, which would surface as
+    unattributable stalls under load rather than as this boot failing.
+    """
+    deadline = time.monotonic() + _WAL_RETRY_BUDGET_S
+    while True:
+        try:
+            mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorname not in _LOCK_ERROR_NAMES or time.monotonic() >= deadline:
+                raise
+        else:
+            # The pragma reports the mode it ended on, and a refused switch can
+            # report the old one rather than raising — so the return value, not
+            # the absence of an exception, is what says this worked.
+            if mode.lower() == "wal":
+                return
+            if time.monotonic() >= deadline:
+                raise sqlite3.OperationalError(
+                    f"could not switch the database into WAL mode; journal_mode is {mode!r}"
+                )
+        time.sleep(_WAL_RETRY_PAUSE_S)
 
 
 @contextmanager

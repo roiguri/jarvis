@@ -6,6 +6,8 @@ is what actually calls `init_db()` on boot.
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -160,11 +162,12 @@ def test_connect_sets_busy_timeout_before_journal_mode(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Pins the *order* of the pragma statements `db.connect` issues on a
-    fresh connection: `busy_timeout` before `journal_mode=WAL`. This is a
-    regression guard on statement order, not a reproduction of the
-    multi-process boot race the order exists to avoid — proving that race
-    would need two processes racing to open the same fresh file, which this
-    single-connection test does not attempt.
+    fresh connection: `busy_timeout` before `journal_mode=WAL`, so every
+    statement after it queues for a held lock instead of failing at once.
+
+    The order does **not** protect the WAL switch itself — SQLite does not
+    consult the busy handler for that one, which is why `db._switch_to_wal`
+    does its own waiting and why the tests below exist.
     """
     statements: list[str] = []
     real_connect = sqlite3.connect
@@ -182,6 +185,103 @@ def test_connect_sets_busy_timeout_before_journal_mode(
     busy_idx = next(i for i, s in enumerate(pragmas) if "busy_timeout" in s.lower())
     journal_idx = next(i for i, s in enumerate(pragmas) if "journal_mode" in s.lower())
     assert busy_idx < journal_idx
+
+
+def _hold_the_write_lock(path: Path) -> sqlite3.Connection:
+    """A second connection sitting on the write lock, the way a boot applying a
+    migration does. Deliberately raw `sqlite3.connect`, not `db.connect`: on a
+    fresh file the latter would convert it to WAL, which is the very state these
+    tests need to *not* be in yet."""
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("PRAGMA busy_timeout=5000")
+    holder.execute("CREATE TABLE IF NOT EXISTS lock_probe (x)")
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO lock_probe VALUES (1)")
+    return holder
+
+
+def test_connect_succeeds_while_another_connection_holds_the_write_lock(db_path: Path) -> None:
+    """The hot path: every connection after the first finds the file already in
+    WAL, where the pragma is a no-op that does not need the file to itself. This
+    is what the retry must never start costing — `auth_conn` opens one of these
+    per request, and a boot holding the write lock must not stall them."""
+    db.init_db(db_path)  # leaves the file in WAL
+    holder = _hold_the_write_lock(db_path)
+    try:
+        started = time.monotonic()
+        conn = db.connect(db_path)
+        elapsed = time.monotonic() - started
+        try:
+            assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        finally:
+            conn.close()
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+    assert elapsed < db._WAL_RETRY_PAUSE_S, "the no-op pragma waited on something"
+
+
+def test_connect_waits_out_a_concurrent_boot_converting_the_file(db_path: Path) -> None:
+    """The fault this retry exists for, made deterministic: the file is not yet
+    in WAL and someone else holds the write lock, so the switch is refused. The
+    lock is released while `db.connect` is mid-retry, and it must then succeed
+    rather than having already given up — before the retry it raised on the
+    first refusal, so this failed outright."""
+    holder = _hold_the_write_lock(db_path)
+    hold_for_s = 0.05
+    result: list[object] = []
+
+    def open_it() -> None:
+        try:
+            conn = db.connect(db_path)
+            try:
+                result.append(conn.execute("PRAGMA journal_mode").fetchone()[0].lower())
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 — the assertion below reports it
+            result.append(exc)
+
+    opener = threading.Thread(target=open_it)
+    started = time.monotonic()
+    opener.start()
+    time.sleep(hold_for_s)
+    holder.execute("ROLLBACK")
+    holder.close()
+    opener.join(timeout=5.0)
+    elapsed = time.monotonic() - started
+
+    assert not opener.is_alive(), "db.connect never returned"
+    assert result == ["wal"]
+    # Proves the retry is what carried it, rather than the lock having quietly
+    # been free all along.
+    assert elapsed >= hold_for_s
+
+
+def test_connect_gives_up_loudly_rather_than_running_without_wal(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock that never clears must end as a raised error, never as a usable
+    connection in the pre-WAL mode where writers block readers. That failure
+    would not crash anything — it would surface much later as stalls nobody can
+    attribute, which is why it is pinned rather than left to review."""
+    monkeypatch.setattr(db, "_WAL_RETRY_BUDGET_S", 0.05)
+    holder = _hold_the_write_lock(db_path)
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            db.connect(db_path)
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+
+
+def test_connect_does_not_retry_a_failure_that_is_not_contention(tmp_path: Path) -> None:
+    """A path SQLite cannot open is a fault, not a queue. Retrying it would buy
+    nothing and cost the full budget on every attempt — on `auth_conn`'s
+    per-request path, that is a fast, clear error turned into a slow one."""
+    started = time.monotonic()
+    with pytest.raises(sqlite3.OperationalError):
+        db.connect(tmp_path)  # a directory, not a database file
+    assert time.monotonic() - started < db._WAL_RETRY_BUDGET_S
 
 
 def test_transaction_commits_on_success(db_path: Path) -> None:
