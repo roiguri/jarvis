@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +69,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -105,6 +110,10 @@ private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
 private val PREVIEW_THUMBNAIL_SIZE = 52.dp
 private val PREVIEW_REMOVE_BADGE_VISUAL_SIZE = 21.dp
 private val PREVIEW_REMOVE_ICON_SIZE = 11.dp
+
+/** The platform's touch floor, which the drawn badge is well under — see [PreviewRemoveBadge] for
+ * how the two are held apart. */
+private val PREVIEW_REMOVE_TOUCH_SIZE = 48.dp
 private val PREVIEW_SEND_FAB_SIZE = 52.dp
 private val PREVIEW_SEND_ICON_SIZE = 20.dp
 private val PREVIEW_COUNT_BADGE_MIN_SIZE = 18.dp
@@ -473,28 +482,68 @@ private fun PreviewThumbnailStrip(
     }
 }
 
-/** The current thumbnail's own ✕ badge — a small drawn circle, but `minimumInteractiveComponentSize`
- * is the OUTER modifier, so the actual tap target grows to the platform's 48dp floor (bounded by
- * the 52dp tile it sits inside, so it never spills into a neighbour's own tap area). */
+/**
+ * The current thumbnail's own ✕ badge — a [PREVIEW_REMOVE_BADGE_VISUAL_SIZE] circle in the tile's
+ * top-end corner, with a [PREVIEW_REMOVE_TOUCH_SIZE] target behind it.
+ *
+ * **Not `minimumInteractiveComponentSize()`**, which is what put the glyph in the middle of the
+ * tile rather than its corner: that modifier reaches the floor by *reporting* a larger size and
+ * centring its content inside it, so an `align(TopEnd)` inside a fixed-size parent positions the
+ * 48dp box at the corner and leaves the drawn circle floating at that box's centre.
+ *
+ * So the size this node reports is the CIRCLE's — which is what `align(TopEnd)` then lands on the
+ * corner — while the real target is placed behind it by hand. The target hangs down and inward
+ * rather than being centred on the circle, and that is deliberate: centred, it would overhang the
+ * tile's top edge and its neighbour, and hit-testing is gated by every ancestor's clip, so the
+ * overhang would be dead area rather than a larger target — a 48dp target on paper and less than
+ * that under a finger.
+ *
+ * Press feedback is moved back onto the circle by hand, the split
+ * [com.jarvis.app.ui.apps.travel.TravelMapsButton] already uses: the target owns the tap with
+ * `indication = null`, and the clipped circle carries the ripple through the same
+ * [MutableInteractionSource]. Without that the ripple paints the target's own bounds — a press
+ * blooming across most of the thumbnail instead of on the button that was pressed.
+ */
 @Composable
 private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(PREVIEW_REMOVE_BADGE_VISUAL_SIZE)
-            .clip(CircleShape)
-            .background(colors.imageViewerScrim)
-            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Remove this photo", onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .layout { measurable, _ ->
+                val touchPx = PREVIEW_REMOVE_TOUCH_SIZE.roundToPx()
+                val visiblePx = PREVIEW_REMOVE_BADGE_VISUAL_SIZE.roundToPx()
+                val placeable = measurable.measure(Constraints.fixed(touchPx, touchPx))
+                layout(visiblePx, visiblePx) { placeable.place(visiblePx - touchPx, 0) }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Remove this photo",
+                onClick = onClick,
+            ),
+        // Pairs with the `place` above to bring the circle back onto the reported box: the target
+        // is placed left of it by exactly the difference, and this pushes the circle right by the
+        // same amount.
+        contentAlignment = Alignment.TopEnd,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = null,
-            tint = colors.imageViewerCloseStroke,
-            modifier = Modifier.size(PREVIEW_REMOVE_ICON_SIZE),
-        )
+        Box(
+            modifier = Modifier
+                .size(PREVIEW_REMOVE_BADGE_VISUAL_SIZE)
+                .clip(CircleShape)
+                .indication(interactionSource, ripple())
+                .background(colors.imageViewerScrim)
+                .border(1.dp, colors.imageViewerCloseStroke, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = null,
+                tint = colors.imageViewerCloseStroke,
+                modifier = Modifier.size(PREVIEW_REMOVE_ICON_SIZE),
+            )
+        }
     }
 }
 
