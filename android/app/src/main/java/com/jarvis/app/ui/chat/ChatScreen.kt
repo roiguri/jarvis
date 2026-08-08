@@ -69,9 +69,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -93,12 +95,15 @@ import coil3.ImageLoader
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.data.attachments.AttachmentSaveOutcome
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.composer.ComposerRequests
+import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
@@ -212,6 +217,7 @@ fun ChatScreen(
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
+    composerRequests: ComposerRequests,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
 ) {
@@ -437,6 +443,26 @@ fun ChatScreen(
     }
     LaunchedEffect(Unit) {
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
+    }
+
+    // Text reaching the draft from outside the composer. It is applied here rather than in the
+    // ViewModel because the draft itself lives here, and claimed atomically so a rotation cannot
+    // apply the same one twice.
+    //
+    // Two things gate the focus, not the text: the field is not in the tree at all while a voice
+    // take holds the pill, and a share can arrive on the very first composition, before the field
+    // has been placed — a `FocusRequester` cannot be used until it has. Waiting a frame covers the
+    // second; the take covers the first, and there the words still land, only the keyboard does not.
+    val composerFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        composerRequests.pending.filterNotNull().collect {
+            val request = composerRequests.consume() ?: return@collect
+            draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
+            if (!voiceLocked && !voiceGestureActive) {
+                withFrameNanos {}
+                composerFocusRequester.requestFocus()
+            }
+        }
     }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -1617,6 +1643,7 @@ fun ChatScreen(
             Column(modifier = Modifier.imePadding()) {
                 ChatInputBar(
                     state = draftState,
+                    focusRequester = composerFocusRequester,
                     onSend = {
                         viewModel.send(draftState.text.toString())
                         draftState.clearText()

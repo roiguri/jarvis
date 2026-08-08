@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
@@ -59,6 +60,11 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * The link is CONSUMED off the Intent once read. It is an event, not state: the
  * Intent outlives a config-change recreate, so leaving the link on it means onCreate
  * re-reads getIntent() after a rotation and routes the very same link a second time.
+ *
+ * Another app's share arrives the same two ways and is consumed for the same reason,
+ * but it does not route anywhere: it is handed to the composer-request holder, which
+ * outlives whichever destination happens to be on screen — including no signed-in
+ * destination at all.
  *
  * `darkTheme = false` is forced because there is no dark palette yet — only a
  * placeholder (see Theme.kt); `dynamicColor = false` keeps the wallpaper from
@@ -128,6 +134,7 @@ class MainActivity : ComponentActivity() {
         }
 
         readPairingLink(intent)
+        readShare(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -140,6 +147,7 @@ class MainActivity : ComponentActivity() {
                     startDestination?.let { start ->
                         JarvisNavHost(
                             healthApi = container.healthApi,
+                            composerRequests = container.composerRequests,
                             startDestination = start,
                             pendingPairing = pendingPairing,
                             onPairingHandled = { pendingPairing = null },
@@ -166,6 +174,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readPairingLink(intent)
+        readShare(intent)
     }
 
     /** Hands a pairing link to the NavHost, and consumes it so it cannot fire twice. */
@@ -173,5 +182,17 @@ class MainActivity : ComponentActivity() {
         val parsed = intent?.data?.toString()?.let(ConnectPayload::parse) ?: return
         intent.data = null
         pendingPairing = parsed
+    }
+
+    /** Hands another app's shared text to the composer, and consumes it so it cannot fire twice. */
+    private fun readShare(intent: Intent?) {
+        if (intent == null) return
+        val request = ShareIntake.textRequest(
+            action = intent.action,
+            type = intent.type,
+            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
+        ) ?: return
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        (application as JarvisApplication).container.composerRequests.submit(request)
     }
 }

@@ -28,6 +28,7 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryApiImpl
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
+import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
@@ -100,6 +101,10 @@ class AppContainer(context: Context) {
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
+
+    /** Lives here rather than on a screen or a ViewModel because a request can arrive while the
+     * composer is nowhere in the tree — see the class doc. */
+    val composerRequests: ComposerRequests by lazy { ComposerRequests() }
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
     val appsCache: AppsCache by lazy { AppsCache(appsApi) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }

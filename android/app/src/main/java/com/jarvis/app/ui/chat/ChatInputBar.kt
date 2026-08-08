@@ -61,6 +61,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -185,6 +187,7 @@ internal enum class VoiceCaptureState {
 @Composable
 internal fun ChatInputBar(
     state: TextFieldState,
+    focusRequester: FocusRequester,
     onSend: () -> Unit,
     slashMenu: SlashMenu,
     onSlashCommandSelected: (CommandDto) -> Unit,
@@ -472,6 +475,7 @@ internal fun ChatInputBar(
                                 scrollState = scrollState,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .focusRequester(focusRequester)
                                     .onSizeChanged { viewportPx = it.height },
                             )
 
