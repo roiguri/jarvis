@@ -88,6 +88,10 @@ fun SelectionBar(
     ChatBar(
         backgroundColor = MaterialTheme.colorScheme.primary,
         modifier = modifier,
+        // A solid accent field already separates itself from the page; a dark hairline along its
+        // bottom would read as a smudge. The shadow is unchanged, so swapping to this bar and back
+        // does not step the elevation.
+        hairline = false,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             // `minimumInteractiveComponentSize()`, not a fixed `.size(48.dp)`: the touch target

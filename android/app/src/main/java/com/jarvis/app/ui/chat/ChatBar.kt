@@ -1,6 +1,5 @@
 package com.jarvis.app.ui.chat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -15,12 +14,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.TOP_BAR_START_PADDING
+import com.jarvis.app.ui.components.topBarSurface
 
 /**
  * The tallest thing any bar's content lays out today: [ChatTopBar]'s own launcher mark
@@ -48,22 +46,21 @@ private val CHAT_BAR_CONTENT_HEIGHT = MARK_CANVAS
  * padding is never counted twice) — content taller than the floor (none exists today) still
  * cannot be clipped down to fit it.
  *
- * [decoration] draws BEFORE the inset and padding are applied, at the bar's full,
- * un-padded bounds — so a hairline drawn at its bottom edge spans the whole bar, edge to edge,
- * regardless of how much the content inside is inset.
+ * [topBarSurface] is applied before the inset and padding, at the bar's full un-padded bounds, so
+ * the fill and hairline span the screen edge to edge regardless of how far the content inside is
+ * inset. [hairline] is the one part of it a bar chooses — see that modifier for when to drop it.
  */
 @Composable
 fun ChatBar(
     backgroundColor: Color,
     modifier: Modifier = Modifier,
-    decoration: DrawScope.() -> Unit = {},
+    hairline: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(backgroundColor)
-            .drawBehind(decoration)
+            .topBarSurface(color = backgroundColor, hairline = hairline)
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             )

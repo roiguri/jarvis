@@ -112,26 +112,27 @@ private fun MemoryListScreen(args: AppScreenArgs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                    ),
-                ),
-        ) {
-            // Fixed for the whole app, at every depth: the identity of where you are does
-            // not change just because you opened a folder inside it.
+        // Fixed for the whole app, at every depth: the identity of where you are does
+        // not change just because you opened a folder inside it. The bar consumes the top
+        // inset itself, so it runs under the status bar rather than starting below it — see
+        // [AppHeader]. That is why this column asks only for horizontal.
+        topBar = {
             AppHeader(
                 icon = args.icon,
                 name = args.name,
                 subtitle = args.tagline,
                 onBack = args.onBack,
             )
-
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                ),
+        ) {
             // Until a listing has arrived once, waiting and failing both take everything
             // below the header: a pinned row and a folder header drawn above them are the
             // furniture of a listing that never came, and reading them as one that came back

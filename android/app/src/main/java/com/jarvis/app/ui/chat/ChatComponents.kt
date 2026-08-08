@@ -111,18 +111,10 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
 fun ChatTopBar(onOpenMenu: () -> Unit) {
     val colors = LocalJarvisColors.current
     ChatBar(
-        backgroundColor = Color.Transparent,
-        // The bar's bottom edge. Drawn at the bar's full, un-padded bounds (see [ChatBar]) —
-        // measured lower down, past the content's own padding, the line would stop short of
-        // both screen edges and float above the bar's real bottom.
-        decoration = {
-            val thickness = 1.dp.toPx()
-            drawRect(
-                color = colors.borderHairline,
-                topLeft = Offset(0f, size.height - thickness),
-                size = Size(size.width, thickness),
-            )
-        },
+        // The page's own colour, painted rather than left transparent. Visually identical — the
+        // screen behind is this colour — but the bar now casts a shadow, and a shadow cast by a
+        // transparent shape shows through the bar that cast it.
+        backgroundColor = MaterialTheme.colorScheme.background,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The leading slot. Its width is the contract with the menu's header. On a cold
