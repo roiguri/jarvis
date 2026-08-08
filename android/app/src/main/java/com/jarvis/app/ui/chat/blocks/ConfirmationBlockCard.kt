@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -253,6 +254,14 @@ private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel
  * `text` to bind to). [block]'s own `state`, combined with [tapState], decides everything past
  * the question via [confirmationRenderState] — see that function's own doc.
  *
+ * `payload.body` is prose an agent wrote, so it renders through [RichText] like every other
+ * prose surface in this app — a question that says `**delete** 3 files` must not show its own
+ * asterisks. [localId] is the owning message's cache key, threaded in for [RichText]'s parse
+ * cache alone; the cache keys on `localId + text`, so sharing the message's id with its own
+ * `text` costs nothing. The title stays a plain [Text]: it is a short label above the question,
+ * and the card already fixes its weight and colour, which is most of what markdown there could
+ * say.
+ *
  * `payload.title` draws no row at all when absent, rather than an empty one. The two button
  * labels fall back to [DEFAULT_CONFIRM_LABEL]/[DEFAULT_CANCEL_LABEL] when the agent sends
  * neither.
@@ -300,6 +309,7 @@ private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel
 @Composable
 fun ConfirmationBlockCard(
     block: ConfirmationBlock,
+    localId: Long,
     modifier: Modifier = Modifier,
     tapState: ConfirmationTapState? = null,
     onTap: ((actionId: String) -> Unit)? = null,
@@ -338,8 +348,9 @@ fun ConfirmationBlockCard(
             block.payload.title?.let { title ->
                 Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = titleColor)
             }
-            Text(
+            RichText(
                 text = block.payload.body,
+                localId = localId,
                 fontSize = 14.5.sp,
                 lineHeight = 21.75.sp,
                 color = colors.textSecondary,

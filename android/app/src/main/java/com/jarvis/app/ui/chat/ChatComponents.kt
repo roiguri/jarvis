@@ -398,6 +398,7 @@ fun MessageRow(
                     is ConfirmationBlock -> {
                         ConfirmationBlockCard(
                             block = block,
+                            localId = localId,
                             tapState = confirmationTapState,
                             onTap = onConfirmationTap,
                             modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
