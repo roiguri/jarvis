@@ -125,6 +125,7 @@ Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
 - [ ] **P15.9** Pinch-zoom/pan in the pre-send preview — the sent-image gallery has it, the preview has none
 - [ ] **P15.11** The preview's caption field does not share the composer's text properties — a Hebrew caption gets an LTR caret and placeholder
 - [ ] **P15.12** The gallery's prev/next arrows are the only chrome taking no `safeDrawing` inset, so landscape puts one under the cutout — the same arrows, the same way, in the send preview
+- [ ] **P15.13** The send preview stacks its chrome in a `Column` where the gallery floats it over a `Box`, so landscape leaves the photo a sliver between fixed-height bars — weigh against `P15.5`, which wanted the opposite trade
 - [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
 
 ## Stage 16 — Sending & delivery
