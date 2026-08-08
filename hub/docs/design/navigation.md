@@ -94,8 +94,41 @@ Done button and a disabled footer to get back out of. It now begins and ends wit
 itself, so there is no state to leave and nothing to intercept. Reach for a `BackHandler`
 when a mode has to outlive the gesture that started it, not as the standard cost of one.
 
-## Today's shape
+## The apps drawer is state inside Chat, never a destination
 
-`Menu` is a full-screen destination pushed over `Chat`, and `AppScreen` is pushed over
-`Menu` — so an app is two levels from the thread, and reaching the chat from an app is two
-presses.
+This is the rule the whole layout rests on. The drawer is a `ModalNavigationDrawer` wrapped
+around the `Chat` composable, so opening it **navigates nowhere**: chat is never popped,
+never re-created, and never loses its scroll position. Opening an app from it closes the
+drawer and pushes `AppScreen` straight over chat, so an app is **one** level from the
+thread and back always lands on the thread where it was left.
+
+*Break it* — make the drawer a destination again — and chat goes back to being two levels
+away from an app, which is exactly what this replaced: a full-screen menu pushed over chat,
+with `AppScreen` pushed over that.
+
+Scoping it to `Chat` rather than to the whole graph is deliberate. A drawer wrapped around
+the `NavHost` could be opened over an app screen, over sign-in, or over the pairing
+confirmation — surfaces that have no menu and, in onboarding's case, no session to draw one
+from.
+
+**Opening is button-only** (`gesturesEnabled = false`). Android's gesture navigation owns
+both screen edges, so an edge-swipe would be competing with the system's own back gesture;
+the drawer would open on some swipes and the app would exit on others. Nothing in the UI
+offers a swipe, so nothing has to lie about it (§7b). The mock's "a left-edge swipe does
+the same" is the one part of it deliberately not built.
+
+**Back closes an open drawer before it does anything else**, then behaves as it always did:
+with the drawer closed, back from chat leaves the app. This is the same rule as the section
+above — the drawer is a mode inside a screen.
+
+## What re-reads the app list
+
+The registry rule is `apps.md`'s: a list is re-read on every open, because the hub forgets
+its registry on restart and a stale list would draw a working row for an agent that has
+gone away.
+
+**Where that gets dangerous is here.** It used to be free: `Menu` was a destination, so
+every open built a fresh `MenuViewModel` and its `init` did the read. A drawer lives inside
+`Chat` and its view-model now outlives every open, so nothing re-runs on its own. The
+refresh is hung on the open event explicitly, and it is tested — a view-model that quietly
+stops refreshing looks completely normal until an agent goes away.

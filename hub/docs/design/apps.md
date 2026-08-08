@@ -49,10 +49,14 @@ declare that supersedes it seconds later. A drafted `apps` table was refused on 
 **The registry refills only on the agent's reconnect**, and that is what forbids caching the list
 client-side for the process: a fetch inside that window succeeds with an empty body, and a cached
 empty list leaves the screen blank until a force-quit. `AppsCache` therefore holds the last good
-list for instant redraw but re-reads on every menu open. A **failed** refresh keeps the previous
-list; an **empty success** replaces it, because that is the hub saying the registry really is
-empty. *A stale list cannot be honest* — "the agent is not offering this" is not something a list
-from ten minutes ago can speak to.
+list for instant redraw but re-reads **every time the apps drawer is opened**. A **failed** refresh
+keeps the previous list; an **empty success** replaces it, because that is the hub saying the
+registry really is empty. *A stale list cannot be honest* — "the agent is not offering this" is not
+something a list from ten minutes ago can speak to.
+
+That re-read is no longer something the navigation does for free, and `navigation.md` carries why:
+the drawer is state inside the chat screen rather than a destination, so its view-model outlives
+every open and nothing re-runs unless it is asked to.
 
 ## The relay
 
