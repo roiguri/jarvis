@@ -376,11 +376,16 @@ private fun DayChip(day: TravelDayDto, selected: Boolean, onClick: () -> Unit) {
                             width = TODAY_RING_WIDTH,
                             color = colors.travelTodayRing,
                             shape = RoundedCornerShape(CHIP_RADIUS + TODAY_RING_GAP),
-                        ).padding(TODAY_RING_GAP)
+                        )
                     } else {
                         Modifier
                     },
                 )
+                // Outside the condition, so the ring's room is reserved on every chip and only
+                // *painted* on today. Inside it, today's chip measured larger than the rest and a
+                // lazy row takes its height from the tallest item it is showing — so the whole
+                // strip, and everything under it, moved as today scrolled into view.
+                .padding(TODAY_RING_GAP)
                 .clip(RoundedCornerShape(CHIP_RADIUS))
                 .background(background)
                 .border(
