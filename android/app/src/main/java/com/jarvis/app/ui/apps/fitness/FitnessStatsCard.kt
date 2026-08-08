@@ -1,33 +1,48 @@
 package com.jarvis.app.ui.apps.fitness
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.FitnessDashboardDto
@@ -45,13 +60,31 @@ private val FLAME_SIZE = 11.dp
 private val FOOTER_SIZE = 9.5.sp
 private val GRID_FOOTER_GAP = 7.dp
 
+/** Roughly one line of [FOOTER_SIZE] — what the caption under the grid occupies. */
+private val FOOTER_LINE = 13.dp
+
+/** Half the space between two plan rows — each contributes one of these. */
+private val ROW_GAP = 5.dp
+
 /**
  * Balances the footer, and exists so the **grid** ends up centred rather than the column holding
  * it. Centring the column puts the squares high by exactly the footer's own height, because that
  * height is all below them — and the squares are what the eye centres on, not the caption under
  * them. Mirroring the footer above the grid makes the two cancel.
  */
-private val FOOTER_BALANCE = GRID_FOOTER_GAP + 13.dp
+private val FOOTER_BALANCE = GRID_FOOTER_GAP + FOOTER_LINE
+
+private val TRACK_WIDTH = 2.5.dp
+private val TRACK_INSET = 2.dp
+
+/** Below this the thumb stops reading as a thumb and becomes a dot. */
+private val TRACK_MIN_THUMB = 14.dp
+
+/** Clearance between the track and the first thing in a row, so neither sits on the other. */
+private val TRACK_GUTTER = 7.dp
+
+/** With no chart to measure against, the rows still need a bound to scroll within. */
+private val PLAN_LIST_FALLBACK = 94.dp
 
 /**
  * How training is going: a year of every session on the left, and each plan's own standing on the
@@ -71,6 +104,19 @@ fun FitnessStatsCard(dashboard: FitnessDashboardDto, modifier: Modifier = Modifi
     val colors = LocalJarvisColors.current
     val plans = dashboard.plans
     val grid = buildYearGrid(dashboard.marks)
+    // Every column is padded to the same length by `buildYearGrid`, so any one of them gives the
+    // row count — and the card's whole height follows from the chart, not from how many plans
+    // happen to exist.
+    val gridRows = grid.firstOrNull()?.weeks?.size ?: 0
+    // The whole left block, not just the squares: the balance spacer above the grid mirrors the
+    // gap and caption below it, so the block is the grid plus twice that. The rows span this
+    // rather than the squares alone — the chart still decides the card's height, but the list is
+    // not made shorter than the container it sits in.
+    val chartHeight = if (gridRows > 0) {
+        SQUARE * gridRows + SQUARE_GAP * (gridRows - 1) + FOOTER_BALANCE * 2
+    } else {
+        PLAN_LIST_FALLBACK
+    }
 
     Row(
         modifier = modifier
@@ -104,7 +150,7 @@ fun FitnessStatsCard(dashboard: FitnessDashboardDto, modifier: Modifier = Modifi
             }
             Spacer(Modifier.width(13.dp))
         }
-        PlanList(plans = plans, modifier = Modifier.weight(1f))
+        PlanList(plans = plans, height = chartHeight, modifier = Modifier.weight(1f))
     }
 }
 
@@ -155,38 +201,124 @@ private fun FooterText(text: String) {
 }
 
 /**
- * **Every plan, at whatever height that takes — this list does not scroll.**
+ * Every plan, inside the height the chart sets, scrolling if there are more than fit.
  *
- * It used to: a fixed-height box with its own `verticalScroll` and a fade at the bottom. Inside a
- * `LazyColumn` that is a vertical scroller nested in a vertical scroller, and the two fight. The
- * inner one hands the gesture to the page the moment it bottoms out, so a flick that starts on the
- * plans finishes by moving the whole screen, and which one a given drag reaches is a coin toss.
- * Tuning the chaining only makes that less bad.
+ * **The height is the chart block's, computed from it rather than guessed.** A dp constant was
+ * carried here before and was a guess about the chart dressed as a layout rule; deriving it means
+ * the two sides cannot drift when the square size or the month bucketing changes. It spans the
+ * whole block rather than the squares alone, so the rows use the container they are in.
  *
- * So the card grows instead and the page scrolls, which is the one scroll surface there was ever a
- * reason to have. The cost is a card whose height varies with how many plans exist — real, and far
- * cheaper than a gesture that cannot be relied on.
+ * **It refuses to chain its scroll to the page, and that is the whole reason this is usable.** A
+ * vertical scroller inside the page's own vertical scroller hands the gesture upward the moment it
+ * bottoms out, so a flick that starts on the plans finishes by moving the whole screen. The
+ * connection below swallows whatever this list could not use, drag and fling alike, so the page
+ * stays still while a finger is inside the card.
  */
 @Composable
-private fun PlanList(plans: List<FitnessPlanDto>, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        plans.forEachIndexed { index, plan ->
-            if (index > 0) {
-                HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
+private fun PlanList(plans: List<FitnessPlanDto>, height: Dp, modifier: Modifier = Modifier) {
+    val scrollState = rememberScrollState()
+    val stayHere = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = available
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                available
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            // No inset of its own: `PlanRow` already carries vertical padding, so an extra gap
+            // here stacked on top of it and pushed the first row visibly below the chart.
+            .nestedScroll(stayHere),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // Leaves the track its own lane. Without it the rows run under the thumb, which
+                // is what put it on top of the counts when it lived on the other edge.
+                .padding(start = TRACK_WIDTH + TRACK_GUTTER)
+                .verticalScroll(scrollState),
+        ) {
+            plans.forEachIndexed { index, plan ->
+                if (index > 0) {
+                    HorizontalDivider(color = LocalJarvisColors.current.borderHairline)
+                }
+                PlanRow(plan, isFirst = index == 0)
             }
-            PlanRow(plan)
+        }
+        // **A scrollbar rather than a fade, and the fade is gone rather than kept alongside.** A
+        // gradient could only ever say "something continues", and it said it by washing out the
+        // clipped row — the one cue that already read as more-below. The track says how much more
+        // there is, which is the thing neither the fade nor a cut row can express.
+        if (scrollState.maxValue > 0) {
+            ScrollTrack(
+                scrollState = scrollState,
+                // **On the inner edge, not the outer one.** A row ends with its count — `4/4` —
+                // so a track on the right sat on the one part of the row that is never truncated
+                // and always read. The left edge is the row's own quiet side, and it puts the
+                // thumb next to the chart the list is measured against.
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxHeight(),
+            )
+        }
+    }
+}
+
+/**
+ * The plan list's own scrollbar: a track the height of the viewport, with a thumb whose length is
+ * the visible fraction of the content and whose position is how far through it you are.
+ *
+ * Drawn only while there is something to scroll, so a list that fits shows nothing at all.
+ */
+@Composable
+private fun ScrollTrack(scrollState: ScrollState, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+
+    Box(
+        modifier = modifier
+            .width(TRACK_WIDTH)
+            .padding(vertical = TRACK_INSET),
+    ) {
+        BoxWithConstraints {
+            val viewport = maxHeight
+            // `maxValue` is the scrollable distance, so viewport + maxValue is the whole content.
+            // The thumb is the visible share of it, floored so it never shrinks to a dot on a very
+            // long list.
+            val content = with(LocalDensity.current) { viewport + scrollState.maxValue.toDp() }
+            val thumb = (viewport * (viewport / content)).coerceAtLeast(TRACK_MIN_THUMB)
+            val travel = viewport - thumb
+            val progress = scrollState.value.toFloat() / scrollState.maxValue.toFloat()
+
+            Box(
+                modifier = Modifier
+                    .offset(y = travel * progress.coerceIn(0f, 1f))
+                    .width(TRACK_WIDTH)
+                    .height(thumb)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.textQuaternary),
+            )
         }
     }
 }
 
 @Composable
-private fun PlanRow(plan: FitnessPlanDto) {
+private fun PlanRow(plan: FitnessPlanDto, isFirst: Boolean) {
     val colors = LocalJarvisColors.current
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp),
+            // The first row loses its top padding so it starts level with the chart. The rest
+            // keep theirs, because that padding is also the space *between* rows — compressing
+            // every row to move one of them would thin the whole list.
+            .padding(top = if (isFirst) 0.dp else ROW_GAP, bottom = ROW_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A plan with no weekly target has nothing to be behind on and no streak to hold, so
