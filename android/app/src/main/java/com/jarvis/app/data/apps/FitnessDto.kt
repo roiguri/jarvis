@@ -187,7 +187,9 @@ data class FitnessExerciseSetDto(
     val sets: Int? = null,
     val reps: Int? = null,
     val notes: String? = null,
-    @SerialName("logged_at") val loggedAt: String = "",
+    // `logged_at` is in the payload and deliberately absent: every set here belongs to the one
+    // session the sheet is already headed with a date and time, so a per-set timestamp adds a
+    // number the reader cannot act on. A field nothing reads is not carried.
 )
 
 /**

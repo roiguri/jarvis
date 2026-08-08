@@ -196,13 +196,18 @@ private fun PlanRow(plan: FitnessPlanDto) {
         // A plan with no weekly target has nothing to be behind on and no streak to hold, so
         // both are absent rather than drawn as zero.
         if (plan.streakWeeks != null) {
-            StreakFlame()
+            // **A streak of zero is dimmed, not hidden.** Removing the badge would shift the
+            // name left the week a streak breaks and back again when it restarts, so a row
+            // would move for a reason that has nothing to do with reading it. Greyed, the slot
+            // holds and the flame stops claiming a run that is not happening.
+            val live = plan.streakWeeks > 0
+            StreakFlame(lit = live)
             Spacer(Modifier.width(3.dp))
             Text(
                 text = if (plan.streakWeeks == 1) "1w" else "${plan.streakWeeks}w",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Black,
-                color = colors.fitnessStreak,
+                color = if (live) colors.fitnessStreak else colors.textTertiary,
             )
             Spacer(Modifier.width(7.dp))
         }
@@ -235,9 +240,14 @@ private fun PlanRow(plan: FitnessPlanDto) {
 /**
  * The streak glyph. Drawn rather than an icon resource because it is one shape used once, and a
  * vector asset for it would be a file to find before you could read this row.
+ *
+ * [lit] is the difference between a run in progress and none: unlit it takes the same neutral the
+ * rest of the row's quiet text uses, so it reads as a slot waiting to be filled rather than as a
+ * warm signal about training that has not happened.
  */
 @Composable
-private fun StreakFlame() {
+private fun StreakFlame(lit: Boolean) {
+    val colors = LocalJarvisColors.current
     Box(
         modifier = Modifier
             .size(8.dp)
@@ -249,6 +259,6 @@ private fun StreakFlame() {
                     bottomEnd = 8.dp,
                 ),
             )
-            .background(LocalJarvisColors.current.fitnessStreak),
+            .background(if (lit) colors.fitnessStreak else colors.textQuaternary),
     )
 }
