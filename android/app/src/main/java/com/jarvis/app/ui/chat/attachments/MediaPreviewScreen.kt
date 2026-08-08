@@ -59,7 +59,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -68,7 +67,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -105,8 +103,6 @@ private val PREVIEW_SLIDE_CORNER = 6.dp
 private val PREVIEW_DOT_SIZE = 6.dp
 private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
 private val PREVIEW_THUMBNAIL_SIZE = 52.dp
-private val PREVIEW_THUMBNAIL_CORNER = 8.dp
-private val PREVIEW_THUMBNAIL_BORDER_WIDTH = 2.dp
 private val PREVIEW_REMOVE_BADGE_VISUAL_SIZE = 21.dp
 private val PREVIEW_REMOVE_ICON_SIZE = 11.dp
 private val PREVIEW_SEND_FAB_SIZE = 52.dp
@@ -304,18 +300,13 @@ internal fun MediaPreviewScreen(
 
             if (isBundle) {
                 val thumbnailListState = rememberLazyListState()
-                val density = LocalDensity.current
                 var thumbnailStripWidthPx by remember { mutableStateOf(0) }
-                // Keeps the current tile centred under the open slide as the page changes — by
-                // swipe, arrow or a thumbnail tap, all three of which move `currentPage` the same
-                // way (see `FullscreenImageViewer`'s own identical effect).
-                LaunchedEffect(pagerState.currentPage, thumbnailStripWidthPx) {
-                    if (thumbnailStripWidthPx > 0) {
-                        val itemWidthPx = with(density) { PREVIEW_THUMBNAIL_SIZE.toPx() }.toInt()
-                        val offset = centeredThumbnailScrollOffset(thumbnailStripWidthPx, itemWidthPx)
-                        thumbnailListState.animateScrollToItem(pagerState.currentPage, offset)
-                    }
-                }
+                ThumbnailStripFollowsPager(
+                    listState = thumbnailListState,
+                    currentPage = pagerState.currentPage,
+                    stripWidthPx = thumbnailStripWidthPx,
+                    tileSize = PREVIEW_THUMBNAIL_SIZE,
+                )
                 PreviewThumbnailStrip(
                     picks = state.picks,
                     currentIndex = pagerState.currentPage,
@@ -448,8 +439,6 @@ private fun PreviewThumbnailStrip(
     onRemoveCurrent: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalJarvisColors.current
-    val shape = RoundedCornerShape(PREVIEW_THUMBNAIL_CORNER)
     LazyRow(
         state = listState,
         modifier = modifier,
@@ -458,24 +447,15 @@ private fun PreviewThumbnailStrip(
     ) {
         itemsIndexed(picks, key = { _, pick -> pick.localId }) { index, pick ->
             val isSelected = index == currentIndex
+            // The ✕ is a sibling of the tile, not inside it: the tile dims itself when it is not
+            // the open slide, and the badge must never inherit that — it only ever draws on the
+            // selected one, at full strength.
             Box(modifier = Modifier.size(PREVIEW_THUMBNAIL_SIZE)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(thumbnailAlpha(isSelected))
-                        .clip(shape)
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(PREVIEW_THUMBNAIL_BORDER_WIDTH, colors.imageViewerCloseStroke, shape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Photo ${index + 1}",
-                            onClick = { onSelect(index) },
-                        ),
+                MediaThumbnailTile(
+                    selected = isSelected,
+                    onClickLabel = "Photo ${index + 1}",
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     AsyncImage(
                         model = pick.uri,

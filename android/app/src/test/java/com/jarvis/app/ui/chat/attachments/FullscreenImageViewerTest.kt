@@ -12,12 +12,12 @@ import org.junit.Test
 /**
  * The fullscreen viewer's zoom transform (clamp, zoom-toward-a-point, pan bounds), its tap gating
  * (retry vs. open), the gallery's own pure logic (page counter, prev/next enablement, start-index
- * clamping, thumbnail dimming, the save button's affordance), and the savers that keep the viewer
- * open at the right page across a rotation.
+ * clamping, the save button's affordance), and the savers that keep the viewer open at the right
+ * page across a rotation.
  *
- * The page gating shared with every other zoomable pager is `ImageZoomStateTest`, and the zoom
- * savers shared with them are `ZoomableImageTest` — they follow the functions, which no longer
- * live here.
+ * What is shared with the send preview lives with the shared code: the page gating in
+ * `ImageZoomStateTest`, the zoom savers in `ZoomableImageTest`, the thumbnail dimming and
+ * centring in `MediaThumbnailTileTest` — they follow the functions, which no longer live here.
  */
 class FullscreenImageViewerTest {
 
@@ -234,41 +234,12 @@ class FullscreenImageViewerTest {
         assertEquals(4, clampGalleryStartIndex(9, imageCount = 5))
     }
 
-    // ------------------------------------------------------------------ thumbnailAlpha
-
-    @Test
-    fun `the selected thumbnail is full opacity, the rest are dimmed`() {
-        assertEquals(1f, thumbnailAlpha(isSelected = true), 0.001f)
-        assertEquals(THUMBNAIL_DIMMED_ALPHA, thumbnailAlpha(isSelected = false), 0.001f)
-    }
-
     // ------------------------------------------------------------------ toggleOverlayVisible
 
     @Test
     fun `a tap flips the overlay's shown state either way`() {
         assertFalse(toggleOverlayVisible(true))
         assertTrue(toggleOverlayVisible(false))
-    }
-
-    // ------------------------------------------------------------------ centeredThumbnailScrollOffset
-
-    @Test
-    fun `a thumbnail exactly half its own width narrower than the viewport centers to zero offset`() {
-        // viewport 100, item 20: -(100/2 - 20/2) = -(50 - 10) = -40 — sanity-check the arithmetic
-        // directly against the formula's own two terms rather than a magic expected number.
-        assertEquals(-40, centeredThumbnailScrollOffset(viewportWidthPx = 100, itemWidthPx = 20))
-    }
-
-    @Test
-    fun `a wider viewport asks for a more negative offset - the tile must travel further to center`() {
-        val narrower = centeredThumbnailScrollOffset(viewportWidthPx = 200, itemWidthPx = 40)
-        val wider = centeredThumbnailScrollOffset(viewportWidthPx = 400, itemWidthPx = 40)
-        assertTrue(wider < narrower)
-    }
-
-    @Test
-    fun `a viewport no wider than the item itself asks for no negative offset`() {
-        assertEquals(0, centeredThumbnailScrollOffset(viewportWidthPx = 40, itemWidthPx = 40))
     }
 
     // ------------------------------------------------------------------ imageSaveAffordance

@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -82,8 +81,6 @@ private val SAVE_BUTTON_VISUAL_SIZE = 38.dp
 private val SAVE_ICON_SIZE = 18.dp
 private val SAVE_RING_STROKE_WIDTH = 2.dp
 private val THUMBNAIL_SIZE = 44.dp
-private val THUMBNAIL_CORNER = 8.dp
-private val THUMBNAIL_BORDER_WIDTH = 2.dp
 private val GALLERY_COUNTER_FONT_SIZE = 14.sp
 
 /** Every attachment id this viewer instance has actually finished saving — the save button's own
@@ -217,7 +214,6 @@ internal fun FullscreenImageViewer(
     // saved: a rotation reopens on the same page, and the effect re-centers on it from scratch.
     val thumbnailListState = rememberLazyListState()
     var thumbnailStripWidthPx by remember { mutableStateOf(0) }
-    val density = LocalDensity.current
 
     // This gallery's pages keyed the way its zoom map is keyed, hoisted so the gate below does not
     // rebuild the list on every recomposition a zoom triggers.
@@ -360,18 +356,12 @@ internal fun FullscreenImageViewer(
                         )
                     }
 
-                    // Keeps the highlighted tile centered under the open image as the page
-                    // changes — by swipe, arrow, or a thumbnail tap, all three of which move
-                    // `currentPage` the same way, so one effect covers all three. Keyed on
-                    // `currentPage` (not `settledPage`): the strip should track a swipe smoothly
-                    // as it happens, not just snap once it lands.
-                    LaunchedEffect(pagerState.currentPage, thumbnailStripWidthPx) {
-                        if (thumbnailStripWidthPx > 0) {
-                            val itemWidthPx = with(density) { THUMBNAIL_SIZE.toPx() }.toInt()
-                            val offset = centeredThumbnailScrollOffset(thumbnailStripWidthPx, itemWidthPx)
-                            thumbnailListState.animateScrollToItem(pagerState.currentPage, offset)
-                        }
-                    }
+                    ThumbnailStripFollowsPager(
+                        listState = thumbnailListState,
+                        currentPage = pagerState.currentPage,
+                        stripWidthPx = thumbnailStripWidthPx,
+                        tileSize = THUMBNAIL_SIZE,
+                    )
 
                     GalleryThumbnailStrip(
                         images = target.images,
@@ -567,8 +557,6 @@ private fun GalleryThumbnailStrip(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalJarvisColors.current
-    val shape = RoundedCornerShape(THUMBNAIL_CORNER)
     LazyRow(
         state = listState,
         modifier = modifier,
@@ -576,25 +564,13 @@ private fun GalleryThumbnailStrip(
         contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
         itemsIndexed(images, key = { _, image -> image.attachmentId }) { index, image ->
-            val isSelected = index == currentPage
-            Box(
+            MediaThumbnailTile(
+                selected = index == currentPage,
+                onClickLabel = "Image ${index + 1}",
+                onClick = { onSelect(index) },
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(THUMBNAIL_SIZE)
-                    .alpha(thumbnailAlpha(isSelected))
-                    .clip(shape)
-                    .then(
-                        if (isSelected) {
-                            Modifier.border(THUMBNAIL_BORDER_WIDTH, colors.imageViewerCloseStroke, shape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = "Image ${index + 1}",
-                        onClick = { onSelect(index) },
-                    ),
+                    .size(THUMBNAIL_SIZE),
             ) {
                 AsyncImage(
                     model = attachmentImageRequest(LocalPlatformContext.current, image.imageUrl),
