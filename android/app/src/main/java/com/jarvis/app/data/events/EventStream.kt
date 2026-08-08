@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -233,7 +234,15 @@ class EventStream(
         // scope is cancelled, which unblocks the read below and lets the loop end. (An
         // invokeOnCompletion handler would fire only *after* the blocked body returned — the
         // deadlock it looks like it avoids but does not: the body cannot return until closed.)
-        val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+        //
+        // **UNDISPATCHED and IO together, and it needs both.** `close()` tears down a socket, so
+        // it is network work and must not run on the main thread — this is launched from
+        // `viewModelScope`, which is `Main.immediate`. UNDISPATCHED still runs the body inline
+        // here up to `awaitCancellation()`, which is what guarantees the closer is *installed*
+        // before the read below starts rather than racing a dispatch to get there; nothing before
+        // that suspension touches the socket. The resume after cancellation then lands on IO,
+        // which is where the close actually happens.
+        val closer = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {
@@ -260,7 +269,12 @@ class EventStream(
             }
         } finally {
             closer.cancel()
-            eventSource.close()
+            // Back on the caller's dispatcher by now — `withContext` above has returned — and that
+            // caller is `viewModelScope`, so this close was doing socket teardown on the main
+            // thread. NonCancellable because the usual way to arrive here IS cancellation, and a
+            // `withContext` in a cancelled scope would throw before closing anything, leaking the
+            // connection the whole block exists to release.
+            withContext(NonCancellable + Dispatchers.IO) { eventSource.close() }
         }
     }
 
