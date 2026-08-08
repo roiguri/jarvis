@@ -73,6 +73,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -571,7 +572,15 @@ private fun CaptionField(
             }
             BasicTextField(
                 state = textFieldState,
-                textStyle = LocalTextStyle.current.copy(color = light, fontSize = 15.5.sp),
+                // The paragraph direction resolves from the caption's own text, so a Hebrew
+                // caption's caret sits on its right edge instead of the left. The placeholder and
+                // the empty field still read LTR — matching `ChatInputBar` exactly, limitation
+                // included, rather than resolving direction on one of the two fields only.
+                textStyle = LocalTextStyle.current.copy(
+                    color = light,
+                    fontSize = 15.5.sp,
+                    textDirection = TextDirection.Content,
+                ),
                 cursorBrush = SolidColor(light),
                 // Grow with the text up to the cap, then scroll inside — see
                 // `PREVIEW_CAPTION_MAX_LINES`'s own note on why the cap is what it is.
