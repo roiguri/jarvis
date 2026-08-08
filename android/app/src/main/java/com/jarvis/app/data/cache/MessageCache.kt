@@ -91,7 +91,7 @@ interface MessageCache {
      * this app already tolerates uniformly. But a part whose upload already **succeeded** before
      * the send itself was refused is a different case: its bytes have already been moved or copied
      * into the same cache a downloaded attachment's bytes live in
-     * (`RecordedAudioCache.promote`/`SentFileCache.copy`), and this row's own
+     * (`RecordedAudioCache.promote`/`SentFileCache.promote`), and this row's own
      * [CachedMessage.pendingAttachments] is the only remaining pointer to that attachment id —
      * once the row is gone, nothing in the app can ever name it again. Those files ARE released
      * here, before the row itself is deleted, because this is the last moment that is possible.
@@ -426,7 +426,7 @@ class RoomMessageCache(
 
 /**
  * Deletes the attachment-cache folder an already-uploaded `audio`/`file` part owns — the same
- * folder `RecordedAudioCache.promote`/`SentFileCache.copy` wrote it into the moment its own
+ * folder `RecordedAudioCache.promote`/`SentFileCache.promote` wrote it into the moment its own
  * upload succeeded. [discard]'s own doc has the full reasoning for why this runs at all; here,
  * only the "which parts, which folder" question.
  *

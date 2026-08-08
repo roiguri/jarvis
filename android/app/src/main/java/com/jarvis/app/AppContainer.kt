@@ -114,7 +114,6 @@ class AppContainer(context: Context) {
         ShareIngest(
             resolver = appContext.contentResolver,
             cacheDir = { appContext.cacheDir },
-            fileProviderUri = { file -> attachmentFileProviderUri(appContext, file) },
             signedIn = { sessionRepository.currentSession() != null },
             requests = composerRequests,
             scope = appScope,

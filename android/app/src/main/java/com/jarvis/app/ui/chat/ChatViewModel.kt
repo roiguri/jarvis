@@ -46,6 +46,7 @@ import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
+import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
@@ -1192,7 +1193,7 @@ private fun voiceNotePendingAttachment(file: File, durationMs: Int): PendingAtta
     val mimeType = "audio/ogg"
     return PendingAttachment(
         localId = UUID.randomUUID().toString(),
-        uri = "file://${file.absolutePath}",
+        uri = localFileUri(file),
         mimeType = mimeType,
         kind = attachmentKindForMime(mimeType),
         displayName = "Voice message ${VOICE_NOTE_NAME_TIME_FORMAT.format(ZonedDateTime.now())}.ogg",

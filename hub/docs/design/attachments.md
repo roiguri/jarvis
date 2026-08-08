@@ -164,32 +164,54 @@ releases, when the app backgrounds, off the same foreground-only lifecycle hook 
 the SSE connection — so a clip resumes exactly where it was left rather than looking like nothing
 ever played.
 
-## A shared file is stored three times, and the audio shortcut deliberately misses it
+## The send moves what the app owns and copies what it does not, and that is a correctness rule
 
 Bytes arriving from another app's share are copied into `shared_streams/` on receipt — the grant
 that came with them dies with the sending app's task and cannot be persisted, so there is no other
-way to still be allowed to read them when the send finally uploads. After a successful send those
-same bytes are copied *again* into `attachment_files/` by `SentFileCache`, so a shared file exists
-in three places: our share copy, our sent-file copy, and the hub. A SAF-picked document is already
-stored twice for the same reason (below); a share adds the third because it has to own the bytes
-before it may keep them at all. **The available fix is to move rather than copy what the app owns**
-— a shared file and a camera capture are both ours, unlike a SAF location — which is the trick
-`RecordedAudioCache` already uses, and it is not taken yet.
+way to still be allowed to read them when the send finally uploads. `SentFileCache.promote` then
+**moves** them into `attachment_files/` once the upload lands, rather than copying: the app wrote
+that file, so there is no second owner to leave a copy for.
 
-**A shared `audio/ogg` takes the `file` path, not the voice-note one, and that is correct rather
-than a gap.** `MessageSender` branches on kind, and `RecordedAudioCache.promote` *moves* the file —
-but it returns early unless the URI starts with `file://`, and a shared stream carries our
-`FileProvider` `content://` URI. So nothing is moved out from under the outbox, and playback of a
-shared clip takes the ordinary round trip the first time it is reopened, exactly as a document
-does. That move exists for a recorder temp file this app made itself; a share is not that.
+**The reason this is not merely thrift is `discard`.** `MessageCache.discard` releases a failed
+message's bytes by *uploaded id* — `attachmentCacheFolder`, nothing else. A left-behind share copy
+is therefore unreachable to it: discarding a failed shared-file message would free the cache copy
+and orphan the share copy for the life of the install, in a cache with no eviction. Moving leaves
+exactly one local copy, and it is the one `discard` knows how to release.
+
+A SAF pick is the opposite case and still copies. The app never owned that location, so its bytes
+can only be read and duplicated — which is why a sent SAF document is knowingly stored twice, and
+why the guard is `isAppOwnedFile` (a `file://` path this app wrote) rather than a kind or a
+producer. A move that fails falls back to the copy: the rename not happening means the source is
+still there to read.
+
+**This is why a staged share holds a plain path rather than a `FileProvider` URI.** `FileProvider`
+exists to hand a URI to *another* app, and nothing hands a staged share out — so `shared_streams`
+is deliberately absent from `file_paths.xml`. Owning the bytes outright is what makes the move
+expressible at all; `camera_captures` keeps its entry because the camera app writes into it.
+
+## A shared `audio/ogg` is promoted exactly like a recorded take, and it has to be
+
+`MessageSender` branches on **kind**, and `attachmentKindForMime` reads `audio/ogg` as `audio` —
+so a shared clip goes to `RecordedAudioCache.promote`, not to `SentFileCache`. That is the same
+move, guarded the same way (`isAppOwnedFile`), and it is correct: the app copied those bytes in, so
+it owns them exactly as it owns a recording, and moving them leaves the clip playable from disk
+with no orphan behind.
+
+This became true when a staged share started holding a plain path. While it carried a
+`FileProvider` `content://` URI the guard read it as somebody else's, so nothing was promoted and
+the share copy was stranded after every send — the same unreachable-copy bug the section above
+describes, reached by a different route. **The lesson is that the ownership guard, not the kind, is
+what decides**, and both promoters now ask the same question.
 
 ## Nothing evicts these caches, and both sides carry that debt on purpose, not by oversight
 
 The on-device attachment-bytes cache (`attachment_files/`) is unbounded: a downloaded file, a
 downloaded voice note, and a copied sent-document all accumulate there for the life of the install,
-with no cap and no LRU — only Coil's own image cache is bounded (~256 MB). **`shared_streams/` is a
-third unbounded source and the newest**: nothing deletes a share's copy after its send, because the
-outbox may still need it for a retry and nothing watches for the moment it no longer can. The only eviction planned
+with no cap and no LRU — only Coil's own image cache is bounded (~256 MB). **`shared_streams/` no
+longer accumulates sent shares** — a successful upload moves them out (above) — but it still holds
+a share whose send never got that far: one abandoned before the message was sent, or discarded
+while its upload had not yet landed. `discard` releases bytes by uploaded id, so it cannot reach
+those either. Bounded by how often a share is abandoned rather than by anything watching it. The only eviction planned
 for either is a future manual "clear cache." The hub carries the same shape of debt on its own side:
 an uploaded attachment that a message never links (an abandoned pick, a killed app) is never swept —
 the per-upload size cap is the only bound today, and a reaper is future ops work, not tracked to a

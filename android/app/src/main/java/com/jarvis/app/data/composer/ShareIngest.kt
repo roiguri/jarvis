@@ -6,6 +6,7 @@ import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
+import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.newSharedStreamFile
 import com.jarvis.app.ui.chat.attachments.queryDisplayName
 import com.jarvis.app.ui.chat.attachments.queryFileSize
@@ -45,7 +46,6 @@ internal fun unreadableShareMessage(count: Int): String =
 class ShareIngest(
     private val resolver: ContentResolver,
     private val cacheDir: () -> File,
-    private val fileProviderUri: (File) -> Uri,
     private val signedIn: suspend () -> Boolean,
     private val requests: ComposerRequests,
     private val scope: CoroutineScope,
@@ -113,7 +113,10 @@ class ShareIngest(
                 temp.outputStream().use { output -> input.copyTo(output) }
             }
             check(temp.renameTo(destination)) { "could not move $temp to $destination" }
-            candidate.copy(uri = fileProviderUri(destination).toString())
+            // A plain path, not a FileProvider URI: nothing hands a staged share to another app,
+            // and owning the bytes outright is what lets the send *move* them into the attachment
+            // cache instead of leaving a second copy behind (SentFileCache).
+            candidate.copy(uri = localFileUri(destination))
         }.onFailure { temp.delete() }.getOrNull()
     }
 }

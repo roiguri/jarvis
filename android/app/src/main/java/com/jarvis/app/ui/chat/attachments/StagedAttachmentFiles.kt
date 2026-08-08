@@ -24,3 +24,21 @@ import java.io.File
  */
 internal fun stagedAttachmentFile(cacheDir: File, directory: String, filename: String): File =
     File(cacheDir, "$directory/$filename").also { it.parentFile?.mkdirs() }
+
+/** How a staged file is written into a [com.jarvis.app.data.model.PendingAttachment]'s `uri`. A
+ * plain path, not a `content://` one: `FileProvider` exists to hand a URI to *another* app, and a
+ * staged file is only ever read by this one — `ContentResolver.openInputStream` takes both. */
+private const val LOCAL_FILE_SCHEME = "file://"
+
+/** [file] as a staged attachment's `uri`. */
+internal fun localFileUri(file: File): String = "$LOCAL_FILE_SCHEME${file.absolutePath}"
+
+/** The file behind a [localFileUri]. Only call once [isAppOwnedFile] says there is one. */
+internal fun localFileFrom(uri: String): File = File(uri.removePrefix(LOCAL_FILE_SCHEME))
+
+/**
+ * Whether this app wrote the bytes behind [uri] and may therefore *move* them rather than copy
+ * them — a recorded take, a capture, a share we copied in. A `content://` URI is somebody else's
+ * (a SAF pick, the Photo Picker), so its bytes can only ever be read and duplicated.
+ */
+internal fun isAppOwnedFile(uri: String): Boolean = uri.startsWith(LOCAL_FILE_SCHEME)

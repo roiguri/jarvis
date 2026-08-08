@@ -110,7 +110,7 @@ private fun PendingAudioAttachmentCell(
             durationMs = pending.durationMs,
         )
     }
-    val file = remember(pending.uri) { File(pending.uri.removePrefix("file://")) }
+    val file = remember(pending.uri) { localFileFrom(pending.uri) }
 
     // No dim and no progress ring, unlike the image and file cells beside it — and the difference
     // is not cosmetic. Those two have nothing to show until their bytes arrive, so the upload IS

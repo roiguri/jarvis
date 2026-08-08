@@ -55,11 +55,13 @@ enum class SendOutcome {
  * The instant an `audio` or `file` part's upload lands, [recordedAudioCache] or [sentFileCache]
  * gets its bytes straight into the same cache a download would have written to — so the
  * confirmed cell finds them already sitting there and never re-fetches what the phone just sent.
- * An `audio` part moves its own temp file ([RecordedAudioCache.promote]); a `file` part's bytes
- * live behind a SAF grant the app does not own, so [sentFileCache] reads them again and copies
- * them instead ([SentFileCache.copy]). An `image` part needs neither: Coil already cached it to
- * render the bubble. Both are best-effort by construction (neither ever throws): the hub already
- * has the bytes, so a failure costs nothing but that one shortcut.
+ * **Both promoters ask the same question, and it is about ownership rather than kind:** bytes this
+ * app wrote — a recorded take, a share it copied in — are *moved*, because there is no second
+ * owner to leave a copy for and a copy left behind is one nothing can later reclaim. Bytes behind
+ * a SAF grant are read and *copied*, since the app never owned that location. An `image` part needs
+ * neither: Coil already cached it to render the bubble. Both are best-effort by construction
+ * (neither ever throws): the hub already has the bytes, so a failure costs nothing but that one
+ * shortcut. `docs/design/attachments.md` carries why the move is a correctness rule and not thrift.
  */
 class MessageSender(
     private val cache: MessageCache,
@@ -84,7 +86,7 @@ class MessageSender(
                     cache.recordAttachmentUploaded(clientMsgId, part.localId, outcome.attachment.id)
                     when (part.kind) {
                         "audio" -> recordedAudioCache.promote(part.uri, outcome.attachment)
-                        "file" -> sentFileCache.copy(part.uri, outcome.attachment)
+                        "file" -> sentFileCache.promote(part.uri, outcome.attachment)
                     }
                     outcome.attachment.id
                 }
