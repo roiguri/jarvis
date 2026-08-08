@@ -34,6 +34,7 @@ import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
+import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmScreen
@@ -113,6 +114,10 @@ fun JarvisNavHost(
             launchSingleTop = true
         }
     }
+
+    // Chat and an app push; everything else keeps the framework's fade. `ScreenTransitions` carries
+    // why the fade was wrong for that one pair and right for the rest.
+    val reducedMotion = rememberReducedMotion()
 
     NavHost(
         navController = navController,
@@ -223,7 +228,14 @@ fun JarvisNavHost(
                 onSubmit = vm::submit,
             )
         }
-        composable<Chat> {
+        composable<Chat>(
+            // Only against an app. Signing out also leaves the chat, and animating that as though
+            // it were going one level deeper would say the wrong thing about where you just went.
+            exitTransition = { if (targetState.isAppScreen()) pushExit(reducedMotion) else null },
+            popEnterTransition = {
+                if (initialState.isAppScreen()) popPushEnter(reducedMotion) else null
+            },
+        ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val context = LocalContext.current
             val coroutineScope = rememberCoroutineScope()
@@ -350,7 +362,13 @@ fun JarvisNavHost(
                 )
             }
         }
-        composable<AppScreen> { backStackEntry ->
+        composable<AppScreen>(
+            // Against the chat only. Nothing is declared for the app-to-app case — a file opening
+            // over a listing keeps the default, because it is this app going deeper rather than a
+            // new place, and a push would make a file read as far away as a whole app.
+            enterTransition = { if (initialState.isChat()) pushEnter(reducedMotion) else null },
+            popExitTransition = { if (targetState.isChat()) popPushExit(reducedMotion) else null },
+        ) { backStackEntry ->
             val route = backStackEntry.toRoute<AppScreen>()
             val entry = AppCatalog.entries[route.ns]
             // The grid only ever navigates with a namespace it drew, so a miss here means
