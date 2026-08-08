@@ -12,8 +12,9 @@ pipeline's own invariants are in `docs/design/attachments.md`, the composer's in
 **Goal** — ARCH §9, Stage 11 promises the share payload *"has to survive an unauthenticated
 launch — held across sign-in and landed pre-attached in the composer."* That is deferred, so the
 sentence is wrong and gets fixed before any code. The same commit records what this stage decided:
-routing per kind, append-never-replace, appear-for-`image/*`-and-refuse-by-name, the mixed-share
-refusal, and that video rides the file path until M12 makes it first-class media.
+routing per kind, append-never-replace, appear-for-`image/*`-and-refuse-by-name, how a mixture is
+handled *(revised by slice 5 — see there)*, and that video rides the file path until M12 makes it
+first-class media.
 
 **Files** — `docs/JARVIS_APP_ARCHITECTURE.md` (§9 Stage 11) · `docs/JARVIS_APP_CHECKLIST.md`
 (`P11.1`, the deferred signed-out hold; `M11`'s own line)
@@ -130,25 +131,21 @@ say so; a rotation inside the preview keeps picks, page and caption.
 
 ---
 
-## 5 · The combinations are honest — `after 4`
+## 5 · The combinations are honest — `after 4` · **closed with no code**
 
-**Goal** — the share routing table becomes one pure classifier with a refusal branch. **Images +
-files in one share is refused and named** — no message in this app can carry both (`send()` takes
-the chips, `sendMediaPreview()` takes the preview's picks; there is no path carrying both), so
-taking half or splitting it would promise something the composer cannot express. The signed-out
-case is **not** here: it is a gate on the byte copy, so it lands with the ingest in slice 3.
+**Goal** — was a pure classifier with a refusal branch for a mixed image-and-file share. Both of
+its premises turned out to be false, so it closes as a decision rather than as code.
 
-**The refusal belongs to the share classifier, never to slice 2's applier.** The Files picker can
-already pick an image and a PDF together and stage both as chips, correctly — pushing this rule
-down into the shared path would break a working picker.
+A sender labels a mixed bundle with the fully-wildcard mime type, which matches none of the
+filters declared here, so the app never appears in that share sheet — checked on the platform. And
+the one case that could still arrive (a bundle mislabelled `image/*` carrying a document) already
+resolves well: slice 4 decides the landing from the whole bundle, so a mixture takes the chip row
+and sends as one message with nothing split and nothing dropped. Refusing it would block a send
+that works, to avoid photos arriving as file chips.
 
-**Files** — `data/composer/ShareLanding.kt` (new — the pure classifier) ·
-`data/composer/ShareIntake.kt` · `MainActivity.kt` · `ui/chat/ChatScreen.kt`
+**Files** — `docs/JARVIS_APP_ARCHITECTURE.md` §9 Stage 11, rewritten to say this.
 
-**Done when** — three photos and a PDF shared together are refused with a sentence naming why,
-and nothing is half-staged behind it; picking an image and a PDF together in Files still stages
-both as chips; the full matrix from slices 1–4 still holds. Covered: the classifier, every row of
-the table, as pure units.
+**Done when** — no passage claims a refusal the code does not perform.
 
 ---
 
