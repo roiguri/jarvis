@@ -341,6 +341,15 @@ one fact with two derivations is how they come to disagree, and the frame's vers
 the things a single day cannot answer on its own: that the trip's last day is a departure rather
 than an unbooked night, and how many nights across the trip no booking covers.
 
+**A cell shows one tag and a count, and the mark pinned to the strip carries no word.** Both are the
+same constraint met twice. Two chips and a count share about 138 dp in portrait, which leaves each
+name eight characters — two half-words where one whole one fits, and the day sheet is where the full
+set is read anyway. A word under the mark stood it taller than the day chips beside it and spent
+width the days want back, so it draws the mark alone and speaks its name rather than printing it.
+**The count is the part that may never be dropped**: it is the cell's own admission that it is not
+showing everything, and a fixed-height cell clips in silence, so any layout that can push the count
+past the bottom edge is one that lies about the day.
+
 **The grid is the trip's weeks, Sunday to Saturday, and it pages rather than squeezes.** There is no
 month to page through — `tile` returns the trip window and nothing else, so arrows walking real
 calendar months would lead to blank screens forever (§7b). They page the trip's own weeks instead,
