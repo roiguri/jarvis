@@ -4,19 +4,25 @@ import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 
 /**
- * The fullscreen media preview's own state — every pick staged for one outbound message, which
- * one the carousel is settled on, and the caption typed alongside them. Hoisted in
- * `ChatViewModel` (`null` when the preview is closed) rather than remembered in the composable: a
- * rotation recreates the whole screen, and only a value the ViewModel already outlives that
- * recreation reopens on the exact same picks, page and caption instead of discarding them.
+ * The fullscreen media preview's own state — every pick staged for one outbound message, and which
+ * one the carousel is settled on. Hoisted in `ChatViewModel` (`null` when the preview is closed)
+ * rather than remembered in the composable: a rotation recreates the whole screen, and only a value
+ * the ViewModel already outlives that recreation reopens on the exact same picks and page instead
+ * of discarding them.
+ *
+ * **The caption text is deliberately not here.** It is the caption field's own `TextFieldState`,
+ * owned beside this in the ViewModel — one copy, which the screen renders and the send reads
+ * (design/chat.md). A `String` here would be a second copy that only ever seeds the field once, so
+ * words written into it after the screen is up would never reach the glass; that is exactly how a
+ * share landing on an open preview came to be sent unseen. What survives here is
+ * [captionFocusPending], which is not the text but a fact about where this preview came from.
  */
 internal data class MediaPreviewState(
     val picks: List<PendingAttachment>,
     val currentIndex: Int,
-    val caption: String,
     /** Set while the leave-this-preview confirm is up. Lives on this ViewModel-held state rather
-     * than being remembered in the composable, for the same reason [picks]/[caption] do — a
-     * rotation must reopen on the dialog still showing, not silently drop it. */
+     * than being remembered in the composable, for the same reason [picks] does — a rotation must
+     * reopen on the dialog still showing, not silently drop it. */
     val discardPending: Boolean = false,
     /**
      * Set once, at open, when this preview arrived already holding words — and cleared the moment
@@ -36,19 +42,22 @@ internal data class MediaPreviewState(
  * Opens fresh at the first pick — or not at all: a picker the user backed out of without choosing
  * anything returns an empty list, and that must never open an empty carousel.
  *
- * [caption] is blank for a picker, which has no words to bring. A share does: prose that arrived
- * alongside the images belongs *in* the caption rather than in the composer's draft behind the
- * preview, where it would be out of sight of the photos it describes.
+ * [arrivedWithText] is false for a picker and the camera, which bring no words. A share brings
+ * some, and they are written into the caption field itself by the caller's one text-routing path —
+ * never passed through here, which would make this a second place the caption comes from. All this
+ * needs to know is *that* they arrived, which is what earns the opening keyboard.
  */
-internal fun mediaPreviewFor(picks: List<PendingAttachment>, caption: String = ""): MediaPreviewState? =
+internal fun mediaPreviewFor(
+    picks: List<PendingAttachment>,
+    arrivedWithText: Boolean = false,
+): MediaPreviewState? =
     if (picks.isEmpty()) {
         null
     } else {
         MediaPreviewState(
             picks = picks,
             currentIndex = 0,
-            caption = caption,
-            captionFocusPending = caption.isNotBlank(),
+            captionFocusPending = arrivedWithText,
         )
     }
 
@@ -64,9 +73,6 @@ internal fun captionFocusConsumed(state: MediaPreviewState): MediaPreviewState =
 internal data class PreviewAddition(
     val state: MediaPreviewState,
     val droppedByCap: Int,
-    /** Whether [addPicksToPreview] took the incoming text as the caption. `false` means the caller
-     * still owns those words and must put them somewhere, or they are lost (§7b). */
-    val captionTaken: Boolean,
 )
 
 /**
@@ -77,32 +83,27 @@ internal data class PreviewAddition(
  * a deliberate act and its result is what the user is looking for. It holds only when the cap let
  * nothing in, since there is nothing new to move to.
  *
- * **[caption] is taken only into a preview that has none**, and [PreviewAddition.captionTaken]
- * says which happened, because the caller cannot infer it. Words arriving with a share belong in
- * an empty caption; they must never overwrite one the user has typed, and when they cannot be
- * taken the caller has to put them somewhere rather than let them evaporate (§7b). A picker or the
- * camera passes nothing here and the question never arises.
+ * **Words are not this function's business.** Whatever text came with the additions is appended
+ * into the caption field itself, by the same single path that feeds a fresh preview and the draft —
+ * this only grows the pick list. Routing text from here is what produced two owners for one
+ * caption, and a `captionTaken` answer the caller had to trust (design/chat.md).
  *
- * [MediaPreviewState.captionFocusPending] is carried through untouched even when a caption *is*
- * taken. Adding is not arriving: the reader is already on this screen looking at the photos, and
- * raising the keyboard over them uninvited is the behaviour that flag exists to prevent.
+ * [MediaPreviewState.captionFocusPending] is carried through untouched. Adding is not arriving: the
+ * reader is already on this screen looking at the photos, and raising the keyboard over them
+ * uninvited is the behaviour that flag exists to prevent.
  */
 internal fun addPicksToPreview(
     state: MediaPreviewState,
     additions: List<PendingAttachment>,
-    caption: String = "",
 ): PreviewAddition {
     val room = (MAX_ATTACHMENTS_PER_MESSAGE - state.picks.size).coerceAtLeast(0)
     val accepted = additions.take(room)
-    val takesCaption = caption.isNotBlank() && state.caption.isBlank()
     return PreviewAddition(
         state = state.copy(
             picks = state.picks + accepted,
             currentIndex = if (accepted.isEmpty()) state.currentIndex else state.picks.size,
-            caption = if (takesCaption) caption else state.caption,
         ),
         droppedByCap = additions.size - accepted.size,
-        captionTaken = takesCaption,
     )
 }
 
@@ -133,7 +134,7 @@ internal fun removeCurrentPick(state: MediaPreviewState): MediaPreviewState? {
 internal fun requestDiscard(state: MediaPreviewState): MediaPreviewState =
     state.copy(discardPending = true)
 
-/** Keep editing — drops the pending confirm, leaving picks, caption and page exactly as found. */
+/** Keep editing — drops the pending confirm, leaving picks and page exactly as found. */
 internal fun cancelDiscard(state: MediaPreviewState): MediaPreviewState =
     state.copy(discardPending = false)
 

@@ -39,7 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -59,7 +59,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +90,6 @@ import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** How long the screen takes to fade in from the scrim once it opens. */
@@ -131,8 +129,9 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
 /**
  * The fullscreen preview a Photo Picker bundle opens into (design "Jarvis Chat - Attachments",
  * the `previewOpen` block) — a swipeable carousel of the picks, a caption field, and a send FAB.
- * [state] is `ChatViewModel`'s own, not remembered here, so a rotation (which recreates this
- * whole composable) reopens on the same picks, page and caption rather than discarding them.
+ * [state] and [captionField] are both `ChatViewModel`'s own, not remembered here, so a rotation
+ * (which recreates this whole composable) reopens on the same picks, page and caption rather than
+ * discarding them.
  *
  * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
  * screen is full-bleed over the whole device, status bar included, and — like the viewer — the
@@ -167,10 +166,10 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
 @Composable
 internal fun MediaPreviewScreen(
     state: MediaPreviewState,
+    captionField: TextFieldState,
     imageLoader: ImageLoader,
     onIndexChange: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
-    onCaptionChange: (String) -> Unit,
     onCaptionFocusTaken: () -> Unit,
     onAddPhotos: () -> Unit,
     onCapturePhoto: () -> Unit,
@@ -368,10 +367,9 @@ internal fun MediaPreviewScreen(
                 )
 
                 PreviewBottomBar(
-                    caption = state.caption,
+                    captionField = captionField,
                     captionFocusPending = state.captionFocusPending,
                     onCaptionFocusTaken = onCaptionFocusTaken,
-                    onCaptionChange = onCaptionChange,
                     scopeHint = mediaPreviewScopeHint(state.picks.size),
                     sendBadgeCount = state.picks.size,
                     onSend = onSend,
@@ -647,8 +645,7 @@ private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifie
  */
 @Composable
 private fun PreviewBottomBar(
-    caption: String,
-    onCaptionChange: (String) -> Unit,
+    captionField: TextFieldState,
     scopeHint: String?,
     captionFocusPending: Boolean,
     onCaptionFocusTaken: () -> Unit,
@@ -664,8 +661,7 @@ private fun PreviewBottomBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CaptionField(
-            caption = caption,
-            onCaptionChange = onCaptionChange,
+            captionField = captionField,
             scopeHint = scopeHint,
             focusPending = captionFocusPending,
             onFocusTaken = onCaptionFocusTaken,
@@ -685,15 +681,18 @@ private fun PreviewBottomBar(
  * thumb — exactly `ChatInputBar`'s own draft-field treatment, reused rather than a second
  * "cap, scroll, thumb" implementation. That reuse is *why* this needs the `TextFieldState`-based
  * `BasicTextField` overload instead of the plain `String` one the field used before: only the
- * state-based overload exposes the `ScrollState` the thumb reads. [caption] seeds the local
- * [rememberTextFieldState] once; edits are mirrored back up to [onCaptionChange] (`ChatViewModel`
- * stays the source of truth `MediaPreviewState` is built and tested against) via a
- * `snapshotFlow`, the same draft-sync shape `ChatScreen` already uses for the composer's own field.
+ * state-based overload exposes the `ScrollState` the thumb reads.
+ *
+ * **[captionField] is the caption — this composable holds no copy of it** (design/chat.md). It is
+ * `ChatViewModel`'s own object, rendered and edited in place, so there is nothing to seed, mirror
+ * or reconcile: what a producer writes into it is on screen at once, and what the send reads is
+ * what is on screen. A local `rememberTextFieldState(initialText = caption)` here is the shape this
+ * replaces — it seeds once, so a share landing on an open preview updated a state the field never
+ * re-read, and those words were then sent without ever being shown.
  */
 @Composable
 private fun CaptionField(
-    caption: String,
-    onCaptionChange: (String) -> Unit,
+    captionField: TextFieldState,
     scopeHint: String?,
     focusPending: Boolean,
     onFocusTaken: () -> Unit,
@@ -701,15 +700,6 @@ private fun CaptionField(
 ) {
     val colors = LocalJarvisColors.current
     val light = colors.imageViewerCloseStroke
-
-    // `TextFieldState` seeds its selection at the end of the initial text, so a caption that
-    // arrived with a share opens ready to keep typing rather than with the caret ahead of it.
-    val textFieldState = rememberTextFieldState(initialText = caption)
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }
-            .distinctUntilChanged()
-            .collect(onCaptionChange)
-    }
 
     // A preview handed words by something outside the app opens ready to finish them; one opened
     // from a picker starts blank and must NOT steal focus, since the photos are the thing to look
@@ -737,11 +727,11 @@ private fun CaptionField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            if (textFieldState.text.isEmpty()) {
+            if (captionField.text.isEmpty()) {
                 Text(text = "Add a caption…", color = light.copy(alpha = 0.5f), fontSize = 15.5.sp)
             }
             BasicTextField(
-                state = textFieldState,
+                state = captionField,
                 // The paragraph direction resolves from the caption's own text, so a Hebrew
                 // caption's caret sits on its right edge instead of the left. The placeholder and
                 // the empty field still read LTR — matching `ChatInputBar` exactly, limitation
