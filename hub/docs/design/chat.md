@@ -1,9 +1,9 @@
 # Client chat — invariants
 
 The Android chat pipeline: the message cache and its reconciliation rule, the send
-outbox, the live SSE stream, how a thread is scoped to an identity, and the composer's
-`/` command menu. What follows is what must stay true, and what breaks if it changes —
-not a walkthrough.
+outbox, the live SSE stream, how a thread is scoped to an identity, where text handed in
+from outside the composer lands, and the composer's `/` command menu. What follows is what
+must stay true, and what breaks if it changes — not a walkthrough.
 
 ## One cache, one lock, one reconciliation path
 
@@ -378,6 +378,37 @@ frozen entry divider, which drifts as you read), second to the newest, re-arming
 when you scroll back up. Nothing unread → straight to the newest. Keying stage one on the live
 cursor rather than the snapshot is deliberate: the divider is frozen for legibility, but "take me
 to my oldest unread" must track where you have actually read to.
+
+## A composing surface's text has exactly one owner, and producers write into it
+
+Two surfaces hold outbound text: the composer's **draft** and the media preview's **caption**. Each
+is a single `TextFieldState`, and that object *is* the text — there is no second copy in the
+ViewModel for the field to be seeded from and mirrored back to. A producer arriving with words
+(`ComposerRequest.text` — a share, and nothing else today) writes **into** the owning field, through
+the same append semantics typing at the end would give (`appendedDraft`), never a raw set, so
+nothing already there is overwritten.
+
+This is not stylistic. A `TextFieldState` seeds from its initial value **once**, so a later write to
+a ViewModel-held mirror never reaches the glass. While the caption had two copies, a share landing
+on an *already-open* preview set the ViewModel's copy, the field went on rendering empty, and the
+words were then either **sent unseen** (send read the ViewModel copy) or **destroyed by the first
+keystroke** (the field's mirror-up overwrote them). Both are §7b failures; both are unrepresentable
+once the field is the only copy.
+
+What must stay true:
+
+- **`stage()` owns attachments, not text.** It routes picks to a landing and reports what it
+  refused. It must never report *whether it took the text*, because it never takes it — a boolean
+  travelling back out to say where words went is exactly the seam this rule removes, and the seam is
+  where both of the above bugs lived.
+- **Send reads the field the user is looking at**, never a copy that may have diverged from it.
+- **The caption field is created when the preview opens and lives as long as the preview does**,
+  owned beside the picks rather than remembered in the composition: send reads it, and a rotation
+  must reopen on the caption as typed rather than reseed it.
+- **Which surface receives the words is decided in one place, from what is on screen** — preview up
+  → caption, otherwise the draft. Never inferred by the caller from `ComposerLanding`, which says
+  where the *attachments* go: a preview-landing request may open a fresh preview or append to one
+  already up, and those are different destinations for its text.
 
 ## The slash-command menu
 
