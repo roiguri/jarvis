@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,16 +39,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,34 +59,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** How long the screen takes to fade in from the scrim once it opens. */
@@ -102,10 +109,17 @@ private val PREVIEW_SLIDE_CORNER = 6.dp
 private val PREVIEW_DOT_SIZE = 6.dp
 private val PREVIEW_DOT_ACTIVE_WIDTH = 18.dp
 private val PREVIEW_THUMBNAIL_SIZE = 52.dp
-private val PREVIEW_THUMBNAIL_CORNER = 8.dp
-private val PREVIEW_THUMBNAIL_BORDER_WIDTH = 2.dp
+
+/** The add-another tiles' corner and glyph — the corner matches a thumbnail's so the row reads as
+ * one run rather than two kinds of thing. */
+private val PREVIEW_ADD_TILE_CORNER = 8.dp
+private val PREVIEW_ADD_GLYPH_SIZE = 20.dp
 private val PREVIEW_REMOVE_BADGE_VISUAL_SIZE = 21.dp
 private val PREVIEW_REMOVE_ICON_SIZE = 11.dp
+
+/** The platform's touch floor, which the drawn badge is well under — see [PreviewRemoveBadge] for
+ * how the two are held apart. */
+private val PREVIEW_REMOVE_TOUCH_SIZE = 48.dp
 private val PREVIEW_SEND_FAB_SIZE = 52.dp
 private val PREVIEW_SEND_ICON_SIZE = 20.dp
 private val PREVIEW_COUNT_BADGE_MIN_SIZE = 18.dp
@@ -115,17 +129,28 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
 /**
  * The fullscreen preview a Photo Picker bundle opens into (design "Jarvis Chat - Attachments",
  * the `previewOpen` block) — a swipeable carousel of the picks, a caption field, and a send FAB.
- * [state] is `ChatViewModel`'s own, not remembered here, so a rotation (which recreates this
- * whole composable) reopens on the same picks, page and caption rather than discarding them.
+ * [state] and [captionField] are both `ChatViewModel`'s own, not remembered here, so a rotation
+ * (which recreates this whole composable) reopens on the same picks, page and caption rather than
+ * discarding them.
  *
  * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
- * screen is full-bleed over the whole device, status bar included, each piece of chrome taking
- * its own `safeDrawing` edge rather than the tree consuming one shared inset (see the top/bottom
- * bars below).
+ * screen is full-bleed over the whole device, status bar included, and — like the viewer — the
+ * photo owns that whole area while the chrome floats **over** it on [ChromeEdgeScrim] bands.
+ * Stacked in a column instead, as this screen was first built, every bar's fixed height came out
+ * of the picture; landscape shrinks the screen without shrinking the bars, which left a sliver.
  *
- * The bundle-only chrome (dots, prev/next arrows, thumbnail strip) renders only once
- * [MediaPreviewState.picks] holds more than one pick — a single pick has nothing to page between,
- * so none of it would have anything to do (§7b).
+ * The bundle-only chrome (dots, prev/next arrows) renders only once [MediaPreviewState.picks]
+ * holds more than one pick — a single pick has nothing to page between, so it would have nothing
+ * to do (§7b). **The thumbnail strip is not bundle-only any more**: it carries the add-another
+ * tiles, which a single-pick preview needs most — reaching a second photo used to mean backing
+ * out through the discard confirm and losing the caption.
+ *
+ * Each slide pinches, pans and double-taps through the same [zoomableImageGestures] the sent-image
+ * gallery uses, on the same pan-vs-page arbitration: the pager stops scrolling once the settled
+ * page is zoomed past fit, and a one-finger drag belongs to the pager until then. Zoom is keyed by
+ * a pick's own [PendingAttachment.localId], so removing a pick cannot leave its zoom behind on
+ * whichever pick takes its place. Unlike the gallery, a plain tap does nothing here — this screen
+ * has no chrome to hide, and the caption field below stays reachable either way.
  *
  * The send FAB is a plain hand-off to [onSend] — this screen does not know, or need to know,
  * whether that callback stages the bundle for the outbox or instead refuses it (the caller's own
@@ -141,11 +166,13 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
 @Composable
 internal fun MediaPreviewScreen(
     state: MediaPreviewState,
+    captionField: TextFieldState,
     imageLoader: ImageLoader,
     onIndexChange: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
-    onCaptionChange: (String) -> Unit,
     onCaptionFocusTaken: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onCapturePhoto: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -189,27 +216,62 @@ internal fun MediaPreviewScreen(
             }
         }
 
-        Column(
+        // Zoom, keyed by each pick's own local id rather than its page index — a removal
+        // renumbers the pages, and an index-keyed zoom would land on whichever pick shifted into
+        // the vacated slot. Saved, so a rotation reopens zoomed where it was.
+        var pageTransforms by rememberSaveable(stateSaver = PageZoomMapSaver) {
+            mutableStateOf(emptyMap<String, ImageZoomTransform>())
+        }
+        val pageKeys = remember(state.picks) { state.picks.map { it.localId } }
+        // Leaving a slide returns it to fit, and a removed pick's entry goes with it — the settled
+        // key is the only one kept, so nothing survives for a pick that is no longer in the list.
+        LaunchedEffect(pagerState.settledPage, pageKeys) {
+            pageTransforms = resetTransformsOnPageChange(pageTransforms, pageKeys.getOrNull(pagerState.settledPage))
+        }
+        // Every page is laid out at this same size, so one measurement serves them all.
+        var viewportSize by remember { mutableStateOf(Size.Zero) }
+
+        // The photo owns the whole screen and the chrome floats over it, rather than the two
+        // sharing a column: stacked, every bar's fixed height came out of the picture, and in
+        // landscape — where the bars do not shrink but the screen does — that left a sliver.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.imageViewerScrim),
         ) {
-            PreviewTopBar(
-                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
-                currentIndex = pagerState.currentPage,
-                pickCount = state.picks.size,
-                onBack = onRequestDiscard,
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 HorizontalPager(
                     state = pagerState,
+                    // `settledPage`, never the live `currentPage` — see `settledPageScale` for the
+                    // mid-drag cut-off that gating on the live scroll position causes.
+                    userScrollEnabled = pagerScrollEnabled(
+                        settledPageScale(pageKeys, pagerState.settledPage, pageTransforms),
+                    ),
                     key = { state.picks[it].localId },
                     pageSpacing = 10.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
+                    val pickId = state.picks[page].localId
+                    val transform = pageTransforms[pickId] ?: ImageZoomTransform()
                     Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp)
+                            // Measured here rather than on the pager: this is the box the image
+                            // actually fills, and the pan bounds are derived from it.
+                            .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
+                            // The getters read fresh on the frame a gesture fires — see
+                            // [zoomableImageGestures] for why a captured value goes stale here.
+                            // No `onTap`: this screen has no chrome overlay to toggle, and a bare
+                            // tap on a staged photo should do nothing.
+                            .zoomableImageGestures(
+                                pageKey = pickId,
+                                viewportSize = { viewportSize },
+                                currentTransform = { pageTransforms[pickId] ?: ImageZoomTransform() },
+                                onTransformChange = { updated ->
+                                    pageTransforms = pageTransforms + (pickId to updated)
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         AsyncImage(
@@ -219,7 +281,13 @@ internal fun MediaPreviewScreen(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER)),
+                                .clip(RoundedCornerShape(PREVIEW_SLIDE_CORNER))
+                                .graphicsLayer {
+                                    scaleX = transform.scale
+                                    scaleY = transform.scale
+                                    translationX = transform.offset.x
+                                    translationY = transform.offset.y
+                                },
                         )
                     }
                 }
@@ -229,61 +297,84 @@ internal fun MediaPreviewScreen(
                         GalleryArrowButton(
                             direction = GalleryArrowDirection.PREVIOUS,
                             onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp),
+                            modifier = Modifier.align(Alignment.CenterStart).arrowEdgeInset(),
                         )
                     }
                     if (canGoToNextPage(pagerState.currentPage, state.picks.size)) {
                         GalleryArrowButton(
                             direction = GalleryArrowDirection.NEXT,
                             onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 6.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd).arrowEdgeInset(),
                         )
                     }
-                    PreviewDotsIndicator(
-                        count = state.picks.size,
-                        currentIndex = pagerState.currentPage,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                    )
                 }
             }
 
-            if (isBundle) {
-                val thumbnailListState = rememberLazyListState()
-                val density = LocalDensity.current
-                var thumbnailStripWidthPx by remember { mutableStateOf(0) }
-                // Keeps the current tile centred under the open slide as the page changes — by
-                // swipe, arrow or a thumbnail tap, all three of which move `currentPage` the same
-                // way (see `FullscreenImageViewer`'s own identical effect).
-                LaunchedEffect(pagerState.currentPage, thumbnailStripWidthPx) {
-                    if (thumbnailStripWidthPx > 0) {
-                        val itemWidthPx = with(density) { PREVIEW_THUMBNAIL_SIZE.toPx() }.toInt()
-                        val offset = centeredThumbnailScrollOffset(thumbnailStripWidthPx, itemWidthPx)
-                        thumbnailListState.animateScrollToItem(pagerState.currentPage, offset)
-                    }
+            // Both bands are drawn before the chrome that sits on them, and take no inset of their
+            // own — see [ChromeEdgeScrim].
+            ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
+            ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
+
+            PreviewTopBar(
+                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
+                currentIndex = pagerState.currentPage,
+                pickCount = state.picks.size,
+                onBack = onRequestDiscard,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+
+            // The dots, the strip and the caption row travel together as one bottom stack, so the
+            // keyboard lifts all three rather than sliding the caption out from under them.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (isBundle) {
+                    PreviewDotsIndicator(
+                        count = state.picks.size,
+                        currentIndex = pagerState.currentPage,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
+
+                val thumbnailListState = rememberLazyListState()
+                var thumbnailStripWidthPx by remember { mutableStateOf(0) }
+                ThumbnailStripFollowsPager(
+                    listState = thumbnailListState,
+                    currentPage = pagerState.currentPage,
+                    stripWidthPx = thumbnailStripWidthPx,
+                    tileSize = PREVIEW_THUMBNAIL_SIZE,
+                )
                 PreviewThumbnailStrip(
                     picks = state.picks,
                     currentIndex = pagerState.currentPage,
                     imageLoader = imageLoader,
                     listState = thumbnailListState,
+                    canAddMore = state.picks.size < MAX_ATTACHMENTS_PER_MESSAGE,
                     onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
                     onRemoveCurrent = onRemoveCurrent,
+                    onAddPhotos = onAddPhotos,
+                    onCapturePhoto = onCapturePhoto,
                     modifier = Modifier
                         .fillMaxWidth()
                         .onSizeChanged { thumbnailStripWidthPx = it.width }
                         .padding(vertical = 10.dp),
                 )
-            }
 
-            PreviewBottomBar(
-                caption = state.caption,
-                captionFocusPending = state.captionFocusPending,
-                onCaptionFocusTaken = onCaptionFocusTaken,
-                onCaptionChange = onCaptionChange,
-                scopeHint = mediaPreviewScopeHint(state.picks.size),
-                sendBadgeCount = state.picks.size,
-                onSend = onSend,
-            )
+                PreviewBottomBar(
+                    captionField = captionField,
+                    captionFocusPending = state.captionFocusPending,
+                    onCaptionFocusTaken = onCaptionFocusTaken,
+                    scopeHint = mediaPreviewScopeHint(state.picks.size),
+                    sendBadgeCount = state.picks.size,
+                    onSend = onSend,
+                )
+            }
         }
     }
 
@@ -330,7 +421,7 @@ private fun PreviewTopBar(
                 .minimumInteractiveComponentSize()
                 .size(PREVIEW_BACK_BUTTON_VISUAL_SIZE)
                 .clip(CircleShape)
-                .background(colors.imageViewerCloseFill)
+                .background(colors.imageViewerScrimChromeFill)
                 .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Close preview", onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -389,12 +480,13 @@ private fun PreviewThumbnailStrip(
     currentIndex: Int,
     imageLoader: ImageLoader,
     listState: LazyListState,
+    canAddMore: Boolean,
     onSelect: (Int) -> Unit,
     onRemoveCurrent: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onCapturePhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalJarvisColors.current
-    val shape = RoundedCornerShape(PREVIEW_THUMBNAIL_CORNER)
     LazyRow(
         state = listState,
         modifier = modifier,
@@ -403,24 +495,15 @@ private fun PreviewThumbnailStrip(
     ) {
         itemsIndexed(picks, key = { _, pick -> pick.localId }) { index, pick ->
             val isSelected = index == currentIndex
+            // The ✕ is a sibling of the tile, not inside it: the tile dims itself when it is not
+            // the open slide, and the badge must never inherit that — it only ever draws on the
+            // selected one, at full strength.
             Box(modifier = Modifier.size(PREVIEW_THUMBNAIL_SIZE)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(thumbnailAlpha(isSelected))
-                        .clip(shape)
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(PREVIEW_THUMBNAIL_BORDER_WIDTH, colors.imageViewerCloseStroke, shape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Photo ${index + 1}",
-                            onClick = { onSelect(index) },
-                        ),
+                MediaThumbnailTile(
+                    selected = isSelected,
+                    onClickLabel = "Photo ${index + 1}",
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     AsyncImage(
                         model = pick.uri,
@@ -435,38 +518,125 @@ private fun PreviewThumbnailStrip(
                 }
             }
         }
+        // Two tiles rather than one: reaching the camera through a picker is the case ARCH calls
+        // sharpest — "take another" — and burying it under a chooser would cost the common case a
+        // tap to spare the rarer one. Both disappear at the cap rather than refusing on tap: a
+        // control that cannot act is not offered (§7b).
+        if (canAddMore) {
+            item(key = "add-photos") {
+                PreviewAddTile(onClickLabel = "Add more photos", onClick = onAddPhotos) { tint ->
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(PREVIEW_ADD_GLYPH_SIZE),
+                    )
+                }
+            }
+            item(key = "add-capture") {
+                PreviewAddTile(onClickLabel = "Take another photo", onClick = onCapturePhoto) { tint ->
+                    // The attach sheet's own camera glyph, not a second drawing of one — the two
+                    // controls start the same capture.
+                    CameraGlyph(tint = tint, modifier = Modifier.size(PREVIEW_ADD_GLYPH_SIZE))
+                }
+            }
+        }
     }
 }
 
-/** The current thumbnail's own ✕ badge — a small drawn circle, but `minimumInteractiveComponentSize`
- * is the OUTER modifier, so the actual tap target grows to the platform's 48dp floor (bounded by
- * the 52dp tile it sits inside, so it never spills into a neighbour's own tap area). */
+/** An add-another tile at the end of the strip — the same footprint and corner as a thumbnail so
+ * the row reads as one run, but drawn as an outlined placeholder rather than a picture, since it
+ * stands for a photo that does not exist yet. */
+@Composable
+private fun PreviewAddTile(
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    glyph: @Composable (tint: Color) -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    val shape = RoundedCornerShape(PREVIEW_ADD_TILE_CORNER)
+    Box(
+        modifier = modifier
+            .size(PREVIEW_THUMBNAIL_SIZE)
+            .clip(shape)
+            .background(colors.imageViewerScrimChromeFill)
+            .border(1.dp, colors.imageViewerCloseStroke.copy(alpha = 0.4f), shape)
+            .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        glyph(colors.imageViewerCloseStroke)
+    }
+}
+
+/**
+ * The current thumbnail's own ✕ badge — a [PREVIEW_REMOVE_BADGE_VISUAL_SIZE] circle in the tile's
+ * top-end corner, with a [PREVIEW_REMOVE_TOUCH_SIZE] target behind it.
+ *
+ * **Not `minimumInteractiveComponentSize()`**, which is what put the glyph in the middle of the
+ * tile rather than its corner: that modifier reaches the floor by *reporting* a larger size and
+ * centring its content inside it, so an `align(TopEnd)` inside a fixed-size parent positions the
+ * 48dp box at the corner and leaves the drawn circle floating at that box's centre.
+ *
+ * So the size this node reports is the CIRCLE's — which is what `align(TopEnd)` then lands on the
+ * corner — while the real target is placed behind it by hand. The target hangs down and inward
+ * rather than being centred on the circle, and that is deliberate: centred, it would overhang the
+ * tile's top edge and its neighbour, and hit-testing is gated by every ancestor's clip, so the
+ * overhang would be dead area rather than a larger target — a 48dp target on paper and less than
+ * that under a finger.
+ *
+ * Press feedback is moved back onto the circle by hand, the split
+ * [com.jarvis.app.ui.apps.travel.TravelMapsButton] already uses: the target owns the tap with
+ * `indication = null`, and the clipped circle carries the ripple through the same
+ * [MutableInteractionSource]. Without that the ripple paints the target's own bounds — a press
+ * blooming across most of the thumbnail instead of on the button that was pressed.
+ */
 @Composable
 private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(PREVIEW_REMOVE_BADGE_VISUAL_SIZE)
-            .clip(CircleShape)
-            .background(colors.imageViewerScrim)
-            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Remove this photo", onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .layout { measurable, _ ->
+                val touchPx = PREVIEW_REMOVE_TOUCH_SIZE.roundToPx()
+                val visiblePx = PREVIEW_REMOVE_BADGE_VISUAL_SIZE.roundToPx()
+                val placeable = measurable.measure(Constraints.fixed(touchPx, touchPx))
+                layout(visiblePx, visiblePx) { placeable.place(visiblePx - touchPx, 0) }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Remove this photo",
+                onClick = onClick,
+            ),
+        // Pairs with the `place` above to bring the circle back onto the reported box: the target
+        // is placed left of it by exactly the difference, and this pushes the circle right by the
+        // same amount.
+        contentAlignment = Alignment.TopEnd,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = null,
-            tint = colors.imageViewerCloseStroke,
-            modifier = Modifier.size(PREVIEW_REMOVE_ICON_SIZE),
-        )
+        Box(
+            modifier = Modifier
+                .size(PREVIEW_REMOVE_BADGE_VISUAL_SIZE)
+                .clip(CircleShape)
+                .indication(interactionSource, ripple())
+                .background(colors.imageViewerScrim)
+                .border(1.dp, colors.imageViewerCloseStroke, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = null,
+                tint = colors.imageViewerCloseStroke,
+                modifier = Modifier.size(PREVIEW_REMOVE_ICON_SIZE),
+            )
+        }
     }
 }
 
-/** The caption field + send FAB. Only the bottom edge (and the sides) takes `safeDrawing` here —
- * this is the LAST element in the column, so it alone absorbs the keyboard/nav-bar inset; a
- * thumbnail strip above it never also claims that same inset (see `PreviewTopBar`'s own note on
- * why each edge is claimed exactly once).
+/** The caption field + send FAB. The bottom/keyboard inset is taken by the bottom stack this sits
+ * in, not here: the dots, the strip and this row rise together when the keyboard opens, and an
+ * inset claimed twice would double it.
  *
  * `verticalAlignment = Bottom` (the design's own `flex-end`): the caption field grows upward as
  * its text wraps past one line, and the FAB — fixed size, never taller than a couple of lines —
@@ -475,8 +645,7 @@ private fun PreviewRemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifie
  */
 @Composable
 private fun PreviewBottomBar(
-    caption: String,
-    onCaptionChange: (String) -> Unit,
+    captionField: TextFieldState,
     scopeHint: String?,
     captionFocusPending: Boolean,
     onCaptionFocusTaken: () -> Unit,
@@ -487,14 +656,12 @@ private fun PreviewBottomBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CaptionField(
-            caption = caption,
-            onCaptionChange = onCaptionChange,
+            captionField = captionField,
             scopeHint = scopeHint,
             focusPending = captionFocusPending,
             onFocusTaken = onCaptionFocusTaken,
@@ -514,15 +681,18 @@ private fun PreviewBottomBar(
  * thumb — exactly `ChatInputBar`'s own draft-field treatment, reused rather than a second
  * "cap, scroll, thumb" implementation. That reuse is *why* this needs the `TextFieldState`-based
  * `BasicTextField` overload instead of the plain `String` one the field used before: only the
- * state-based overload exposes the `ScrollState` the thumb reads. [caption] seeds the local
- * [rememberTextFieldState] once; edits are mirrored back up to [onCaptionChange] (`ChatViewModel`
- * stays the source of truth `MediaPreviewState` is built and tested against) via a
- * `snapshotFlow`, the same draft-sync shape `ChatScreen` already uses for the composer's own field.
+ * state-based overload exposes the `ScrollState` the thumb reads.
+ *
+ * **[captionField] is the caption — this composable holds no copy of it** (design/chat.md). It is
+ * `ChatViewModel`'s own object, rendered and edited in place, so there is nothing to seed, mirror
+ * or reconcile: what a producer writes into it is on screen at once, and what the send reads is
+ * what is on screen. A local `rememberTextFieldState(initialText = caption)` here is the shape this
+ * replaces — it seeds once, so a share landing on an open preview updated a state the field never
+ * re-read, and those words were then sent without ever being shown.
  */
 @Composable
 private fun CaptionField(
-    caption: String,
-    onCaptionChange: (String) -> Unit,
+    captionField: TextFieldState,
     scopeHint: String?,
     focusPending: Boolean,
     onFocusTaken: () -> Unit,
@@ -530,15 +700,6 @@ private fun CaptionField(
 ) {
     val colors = LocalJarvisColors.current
     val light = colors.imageViewerCloseStroke
-
-    // `TextFieldState` seeds its selection at the end of the initial text, so a caption that
-    // arrived with a share opens ready to keep typing rather than with the caret ahead of it.
-    val textFieldState = rememberTextFieldState(initialText = caption)
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }
-            .distinctUntilChanged()
-            .collect(onCaptionChange)
-    }
 
     // A preview handed words by something outside the app opens ready to finish them; one opened
     // from a picker starts blank and must NOT steal focus, since the photos are the thing to look
@@ -566,12 +727,20 @@ private fun CaptionField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            if (textFieldState.text.isEmpty()) {
+            if (captionField.text.isEmpty()) {
                 Text(text = "Add a caption…", color = light.copy(alpha = 0.5f), fontSize = 15.5.sp)
             }
             BasicTextField(
-                state = textFieldState,
-                textStyle = LocalTextStyle.current.copy(color = light, fontSize = 15.5.sp),
+                state = captionField,
+                // The paragraph direction resolves from the caption's own text, so a Hebrew
+                // caption's caret sits on its right edge instead of the left. The placeholder and
+                // the empty field still read LTR — matching `ChatInputBar` exactly, limitation
+                // included, rather than resolving direction on one of the two fields only.
+                textStyle = LocalTextStyle.current.copy(
+                    color = light,
+                    fontSize = 15.5.sp,
+                    textDirection = TextDirection.Content,
+                ),
                 cursorBrush = SolidColor(light),
                 // Grow with the text up to the cap, then scroll inside — see
                 // `PREVIEW_CAPTION_MAX_LINES`'s own note on why the cap is what it is.

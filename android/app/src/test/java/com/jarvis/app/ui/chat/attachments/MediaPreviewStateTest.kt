@@ -21,6 +21,60 @@ class MediaPreviewStateTest {
         height = 100,
     )
 
+    // ---------------------------------------------------------------- addPicksToPreview
+
+    @Test
+    fun `added picks land after the ones already staged`() {
+        val state = mediaPreviewFor(listOf(pick("a"), pick("b")))!!
+        val added = addPicksToPreview(state, listOf(pick("c")))
+        assertEquals(listOf("a", "b", "c"), added.state.picks.map { it.localId })
+        assertEquals(0, added.droppedByCap)
+    }
+
+    @Test
+    fun `the carousel moves to the first newly-added pick`() {
+        val state = mediaPreviewFor(listOf(pick("a"), pick("b")))!!
+        val added = addPicksToPreview(state, listOf(pick("c"), pick("d")))
+        assertEquals(2, added.state.currentIndex)
+    }
+
+    @Test
+    fun `the cap trims the batch's tail and says how much it dropped`() {
+        val staged = (1..9).map { pick("p$it") }
+        val added = addPicksToPreview(mediaPreviewFor(staged)!!, listOf(pick("x"), pick("y"), pick("z")))
+        assertEquals(10, added.state.picks.size)
+        assertEquals("x", added.state.picks.last().localId)
+        assertEquals(2, added.droppedByCap)
+    }
+
+    @Test
+    fun `a full preview accepts nothing, keeps every staged pick, and holds its page`() {
+        val staged = (1..10).map { pick("p$it") }
+        val state = withCurrentIndex(mediaPreviewFor(staged)!!, 3)
+        val added = addPicksToPreview(state, listOf(pick("x")))
+        assertEquals(staged.map { it.localId }, added.state.picks.map { it.localId })
+        assertEquals(1, added.droppedByCap)
+        // Nothing was added, so there is nothing new to move to — the page must not jump.
+        assertEquals(3, added.state.currentIndex)
+    }
+
+    @Test
+    fun `adding never disturbs the focus a preview opened owing`() {
+        val state = mediaPreviewFor(listOf(pick("a")), arrivedWithText = true)!!
+        val added = addPicksToPreview(state, listOf(pick("b")))
+        assertEquals(true, added.state.captionFocusPending)
+    }
+
+    @Test
+    fun `adding to a preview that owes no focus never starts owing one`() {
+        // Adding is not arriving: the reader is already on this screen, and nothing about a pick
+        // landing may raise a keyboard over the photos. Words that come with it go into the
+        // caption field itself, which this transition cannot reach and must not try to.
+        val blank = mediaPreviewFor(listOf(pick("a")))!!
+        val added = addPicksToPreview(blank, listOf(pick("b")))
+        assertEquals(false, added.state.captionFocusPending)
+    }
+
     // ---------------------------------------------------------------- mediaPreviewFor
 
     @Test
@@ -34,28 +88,28 @@ class MediaPreviewStateTest {
 
         val state = mediaPreviewFor(picks)
 
-        assertEquals(MediaPreviewState(picks = picks, currentIndex = 0, caption = ""), state)
+        assertEquals(MediaPreviewState(picks = picks, currentIndex = 0), state)
     }
 
     // ---------------------------------------------------------------- withCurrentIndex
 
     @Test
     fun `an in-range index passes through unchanged`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 0, caption = "")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 0)
 
         assertEquals(1, withCurrentIndex(state, 1).currentIndex)
     }
 
     @Test
     fun `an out-of-range index clamps to the last pick`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 0, caption = "")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 0)
 
         assertEquals(1, withCurrentIndex(state, 9).currentIndex)
     }
 
     @Test
     fun `a negative index clamps to the first pick`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 1, caption = "")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 1)
 
         assertEquals(0, withCurrentIndex(state, -1).currentIndex)
     }
@@ -64,7 +118,7 @@ class MediaPreviewStateTest {
 
     @Test
     fun `removing the current pick from a bundle drops only that one`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 1, caption = "cap")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 1)
 
         val result = removeCurrentPick(state)
 
@@ -73,7 +127,7 @@ class MediaPreviewStateTest {
 
     @Test
     fun `removing the last-indexed pick clamps the index into the shrunken list`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 2, caption = "")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 2)
 
         val result = removeCurrentPick(state)
 
@@ -83,7 +137,7 @@ class MediaPreviewStateTest {
 
     @Test
     fun `removing a middle pick keeps the index pointing at the same slot`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 1, caption = "")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2"), pick("3")), currentIndex = 1)
 
         val result = removeCurrentPick(state)
 
@@ -93,16 +147,9 @@ class MediaPreviewStateTest {
 
     @Test
     fun `removing the only remaining pick closes the preview`() {
-        val state = MediaPreviewState(listOf(pick("1")), currentIndex = 0, caption = "cap")
+        val state = MediaPreviewState(listOf(pick("1")), currentIndex = 0)
 
         assertNull(removeCurrentPick(state))
-    }
-
-    @Test
-    fun `the caption survives a remove that does not close the preview`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 0, caption = "hello")
-
-        assertEquals("hello", removeCurrentPick(state)?.caption)
     }
 
     // ---------------------------------------------------------------- requestDiscard / cancelDiscard
@@ -114,22 +161,20 @@ class MediaPreviewStateTest {
 
     @Test
     fun `requesting a discard raises the pending flag alone`() {
-        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 1, caption = "hello")
+        val state = MediaPreviewState(listOf(pick("1"), pick("2")), currentIndex = 1)
 
         val result = requestDiscard(state)
 
         assertEquals(true, result.discardPending)
         assertEquals(state.picks, result.picks)
         assertEquals(state.currentIndex, result.currentIndex)
-        assertEquals(state.caption, result.caption)
     }
 
     @Test
-    fun `cancelling a pending discard leaves picks, caption and index untouched`() {
+    fun `cancelling a pending discard leaves picks and index untouched`() {
         val state = MediaPreviewState(
             listOf(pick("1"), pick("2")),
             currentIndex = 1,
-            caption = "hello",
             discardPending = true,
         )
 
@@ -138,12 +183,11 @@ class MediaPreviewStateTest {
         assertEquals(false, result.discardPending)
         assertEquals(state.picks, result.picks)
         assertEquals(state.currentIndex, result.currentIndex)
-        assertEquals(state.caption, result.caption)
     }
 
     @Test
     fun `removing the last pick closes the preview outright, with no pending discard to cancel`() {
-        val state = MediaPreviewState(listOf(pick("1")), currentIndex = 0, caption = "cap")
+        val state = MediaPreviewState(listOf(pick("1")), currentIndex = 0)
 
         assertNull(removeCurrentPick(state))
     }
@@ -265,10 +309,7 @@ class MediaPreviewStateTest {
 
     @Test
     fun `a preview opened with words owes the caption its focus`() {
-        val state = mediaPreviewFor(listOf(pick("1")), caption = "look at this")
-
-        assertEquals(true, state?.captionFocusPending)
-        assertEquals("look at this", state?.caption)
+        assertEquals(true, mediaPreviewFor(listOf(pick("1")), arrivedWithText = true)?.captionFocusPending)
     }
 
     @Test
@@ -277,27 +318,12 @@ class MediaPreviewStateTest {
     }
 
     @Test
-    fun `a caption of nothing but whitespace is not words`() {
-        assertEquals(false, mediaPreviewFor(listOf(pick("1")), caption = "   ")?.captionFocusPending)
-    }
-
-    @Test
     fun `focus taken once is not owed again — a rotation must not re-raise the keyboard`() {
-        val opened = mediaPreviewFor(listOf(pick("1")), caption = "look at this")!!
+        val opened = mediaPreviewFor(listOf(pick("1")), arrivedWithText = true)!!
 
         val afterFocus = captionFocusConsumed(opened)
 
         assertEquals(false, afterFocus.captionFocusPending)
         assertEquals(false, captionFocusConsumed(afterFocus).captionFocusPending)
-    }
-
-    @Test
-    fun `typing a caption into a blank preview never makes focus owed`() {
-        val opened = mediaPreviewFor(listOf(pick("1")))!!
-
-        val typedInto = opened.copy(caption = "typed by hand")
-
-        assertEquals(false, typedInto.captionFocusPending)
-        assertEquals(false, captionFocusConsumed(typedInto).captionFocusPending)
     }
 }

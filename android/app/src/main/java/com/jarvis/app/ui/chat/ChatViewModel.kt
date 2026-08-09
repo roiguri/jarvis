@@ -1,6 +1,8 @@
 package com.jarvis.app.ui.chat
 
 import android.os.SystemClock
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -19,6 +21,7 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
+import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.connect.ContractGuard
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HistoryEpochStore
@@ -43,6 +46,7 @@ import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
@@ -587,11 +591,16 @@ class ChatViewModel internal constructor(
         ComposerLanding.Draft -> StagingOutcome(accepted = emptyList())
 
         ComposerLanding.Preview -> {
-            // The request's own text becomes the caption rather than the draft: it describes
-            // these photos, and the draft sits behind a fullscreen preview where it cannot be
-            // read or edited alongside them.
-            openMediaPreview(request.attachments, request.text)
-            StagingOutcome(accepted = request.attachments)
+            // Only the picks are staged here. The request's words are written into the caption
+            // field by [offerTextToCaption], the one path that also feeds an already-open preview
+            // — staging them here as well would be the second writer this split exists to remove.
+            // Whether they arrived at all is still this call's business: it is what decides
+            // [MediaPreviewState.captionFocusPending], and only an opening preview can know it.
+            val droppedByCap = openMediaPreview(request.attachments, request.text.isNotBlank())
+            StagingOutcome(
+                accepted = request.attachments.dropLast(droppedByCap),
+                droppedByCap = droppedByCap,
+            )
         }
 
         ComposerLanding.Chips -> {
@@ -1097,17 +1106,70 @@ class ChatViewModel internal constructor(
     /**
      * The fullscreen media preview a Photo Picker bundle opens into — `null` when closed. Held
      * here, not `remember`ed in the composable, so a rotation (which recreates the whole screen)
-     * reopens on the exact same picks, page and caption rather than discarding them. Every
-     * transition below is a thin wrapper over a pure function in `ui.chat.attachments` — the
+     * reopens on the exact same picks and page rather than discarding them; the caption rides
+     * alongside in [captionField]. Every transition below is a thin wrapper over a pure function
+     * in `ui.chat.attachments` — the
      * state class and its transitions are what carry the actual logic and what the unit tests
      * exercise directly, the same split `SlashMenuState`/`AttachSheetState` already follow.
      */
     private val mediaPreviewFlow = MutableStateFlow<MediaPreviewState?>(null)
     internal val mediaPreview: StateFlow<MediaPreviewState?> = mediaPreviewFlow.asStateFlow()
 
-    /** Opens the preview on a fresh batch of picks — a no-op when the picker returned none. */
-    private fun openMediaPreview(picks: List<PendingAttachment>, caption: String = "") {
-        mediaPreviewFor(picks, caption)?.let { mediaPreviewFlow.value = it }
+    /**
+     * The caption's text — **the only copy of it** (design/chat.md). Non-null exactly while the
+     * preview is open: created empty with it and dropped with it, so a new preview never opens
+     * holding the last one's words. The screen renders this object, [offerTextToCaption] writes
+     * into it and [sendMediaPreview] reads it, which is what makes "what was sent is what the user
+     * saw" structural rather than something three call sites have to agree about.
+     *
+     * Owned here rather than `remember`ed in the composable for the reason [mediaPreview] is — a
+     * rotation recreates the screen — and holding the `TextFieldState` itself is what survives it:
+     * the field is the same object across the rebuild, so nothing reseeds it.
+     */
+    private val captionFieldFlow = MutableStateFlow<TextFieldState?>(null)
+    internal val captionField: StateFlow<TextFieldState?> = captionFieldFlow.asStateFlow()
+
+    /**
+     * Hands a producer's words to the caption, and reports whether there was one to take them.
+     * `false` means no preview is open and those words are still the caller's to place — the draft
+     * field lives in the composition, so only the caller can write there.
+     *
+     * Appends rather than replaces, through the composer's own [appendedDraft] rule: a share
+     * arriving over a caption being typed must neither overwrite those words nor drop its own. That
+     * is the whole of the caption-or-draft question, answered here once for a preview this same
+     * request just opened and one that was already up alike.
+     */
+    fun offerTextToCaption(text: String): Boolean {
+        val field = captionFieldFlow.value ?: return false
+        field.setTextAndPlaceCursorAtEnd(appendedDraft(field.text.toString(), text))
+        return true
+    }
+
+    /**
+     * Opens the preview on a fresh batch of picks, or **adds to the one already open** — a no-op
+     * when the producer returned none. Returns how many the per-message cap left out, so the
+     * caller can say so out loud (§7b).
+     *
+     * The open case is what makes adding from inside the preview work at all: the picker and the
+     * camera both come back through here, so neither needed its own path — and a *share* arriving
+     * mid-compose appends the same way instead of replacing what is staged.
+     *
+     * [arrivedWithText] reaches [MediaPreviewState.captionFocusPending] and nothing else; the words
+     * themselves arrive through [offerTextToCaption]. An already-open preview ignores it — adding
+     * is not arriving, and nothing here may raise a keyboard over photos being looked at.
+     */
+    private fun openMediaPreview(picks: List<PendingAttachment>, arrivedWithText: Boolean): Int {
+        if (picks.isEmpty()) return 0
+        val existing = mediaPreviewFlow.value
+        if (existing == null) {
+            val opened = mediaPreviewFor(picks, arrivedWithText) ?: return 0
+            captionFieldFlow.value = TextFieldState()
+            mediaPreviewFlow.value = opened
+            return 0
+        }
+        val added = addPicksToPreview(existing, picks)
+        mediaPreviewFlow.value = added.state
+        return added.droppedByCap
     }
 
     /** Tracks the carousel's own settled page (never a live, in-flight one — the caller only
@@ -1122,15 +1184,14 @@ class ChatViewModel internal constructor(
         mediaPreviewFlow.update { it?.let(::captionFocusConsumed) }
     }
 
-    fun setMediaPreviewCaption(caption: String) {
-        mediaPreviewFlow.update { it?.copy(caption = caption) }
-    }
-
     /** Drops the CURRENT pick, closing the preview outright once the last one is gone — the one
      * exit that does NOT go through [requestCloseMediaPreview]: emptying the bundle is the
-     * deliberate act, not an accidental one to guard against. */
+     * deliberate act, not an accidental one to guard against. Removing the last pick has to take
+     * the caption with it, or the field outlives the screen and the next preview opens holding
+     * words the user wrote for a bundle they just emptied. */
     fun removeCurrentMediaPreviewPick() {
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
+        if (mediaPreviewFlow.value == null) captionFieldFlow.value = null
     }
 
     /** The top-bar arrow and system Back both land here — raises the leave-confirm rather than
@@ -1144,9 +1205,12 @@ class ChatViewModel internal constructor(
         mediaPreviewFlow.update { it?.let(::cancelDiscard) }
     }
 
-    /** The confirm's own "Discard" — drops whatever was staged, with nothing sent. */
+    /** The confirm's own "Discard" — drops whatever was staged, with nothing sent. The caption goes
+     * with it: it belongs to this preview and to no other, and a field left behind would seed the
+     * next one. */
     fun closeMediaPreview() {
         mediaPreviewFlow.value = null
+        captionFieldFlow.value = null
     }
 
     /**
@@ -1158,7 +1222,10 @@ class ChatViewModel internal constructor(
      * on the network first.
      */
     internal fun sendMediaPreview(state: MediaPreviewState) {
-        stageAndEnqueue(state.caption.trim(), state.picks)
+        // Read before the close, which drops the field — and read from the field itself, which is
+        // the text the user is looking at. Sending from anywhere else is how unseen words ship.
+        val caption = captionFieldFlow.value?.text?.toString().orEmpty().trim()
+        stageAndEnqueue(caption, state.picks)
         closeMediaPreview()
     }
 

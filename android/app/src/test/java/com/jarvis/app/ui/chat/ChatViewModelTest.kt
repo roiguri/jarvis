@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.chat
 
 import android.content.Context
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -12,6 +13,8 @@ import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.composer.ComposerLanding
+import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsApi
 import com.jarvis.app.data.chat.CommandsCache
@@ -51,6 +54,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -350,6 +354,113 @@ class ChatViewModelTest {
 
         // And the document is still exactly where it was staged, untouched by the media send.
         assertEquals(listOf(stagedDoc), vm.stagedDocuments.value)
+    }
+
+    // -------------------------------------------- the caption has one owner (design/chat.md)
+
+    private fun mediaPick(localId: String) = PendingAttachment(
+        localId = localId,
+        uri = "content://media/$localId",
+        mimeType = "image/jpeg",
+        kind = "image",
+        width = 100,
+        height = 100,
+    )
+
+    /** A share of photos-plus-prose, the only producer that hands the composer words it did not
+     * type. The picker and the camera reach the same landing carrying nothing. */
+    private fun sharedPhotos(text: String, vararg picks: PendingAttachment) = ComposerRequest(
+        text = text,
+        attachments = picks.toList(),
+        landing = ComposerLanding.Preview,
+    )
+
+    private fun captionText() = vm.captionField.value?.text?.toString()
+
+    @Test
+    fun `with no preview open the words are refused, and stay the caller's to place`() {
+        assertFalse(vm.offerTextToCaption("look at this"))
+    }
+
+    @Test
+    fun `a share opening a preview writes its words into the caption field itself`() {
+        vm.stage(sharedPhotos("look at this", mediaPick("a")))
+
+        assertTrue(vm.offerTextToCaption("look at this"))
+        assertEquals("look at this", captionText())
+    }
+
+    @Test
+    fun `a share landing on an ALREADY-OPEN preview reaches the caption, not nowhere`() {
+        // The regression this rule exists for: the words used to be written to a copy the field
+        // never re-read, so they were neither shown nor drafted — and were then sent unseen.
+        vm.stage(sharedPhotos("", mediaPick("a")))
+
+        vm.stage(sharedPhotos("and this one", mediaPick("b")))
+
+        assertTrue(vm.offerTextToCaption("and this one"))
+        assertEquals("and this one", captionText())
+        assertEquals(listOf("a", "b"), vm.mediaPreview.value?.picks?.map { it.localId })
+    }
+
+    @Test
+    fun `a share appends to a caption already being typed rather than overwriting it`() {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("my own words")
+
+        assertTrue(vm.offerTextToCaption("from a share"))
+        assertEquals("my own words from a share", captionText())
+    }
+
+    @Test
+    fun `the send carries the caption the user is looking at, trimmed`() = runTest {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("  what the photo is  ")
+
+        vm.sendMediaPreview(vm.mediaPreview.value!!)
+        advanceUntilIdle()
+
+        assertEquals("what the photo is", allRows().single().text)
+    }
+
+    @Test
+    fun `closing the preview takes the caption with it, so the next opens blank`() {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("words for the first bundle")
+
+        vm.closeMediaPreview()
+        assertNull(vm.captionField.value)
+
+        vm.stage(sharedPhotos("", mediaPick("b")))
+        assertEquals("", captionText())
+    }
+
+    @Test
+    fun `emptying the bundle drops the caption too — that exit skips the discard confirm`() {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("words")
+
+        vm.removeCurrentMediaPreviewPick()
+
+        assertNull(vm.mediaPreview.value)
+        assertNull(vm.captionField.value)
+    }
+
+    @Test
+    fun `a share of nothing but whitespace does not earn the opening keyboard`() {
+        vm.stage(sharedPhotos("   ", mediaPick("a")))
+
+        assertFalse(vm.mediaPreview.value!!.captionFocusPending)
+    }
+
+    @Test
+    fun `adding to an open preview never re-raises a keyboard already dismissed`() {
+        vm.stage(sharedPhotos("look at this", mediaPick("a")))
+        vm.onCaptionFocused()
+
+        vm.stage(sharedPhotos("and this", mediaPick("b")))
+
+        assertFalse(vm.mediaPreview.value!!.captionFocusPending)
     }
 
     // ---------------------------------------------------------------- discard

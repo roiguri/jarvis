@@ -102,3 +102,57 @@ internal fun toggleDoubleTapZoom(
     val zoomed = zoomToward(current, tapPoint, viewportCenter, targetScale)
     return clampPanOffset(zoomed, viewportSize)
 }
+
+/**
+ * The one decision [zoomableImageGestures]'s pinch/pan detector gates a raw pointer event on: two
+ * or more fingers is always a pinch, never mistaken for a page-swipe, regardless of zoom — but a
+ * LONE finger's drag is only ever the per-image pan once the image is already zoomed past fit. At
+ * fit scale with one finger, this is false, which is what leaves that drag untouched for the
+ * ancestor `HorizontalPager` to claim as a page-swipe instead.
+ */
+internal fun transformGestureEligible(pointerCount: Int, isZoomedIn: Boolean): Boolean =
+    pointerCount > 1 || isZoomedIn
+
+/**
+ * Paging and per-image pan compete for the same horizontal drag; only one may own it. The pager
+ * scrolls only while the gated page is at fit — the instant it is zoomed past fit, this hands
+ * the drag entirely to that page's own pan ([applyPinch] already folds pan into the transform).
+ * [currentPageScale] MUST come from `PagerState.settledPage`, never `currentPage` — see
+ * [settledPageScale].
+ */
+internal fun pagerScrollEnabled(currentPageScale: Float): Boolean = currentPageScale <= VIEWER_FIT_SCALE
+
+/**
+ * Which page's zoom [pagerScrollEnabled] gates on: [settledPage] — the pager's AT-REST page —
+ * never `PagerState.currentPage`, which is the live scroll position and flips to the next page
+ * the instant a drag crosses the snap threshold, before the gesture settles. Gating on the live
+ * value is a real bug, not a hypothetical one: a drag from page N (at fit) toward a page N+1
+ * holding a stale zoom would flip `currentPage` to N+1 mid-drag, pick up its zoom, and cut the
+ * still-live swipe off by disabling `userScrollEnabled` out from under it. [resetTransformsOnPageChange]
+ * is what keeps a NEIGHBOUR from ever holding a stale zoom in practice now — but this stays keyed
+ * on `settledPage` regardless, as the belt to that resetting's suspenders: the gate must still be
+ * correct even if a leftover zoom were ever reachable some other way.
+ *
+ * [pageKeys] is whatever identity the surface keys its pages by — a sent image's attachment id, a
+ * staged pick's local id — in page order, so an index resolves to the key holding that page's own
+ * zoom.
+ */
+internal fun settledPageScale(
+    pageKeys: List<String>,
+    settledPage: Int,
+    pageTransforms: Map<String, ImageZoomTransform>,
+): Float = pageKeys.getOrNull(settledPage)?.let { pageTransforms[it]?.scale } ?: VIEWER_FIT_SCALE
+
+/**
+ * Fires on every SETTLED-page change (never a live/in-flight one — see [settledPageScale]) to
+ * reset every page's zoom EXCEPT whichever one was just arrived at, so leaving a page — by
+ * swipe, arrow, or thumbnail tap, all three of which change the settled page the same way —
+ * always returns it to fit for next time. The arriving page needs no entry of its own added: it
+ * has none already (this same reset cleared it the last time it was left, or it was never zoomed
+ * to begin with), and no entry reads as fit by construction ([settledPageScale]'s own fallback).
+ */
+internal fun resetTransformsOnPageChange(
+    pageTransforms: Map<String, ImageZoomTransform>,
+    settledKey: String?,
+): Map<String, ImageZoomTransform> =
+    if (settledKey == null) emptyMap() else pageTransforms.filterKeys { it == settledKey }

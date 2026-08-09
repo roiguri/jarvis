@@ -485,11 +485,15 @@ fun ChatScreen(
             // `consume` has already emptied it by this line — anything watching that value for a
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
+            // Picks first: this may be the call that opens the preview the words below then go to.
             if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
-            // A preview-landing request's text has already become the caption — putting it in the
-            // draft as well would leave the same words in two places, one of them hidden behind
-            // the preview and neither of them the one that sends.
-            if (request.text.isNotBlank() && request.landing != ComposerLanding.Preview) {
+            // The words go to whichever field is in front of the user — the caption when a preview
+            // is up (this request's own or one already open), the draft otherwise. Asked of the
+            // ViewModel, which owns the caption and can therefore answer by *taking* the text
+            // rather than by predicting where it would land; a caller that infers this from the
+            // request's landing gets it wrong for a share arriving over an open preview, and the
+            // message is lost with nothing said (§7b, design/chat.md).
+            if (request.text.isNotBlank() && !viewModel.offerTextToCaption(request.text)) {
                 draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
                 if (!voiceLocked && !voiceGestureActive) {
                     withFrameNanos {}
@@ -1747,14 +1751,24 @@ fun ChatScreen(
     // rotation recreates this whole composable, and only a ViewModel-owned value survives that to
     // reopen the same picks, page and caption rather than discarding them.
     val mediaPreview by viewModel.mediaPreview.collectAsState()
-    mediaPreview?.let { state ->
+    val captionFieldState by viewModel.captionField.collectAsState()
+    // The ViewModel creates and drops the two together, so this only ever waits on both for the
+    // compiler's sake — there is no state in which one is up without the other.
+    val previewState = mediaPreview
+    val captionField = captionFieldState
+    if (previewState != null && captionField != null) {
         MediaPreviewScreen(
-            state = state,
+            state = previewState,
+            captionField = captionField,
             imageLoader = imageLoader,
             onIndexChange = viewModel::setMediaPreviewIndex,
             onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
-            onCaptionChange = viewModel::setMediaPreviewCaption,
             onCaptionFocusTaken = viewModel::onCaptionFocused,
+            // The same two producers the attach sheet already uses. Both come back through
+            // `stage(landing = Preview)`, which adds to an open preview instead of replacing it,
+            // so neither needed a path of its own for this.
+            onAddPhotos = onPickPhotos,
+            onCapturePhoto = onCapturePhoto,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
@@ -1762,7 +1776,7 @@ fun ChatScreen(
             // refusal leaves the preview open with every pick still in it, rather than closing
             // on a send that was never going to reach the hub (§7b).
             onSend = {
-                val oversized = oversizedPick(state.picks, ATTACHMENT_MAX_BYTES)
+                val oversized = oversizedPick(previewState.picks, ATTACHMENT_MAX_BYTES)
                 if (oversized != null) {
                     Toast.makeText(
                         context,
@@ -1771,7 +1785,7 @@ fun ChatScreen(
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
-                    viewModel.sendMediaPreview(state)
+                    viewModel.sendMediaPreview(previewState)
                 }
             },
         )

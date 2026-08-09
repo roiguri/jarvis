@@ -189,16 +189,39 @@ val FileTintVideoOn = Color(0xFF5B7893)
  */
 val ImageViewerScrim = Color(0xFF141210)
 
-/** The viewer's close-X button fill — translucent white over the scrim (design: `rgba(255,255,255,.12)`). */
-val ImageViewerCloseFill = Color(0x1FFFFFFF)
+/**
+ * The gradient band laid under the viewer's top and bottom chrome, fading out toward the middle
+ * of the photo — what gives the page counter and the thumbnail strip a ground of their own
+ * without putting a hard-edged bar across the picture.
+ *
+ * [ImageViewerScrim]'s own RGB rather than a fresh hex, the same derive-don't-invent reasoning
+ * [SelectionTint] follows, so the band reads as the viewer's scrim fading in rather than as a
+ * second, unrelated dark.
+ */
+val ImageViewerEdgeScrim = Color(0xB8141210)
+
+/**
+ * Round chrome sitting on the viewer's own SCRIM rather than over a photo — the send preview's
+ * back button, whose top bar is a band of [ImageViewerScrim] (design: `rgba(255,255,255,.12)`).
+ * A light tint belongs here and only here: the ground behind it is known and near-black, so a
+ * lighter circle reads against it, and [ImageViewerPhotoChromeFill] would sink into it.
+ */
+val ImageViewerScrimChromeFill = Color(0x1FFFFFFF)
+
+/**
+ * Round chrome sitting over the PHOTO — the fullscreen viewer's close-X and Save, and both
+ * screens' prev/next arrows (design: `rgba(0,0,0,.5)`). Dark, because the ground behind it is
+ * whatever the picture happens to be, so it must read over a bright one as well as a dark one.
+ *
+ * **The two fills are split by what is behind them, not by which control they are** — the arrows
+ * were dark and the close-X and Save were a light tint, which read as a per-control choice and
+ * was really this distinction going unnamed: all three sit over the photo, and only the ones
+ * given the light tint disappeared over a bright one.
+ */
+val ImageViewerPhotoChromeFill = Color(0x80000000)
 
 /** The viewer's close-X stroke and glyph — the same warm cream as [Background], legible on the scrim. */
 val ImageViewerCloseStroke = Color(0xFFF8F4ED)
-
-/** The gallery pager's prev/next arrow buttons — dark translucent (design: `rgba(0,0,0,.5)`),
- * distinct from [ImageViewerCloseFill]'s lighter tint because an arrow can sit over any part of
- * the photo, light or dark, and needs to read clearly either way. */
-val ImageViewerArrowBackground = Color(0x80000000)
 
 /** The multi-image grid's `+N` overflow tile scrim (design: `rgba(28,24,21,.5)`) — that RGB is
  * [Ink] itself, so this is [Ink] at 50% rather than a fresh hex, the same reasoning [SelectionTint]
