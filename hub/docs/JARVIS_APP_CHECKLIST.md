@@ -14,7 +14,7 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down.
 
-- **Finding things** — `M6` search by word · `D31` search / step by date *(promoted from Deferred)*
+- **Finding things** — `M6` search by word · `D31` step to a date *(promoted from Deferred)*
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
 - **Cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
@@ -56,8 +56,9 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [x] **M7.6** Ship — branch-mode verify, merge, promote to prod. Live on prod and confirmed by the owner on their own device. No migration shipped, so rollback stayed a checkout. **The prod agent got the beat too**, closing `B7`'s open half
 
 ## Stage 8 — Finding things
-- [ ] **M6** Search + starred messages
-- [ ] **D31** Search / step to a date — **needs a contract addition** (a date→id lookup) *(promoted from Deferred)*
+- [ ] **M6** Search by word — the FTS index, the endpoint and the overlay
+- [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
+- [ ] **D31** Step to a date *(promoted from Deferred)*
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance
