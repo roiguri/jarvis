@@ -155,6 +155,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong; `M17.2` makes it a one-place change
 - [ ] **P17.5** New-message arrival motion
 - [ ] **P17.6** Deep fast-fling scroll flicker — root-caused; the fix is Paging placeholders ON, a rework rather than a tweak
+- [ ] **P17.8** The thread is empty on a fresh install until a background-and-return *(new)*
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 
