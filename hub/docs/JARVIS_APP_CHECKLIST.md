@@ -138,13 +138,21 @@ Reasoning for all three: ARCH §9, Stage 16.
 - [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
 
 ## Stage 17 — Chat surface & motion
-Reasoning for the seven `P17.x`: ARCH §9, Stage 17. **P17.1 and P17.2 are decisions to take with the user before any code**, and may be no-code.
+Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 
 - [x] **M16** The apps drawer — the menu stops being a screen and the apps list moves into a drawer over the chat, so an app is one level from the thread rather than two. Verified on glass. Invariants: **[navigation.md](design/navigation.md), which this bin created**. Filed here rather than under Stage 25 because what it settles is the chat's place in the stack; the grid becoming a list is the consequence. **The bin's plan file is deleted**; the commits are the record
-- [ ] **P17.1** First-open read behaviour on a fresh box
-- [ ] **P17.2** Divider recompute trigger — should foregrounding re-snapshot it?
+- [ ] **M17** Read/unread, refactored — the read cursor gets an owner, a visit becomes a foreground return, and a tapped notification lands on the thread. **Absorbs `P17.1` and `P17.2`.** Plan: [read-unread.md](plans/read-unread.md)
+  - [ ] **M17.0** The docs say what is true — `D8` and `push.md` §12 corrected, §6c gains the foreground-return rule and the interactive gate, ARCH §9 gains the bin. Docs only *(first)*
+  - [ ] **M17.1** The cursor stops advancing when you are not looking — advance-on-read requires the chat to be the visible, interactive screen *(after `M17.0`)*
+  - [ ] **M17.2** The read session gets an owner — snapshot, landing verdict and advance policy leave `ChatScreen` for a testable `ReadSession`; a pure move *(after `M17.1`)*
+  - [ ] **M17.3** A visit is a foreground return — re-snapshot and re-land on the foreground edge, with the rotation and short-switch suppression rule. Answers `P17.2` *(after `M17.2`)*
+  - [ ] **M17.4** What notifies is read from the transcript, not from one sync's batch *(independent)*
+  - [ ] **M17.5** One place that says where the app should go — the three navigation holders become one consume-once intent; a pure move *(after `M17.0`)*
+  - [ ] **M17.6** A tapped notification lands on the thread, from any screen — deep-link-to-message stays `D8` *(after `M17.5`)*
+  - [ ] **M17.7** Unread is visible from inside an app — the `AppHeader` back affordance carries the count *(after `M17.1`)*
+  - [ ] **M17.8** First-open read behaviour on a fresh box — `P17.1`; **a decision to take with the user before any code**, and may be no-code *(after `M17.3`)*
 - [ ] **P17.3** Collapse repeated per-minute timestamps
-- [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong
+- [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong; `M17.2` makes it a one-place change
 - [ ] **P17.5** New-message arrival motion
 - [ ] **P17.6** Deep fast-fling scroll flicker — root-caused; the fix is Paging placeholders ON, a rework rather than a tweak
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach

@@ -1,0 +1,165 @@
+# M17 — Read/unread, refactored
+
+Scaffolding for this bin only. Deleted at its close; the commits are the record.
+
+Nine slices under **Stage 17**. Reasoning goes to ARCH §6c/§9 and `docs/design/chat.md`,
+`push.md`, `navigation.md` — not here. Two decisions were taken with the owner before slicing
+and are recorded in `M17.0`: **a visit is a foreground return** (`P17.2`), and **off-chat a
+message both notifies and shows an in-app badge**. `P17.1` stays open and is `M17.8`.
+
+Commit scope is the slice coordinate: `M17.0`, `M17.1`, …
+
+---
+
+## M17.0 — The docs say what is true · *independent, first*
+
+**Goal.** Correct the drift, then write the decisions down, so the code that follows has
+something to comply with. ARCH §10 `D8` and `push.md` invariant 12 both claim a notification tap
+opens the chat at the oldest unread; it resumes whichever screen was on top. ARCH §6c gains
+`P17.2`'s answer — a visit is a foreground return — and the rule that the cursor advances only
+while the chat is the **visible, interactive** screen. ARCH §9 gains the bin's own reasoning.
+
+**Files.** `docs/JARVIS_APP_ARCHITECTURE.md` · `docs/design/push.md` · `docs/design/chat.md` ·
+`docs/design/navigation.md` · `docs/JARVIS_APP_CHECKLIST.md`
+
+**Done when.** No doc claims behaviour the code does not have. §6c states the foreground-return
+rule and the interactive gate. The checklist records `P17.2` resolved and points `P17.1` at
+`M17.8`. Docs only — no code in this commit.
+
+---
+
+## M17.1 — The cursor stops advancing when you are not looking · *after M17.0*
+
+**Goal.** Advance-on-read requires the chat to be the visible, interactive screen, not merely
+composed. Today it keys on `listState.layoutInfo.visibleItemsInfo` alone, and the composition
+outlives backgrounding — so a message that arrives while the phone is in a pocket is read before
+the user has seen it, and the badge and divider are gone on return. §6c's "genuine read intent",
+enforced.
+
+**Files.** `ui/chat/ChatScreen.kt` (the advance collector, a lifecycle signal) ·
+`ui/chat/ChatViewModel.kt`
+
+**Done when.** On glass: sit at the bottom of the thread, background the app, receive a message,
+return — it is still unread, the FAB badge reads 1, the divider stands. The shade is still
+cleared by `onChatForegrounded`, and that disagreement is correct (§6c). No change to the
+`read_state` table, its monotonic write, or the count query.
+
+---
+
+## M17.2 — The read session gets an owner · *after M17.1*
+
+**Goal.** A pure move (`M11.2`'s rule). The entry snapshot, the landing verdict and the advance
+policy leave `ChatScreen` for a `ReadSession` owned by `ChatViewModel`; the screen **reports what
+is visible** and the owner decides what that means. No behaviour change. This is the seam
+`M10`'s mark-read-from-a-notification, `D8` and jump-to-message all need, and it is why this
+logic gets its first tests: today it is a composable's derivation and has none.
+
+**Files.** new `ui/chat/ReadSession.kt` · `ui/chat/ChatViewModel.kt` · `ui/chat/ChatScreen.kt` ·
+new `test/.../ui/chat/ReadSessionTest.kt`
+
+**Done when.** Landing, divider and advance behave exactly as before on glass. The three verdicts
+(land at the divider · land at the bottom · wait for Paging) and the advance rule are covered by
+JVM tests. `ChatScreen` holds no read policy. `P17.4` (the eager cursor) becomes a one-place
+change afterwards — note it, do not build it.
+
+---
+
+## M17.3 — A visit is a foreground return · *after M17.2*
+
+**Goal.** `P17.2`, built. Re-snapshot the divider boundary and re-decide the landing each time the
+chat becomes interactively foreground; `EventStream.beginSession` moves onto that same edge
+instead of ViewModel construction. Today `readSnapshot` is frozen at construction while
+`hasLanded` is a plain `remember`, so a nav return or a rotation re-lands against a boundary that
+can be days old — the "jumps to the divider" glitch. The suppression rule keeps a glance from
+re-landing: a configuration change (`isChangingConfigurations`, as `ChatScreen`'s voice take
+already does) and a switch shorter than the away threshold hold position.
+
+**Files.** `ui/chat/ReadSession.kt` · `ui/chat/ChatViewModel.kt` · `ui/chat/ChatScreen.kt` ·
+`data/events/EventStream.kt` · `test/.../ui/chat/ReadSessionTest.kt`
+
+**Done when.** Nav into an app and back no longer lands at a stale divider. Rotation holds
+position. A real background-and-return with new messages lands on the oldest unread with the
+divider above it. The away threshold is a named constant, judged on glass. JVM tests cover the
+re-snapshot verdict and both suppression cases.
+
+---
+
+## M17.4 — What notifies is read from the transcript · *independent*
+
+**Goal.** Notification eligibility is derived from the list `syncOnce()` happened to merge, so a
+message merged first by any other writer — an SSE teardown race, a foreground refresh — becomes
+permanently un-notifiable. Decide it from state instead: an assistant message past the notified
+cursor that the transcript holds. Touches no chat code.
+
+**Files.** `messaging/JarvisMessagingService.kt` · `data/cache/MessageDao.kt` ·
+`data/cache/MessageCache.kt` · `test/.../messaging/MessagesToNotifyTest.kt`
+
+**Done when.** A message another writer merged first still notifies exactly once. The
+`NotifiedCursorStore` contract (persisted, monotonic, advances whether or not the post succeeded)
+is unchanged, as is push invariant 10. No new column, so no migration. Tests cover
+merged-by-someone-else and already-notified.
+
+---
+
+## M17.5 — One place that says where the app should go · *after M17.0*
+
+**Goal.** A pure move. Three unrelated holders decide navigation today — `pendingPairing` (a
+`MainActivity` field), `composerRequests.pending` (an `AppContainer` holder), and nothing at all
+for a notification tap. They become one typed, consume-once navigation-intent holder that
+outlives whichever destination is on screen, with the routing rule in a single collector.
+`D8`'s deep links and jump-to-message land here later rather than adding a fourth holder.
+
+**Files.** new `data/navigation/NavigationIntents.kt` · `MainActivity.kt` · `AppContainer.kt` ·
+`ui/navigation/JarvisNavHost.kt` · `data/composer/ComposerRequests.kt` · new
+`test/.../data/navigation/NavigationIntentsTest.kt`
+
+**Done when.** A pairing link and a share behave exactly as before on glass, the allow-listed
+destination rule (`navigation.md`) is stated once, and consume-once is covered by JVM tests —
+including the replay a rotation would otherwise cause, which is why both holders exist as they do.
+
+---
+
+## M17.6 — A tapped notification lands on the thread · *after M17.5*
+
+**Goal.** The `PendingIntent` carries a navigation intent instead of a bare `MainActivity`, so a
+tap from any screen — an app, a media preview, the drawer — routes to Chat rather than resuming
+what happened to be on top. The activity is `singleTask`, which is the whole reason it does not
+today, and is the same failure `M11.1` fixed for shares. Deep-linking to the message that fired
+stays `D8`.
+
+**Files.** `messaging/Notifier.kt` · `MainActivity.kt` · `ui/navigation/JarvisNavHost.kt` ·
+`test/.../messaging/NotifierTest.kt`
+
+**Done when.** On glass: tap a notification while on the fitness screen and land on the chat at
+its normal open position. A cold-start tap is unchanged. `D8` and `push.md` §12 — corrected in
+`M17.0` — now describe the code again.
+
+---
+
+## M17.7 — Unread is visible from inside an app · *after M17.1*
+
+**Goal.** From an app screen there is no in-app sign a message arrived — only a shade buzz for a
+thread one back-press away. The back affordance every app screen wears (`AppHeader`) carries the
+live unread count. The owner's call: off-chat both notifies **and** badges.
+
+**Files.** `ui/apps/AppHeader.kt` · `ui/navigation/JarvisNavHost.kt` · `AppContainer.kt` · a badge
+in `ui/components/` only if a second caller earns it
+
+**Done when.** The badge tracks `unreadCountFlow` live and caps at `99+` like the FAB's. The 48 dp
+target and the moved-ripple are honoured **as a pair** (CLAUDE.md). Landscape and reduced motion
+unaffected. Verified on glass by the owner.
+
+---
+
+## M17.8 — First open on a fresh box · *after M17.3 · decision first*
+
+**Goal.** `P17.1`, still open. On a fresh account or a reinstall no read anchor is loaded, the
+divider suppresses itself, and the backlog is marked read at once — at odds with §7c's "a wipe
+costs `last_read_id`, everything reads unread once". `M17.1`'s gate narrows it; it does not close
+it. Decide with the owner before any code: seed the cursor at first sync, or treat "no anchor" as
+everything-unread and land at the oldest loaded row. May be no-code.
+
+**Files.** decided at the decision.
+
+**Done when.** The behaviour on a fresh install is the intended one, or the checklist records why
+the current one is intended after all.
