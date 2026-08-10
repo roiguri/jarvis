@@ -30,25 +30,16 @@ rule and the interactive gate. The checklist records `P17.2` resolved and points
 
 ---
 
-## M17.1 — The cursor stops advancing when you are not looking · *after M17.0*
+## M17.1 — *(closed with nothing built; the work is M17.3's)*
 
-**Goal.** Advance-on-read requires the chat to be the visible, interactive screen, not merely
-composed. Today it keys on `listState.layoutInfo.visibleItemsInfo` alone, and the composition
-outlives backgrounding — so a message that arrives while the phone is in a pocket is read before
-the user has seen it, and the badge and divider are gone on return. §6c's "genuine read intent",
-enforced.
-
-**Files.** `ui/chat/ChatScreen.kt` (the advance collector, a lifecycle signal) ·
-`ui/chat/ChatViewModel.kt`
-
-**Done when.** On glass: sit at the bottom of the thread, background the app, receive a message,
-return — it is still unread, the FAB badge reads 1, the divider stands. The shade is still
-cleared by `onChatForegrounded`, and that disagreement is correct (§6c). No change to the
-`read_state` table, its monotonic write, or the count query.
+A lifecycle gate on advance-on-read, which does not work. Layout does not run while the window is
+stopped, so the cursor advances on the **return**, not during the background — and a
+`repeatOnLifecycle` collector re-marks on restart. What stops it is a landing decided for the
+session, which is `M17.3`.
 
 ---
 
-## M17.2 — The read session gets an owner · *after M17.1*
+## M17.2 — The read session gets an owner · *after M17.0*
 
 **Goal.** A pure move (`M11.2`'s rule). The entry snapshot, the landing verdict and the advance
 policy leave `ChatScreen` for a `ReadSession` owned by `ChatViewModel`; the screen **reports what
@@ -68,25 +59,31 @@ change afterwards — note it, do not build it.
 
 ## M17.3 — A visit is a foreground return · *after M17.2*
 
-**Goal.** `P17.2`, built. Re-snapshot the divider boundary and re-decide the landing each time the
-chat becomes interactively foreground; `EventStream.beginSession` moves onto that same edge
-instead of ViewModel construction. Today `readSnapshot` is frozen at construction while
-`hasLanded` is a plain `remember`, so a nav return or a rotation re-lands against a boundary that
-can be days old — the "jumps to the divider" glitch. The suppression rule keeps a glance from
-re-landing: a configuration change (`isChangingConfigurations`, as `ChatScreen`'s voice take
-already does) and a switch shorter than the away threshold hold position.
+**Goal.** `P17.2`, built — and `M17.1`'s honesty fix with it, because they are one rule. Re-snapshot
+the divider boundary and re-decide the landing each time the chat becomes interactively foreground;
+`EventStream.beginSession` moves onto that same edge instead of ViewModel construction; **and the
+cursor advances only inside a landed session**, so the rows a return newly measures are not read
+by the act of returning. Today `readSnapshot` is frozen at construction while `hasLanded` is a
+plain `remember`, so a nav return or a rotation re-lands against a boundary that can be days old —
+the "jumps to the divider" glitch — while a background return marks the new arrivals read on its
+first layout pass. The suppression rule keeps a glance from re-landing: a configuration change
+(`isChangingConfigurations`, as `ChatScreen`'s voice take already does) and a switch shorter than
+the away threshold hold position.
 
 **Files.** `ui/chat/ReadSession.kt` · `ui/chat/ChatViewModel.kt` · `ui/chat/ChatScreen.kt` ·
 `data/events/EventStream.kt` · `test/.../ui/chat/ReadSessionTest.kt`
 
 **Done when.** Nav into an app and back no longer lands at a stale divider. Rotation holds
-position. A real background-and-return with new messages lands on the oldest unread with the
-divider above it. The away threshold is a named constant, judged on glass. JVM tests cover the
-re-snapshot verdict and both suppression cases.
+position. A background-and-return with new messages lands on the oldest unread with the divider
+above it, and those messages are **still unread** — the FAB badge counts them, and the shade
+having been cleared by `onChatForegrounded` is the correct disagreement (§6c). The away threshold
+is a named constant, judged on glass. JVM tests cover the re-snapshot verdict, the advance's
+session gate, and both suppression cases. No change to the `read_state` table, its monotonic write,
+or the count query.
 
 ---
 
-## M17.7 — Unread is visible from inside an app · *after M17.1*
+## M17.7 — Unread is visible from inside an app · *after M17.3*
 
 **Goal.** From an app screen there is no in-app sign a message arrived — only a shade buzz for a
 thread one back-press away. The back affordance every app screen wears (`AppHeader`) carries the
