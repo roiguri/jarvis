@@ -66,9 +66,11 @@ cursor advances only inside a landed session**, so the rows a return newly measu
 by the act of returning. Today `readSnapshot` is frozen at construction while `hasLanded` is a
 plain `remember`, so a nav return or a rotation re-lands against a boundary that can be days old —
 the "jumps to the divider" glitch — while a background return marks the new arrivals read on its
-first layout pass. The suppression rule keeps a glance from re-landing: a configuration change
-(`isChangingConfigurations`, as `ChatScreen`'s voice take already does) and a switch shorter than
-the away threshold hold position.
+first layout pass. **Whether a return moves the reader keys on where they left from** (§6c): from
+the bottom → land on the oldest unread; scrolled up → keep the position and let the FAB badge
+carry the count. A configuration change is not a return at all (`isChangingConfigurations`, as
+`ChatScreen`'s voice take already reads it). There is **no elapsed-time threshold** — it was built
+and cut: a photo pick parks the chat past any plausible number without being a departure.
 
 **Also here:** the unread predicate itself (`serverId > cursor && role != "user"`, `ChatScreen`'s
 `oldestUnreadIndex`) moves onto `ReadSession`. `M17.2` moved the *decisions* and left the predicate
@@ -79,12 +81,13 @@ to move it twice. It is the same rule the unread-count query owns — one statem
 `data/events/EventStream.kt` · `test/.../ui/chat/ReadSessionTest.kt`
 
 **Done when.** Nav into an app and back no longer lands at a stale divider. Rotation holds
-position. A background-and-return with new messages lands on the oldest unread with the divider
-above it, and those messages are **still unread** — the FAB badge counts them, and the shade
-having been cleared by `onChatForegrounded` is the correct disagreement (§6c). The away threshold
-is a named constant, judged on glass. JVM tests cover the re-snapshot verdict, the advance's
-session gate, and both suppression cases. No change to the `read_state` table, its monotonic write,
-or the count query.
+position. A background-and-return **from the bottom** with new messages lands on the oldest unread
+with the divider above it, and those messages are **still unread** — the FAB badge counts them, and
+the shade having been cleared by `onChatForegrounded` is the correct disagreement (§6c). The same
+return **from scrolled-up history** keeps its position and shows the count on the badge instead.
+JVM tests cover the re-snapshot, the advance's session gate, the position rule both ways, and the
+configuration-change case. No change to the `read_state` table, its monotonic write, or the count
+query.
 
 ---
 
@@ -128,6 +131,12 @@ tap from any screen — an app, a media preview, the drawer — routes to Chat r
 what happened to be on top. The activity is `singleTask`, which is the whole reason it does not
 today, and is the same failure `M11.1` fixed for shares. Deep-linking to the message that fired
 stays `D8`.
+
+**And it forces the landing.** `M17.3` keeps a scrolled-up reader's position across a return, which
+is right for a passive one and wrong here: a tap is an explicit ask to be shown the message that
+fired. Without this, tapping a notification while scrolled up in history leaves the reader in old
+history with a badge — the shade's promise unkept (§7b). §6c states the override; this is its first
+caller, and `D8`'s jump-to-message will be its second.
 
 **Files.** `messaging/Notifier.kt` · `MainActivity.kt` · `ui/navigation/JarvisNavHost.kt` ·
 `test/.../messaging/NotifierTest.kt`
