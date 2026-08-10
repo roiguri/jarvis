@@ -146,10 +146,10 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
   - [ ] **M17.1** The cursor stops advancing when you are not looking — advance-on-read requires the chat to be the visible, interactive screen *(after `M17.0`)*
   - [ ] **M17.2** The read session gets an owner — snapshot, landing verdict and advance policy leave `ChatScreen` for a testable `ReadSession`; a pure move *(after `M17.1`)*
   - [ ] **M17.3** A visit is a foreground return — re-snapshot and re-land on the foreground edge, with the rotation and short-switch suppression rule. Answers `P17.2` *(after `M17.2`)*
-  - [ ] **M17.4** What notifies is read from the transcript, not from one sync's batch *(independent)*
+  - [ ] **M17.7** Unread is visible from inside an app — the `AppHeader` back affordance carries the count *(after `M17.1`)*
   - [ ] **M17.5** One place that says where the app should go — the three navigation holders become one consume-once intent; a pure move *(after `M17.0`)*
   - [ ] **M17.6** A tapped notification lands on the thread, from any screen — deep-link-to-message stays `D8` *(after `M17.5`)*
-  - [ ] **M17.7** Unread is visible from inside an app — the `AppHeader` back affordance carries the count *(after `M17.1`)*
+  - [ ] **M17.4** What notifies is read from the transcript, not from one sync's batch *(with `M17.6` — both need a real push path, so they share one staging trip)*
   - [ ] **M17.8** First-open read behaviour on a fresh box — `P17.1`; **a decision to take with the user before any code**, and may be no-code *(after `M17.3`)*
 - [ ] **P17.3** Collapse repeated per-minute timestamps
 - [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong; `M17.2` makes it a one-place change

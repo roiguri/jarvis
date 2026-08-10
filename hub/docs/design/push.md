@@ -147,9 +147,12 @@ await up to five seconds and the chat can foreground during it — only the seco
 
 ## 12. A notification never writes read state
 
-Tapping opens the chat at its **normal position — the oldest unread** (architecture §6c); it does
-not deep-link to the message that fired (deferred, `D8`). Swiping a notification away marks nothing
-read. Read state is the transcript's alone; the shade is a disposable view of it.
+Tapping does **not** deep-link to the message that fired (deferred, `D8`) — and it does not yet
+reliably reach the chat either: the activity is `singleTask` and the `PendingIntent` names only
+`MainActivity`, so a tap resumes whichever screen was on top, and only a cold start routes to the
+chat. `M17.6` gives the tap a destination; until then the shade's promise is weaker than it looks,
+and architecture §10 `D8` records the same thing. Swiping a notification away marks nothing read.
+Read state is the transcript's alone; the shade is a disposable view of it.
 
 ## 13. The body is derived on the client, once, and synthesised when absent
 

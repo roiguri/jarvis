@@ -2,12 +2,14 @@
 
 Scaffolding for this bin only. Deleted at its close; the commits are the record.
 
-Nine slices under **Stage 17**. Reasoning goes to ARCH §6c/§9 and `docs/design/chat.md`,
-`push.md`, `navigation.md` — not here. Two decisions were taken with the owner before slicing
-and are recorded in `M17.0`: **a visit is a foreground return** (`P17.2`), and **off-chat a
-message both notifies and shows an in-app badge**. `P17.1` stays open and is `M17.8`.
+Nine slices under **Stage 17**, listed in working order. Reasoning lives in ARCH §6c/§9 and
+`docs/design/chat.md`, `push.md`, `navigation.md` — not here. Two decisions were taken with the
+owner before slicing and are recorded in ARCH by `M17.0`: **a visit is a foreground return**
+(`P17.2`), and **off-chat a message both notifies and shows an in-app badge**. `P17.1` stays open
+and is `M17.8`.
 
-Commit scope is the slice coordinate: `M17.0`, `M17.1`, …
+Built sequentially, one slice at a time: build → blind `jarvis-verify` → install → the owner
+asserts on glass → commit. Commit scope is the slice coordinate: `M17.0`, `M17.1`, …
 
 ---
 
@@ -84,20 +86,18 @@ re-snapshot verdict and both suppression cases.
 
 ---
 
-## M17.4 — What notifies is read from the transcript · *independent*
+## M17.7 — Unread is visible from inside an app · *after M17.1*
 
-**Goal.** Notification eligibility is derived from the list `syncOnce()` happened to merge, so a
-message merged first by any other writer — an SSE teardown race, a foreground refresh — becomes
-permanently un-notifiable. Decide it from state instead: an assistant message past the notified
-cursor that the transcript holds. Touches no chat code.
+**Goal.** From an app screen there is no in-app sign a message arrived — only a shade buzz for a
+thread one back-press away. The back affordance every app screen wears (`AppHeader`) carries the
+live unread count. The owner's call: off-chat both notifies **and** badges.
 
-**Files.** `messaging/JarvisMessagingService.kt` · `data/cache/MessageDao.kt` ·
-`data/cache/MessageCache.kt` · `test/.../messaging/MessagesToNotifyTest.kt`
+**Files.** `ui/apps/AppHeader.kt` · `ui/navigation/JarvisNavHost.kt` · `AppContainer.kt` · a badge
+in `ui/components/` only if a second caller earns it
 
-**Done when.** A message another writer merged first still notifies exactly once. The
-`NotifiedCursorStore` contract (persisted, monotonic, advances whether or not the post succeeded)
-is unchanged, as is push invariant 10. No new column, so no migration. Tests cover
-merged-by-someone-else and already-notified.
+**Done when.** The badge tracks `unreadCountFlow` live and caps at `99+` like the FAB's. The 48 dp
+target and the moved-ripple are honoured **as a pair** (CLAUDE.md). Landscape and reduced motion
+unaffected. Verified on glass by the owner.
 
 ---
 
@@ -136,18 +136,21 @@ its normal open position. A cold-start tap is unchanged. `D8` and `push.md` §12
 
 ---
 
-## M17.7 — Unread is visible from inside an app · *after M17.1*
+## M17.4 — What notifies is read from the transcript · *with M17.6*
 
-**Goal.** From an app screen there is no in-app sign a message arrived — only a shade buzz for a
-thread one back-press away. The back affordance every app screen wears (`AppHeader`) carries the
-live unread count. The owner's call: off-chat both notifies **and** badges.
+**Goal.** Notification eligibility is derived from the list `syncOnce()` happened to merge, so a
+message merged first by any other writer — an SSE teardown race, a foreground refresh — becomes
+permanently un-notifiable. Decide it from state instead: an assistant message past the notified
+cursor that the transcript holds. Touches no chat code. Runs beside `M17.6` because both need a
+real push path the local hub's `NoopSender` cannot give — one staging trip, not two.
 
-**Files.** `ui/apps/AppHeader.kt` · `ui/navigation/JarvisNavHost.kt` · `AppContainer.kt` · a badge
-in `ui/components/` only if a second caller earns it
+**Files.** `messaging/JarvisMessagingService.kt` · `data/cache/MessageDao.kt` ·
+`data/cache/MessageCache.kt` · `test/.../messaging/MessagesToNotifyTest.kt`
 
-**Done when.** The badge tracks `unreadCountFlow` live and caps at `99+` like the FAB's. The 48 dp
-target and the moved-ripple are honoured **as a pair** (CLAUDE.md). Landscape and reduced motion
-unaffected. Verified on glass by the owner.
+**Done when.** A message another writer merged first still notifies exactly once. The
+`NotifiedCursorStore` contract (persisted, monotonic, advances whether or not the post succeeded)
+is unchanged, as is push invariant 10. No new column, so no migration. Tests cover
+merged-by-someone-else and already-notified.
 
 ---
 
