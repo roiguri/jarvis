@@ -158,6 +158,12 @@ class ChatViewModel internal constructor(
         viewModelScope.launch { flow.value = cache.lastReadId() }
     }.asStateFlow()
 
+    /** The open-position verdict and the advance-on-read guard for this visit — see
+     * [ReadSession]'s own doc. `ChatScreen` reports what is loaded and what is visible; this
+     * decides what that means. The policy itself holds no reference to [cache] — `markRead`
+     * below is still the one place that writes to it. */
+    val readSession = ReadSession()
+
     /**
      * The signed-in `base_url`, resolved once for the life of this ViewModel — what an image
      * cell needs to form its attachment URL client-side (architecture §6). Null only for the
@@ -1047,7 +1053,8 @@ class ChatViewModel internal constructor(
 
     /**
      * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
-     * in the cache, so a smaller id — a scroll back up — never rewinds read state.
+     * in the cache, so a smaller id — a scroll back up — never rewinds read state. Callers decide
+     * WHETHER to call this — see [readSession]'s own `advance` — this only ever writes.
      *
      * Waits for the entry snapshot first. Both fire the instant the chat opens — the snapshot
      * reads the cursor's pre-advance value, this advances it — and without ordering them the
