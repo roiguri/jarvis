@@ -70,6 +70,11 @@ first layout pass. The suppression rule keeps a glance from re-landing: a config
 (`isChangingConfigurations`, as `ChatScreen`'s voice take already does) and a switch shorter than
 the away threshold hold position.
 
+**Also here:** the unread predicate itself (`serverId > cursor && role != "user"`, `ChatScreen`'s
+`oldestUnreadIndex`) moves onto `ReadSession`. `M17.2` moved the *decisions* and left the predicate
+inline; this slice changes what it reads anyway, so it is cheaper to move it while changing it than
+to move it twice. It is the same rule the unread-count query owns — one statement of it, not two.
+
 **Files.** `ui/chat/ReadSession.kt` · `ui/chat/ChatViewModel.kt` · `ui/chat/ChatScreen.kt` ·
 `data/events/EventStream.kt` · `test/.../ui/chat/ReadSessionTest.kt`
 
