@@ -30,12 +30,19 @@ rule and the interactive gate. The checklist records `P17.2` resolved and points
 
 ---
 
-## M17.1 — *(closed with nothing built; the work is M17.3's)*
+## M17.1 — *(closed with nothing built; the analysis behind the closure was wrong, and M17.3 builds the gate after all)*
 
-A lifecycle gate on advance-on-read, which does not work. Layout does not run while the window is
-stopped, so the cursor advances on the **return**, not during the background — and a
-`repeatOnLifecycle` collector re-marks on restart. What stops it is a landing decided for the
-session, which is `M17.3`.
+The closure argued a lifecycle gate was a no-op: layout does not run while the window is stopped,
+so the cursor advances on the return. Glass disproved it. Layout freezes but **composition
+coroutines do not** — Paging keeps delivering into the stopped composition, the visibility
+derivation paired frozen layout *indices* with the live row list, and the advance collector from
+the previous visit was still armed, so a background sync marked its own messages read with nobody
+looking. Two structural fixes land in `M17.3`, both deletions of exposure rather than new guards:
+visibility side-effects are scoped to `RESUMED` (they do not exist while backgrounded — the
+platform's own boundary, not a hand-rolled flag), and the visibility derivation pairs by **row
+key**, never by index, so a list shifting under a frozen layout cannot re-point old positions at
+new messages. The session rule (`hasLanded` gating the advance) was also needed — it covers the
+resumed-but-not-yet-landed window on return — but it was never the whole fix.
 
 ---
 
