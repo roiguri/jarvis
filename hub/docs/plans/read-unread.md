@@ -96,6 +96,18 @@ JVM tests cover the re-snapshot, the advance's session gate, the position rule b
 configuration-change case. No change to the `read_state` table, its monotonic write, or the count
 query.
 
+**Staging the rebuild path on glass — how, since the naive way destroys its own precondition.**
+The epoch check needs a *surviving session* over a *rebuilt history*. A full dev-DB wipe kills the
+`devices` row, so the client just 401s forever (which surfaced its own finding, **not yet filed as
+an item**: a dead token renders identically to an unreachable hub — silent 401 retries behind the
+same "couldn't reach the hub" banner, no recovery offered — a §7b gap to file at the bin's close,
+likely beside `E1`'s reachability work), while every recovery re-onboard
+resets the client's stored epoch, leaving nothing to mismatch. The surgical version: stop the hub ·
+in `storage/jarvis.sqlite` delete `messages` rows and the `history_epoch` row **keeping `users`,
+`devices`, `push_registrations`** · start (a missing epoch row re-mints) · re-seed · restart
+`fake_agent`. The client's next reconnect then exercises `onReconnectHealthCheck → resetHistory →
+onHistoryRebuilt` under a valid session, mid-visit — the exact path the JVM tests pin.
+
 ---
 
 ## M17.7 — Unread is visible from inside an app · *after M17.3*
@@ -169,6 +181,21 @@ real push path the local hub's `NoopSender` cannot give — one staging trip, no
 `NotifiedCursorStore` contract (persisted, monotonic, advances whether or not the post succeeded)
 is unchanged, as is push invariant 10. No new column, so no migration. Tests cover
 merged-by-someone-else and already-notified.
+
+**Established during `M17.3`'s glass pass (2026-08-11), so this slice starts from evidence, not
+guesses.** Zero notifications posted across a ~20-tickle dev session. Verified healthy on-device:
+`POST_NOTIFICATIONS` granted, the `messages` channel enabled at importance 3, standby bucket
+ACTIVE, no battery restriction; hub-side every send returned OK ("tickled 1 device, pruned 0").
+Two mechanisms account for it, and both matter here. First, this slice's own bug under a
+fast-return cadence: the return's catch-up merges the message milliseconds before the tickle's
+sync runs, so eligibility-from-one-sync's-batch comes up empty every time. Second, with the
+process backgrounded and alive for 70+ seconds, GmsCore never dispatched the tickle at all —
+consistent with **high-priority quota demotion** (a session of tickles that never produce a
+visible notification gets later ones demoted and batched until the app is next active), which the
+fix for the first mechanism also mitigates, since tickles start producing notifications again.
+The cached-app freezer froze the process at ~73s backgrounded; delivery to a frozen process is
+part of what the staging trip must observe. The dev loop's fast cadence is structurally hostile
+to push observation — prove this slice on staging with real waits, not locally.
 
 ---
 
