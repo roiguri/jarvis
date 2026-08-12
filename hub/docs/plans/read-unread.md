@@ -180,12 +180,15 @@ advance guard learned the rebuild reset in `M17.3` after the same class of bug. 
 cursor is the third and never resets — it survives sign-out, hub switches, and `D20` rebuilds,
 after which every id under the old ceiling is silently swallowed until ids climb past it.
 
-**Goal.** Reset `lastNotifiedId` where the other two cursors already reset: at **sign-out**
-(beside the shade-clear `M17.6` added — same moment, same "no one left to owe" reasoning) and on
-the **rebuild path** (beside `onHistoryRebuilt`). No eligibility redesign — the merged-batch
-scoping stays exactly as it is, and it is what makes a reset storm-proof: eligibility only ever
-sees what one tickle's sync newly merged, never the backlog, so a cursor at 0 cannot re-notify
-history.
+**Goal.** Reset `lastNotifiedId` **wherever the thread resets** — the rule is the world, not a
+list of call sites. Three moments qualify today, and the build found the third by auditing where
+`read_state` already clears: **sign-out** (beside the shade-clear `M17.6` added — same "no one
+left to owe" reasoning), the **rebuild path** (beside `onHistoryRebuilt`), and an **identity
+switch** (`signIn()` to a different account or server without a sign-out — the path that wipes
+the thread per chat.md's session-scoping rule, and the likeliest origin of the measured 108).
+No eligibility redesign — the merged-batch scoping stays exactly as it is, and it is what makes
+a reset storm-proof: eligibility only ever sees what one tickle's sync newly merged, never the
+backlog, so a cursor at 0 cannot re-notify history.
 
 **The contract nuance that needs its doc.** `push.md` invariant 10 says the cursor is monotonic —
 that protects against a *stale tickle callback* rewinding it mid-world, and must survive
