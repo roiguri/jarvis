@@ -389,7 +389,10 @@ bottom — or the very first visit, which has no "left from" yet to honour — f
 ordinary divider-or-bottom decision below. The divider still re-snapshots either way; only whether
 the return *scrolls* anywhere depends on the position. **An explicit intent to see a particular
 message overrides this** — a notification tap or a jump-to-message is a request to be moved, not a
-passive return — but neither exists yet in this codebase, so nothing here builds that override.
+passive return. A notification tap is that override's first caller and carries it through the
+landing verdict itself; see *"Landing at the bottom is a no-scroll verdict — except when it is
+forced"* below for the mechanism and why the unforced path must stay a no-op. A jump-to-message
+(`D8`) will be its second.
 
 **The re-snapshot race recurs on every visit, not just the first.** Both the fresh snapshot and a
 still-turning advance-on-read effect could in principle race the instant a return begins; a stale
