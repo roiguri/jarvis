@@ -22,6 +22,7 @@ import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
@@ -99,6 +100,12 @@ class ChatViewModelThinkingTest {
         override suspend fun store(epoch: String) = throw NotImplementedError("not exercised: this suite never reconnects")
     }
 
+    private class FakeNotifiedCursorStore : NotifiedCursorStore {
+        override suspend fun lastNotifiedId(): Int = throw NotImplementedError("not exercised: this suite never rebuilds")
+        override suspend fun markNotified(id: Int) = throw NotImplementedError("not exercised: this suite never rebuilds")
+        override suspend fun reset() = throw NotImplementedError("not exercised: this suite never rebuilds")
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -119,6 +126,7 @@ class ChatViewModelThinkingTest {
             cache, history, session, Outbox(workManager), eventStream, commandsCache, FakeActionsApi(),
             healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
             historyEpochStore = FakeHistoryEpochStore(),
+            notifiedCursorStore = FakeNotifiedCursorStore(),
         )
     }
 

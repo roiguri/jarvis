@@ -4,6 +4,7 @@ import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.SignInRequest
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.push.NotifiedCursorStore
 
 /** What the app should show on launch, decided from persisted state alone. */
 sealed interface StartupState {
@@ -54,6 +55,11 @@ class SessionRepositoryImpl(
     private val connectionStore: ConnectionStore,
     private val tokenStore: SecureTokenStore,
     private val messageCache: MessageCache,
+    // A plain DataStore-backed store, unlike `Notifier` (which needs a live Context and
+    // itself reads this repository for its base URL — depending on it here would be a
+    // cycle). No such issue with this one, so it is a constructor collaborator like
+    // `messageCache` rather than a callback threaded in from a ViewModel.
+    private val notifiedCursorStore: NotifiedCursorStore,
 ) : SessionRepository {
 
     override suspend fun resolveStartup(): StartupState {
@@ -115,11 +121,16 @@ class SessionRepositoryImpl(
             // Same (server, account) re-pairing a device is not a switch: the thread
             // belongs to the account, not the device, so it must survive a re-sign-in
             // after a token loss. Only a genuinely different identity invalidates it -
-            // display name and deviceId are not part of that identity.
+            // display name and deviceId are not part of that identity. The notified
+            // cursor follows the thread it describes: kept when the thread is kept,
+            // reset when the thread is wiped — a re-pair inherits ids the account has
+            // already seen, but a genuine switch is a fresh id space, same as sign-out
+            // and a rebuild.
             val previousIdentity = previous?.let { it.baseUrl.trimEnd('/') to it.userId }
             val newIdentity = baseUrl.trimEnd('/') to session.user.userId
             if (previousIdentity != null && previousIdentity != newIdentity) {
                 messageCache.clear()
+                notifiedCursorStore.reset()
             }
         }
         return result
@@ -135,5 +146,6 @@ class SessionRepositoryImpl(
         tokenStore.clear()
         connectionStore.clear()
         messageCache.clear()
+        notifiedCursorStore.reset()
     }
 }

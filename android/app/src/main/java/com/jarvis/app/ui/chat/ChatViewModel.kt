@@ -33,6 +33,7 @@ import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
 import com.jarvis.app.data.voice.MediaMetadataDurationProbe
@@ -111,6 +112,10 @@ class ChatViewModel internal constructor(
     private val actionsApi: ActionsApi,
     healthApi: HealthApi,
     historyEpochStore: HistoryEpochStore,
+    // Reset alongside the rest of `onHistoryRebuilt`'s world-invalidation, not threaded
+    // through a callback: unlike `Notifier`, this is a plain DataStore-backed store with no
+    // dependency back on this ViewModel's own collaborators.
+    private val notifiedCursorStore: NotifiedCursorStore,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -307,6 +312,11 @@ class ChatViewModel internal constructor(
      * [landingLeftAtBottomFlow] is pinned to `true` here too — see that flow's own doc for why a
      * rewrite must never let a stale booked position steer its landing. [landingForcedFlow] is
      * pinned to `false` for the same reason: a rewrite is not a tap.
+     *
+     * [notifiedCursorStore] is reset here too, beside [ReadSession.onHistoryRebuilt] — a rewrite
+     * restarts ids from 1 the same way it invalidates the advance guard's ceiling, and a cursor
+     * left standing at the old hub's highest id would silently swallow every notification for
+     * the new hub's early messages as "already notified".
      */
     private suspend fun onHistoryRebuilt() {
         hasLandedFlow.value = false
@@ -314,6 +324,7 @@ class ChatViewModel internal constructor(
         landingLeftAtBottomFlow.value = true
         landingForcedFlow.value = false
         readSession.onHistoryRebuilt()
+        notifiedCursorStore.reset()
         readSnapshotFlow.value = cache.lastReadId()
     }
 
@@ -1419,11 +1430,12 @@ class ChatViewModel internal constructor(
             actionsApi: ActionsApi,
             healthApi: HealthApi,
             historyEpochStore: HistoryEpochStore,
+            notifiedCursorStore: NotifiedCursorStore,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
-                    healthApi, historyEpochStore,
+                    healthApi, historyEpochStore, notifiedCursorStore,
                 )
             }
         }

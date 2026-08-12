@@ -25,6 +25,7 @@ import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
@@ -125,6 +126,11 @@ class ChatViewModelVisitTest {
             historyEpochStore = object : HistoryEpochStore {
                 override suspend fun epoch(): String? = throw NotImplementedError("not exercised: this suite never reconnects")
                 override suspend fun store(epoch: String) = throw NotImplementedError("not exercised: this suite never reconnects")
+            },
+            notifiedCursorStore = object : NotifiedCursorStore {
+                override suspend fun lastNotifiedId(): Int = throw NotImplementedError("not exercised: this suite never rebuilds")
+                override suspend fun markNotified(id: Int) = throw NotImplementedError("not exercised: this suite never rebuilds")
+                override suspend fun reset() = throw NotImplementedError("not exercised: this suite never rebuilds")
             },
         )
     }

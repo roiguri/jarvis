@@ -26,6 +26,7 @@ import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
@@ -65,6 +66,7 @@ class ChatViewModelRebuiltHubTest {
     private lateinit var vm: ChatViewModel
     private lateinit var healthApi: FakeHealthApi
     private lateinit var epochStore: RecordingHistoryEpochStore
+    private lateinit var cursorStore: FakeNotifiedCursorStore
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "rebuilt-hub-test-${System.nanoTime()}")
     private val mainDispatcher = StandardTestDispatcher()
 
@@ -121,6 +123,20 @@ class ChatViewModelRebuiltHubTest {
             throw NotImplementedError("not exercised")
     }
 
+    private class FakeNotifiedCursorStore(private var value: Int = 0) : NotifiedCursorStore {
+        var resetCalls = 0
+            private set
+
+        override suspend fun lastNotifiedId(): Int = value
+        override suspend fun markNotified(id: Int) {
+            if (id > value) value = id
+        }
+        override suspend fun reset() {
+            value = 0
+            resetCalls++
+        }
+    }
+
     private fun buildVm(startingEpoch: String?) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
@@ -136,10 +152,12 @@ class ChatViewModelRebuiltHubTest {
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         healthApi = FakeHealthApi(ok(epoch = "irrelevant-until-a-test-sets-it"))
         epochStore = RecordingHistoryEpochStore(stored = startingEpoch, cache = cache)
+        cursorStore = FakeNotifiedCursorStore()
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, CommandsCache(FakeCommandsApi()), FakeActionsApi(),
             healthApi = healthApi,
             historyEpochStore = epochStore,
+            notifiedCursorStore = cursorStore,
         )
     }
 
@@ -165,6 +183,7 @@ class ChatViewModelRebuiltHubTest {
 
         assertEquals(listOf(1), db.messages().all().map { it.serverId })
         assertEquals(0, epochStore.storeCalls)
+        assertEquals(0, cursorStore.resetCalls)
     }
 
     @Test
@@ -249,6 +268,25 @@ class ChatViewModelRebuiltHubTest {
         assertEquals(0, vm.readSnapshot.value)
         // Ids restart from 1 after a rebuild — a ceiling left at 500 would block this forever.
         assertEquals(1, vm.readSession.advance(1))
+    }
+
+    /**
+     * The measured bug this reset closes: the notified cursor is the third monotonic
+     * id-ceiling, and unlike `readSession`'s advance guard (above) and `read_state`, it used to
+     * survive a rebuild untouched — leaving every id under the old hub's ceiling silently
+     * judged already-notified once the new hub restarts ids from 1.
+     */
+    @Test
+    fun `a rebuild resets the notified cursor`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1)))
+        cursorStore.markNotified(108) // a pre-rebuild ceiling the reset must not survive
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertEquals(0, cursorStore.lastNotifiedId())
+        assertEquals(1, cursorStore.resetCalls)
     }
 
     /**

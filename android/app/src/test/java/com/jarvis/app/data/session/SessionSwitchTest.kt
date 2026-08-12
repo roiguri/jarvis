@@ -12,6 +12,7 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.push.NotifiedCursorStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -43,6 +44,7 @@ class SessionSwitchTest {
 
     private lateinit var db: ChatDatabase
     private lateinit var cache: MessageCache
+    private lateinit var cursorStore: FakeNotifiedCursorStore
 
     @Before
     fun setUp() {
@@ -51,6 +53,7 @@ class SessionSwitchTest {
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
+        cursorStore = FakeNotifiedCursorStore()
     }
 
     @After
@@ -80,6 +83,20 @@ class SessionSwitchTest {
         override suspend fun clear() { value = null }
     }
 
+    private class FakeNotifiedCursorStore(private var value: Int = 0) : NotifiedCursorStore {
+        var resetCalls = 0
+            private set
+
+        override suspend fun lastNotifiedId(): Int = value
+        override suspend fun markNotified(id: Int) {
+            if (id > value) value = id
+        }
+        override suspend fun reset() {
+            value = 0
+            resetCalls++
+        }
+    }
+
     private val oldConnection = Connection(
         baseUrl = "https://old.example.ts.net",
         userId = "alex",
@@ -101,7 +118,7 @@ class SessionSwitchTest {
         val api = FakeAuthApi(result)
         val connections = FakeConnectionStore(connection)
         val tokens = FakeTokenStore(token)
-        return Triple(SessionRepositoryImpl(api, connections, tokens, cache), api, connections to tokens)
+        return Triple(SessionRepositoryImpl(api, connections, tokens, cache, cursorStore), api, connections to tokens)
     }
 
     @Test
@@ -152,7 +169,7 @@ class SessionSwitchTest {
                 return true
             }
         }
-        val repo = SessionRepositoryImpl(api, connections, tokens, cache)
+        val repo = SessionRepositoryImpl(api, connections, tokens, cache, cursorStore)
 
         repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
 
@@ -244,6 +261,33 @@ class SessionSwitchTest {
         assertEquals(listOf("already in the thread"), db.messages().all().map { it.text })
     }
 
+    /** The cursor follows the thread: it resets in the exact same branch, on the exact same
+     * condition, as the `messageCache.clear()` above it — a different identity is a fresh id
+     * space the old cursor must not straddle. */
+    @Test
+    fun `a switch to a different identity resets the notified cursor`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        cursorStore.markNotified(108)
+
+        repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
+
+        assertEquals(0, cursorStore.lastNotifiedId())
+    }
+
+    /** The condition this pins, not just the call: a re-pair of the SAME identity keeps the
+     * thread (test above), and must keep the cursor with it — an unconditional reset on every
+     * `signIn` would swallow a re-pairing device's own already-notified ids right back open. */
+    @Test
+    fun `re-signing in as the same identity does not reset the notified cursor`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        cursorStore.markNotified(108)
+
+        repo.signIn(oldConnection.baseUrl, "alex", "pw", "Pixel")
+
+        assertEquals(108, cursorStore.lastNotifiedId())
+        assertEquals(0, cursorStore.resetCalls)
+    }
+
     @Test
     fun `signing out clears the cache, including an unsent row`() = runTest {
         val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
@@ -253,5 +297,36 @@ class SessionSwitchTest {
         repo.signOut()
 
         assertTrue(cache.isEmpty())
+    }
+
+    /** The measured bug this reset closes: `lastNotifiedId` used to survive sign-out, so a
+     * fresh account's early ids fell under the old ceiling and were silently swallowed as
+     * already-notified. Unconditional, the same as the token/connection/cache clears above —
+     * there is no server outcome to gate it on, it never leaves this device. */
+    @Test
+    fun `signing out resets the notified cursor`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        cursorStore.markNotified(108)
+
+        repo.signOut()
+
+        assertEquals(0, cursorStore.lastNotifiedId())
+        assertEquals(1, cursorStore.resetCalls)
+    }
+
+    @Test
+    fun `signing out with no server reachable still resets the notified cursor`() = runTest {
+        val connections = FakeConnectionStore(oldConnection)
+        val tokens = FakeTokenStore("old-token")
+        val unreachable = object : AuthApi {
+            override suspend fun signIn(baseUrl: String, request: SignInRequest) = throw NotImplementedError()
+            override suspend fun signOut(baseUrl: String, token: String): Boolean = throw java.io.IOException("unreachable")
+        }
+        val repo = SessionRepositoryImpl(unreachable, connections, tokens, cache, cursorStore)
+        cursorStore.markNotified(108)
+
+        repo.signOut()
+
+        assertEquals(0, cursorStore.lastNotifiedId())
     }
 }
