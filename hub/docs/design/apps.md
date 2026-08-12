@@ -34,6 +34,15 @@ which files are pinned, what order rows sort in, what an app's tagline says. The
 listing rather than trusting the agent's order, so an app emitting a different order cannot change
 how a screen reads. Cheap, and it removes a cross-repo coupling.
 
+**`AppHeader` wears one live number that is not app data.** The back affordance's unread badge
+reads `MessageCache.unreadCountFlow()` — the same source chat's own jump-FAB badge reads —
+collected once where `AppScreenArgs` is built, and handed down to every app screen as a plain
+`Int`. No app screen reaches into chat's cache itself; the badge is chrome, not something an app
+owns or can see past. Off-chat that count is only as live as sync: SSE is chat-scoped by decision
+(`chat.md`), so on an app screen Room only moves when a push tickle's `syncOnce` merges — the badge
+can sit stale for as long as you are off a live connection, and no new sync path was added to
+narrow that window.
+
 ## The registry
 
 **In memory on `app.state`, never a table.** The agent re-declares its full set on every connect,

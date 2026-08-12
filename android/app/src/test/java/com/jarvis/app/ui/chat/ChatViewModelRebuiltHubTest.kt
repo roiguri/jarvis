@@ -26,6 +26,7 @@ import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
@@ -38,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,11 +49,12 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * [ChatViewModel.onReconnectHealthCheck] — what a connect-edge health answer does to the cache
- * and the stored epoch, as distinct from [com.jarvis.app.data.connect.ContractGuardTest], which
- * pins the verdict logic in isolation. Robolectric with a real [RoomMessageCache], because the
- * thing under test is what a detected rebuild does *to the cache*, not just what verdict
- * [com.jarvis.app.data.connect.ContractGuard] returns.
+ * [ChatViewModel.onReconnectHealthCheck] — what a connect-edge health answer does to the cache,
+ * the stored epoch, and the read session, as distinct from
+ * [com.jarvis.app.data.connect.ContractGuardTest], which pins the verdict logic in isolation.
+ * Robolectric with a real [RoomMessageCache], because the thing under test is what a detected
+ * rebuild does *to the cache*, not just what verdict [com.jarvis.app.data.connect.ContractGuard]
+ * returns.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +66,7 @@ class ChatViewModelRebuiltHubTest {
     private lateinit var vm: ChatViewModel
     private lateinit var healthApi: FakeHealthApi
     private lateinit var epochStore: RecordingHistoryEpochStore
+    private lateinit var cursorStore: FakeNotifiedCursorStore
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "rebuilt-hub-test-${System.nanoTime()}")
     private val mainDispatcher = StandardTestDispatcher()
 
@@ -119,6 +123,20 @@ class ChatViewModelRebuiltHubTest {
             throw NotImplementedError("not exercised")
     }
 
+    private class FakeNotifiedCursorStore(private var value: Int = 0) : NotifiedCursorStore {
+        var resetCalls = 0
+            private set
+
+        override suspend fun lastNotifiedId(): Int = value
+        override suspend fun markNotified(id: Int) {
+            if (id > value) value = id
+        }
+        override suspend fun reset() {
+            value = 0
+            resetCalls++
+        }
+    }
+
     private fun buildVm(startingEpoch: String?) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
@@ -134,10 +152,12 @@ class ChatViewModelRebuiltHubTest {
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         healthApi = FakeHealthApi(ok(epoch = "irrelevant-until-a-test-sets-it"))
         epochStore = RecordingHistoryEpochStore(stored = startingEpoch, cache = cache)
+        cursorStore = FakeNotifiedCursorStore()
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, CommandsCache(FakeCommandsApi()), FakeActionsApi(),
             healthApi = healthApi,
             historyEpochStore = epochStore,
+            notifiedCursorStore = cursorStore,
         )
     }
 
@@ -163,6 +183,7 @@ class ChatViewModelRebuiltHubTest {
 
         assertEquals(listOf(1), db.messages().all().map { it.serverId })
         assertEquals(0, epochStore.storeCalls)
+        assertEquals(0, cursorStore.resetCalls)
     }
 
     @Test
@@ -218,6 +239,99 @@ class ChatViewModelRebuiltHubTest {
 
         assertEquals(listOf(1), db.messages().all().map { it.serverId })
         assertEquals(0, epochStore.storeCalls)
+    }
+
+    /**
+     * A rebuild can land mid-visit, with the chat continuously foreground the whole time — no
+     * foreground edge is coming to reset the divider/landing/advance state the way
+     * [ChatViewModel.onChatForegroundReturn] does, so [ChatViewModel.onReconnectHealthCheck] has to
+     * do it directly. Without this, [readSnapshot] keeps naming a cursor from an id-space
+     * `resetHistory` just discarded, and [readSession]'s advance guard keeps a ceiling no future id
+     * can ever clear again — the landing decision would sit on `Wait` forever instead of resolving
+     * against the rebuilt hub's own (empty, then freshly-loaded) history.
+     */
+    @Test
+    fun `a rebuild resets the divider, the landing and the advance guard`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1), serverMessage(2)))
+        vm.land()
+        vm.readSession.advance(500) // a pre-rebuild high-water mark the reset must not survive
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertFalse(
+            "a rewrite is not a foreground return, but it invalidates a landing already made just the same",
+            vm.hasLanded.value,
+        )
+        // `resetHistory` clears `read_state`, so `cache.lastReadId()` reads 0 again.
+        assertEquals(0, vm.readSnapshot.value)
+        // Ids restart from 1 after a rebuild — a ceiling left at 500 would block this forever.
+        assertEquals(1, vm.readSession.advance(1))
+    }
+
+    /**
+     * The measured bug this reset closes: the notified cursor is the third monotonic
+     * id-ceiling, and unlike `readSession`'s advance guard (above) and `read_state`, it used to
+     * survive a rebuild untouched — leaving every id under the old hub's ceiling silently
+     * judged already-notified once the new hub restarts ids from 1.
+     */
+    @Test
+    fun `a rebuild resets the notified cursor`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1)))
+        cursorStore.markNotified(108) // a pre-rebuild ceiling the reset must not survive
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertEquals(0, cursorStore.lastNotifiedId())
+        assertEquals(1, cursorStore.resetCalls)
+    }
+
+    /**
+     * A visit that left the reader scrolled up in history books `landingLeftAtBottom = false`
+     * (§6c) — but a rebuild invalidates the history that position pointed into just as thoroughly
+     * as it invalidates the divider and the advance guard. Nothing here re-enters the foreground
+     * to book a fresh position (`onReconnectHealthCheck` is not a foreground edge), so a stale
+     * `false` left standing would strand the next landing decision on `KeepPosition` forever —
+     * `onHistoryRebuilt` pins it back to `true` instead, the same "nothing booked yet" reading a
+     * cold start already gives.
+     */
+    @Test
+    fun `a rebuild does not let a stale scrolled-up booking steer the landing`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1)))
+        vm.setFollowBottom(false)
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn()
+        assertFalse(
+            "setup: this visit must have booked leftAtBottom = false",
+            vm.landingLeftAtBottom.value,
+        )
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertTrue(vm.landingLeftAtBottom.value)
+    }
+
+    /** A rebuild is not a tap, whatever a visit that predates it last booked — the same reasoning
+     * [landingLeftAtBottom]'s own reset above carries, for the flag that tells a forced AtBottom
+     * apart from an ordinary one. A stale `true` left standing would have `ChatScreen`'s AtBottom
+     * branch scroll on the rebuilt hub's own ordinary landing, which is not a tap either. */
+    @Test
+    fun `a rebuild clears a stale forced flag`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1)))
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn(forceOpenAtNormalPosition = true)
+        assertTrue("setup: this visit must have been forced", vm.landingForced.value)
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertFalse(vm.landingForced.value)
     }
 
     private fun serverMessage(id: Int) = Message(

@@ -106,6 +106,7 @@ fun FitnessApp(args: AppScreenArgs) {
                 // as the data grows.
                 subtitle = args.tagline,
                 onBack = args.onBack,
+                unreadCount = args.unreadCount,
             )
         },
     ) { padding ->

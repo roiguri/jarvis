@@ -33,6 +33,7 @@ import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.voice.AndroidVoiceRecorderEngine
 import com.jarvis.app.data.voice.MediaMetadataDurationProbe
@@ -111,6 +112,10 @@ class ChatViewModel internal constructor(
     private val actionsApi: ActionsApi,
     healthApi: HealthApi,
     historyEpochStore: HistoryEpochStore,
+    // Reset alongside the rest of `onHistoryRebuilt`'s world-invalidation, not threaded
+    // through a callback: unlike `Notifier`, this is a plain DataStore-backed store with no
+    // dependency back on this ViewModel's own collaborators.
+    private val notifiedCursorStore: NotifiedCursorStore,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -148,15 +153,180 @@ class ChatViewModel internal constructor(
     private var streamJob: Job? = null
 
     /**
-     * The read cursor snapshotted when the chat was entered — the boundary the divider is drawn
-     * from, held for the whole visit (§6c) even as advance-on-read moves the live cursor past it.
-     * Recomputed only next visit (a new ViewModel). Null until the read resolves; 0 on a fresh
-     * cache, where the divider suppresses itself. The COUNT is derived live from the rows, so a
-     * message synced by the entry refresh — a hair after this is read — is still counted.
+     * The read cursor snapshotted at the start of the CURRENT visit — the boundary the divider is
+     * drawn from, held while advance-on-read moves the live cursor past it (§6c). Re-snapshotted by
+     * [onChatForegroundReturn] on every genuine foreground return, not only the first: a boundary
+     * captured once and held for the ViewModel's whole life goes stale the moment a background-and-
+     * return happens hours or days later, and would draw the divider from a boundary that no longer
+     * answers "since you last looked". Null both before the very first visit's read resolves and
+     * for the brief gap [onChatForegroundReturn] opens between a return starting and its fresh
+     * snapshot landing: the divider-decision effect already treats null as "wait", which is exactly
+     * right for that gap too — deciding from the PREVIOUS visit's boundary there would draw the
+     * divider against a stale one. 0 on a fresh cache, where the divider suppresses itself.
      */
-    val readSnapshot: StateFlow<Int?> = MutableStateFlow<Int?>(null).also { flow ->
-        viewModelScope.launch { flow.value = cache.lastReadId() }
-    }.asStateFlow()
+    private val readSnapshotFlow = MutableStateFlow<Int?>(null)
+    val readSnapshot: StateFlow<Int?> = readSnapshotFlow.asStateFlow()
+
+    /**
+     * Whether the CURRENT visit has already decided where to land. `ChatScreen` calls [land] once
+     * [ReadSession.decideLanding] resolves; [onChatForegroundReturn] clears it on every genuine
+     * return. Held here, not `remember`ed in the composable — a rotation recreates `ChatScreen`
+     * from scratch, and only a ViewModel-owned flag survives that to hold the landing rather than
+     * re-deciding it against a boundary that has since moved.
+     */
+    private val hasLandedFlow = MutableStateFlow(false)
+    val hasLanded: StateFlow<Boolean> = hasLandedFlow.asStateFlow()
+
+    /** `ChatScreen`'s own landing effect calls this once [ReadSession.decideLanding] resolves to
+     * anything but [LandingVerdict.Wait] — see [hasLanded]. */
+    fun land() {
+        hasLandedFlow.value = true
+    }
+
+    /**
+     * Whether the reader is following the newest message down — [ReadSession.decideLanding]'s own
+     * `leftAtBottom` input, one visit removed: the follow-scroll effect in `ChatScreen` reads this
+     * live, [onChatBackgrounded] books its value the moment the chat leaves, and the settled-scroll
+     * listener, the landing effect, the jump-FAB tap and the send button all write it through
+     * [setFollowBottom]. Held here, not `remember`ed in the composable — a rotation recreates
+     * `ChatScreen` from scratch, and only a ViewModel-owned flag survives that to answer "where did
+     * the reader leave from" truthfully. §6c keys a return's landing on exactly that answer, never
+     * on elapsed time; a `remember`ed flag reset to `true` by the rotation itself would make every
+     * rotation claim "was at the bottom" and re-land, reintroducing the very glitch a configuration
+     * change is supposed to be invisible to.
+     */
+    private val followBottomFlow = MutableStateFlow(true)
+    val followBottom: StateFlow<Boolean> = followBottomFlow.asStateFlow()
+
+    /** `ChatScreen`'s own writer for [followBottom] — see that flow's own doc for who calls it and
+     * why it lives here instead of a composable `remember`. */
+    fun setFollowBottom(atBottom: Boolean) {
+        followBottomFlow.value = atBottom
+    }
+
+    /**
+     * The position input a pending landing decision reads (§6c) — [ReadSession.decideLanding]'s
+     * own `leftAtBottom`, frozen for the CURRENT visit rather than tracking [followBottom] live:
+     * the landing must answer "where did the reader leave from", and [followBottom] keeps moving
+     * the moment the reader scrolls after landing. Set from [ForegroundReturn.Visit.leftAtBottom]
+     * by [onChatForegroundReturn] on every genuine return, and pinned back to `true` by
+     * [onHistoryRebuilt] — a rewrite's landing must fall through to the ordinary divider-or-bottom
+     * decision regardless of whatever position a visit that predates the rewrite last booked,
+     * since the history that position pointed into is gone. Defaults `true`, the same "nothing to
+     * honour yet" reading [ReadSession.onForegroundReturn] gives the very first visit.
+     */
+    private val landingLeftAtBottomFlow = MutableStateFlow(true)
+    val landingLeftAtBottom: StateFlow<Boolean> = landingLeftAtBottomFlow.asStateFlow()
+
+    /**
+     * Whether THIS visit's landing was forced by a notification tap (§6c) — [ReadSession
+     * .decideLanding]'s own `forced` input, one visit removed the same way [landingLeftAtBottom]
+     * is. `landingLeftAtBottom` alone cannot carry this: forcing sets it to `true` exactly the
+     * way an ordinary "left from the bottom" return already does, but the two need different
+     * handling once `LandingVerdict.AtBottom` comes back — an ordinary one means the viewport is
+     * already at the bottom by construction and must not be touched, where a forced one means the
+     * viewport was left somewhere else and must be moved there. Set alongside
+     * `landingLeftAtBottomFlow` by [onChatForegroundReturn] and pinned back to `false` by
+     * [onHistoryRebuilt] for the same reason that flow is pinned to `true` — a rewrite is not a
+     * tap, whatever a visit that predates it last booked.
+     */
+    private val landingForcedFlow = MutableStateFlow(false)
+    val landingForced: StateFlow<Boolean> = landingForcedFlow.asStateFlow()
+
+    /** The open-position verdict, the advance-on-read guard and the foreground-return visit gate
+     * for this ViewModel's whole life — see [ReadSession]'s own doc. `ChatScreen` reports what is
+     * loaded and what is visible; this decides what that means. The policy itself holds no
+     * reference to [cache] or [followBottomFlow] — [markRead] below is still the one place that
+     * writes to the cache, and [onChatForegroundReturn]/[onChatBackgrounded] are the one place
+     * that read [followBottom]. */
+    val readSession = ReadSession()
+
+    /**
+     * `ChatScreen`'s own `ON_PAUSE` — the chat is leaving the interactive foreground, possibly a
+     * rotation, possibly the reader actually leaving. Booking which, and where the reader was
+     * standing at that moment ([followBottomFlow]'s own value), is [ReadSession.onBackground]'s
+     * call; see that function's own doc for why [isConfigChange] and the position both matter.
+     */
+    fun onChatBackgrounded(isConfigChange: Boolean) {
+        readSession.onBackground(isConfigChange, followBottomFlow.value)
+    }
+
+    /**
+     * `ChatScreen`'s own `LifecycleStartEffect`, called BEFORE [connect] — that order is
+     * load-bearing, not incidental. A genuine return (§6c) resets this visit's session: [land] has
+     * not been called yet, so [hasLandedFlow] drops, [readSnapshotFlow] is cleared to null rather
+     * than merely re-fetched — clearing it is what closes the gap the fetch itself takes a moment
+     * to close, since a stale non-null snapshot left standing across that gap would let the
+     * divider-decision effect land against yesterday's boundary before the fresh read arrives
+     * (`markRead`'s own wait already guards this same race — see its doc — and re-snapshotting
+     * means the guard now has to hold on every visit, not only the first) — and
+     * [landingLeftAtBottomFlow] takes the return's own [ForegroundReturn.Visit.leftAtBottom], so
+     * the pending landing decision reads where THIS return left from, not a stale value.
+     *
+     * [forceOpenAtNormalPosition] overrides that last part: `true` when THIS return is a
+     * notification tap (`ChatScreen`'s own caller claims the seam's tap event synchronously,
+     * ahead of this call, and passes the answer straight in — no flag held here for a later call
+     * to race against). §6c's override — a tap is an explicit ask to be shown the message that
+     * fired, not a passive return, so it must win even over a reader who left scrolled up in
+     * history. [ReadSession] itself stays untouched: the override is layered on top of its
+     * ordinary booked verdict, not fed back into it, since `ReadSession` never sees the platform
+     * events (a notification, an Intent) that could tell the two apart.
+     *
+     * [EventStream.beginSession] resets [caughtUp] here rather than at construction, for the same
+     * reason: it must run before [connect] launches the stream whose own catch-up would otherwise
+     * race past it and set [caughtUp] back to `true` with nothing left to reset it for this visit.
+     *
+     * A no-op when this is not a genuine return — a configuration change, the only case
+     * [ReadSession.onForegroundReturn] does not count as one — the divider, the landing and the
+     * catch-up flag all hold exactly where they were. Unreachable for a tap in practice: a
+     * notification only ever posts while this chat is NOT the interactive foreground, so the
+     * return it causes is always genuine — but the override still applies only within a real
+     * visit, never smuggled into a rotation the way a booked position must not be either.
+     */
+    fun onChatForegroundReturn(forceOpenAtNormalPosition: Boolean = false) {
+        val result = readSession.onForegroundReturn()
+        if (result !is ForegroundReturn.Visit) return
+        hasLandedFlow.value = false
+        readSnapshotFlow.value = null
+        landingLeftAtBottomFlow.value = if (forceOpenAtNormalPosition) true else result.leftAtBottom
+        landingForcedFlow.value = forceOpenAtNormalPosition
+        eventStream.beginSession()
+        viewModelScope.launch { readSnapshotFlow.value = cache.lastReadId() }
+    }
+
+    /**
+     * [onReconnectHealthCheck]'s own `Rebuilt` branch, called AFTER [cache]'s history is already
+     * gone — a rewrite invalidates the divider, the landing and the advance guard exactly as
+     * thoroughly as `resetHistory` invalidates the cache they were reading, and it can land
+     * mid-visit, with the chat continuously foreground the whole time — no foreground edge is
+     * coming to reset them on its own. Shares [onChatForegroundReturn]'s null-first re-snapshot for
+     * the same race-closing reason, and [ReadSession.onHistoryRebuilt] for the advance guard's own
+     * now-meaningless ceiling — but deliberately does NOT call [EventStream.beginSession]: this
+     * runs off [EventStream.reconnected], which fires only after THIS connection's own attach, by
+     * which point `run()` has already carried [caughtUp] past its catch-up and set it `true` for
+     * the connection's whole remaining life — clearing it here would leave nothing left to raise it
+     * again. Nothing needs it raised again anyway: the rebuilt hub's history is recovered by
+     * Paging's own REFRESH, which `resetHistory`'s cache invalidation already triggers, not by a
+     * second catch-up over an anchor that no longer means anything.
+     *
+     * [landingLeftAtBottomFlow] is pinned to `true` here too — see that flow's own doc for why a
+     * rewrite must never let a stale booked position steer its landing. [landingForcedFlow] is
+     * pinned to `false` for the same reason: a rewrite is not a tap.
+     *
+     * [notifiedCursorStore] is reset here too, beside [ReadSession.onHistoryRebuilt] — a rewrite
+     * restarts ids from 1 the same way it invalidates the advance guard's ceiling, and a cursor
+     * left standing at the old hub's highest id would silently swallow every notification for
+     * the new hub's early messages as "already notified".
+     */
+    private suspend fun onHistoryRebuilt() {
+        hasLandedFlow.value = false
+        readSnapshotFlow.value = null
+        landingLeftAtBottomFlow.value = true
+        landingForcedFlow.value = false
+        readSession.onHistoryRebuilt()
+        notifiedCursorStore.reset()
+        readSnapshotFlow.value = cache.lastReadId()
+    }
 
     /**
      * The signed-in `base_url`, resolved once for the life of this ViewModel — what an image
@@ -170,12 +340,13 @@ class ChatViewModel internal constructor(
 
     /**
      * True once THIS visit's initial catch-up has landed every message the hub has, so the open
-     * position can be decided without racing a still-in-flight sync. Cleared here at construction —
-     * before any UI effect reads it — because the [EventStream] is a process-wide singleton whose
-     * flag would otherwise still read `true` from the previous visit. The unread messages that
-     * decide the landing often arrive through this catch-up, not Paging's own load.
+     * position can be decided without racing a still-in-flight sync. [onChatForegroundReturn]
+     * resets it on every genuine foreground return — not only once at construction — because the
+     * [EventStream] is a process-wide singleton whose flag would otherwise still read `true` from
+     * the previous visit. The unread messages that decide the landing often arrive through this
+     * catch-up, not Paging's own load.
      */
-    val caughtUp: StateFlow<Boolean> = eventStream.also { it.beginSession() }.caughtUp
+    val caughtUp: StateFlow<Boolean> = eventStream.caughtUp
 
     /** See [EventStream.reconnected] — re-exposed untransformed, the same shape as the other
      * one-shot event flows below (e.g. [voiceHapticEvents]), for the chat screen to collect. */
@@ -317,12 +488,16 @@ class ChatViewModel internal constructor(
      * than inside either of them: neither can sequence a reset against the other's store on its
      * own. The reset alone (dropping synced rows) already invalidates Room's `PagingSource` and
      * pulls in a fresh newest page the same way any other backfill write does — nothing here
-     * has to ask Paging for that separately.
+     * has to ask Paging for that separately. [onHistoryRebuilt] runs straight after: the divider,
+     * the landing and the advance guard all read the same history the reset just invalidated, and
+     * this can fire with the chat continuously foreground, so no later foreground edge is coming to
+     * catch them up on its own.
      */
     internal suspend fun onReconnectHealthCheck() {
         when (val verdict = contractGuard.check()) {
             is RebuildVerdict.Rebuilt -> {
                 cache.resetHistory()
+                onHistoryRebuilt()
                 contractGuard.confirmRebuild(verdict.newEpoch)
             }
             RebuildVerdict.NoRebuild -> Unit
@@ -330,11 +505,23 @@ class ChatViewModel internal constructor(
     }
 
     /**
-     * How many messages are newer than the read cursor, live off Room. The landing reads it to
-     * tell "no unread" from "unread not merged yet" the instant a catch-up writes — Room updates
-     * on the write, ahead of Paging's reload. The jump-FAB's badge will read the same flow.
+     * How many messages are newer than the read cursor, live off Room — the jump-FAB's badge.
+     * Display only: the landing decision reads [unreadCountNow] instead, never a collected copy
+     * of this flow — see that function's own doc for the race that rule closes.
      */
     val unreadCount: Flow<Int> = cache.unreadCountFlow()
+
+    /**
+     * The unread count read from Room at the moment of asking — the landing decision's own
+     * source, deliberately not a collected copy of [unreadCount]. The two lag differently:
+     * [EventStream.caughtUp] is a plain `StateFlow` and reaches the composition immediately,
+     * while [unreadCount] re-emits only after Room's requery hops through its query executor. On
+     * a foreground return the landing effect fires on the `caughtUp` flip, and a collected count
+     * still reads the pre-background value — zero — in exactly that frame, landing the reader at
+     * the bottom over unread the catch-up had already merged. `caughtUp` is set only after the
+     * merge completes, so a read made after seeing it true is post-merge by construction.
+     */
+    suspend fun unreadCountNow(): Int = cache.unreadCount()
 
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
@@ -1047,12 +1234,15 @@ class ChatViewModel internal constructor(
 
     /**
      * Advance the read cursor to [serverId] as the reader scrolls it into view (§6c). Monotonic
-     * in the cache, so a smaller id — a scroll back up — never rewinds read state.
+     * in the cache, so a smaller id — a scroll back up — never rewinds read state. Callers decide
+     * WHETHER to call this — see [readSession]'s own `advance` — this only ever writes.
      *
-     * Waits for the entry snapshot first. Both fire the instant the chat opens — the snapshot
-     * reads the cursor's pre-advance value, this advances it — and without ordering them the
-     * snapshot can read the already-advanced cursor, so the divider is drawn from "everything read"
-     * and never appears. The snapshot must observe the cursor before this moves it.
+     * Waits for the CURRENT visit's snapshot first. Both race on every visit, not only the first:
+     * [onChatForegroundReturn] nulls [readSnapshot] the instant a genuine return begins and this
+     * advance can in principle fire moments later — without ordering them, this could write ahead
+     * of the fresh snapshot, which would then read the already-advanced cursor and draw the divider
+     * from "everything read", never appearing. The snapshot must observe the cursor before this
+     * moves it.
      */
     fun markRead(serverId: Int) {
         viewModelScope.launch {
@@ -1240,11 +1430,12 @@ class ChatViewModel internal constructor(
             actionsApi: ActionsApi,
             healthApi: HealthApi,
             historyEpochStore: HistoryEpochStore,
+            notifiedCursorStore: NotifiedCursorStore,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
-                    healthApi, historyEpochStore,
+                    healthApi, historyEpochStore, notifiedCursorStore,
                 )
             }
         }

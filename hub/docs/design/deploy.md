@@ -140,6 +140,21 @@ agent talks only to staging, the prod agent only to prod, and a token is never s
 two. This rule exists because it was violated: the staging agent had been double-polling prod, and
 untangling that is what this two-environment split is for.
 
+**Staging runs `push_backend: fcm`, and it did not until 2026-08-12.** A hub's `config.yaml` is
+gitignored (it holds the `agent_token` and the FCM credential path), so nothing in the repo records
+which backend an environment runs — and staging had silently defaulted to `noop` for its entire
+life. Every staging "tickle" logged `tickled N device(s)` and sent nothing, which is exactly what a
+working send looks like in the log: the noop sender is counted and logged identically. That cost
+most of a day's debugging aimed at the client, the device, and FCM before the config was read.
+**A rebuilt staging box comes back as `noop` unless this is set deliberately**, so set it, and
+prove it with a real send rather than the log line.
+
+**Both hubs read the same FCM service-account file** (staging's `fcm_credentials_path` points into
+prod's directory). At single-user scale this is workable and it is what runs today, but it was
+arrived at by inheritance rather than chosen: one credential means a staging mistake and a prod
+mistake are the same credential's problem, and rotating for one rotates for both. **Not ruled on** —
+recorded here so the next person meets a decision rather than an accident.
+
 **A hub wipe forces an agent restart.** The agent holds its poll `offset` in memory. Wiping a hub's
 DB restarts `bot_updates` ids low, so an agent left running keeps requesting `offset > ‹old-max›`
 and silently skips every new update — the bot-API twin of the client's rebuilt-hub problem (the

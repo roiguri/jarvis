@@ -76,6 +76,26 @@ identity keyed to the database itself. The old lost-anchor recovery that fired o
 hub never sends was **retired** — it was always inert. (The reset→reload rests on Room's
 PagingSource invalidation; that glue has no red-test guard — accepted, proven on glass.)
 
+**A rebuild is a second, independent trigger for the visit reset §6c otherwise scopes to a
+foreground return — and it can fire mid-visit, with the chat continuously foreground the whole
+time.** `ChatViewModel.onReconnectHealthCheck` runs off `EventStream.reconnected`, not off any
+lifecycle edge, so no foreground return is coming to reset the divider snapshot, the landing flag,
+the position input to the landing decision, or the advance guard on its own — they would otherwise
+go on naming an id-space `resetHistory` just discarded, and the landing decision would sit on
+`Wait` forever (`dividerIndex` never resolves against a boundary drawn from ids the new history can
+never exceed, and `hasReadAnchor` reads false-positive against it too). `onHistoryRebuilt` resets
+exactly those four, sharing `onChatForegroundReturn`'s null-first re-snapshot for the same
+race-closing reason — and pinning the position input back to "left from the bottom", since a
+rewrite invalidates whatever history a stale scrolled-up booking once pointed into just as
+thoroughly as it invalidates the divider (see "A visit is a foreground return" below for what that
+input is and why it exists at all). **It does NOT call `EventStream.beginSession`, though, and
+that is deliberate, not an oversight**: `reconnected` fires only after THIS connection's own
+attach, by which point `run()` has already carried `caughtUp` past its catch-up and set it `true`
+for the rest of that connection's life — resetting it here would leave nothing left to raise it
+again. Nothing needs it raised again anyway: the rebuilt hub's history is recovered by Paging's own
+REFRESH, which the cache invalidation above
+already triggers, not by a second catch-up over an anchor that no longer means anything.
+
 ## SSE reconnect is refetch-then-attach, never mid-stream resume
 
 The hub's fan-out is ephemeral: a message published while we were disconnected is gone from
@@ -332,40 +352,157 @@ that clause a sent-and-acked message counts against you; and only rows past the 
 the newest-first cache the unread rows are therefore a **contiguous prefix** (indices `0..k`) — a
 cleaner shape to reason about than counting from the far end.
 
-## The divider is frozen on entry, and suppressed until its boundary is loaded
+## A visit is a foreground return, and the divider is frozen for its length
 
 The unread divider marks "everything below this you have already read" and must **hold its place
-for the whole visit** — it cannot slide down as you read past it, or it stops meaning anything. So
-it is drawn from a `readSnapshot` captured **once on nav-entry** (`cache.lastReadId()` before any
-advance), not from the live cursor. This races the advance: both fire the instant the chat opens,
-and if the advance wins, the snapshot reads the already-advanced value and the divider is drawn
-from "everything read" and never appears. `markRead` therefore **waits for the snapshot to be
-taken first** — the ordering is load-bearing, not incidental.
+for the whole visit** — it cannot slide down as you read past it, or it stops meaning anything.
+"Visit" means exactly what §6c says it does: the chat becoming **interactively foreground**, not
+navigation. So `readSnapshot` (`cache.lastReadId()` before any advance) is re-captured by
+`ChatViewModel.onChatForegroundReturn` on **every genuine foreground return**, not once at
+ViewModel construction — a rotation is the only case that holds the boundary exactly where it was;
+every other return, however brief, re-draws it. Elapsed time was tried as the discriminator here
+and rejected: see the position rule below for why.
+
+`ReadSession` — plain Kotlin, holding no clock at all — decides WHETHER a pause/resume pair is a
+genuine return: `onBackground` books when the chat left, and where the reader was standing at that
+moment, skipped entirely on a configuration change so a rotation can never look like a departure;
+`onForegroundReturn` simply asks whether a pause was booked at all — there is no elapsed time to
+measure against. `ChatScreen` wires this to `LifecycleEventEffect(ON_PAUSE)` for the former (paired
+with `isChangingConfigurations`, read there rather than at `ON_STOP` for the same hardware-timing
+reason the voice-take teardown already reads it there) and to `LifecycleStartEffect` for the
+latter — sharing the same `ON_START` edge `connect()` and the Paging refresh already use,
+deliberately: `EventStream.beginSession` (below) has to run **before** `connect()` restarts the
+stream, and only the same effect body, in order, guarantees that.
+
+**Whether a return moves the reader keys on where they left from, never on how long they were
+gone (§6c).** Elapsed time was tried first and rejected: attaching a photo, taking a picture or
+opening a link parks the chat for longer than any plausible threshold, and returning from something
+the chat itself launched is not a departure, while a ten-second glance at another app genuinely is.
+Position answers the question time only approximates, and needs no number. `ChatViewModel.followBottom`
+— not a composable `remember`, for the same reason `hasLanded` already is not — is what
+`onChatBackgrounded` reads at the moment the chat leaves and hands to `ReadSession.onBackground`;
+`ReadSession.onForegroundReturn` hands it straight back as the visit's own `leftAtBottom`, and
+`ReadSession.decideLanding` checks it first: left scrolled up in history answers
+`LandingVerdict.KeepPosition` outright, before the divider or the catch-up state are even
+consulted — there is nothing to move to, so nothing else is worth waiting on. Left from the
+bottom — or the very first visit, which has no "left from" yet to honour — falls through to the
+ordinary divider-or-bottom decision below. The divider still re-snapshots either way; only whether
+the return *scrolls* anywhere depends on the position. **An explicit intent to see a particular
+message overrides this** — a notification tap or a jump-to-message is a request to be moved, not a
+passive return. A notification tap is that override's first caller and carries it through the
+landing verdict itself; see *"Landing at the bottom is a no-scroll verdict — except when it is
+forced"* below for the mechanism and why the unforced path must stay a no-op. A jump-to-message
+(`D8`) will be its second.
+
+**The re-snapshot race recurs on every visit, not just the first.** Both the fresh snapshot and a
+still-turning advance-on-read effect could in principle race the instant a return begins; a stale
+non-null `readSnapshot` left standing across that gap would let the landing decide against
+yesterday's boundary before the fresh read lands — the "jumps to a stale divider" bug. So
+`onChatForegroundReturn` does not merely re-fetch `readSnapshot` on a genuine return, it **nulls it
+first** — the landing-decision effect already treats null as "wait", which closes the gap for free
+— and `markRead` still waits for the (now current) snapshot before writing, the same ordering
+`chat.md` has always required, holding on every visit instead of only the first.
+
+**The cursor advances only inside a landed session.** `ChatViewModel.hasLanded` — not a composable
+`remember`, which a rotation would reset at exactly the wrong moment — drops on every genuine
+return alongside the snapshot, and both the follow-scroll and the advance-on-read effects in
+`ChatScreen` re-arm off it via `collectLatest` rather than a one-shot `first { it }`: a landing not
+yet decided must not let the rows a return newly measures get marked read by the act of returning,
+and a one-shot gate would only ever protect the very first visit.
 
 `buildThreadRows` places the divider directly above the first message with
-`serverId > snapshot && role != 'user'` — but **only when a read anchor is also loaded** (some
-`serverId <= snapshot` is on hand). That proves the boundary sits inside the loaded window. Until
-backfill crosses the mark — while the whole window is still unread — the true first-unread may be
-older than anything loaded, so a divider at the top of the window would be a guess that **jumps
-upward as older pages arrive**. Suppress it until the mark is reached (interacts with the APPEND
-backfill above). Never above an unsent row — only a received message can be unread.
+`ReadSession.isUnread(serverId, role, snapshot)` — but **only when a read anchor is also loaded**
+(some `serverId <= snapshot` is on hand). That proves the boundary sits inside the loaded window.
+Until backfill crosses the mark — while the whole window is still unread — the true first-unread
+may be older than anything loaded, so a divider at the top of the window would be a guess that
+**jumps upward as older pages arrive**. Suppress it until the mark is reached (interacts with the
+APPEND backfill above). Never above an unsent row — only a received message can be unread.
+
+## The visibility scan exists only while resumed, and pairs by key, never by index
+
+Three features share one derivation over `listState.layoutInfo.visibleItemsInfo`: the sticky
+day-pill and the backfill access-hint (both keyed off the topmost visible row), and advance-on-read
+below (keyed off the newest visible row the hub has seen). Two structural rules hold for all three
+— learned from a live defect no JVM test caught, because it lives in the interaction between a
+stopped Activity's lifecycle and Compose's own composition coroutines, invisible to a diff and to
+a test run on the JVM alike.
+
+**A STOPPED activity freezes layout, not composition.** Android freezes recomposition and layout
+the moment an activity is stopped (backgrounded, not killed) — `visibleItemsInfo` stops moving —
+but composition's own coroutines keep running regardless of window state. Paging's collector lives
+in composition, so an FCM tickle that merges new messages into Room while the phone sits in a
+pocket still delivers the new generation into the live row list; only the layout reporting *which
+positions* are on screen is frozen.
+
+**Visibility side-effects therefore exist only while RESUMED — `hasLanded` alone does not close
+this.** `hasLanded` stays `true` across a background (only a genuine foreground RETURN drops it,
+and none has happened yet while merely stopped), so a collector gated on it alone goes on running
+with the layout frozen underneath it. The advance-on-read and follow-scroll collectors in
+`ChatScreen` are instead scoped inside `lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED)`
+— they do not exist at all outside that window, a deletion of the exposure rather than a guard
+against it. The ordering this buys on every return is a platform contract, not a race:
+`onChatForegroundReturn`'s reset runs at `ON_START` (`LifecycleStartEffect`), a
+`repeatOnLifecycle(RESUMED)` block does not exist again until `ON_RESUME`, and `ON_START` always
+precedes `ON_RESUME` — so the reset is provably complete before either collector can see a frame.
+`hasLanded` still gates the resumed-but-not-yet-landed window from inside it (a return that is
+resumed but has not decided its landing yet must not advance the cursor either) — the two
+mechanisms compose; neither subsumes the other. The landing effect itself needs no RESUMED
+scoping: it is already keyed and session-gated the same way (`hasLanded` true across a background
+is exactly what makes it a no-op there), and it decides once per visit rather than going on
+watching a live flow.
+
+**The scan pairs a visible layout slot to a row by its stable KEY, never by its frozen `.index`.**
+Every row in the list is already keyed — `localId` for a message, a day-stamped string for a day
+divider, a constant for the unread divider (`ChatScreen`'s own `rowKey`). `resolveVisibleMessages`
+resolves each frozen `visibleItemsInfo` entry's `key` against the CURRENT row list instead of
+indexing into it. This is what makes the freeze harmless: a stale key still names the message it
+named when the layout froze, or resolves to nothing if that row has since scrolled out of the
+loaded window — it can never resolve to a *different*, newly-arrived message that happens to have
+taken over the same numeric slot. Indexing does not have that property: the newest row sits at
+index 0, and a live merge landing a new newest message while the layout is frozen makes index 0
+resolve to that new arrival instead of whatever was actually on screen — which is exactly how a
+message nobody had looked at got treated as read. The backfill access-hint's own paging-index
+lookup shares the same key-based resolution, for the same reason — one pairing rule, not two.
 
 ## Advance-on-read follows the reader down; open lands the oldest unread at the bottom
 
 The cursor advances to the newest **visible** message's `serverId` as you scroll — off the one
-shared topmost/bottommost-visible-row derivation, not a private scan — so what you scrolled past
-is read and reaching the bottom marks all read. Monotonic in the cache, so a scroll back up never
-rewinds it.
+shared topmost/bottommost-visible-row derivation above, not a private scan — so what you scrolled
+past is read and reaching the bottom marks all read. Monotonic in the cache, so a scroll back up
+never rewinds it, and neither does a new visit: `ReadSession.advance`'s own guard is deliberately
+not reset by `onForegroundReturn` — an older visit's advance is already a write the cache has seen,
+so there is nothing to spare by forgetting it.
 
-Opening with unread lands **at the divider, never past it** (§6c): the oldest unread anchored at
-the bottom edge, read history above, newer unread off-screen below — the same shape a fresh open
-uses for the newest message, just anchored a run back (reverse-layout `scrollToItem` already
-anchors to the bottom). The landing is **catch-up-aware**: the unread that decide it usually
-arrive via the SSE catch-up (`GET since_id`), not Paging's own load, so the effect waits on
-`EventStream.caughtUp` (per-visit) and on the Room-backed unread count (which updates on the merge,
-ahead of Paging's reload) — **not** on Paging `loadState`. And it must still fire when the divider
-is **suppressed**: a fresh or far-behind account has no read anchor, so the divider can never
-appear, and gating the landing on it would strand the reader forever.
+This is the divider-or-bottom branch of `ReadSession.decideLanding` — reached only when the reader
+left from the bottom (see the position rule above; a return that left them scrolled up in history
+never gets here at all, it holds position outright). Opening with unread lands **at the divider,
+never past it** (§6c): the oldest unread anchored at the bottom edge, read history above, newer
+unread off-screen below — the same shape a fresh open uses for the newest message, just anchored a
+run back (reverse-layout `scrollToItem` already anchors to the bottom). The landing is
+**catch-up-aware**: the unread that decide it usually arrive via the SSE catch-up (`GET since_id`),
+not Paging's own load, so the effect waits on `EventStream.caughtUp` (reset every visit by
+`onChatForegroundReturn`, the same edge that resets the snapshot) and reads the unread count
+**directly from Room at decision time** (`ChatViewModel.unreadCountNow`) — never a collected copy
+of the count flow, and **not** Paging `loadState`. The collected copy is display-only (the FAB
+badge): it lags `caughtUp` by a requery hop, so on a foreground return it still reads the previous
+visit's zero in exactly the frame the landing decides — and "caught up, zero unread" is the
+land-at-the-bottom verdict, over messages the catch-up had already merged. `caughtUp` is set only
+after the merge completes, so a read made after seeing it true is post-merge by construction. And
+it must still fire when the divider is **suppressed**: a fresh or far-behind account has no read
+anchor, so the divider can never appear, and gating the landing on it would strand the reader
+forever.
+
+**Landing at the bottom is a no-scroll verdict — except when it is forced.** Every ordinary caller
+of `LandingVerdict.AtBottom` reaches it with the viewport already at index 0 by construction (a
+fresh visit's list state defaults there; a genuine return that left the reader at the bottom never
+moved it away), so `ChatScreen` only calls `land()`, no scroll. A notification tap (§6c) breaks
+that assumption on purpose — an explicit ask to be shown the thread overrides a reader left
+scrolled up in history, and the viewport it is overriding was never at the bottom to begin with.
+`LandingVerdict.AtBottom.forced` (`ReadSession.decideLanding`'s own `forced` input, carried
+through) is what tells the two apart: only a forced `AtBottom` scrolls (`scrollToItem(0)`, the
+same plain non-animated jump `AtDivider` already uses to open) and sets `followBottom` back to
+true. Scrolling unconditionally would reintroduce the exact yank M17.3 exists to prevent — a
+reader who scrolled up mid-catch-up getting pulled back down by an ordinary, unforced return.
 
 ## The jump-FAB is a two-stage tap keyed on the live cursor
 

@@ -83,6 +83,7 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
                 name = vm.fileName,
                 subtitle = (state as? MemoryFileUiState.Loaded)?.meta.orEmpty(),
                 onBack = args.onBack,
+                unreadCount = args.unreadCount,
                 trailing = {
                     if (state is MemoryFileUiState.Loaded) {
                         CompactPill(

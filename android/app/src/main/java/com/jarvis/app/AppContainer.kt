@@ -32,6 +32,7 @@ import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.composer.ShareIngest
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
 import com.jarvis.app.data.outbox.Outbox
@@ -94,7 +95,7 @@ class AppContainer(context: Context) {
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
 
     val sessionRepository: SessionRepository by lazy {
-        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache)
+        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache, notifiedCursorStore)
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
@@ -103,6 +104,10 @@ class AppContainer(context: Context) {
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }
+
+    /** The one place that says where the app should go next for an EVENT — a pairing link
+     * today, a tapped notification later; see its own doc for why a share does not feed it. */
+    val navigationIntents: NavigationIntents by lazy { NavigationIntents() }
 
     /** Lives here rather than on a screen or a ViewModel because a request can arrive while the
      * composer is nowhere in the tree — see the class doc. */

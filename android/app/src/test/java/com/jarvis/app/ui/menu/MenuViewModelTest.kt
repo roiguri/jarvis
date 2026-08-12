@@ -152,6 +152,24 @@ class MenuViewModelTest {
         assertEquals(1, repo.signOutCalls)
     }
 
+    /** A notification already in the shade when the user signs out is cancelled by nothing else
+     * — `Notifier.cancelAll` only ever runs from Chat's own foreground entry, which sign-out does
+     * not go through. This is the wiring-without-caller class of defect the bin has already shipped
+     * once; a cheap assertion that the collaborator is actually invoked pins it directly rather
+     * than trusting it falls out of some other test. */
+    @Test
+    fun `signOut clears the notification shade`() = runTest {
+        val repo = FakeSessionRepository(activeSession("Alex"))
+        var cancelCalls = 0
+        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore(), cancelAllNotifications = { cancelCalls++ })
+        advanceUntilIdle()
+
+        vm.signOut()
+        advanceUntilIdle()
+
+        assertEquals(1, cancelCalls)
+    }
+
     @Test
     fun `a second signOut while signingOut is ignored`() = runTest {
         val repo = FakeSessionRepository(activeSession("Alex"))

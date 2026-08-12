@@ -802,9 +802,10 @@ private fun PreviewSendFab(count: Int, onClick: () -> Unit, modifier: Modifier =
  * narrower than the floor, so the floor wins and draws a plain circle, while two digits ("10")
  * widen the box past the floor and the shape follows into a pill, rather than clipping.
  *
- * The digit itself uses the same font-padding/line-height fix `ChatComponents.kt`'s own
- * `JumpButtonBadge` already applies — Compose's default text metrics otherwise sit a lone glyph
- * visibly low in a box this small, which is what made the count read as off-centre.
+ * The digit itself uses the same font-padding/line-height fix `ui/components/`'s shared
+ * [com.jarvis.app.ui.components.UnreadBadge] already applies — Compose's default text metrics
+ * otherwise sit a lone glyph visibly low in a box this small, which is what made the count read
+ * as off-centre.
  */
 @Composable
 private fun PreviewCountBadge(count: Int, modifier: Modifier = Modifier) {

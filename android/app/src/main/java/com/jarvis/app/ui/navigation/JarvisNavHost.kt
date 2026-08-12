@@ -27,8 +27,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.composer.ComposerRequests
-import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.navigation.NavigationIntent
+import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.messaging.shouldAskNotificationPermission
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
@@ -65,33 +66,70 @@ fun JarvisNavHost(
     startDestination: Destination = Welcome,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
-    pendingPairing: ConnectPayload.Parsed? = null,
-    onPairingHandled: () -> Unit = {},
+    navigationIntents: NavigationIntents,
     onChatContentReady: () -> Unit = {},
 ) {
+    // The navigation seam: two routing sources, kept in their own shapes because they are not
+    // the same kind of thing. See NavigationIntent's own doc and navigation.md for the fuller
+    // reasoning; the short version rides with each effect below.
+    val navigationIntent by navigationIntents.pending.collectAsStateWithLifecycle()
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val pendingRequest by composerRequests.pending.collectAsStateWithLifecycle()
+
     // A pairing link never navigates straight into verify: it routes to a
     // confirmation, because the link chose the host we are about to ask for a
     // password on. Works from a cold start and from onNewIntent alike.
     //
-    // launchSingleTop because a payload is an event, not a stack entry: the same
-    // link fired twice must not leave two identical confirmations on the back stack.
-    LaunchedEffect(pendingPairing) {
-        pendingPairing?.let { payload ->
-            navController.navigate(ConnectConfirm(payload.baseUrl)) {
-                // A new pairing link supersedes any confirmation already showing —
-                // same host or a different one — and never stacks two. Without this,
-                // launchSingleTop dedups by route alone and a second link to a
-                // different host is silently ignored while the first confirm is up.
-                popUpTo<ConnectConfirm> { inclusive = true }
-                launchSingleTop = true
-            }
-            onPairingHandled()
+    // This is an EVENT — fire once, consume, done — so it is keyed on the intent alone,
+    // never on the current destination: unlike a share, there is nothing left to re-check
+    // once it has been acted on.
+    LaunchedEffect(navigationIntent) {
+        val intent = navigationIntent as? NavigationIntent.Pairing ?: return@LaunchedEffect
+        navController.navigate(ConnectConfirm(intent.baseUrl)) {
+            // A new pairing link supersedes any confirmation already showing — same
+            // host or a different one — and never stacks two. Without this,
+            // launchSingleTop dedups by route alone and a second link to a
+            // different host is silently ignored while the first confirm is up.
+            popUpTo<ConnectConfirm> { inclusive = true }
+            launchSingleTop = true
+        }
+        navigationIntents.consume()
+    }
+
+    // A tapped notification routes to Chat from wherever the tap actually resumed — an app, a
+    // media preview, the drawer — because MainActivity is singleTask and would otherwise simply
+    // restore whatever was already on top. An EVENT, same as the pairing link above: keyed on the
+    // intent alone, never on the current destination.
+    //
+    // Deliberately does NOT consume it. Chat's own foreground-return effect is the one place that
+    // claims a tap (`ChatScreen`'s own doc on `navigationIntents` has the reasoning) — it needs
+    // the claim to happen synchronously, ahead of its own landing decision, and racing that
+    // against a second claim here would let whichever wins first leave the other reading an
+    // already-empty slot. Navigating off the live value without claiming it is safe here only
+    // because doing so twice costs nothing: `launchSingleTop` makes a repeat navigate to an
+    // already-current Chat a no-op, which is exactly the shape of the "already on Chat, scrolled
+    // up, backgrounded, tapped" case this exists for — the activity just resumes, no navigation
+    // fires at all, and Chat's own effect is what has to do the forcing.
+    LaunchedEffect(navigationIntent) {
+        if (navigationIntent !is NavigationIntent.NotificationTap) return@LaunchedEffect
+        navController.navigate(Chat) {
+            // Return to the Chat already on the stack rather than stacking a second one, the same
+            // shape the composer's own share-routing already uses below.
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
         }
     }
 
     // A share is delivered to whatever the app was last showing — the activity is singleTask, so
     // nothing about the intent moves the user off an app screen. Only the chat can compose it, so
     // a request waiting while an app is on top routes there.
+    //
+    // This is a LEVEL, not an event — "is there content, and is an app screen on top of it" has
+    // to be re-checked every time either half changes, because the answer can flip back to true
+    // after being false (cancelling an unrelated pairing confirmation and returning to the same
+    // app screen, with the share still unclaimed, is exactly that flip). So this reads
+    // `composerRequests.pending` directly rather than through `NavigationIntents` — consuming it
+    // as a one-shot event would throw away that it is still waiting. See navigation.md.
     //
     // **An app screen is now the only signed-in destination this can apply to.** The menu used to
     // be a second one; it is a drawer over the chat now, so a share arriving while it is open
@@ -104,8 +142,6 @@ fun JarvisNavHost(
     // The signed-in surface is named rather than the onboarding ones, and the direction is the
     // point: an unlisted destination added later simply does not route, where an unlisted
     // ONBOARDING destination would send a share into a chat with no session behind it.
-    val currentEntry by navController.currentBackStackEntryAsState()
-    val pendingRequest by composerRequests.pending.collectAsStateWithLifecycle()
     LaunchedEffect(pendingRequest, currentEntry) {
         val destination = currentEntry?.destination ?: return@LaunchedEffect
         if (pendingRequest == null) return@LaunchedEffect
@@ -248,6 +284,7 @@ fun JarvisNavHost(
                     container.sessionRepository,
                     container.appsCache,
                     container.appOrderStore,
+                    cancelAllNotifications = container.notifier::cancelAll,
                 ),
             )
             val menuState by menuVm.state.collectAsStateWithLifecycle()
@@ -262,6 +299,7 @@ fun JarvisNavHost(
                     container.actionsApi,
                     container.healthApi,
                     container.historyEpochStore,
+                    container.notifiedCursorStore,
                 ),
             )
 
@@ -353,6 +391,7 @@ fun JarvisNavHost(
                     audioPlayback = container.audioPlaybackController,
                     attachmentSaver = container.attachmentSaver,
                     composerRequests = composerRequests,
+                    navigationIntents = navigationIntents,
                     onContentReady = onChatContentReady,
                     onChatForegrounded = { container.notifier.cancelAll() },
                     // A share landing while the drawer is open used to route out of the menu,
@@ -378,6 +417,12 @@ fun JarvisNavHost(
                 LaunchedEffect(route.ns) { navController.popBackStack() }
             } else {
                 val container = (LocalContext.current.applicationContext as JarvisApplication).container
+                // Read once here rather than by each app screen, so an app never gains its own
+                // reach into chat's cache (apps.md) — every screen only ever sees the plain Int
+                // AppHeader draws. Off-chat this is only as live as sync: SSE is chat-scoped, so
+                // Room moves only when a push tickle's syncOnce merges.
+                val unreadCount by container.messageCache.unreadCountFlow()
+                    .collectAsStateWithLifecycle(initialValue = 0)
                 entry.screen(
                     AppScreenArgs(
                         ns = route.ns,
@@ -396,6 +441,7 @@ fun JarvisNavHost(
                             navController.navigate(AppScreen(route.ns, path, file = true))
                         },
                         onBack = { navController.popBackStack() },
+                        unreadCount = unreadCount,
                     ),
                 )
             }

@@ -32,7 +32,9 @@ data class MenuUiState(
  *
  * `SessionRepository.signOut()` carries its own security reasoning (revoke the device on
  * the server, but never let an unreachable server trap a user signed in) — not
- * re-litigated here.
+ * re-litigated here. [signOut] also clears the notification shade (`push.md`'s own client
+ * section) — a signed-out phone showing Jarvis message content is wrong on its own merits,
+ * and it is what keeps a notification tap from ever reaching an unauthenticated Chat.
  *
  * **This outlives the drawer it draws.** It is scoped to the chat screen the drawer opens over,
  * not to a destination, so it is built once per visit to chat and survives every open and close.
@@ -45,6 +47,12 @@ class MenuViewModel(
     // Defaulted, and injectable for the same reason `appRows` takes it: the shipped
     // catalog holds one app, so rearranging cannot be exercised against it at all.
     private val catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
+    // A function, not `Notifier` itself, for the same reason `ChatScreen`'s own
+    // `onChatForegrounded` takes one rather than the concrete class: `Notifier` needs a real
+    // `Context`, which every other test here has no reason to carry. Defaulted to a no-op so
+    // every existing construction of this class — none of which cares about the shade — keeps
+    // compiling unchanged; [factory] below supplies the real one.
+    private val cancelAllNotifications: () -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MenuUiState())
@@ -121,11 +129,21 @@ class MenuViewModel(
         viewModelScope.launch { appOrderStore.store(savedOrder) }
     }
 
+    /**
+     * `sessionRepository.signOut()` never leaves the local session half-cleared — it revokes the
+     * device on the server best-effort, but the token, the connection and the message cache are
+     * always cleared regardless of whether that reached the server (its own doc: "never let an
+     * unreachable server trap a user signed in"). [cancelAllNotifications] rides after it for the
+     * same reason: a signed-out phone still showing Jarvis message content in the shade is wrong
+     * regardless of what the server saw, so it belongs beside every other thing this call already
+     * clears unconditionally, not gated on the server call's own outcome.
+     */
     fun signOut() {
         if (_state.value.signingOut || _state.value.signedOut) return
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
             sessionRepository.signOut()
+            cancelAllNotifications()
             _state.update { it.copy(signingOut = false, signedOut = true) }
         }
     }
@@ -135,8 +153,16 @@ class MenuViewModel(
             sessionRepository: SessionRepository,
             appsCache: AppsCache,
             appOrderStore: AppOrderStore,
+            cancelAllNotifications: () -> Unit,
         ) = viewModelFactory {
-            initializer { MenuViewModel(sessionRepository, appsCache, appOrderStore) }
+            initializer {
+                MenuViewModel(
+                    sessionRepository,
+                    appsCache,
+                    appOrderStore,
+                    cancelAllNotifications = cancelAllNotifications,
+                )
+            }
         }
     }
 }

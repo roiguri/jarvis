@@ -50,6 +50,51 @@ than off each entry path.
 run for some users and not others, with the failure being a device that silently never
 receives a notification.
 
+## Where to go next is decided off the destination, not by it
+
+Two unrelated producers can decide the app needs to route somewhere while no screen is
+watching for it, and they are not the same shape. A pairing link (read off an `Intent`
+before the `NavHost` even exists) — and a tapped notification, the same way — is an
+**event**: it fires once, and once acted on there is nothing left to re-check. A share
+landing in the composer's inbox is a **level**: a standing fact ("is there content, and is
+an app screen currently on top of it") that has to be re-evaluated every time either half
+changes, because the answer can flip back to true after being false — cancelling an
+unrelated pairing confirmation and returning to the same app screen, with the share still
+unclaimed, is exactly that flip.
+
+`NavigationIntents` holds events only: one consume-once slot on the container that the
+pairing link and the notification tap route through. `onboarding.md` still owns the pairing
+link's own rules (confirm-before-credential, the event-not-state consumption); this doc owns
+only where the seam is allowed to send a share. The composer routing does **not** live in
+`NavigationIntents` — it reads `ComposerRequests.pending` directly, re-checked against the
+current destination on every change to either, the same shape the level always needed.
+
+**Converting a level into an event loses the information the level was holding.** A
+composer signal that fires once and is then consumed cannot tell a later recomposition that
+the content is still waiting; only re-reading the level itself can. `D8`'s deep links and
+jump-to-message will both want to land in this seam — check which shape each one actually is
+before wiring it in, rather than assuming everything that triggers a navigation belongs in
+`NavigationIntents`.
+
+**A notification tap has two readers, and only one of them may claim it.** The routing
+collector navigates to Chat off the live value alone, without consuming — safe to leave
+unclaimed, since a repeat navigate to an already-current Chat is a no-op — because the
+second reader, Chat's own foreground-return effect, has the stricter need: it must know,
+synchronously and before it decides where to land, whether *this* return is the tap, to
+apply §6c's override (a tap forces the landing at the normal open position even over a
+reader left scrolled up in history). `NavigationIntents.consumeNotificationTap` is that
+narrower claim — it takes only a pending `NotificationTap`, leaving a `Pairing` in the same
+slot for the ordinary `consume` to find. Folding this back into one collector calling one
+`consume` would restore the race this split exists to avoid: whichever of the two claimed
+first would leave the other reading an empty slot.
+
+**A pending share only routes the user back to Chat from an app screen.** Chat claims a
+share directly, the moment it is composed — routing here exists solely for the case Chat is
+*not* composed when the content arrives, which today only happens with `AppScreen` on top of
+it. The surface is named rather than the onboarding ones, and the direction matters: a
+destination added later that is not on this list simply does not route, where an unlisted
+**onboarding** destination would send a share into a chat with no session behind it.
+
 ## An app is one route, and only a file is a destination
 
 `AppScreen` carries a namespace and resolves the screen through `AppCatalog`. There is no

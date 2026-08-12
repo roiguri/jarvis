@@ -30,6 +30,13 @@ internal const val MESSAGES_CHANNEL_ID = "messages"
  * this API level — see [MESSAGES_CHANNEL_ID]'s own doc for why there is only one. */
 internal const val MESSAGES_GROUP_KEY = "messages"
 
+/** Marks a notification's own `contentIntent` as a tap on THIS app's notification, rather than an
+ * ordinary launch — what `MainActivity` reads to route to Chat and force its landing at the
+ * normal open position (`navigation.md`, ARCH §6c) instead of resuming whatever screen the tap
+ * actually restored. Package-qualified so nothing else launching `MainActivity` (a launcher icon
+ * tap, a pairing link) could collide with it by accident. */
+internal const val EXTRA_NOTIFICATION_TAP = "com.jarvis.app.NOTIFICATION_TAP"
+
 /** How long [Notifier.fetchBigPicture] waits on the image before giving up and falling back to
  * the plain body line — a bound, not a real budget: the fetch already runs off the caller's
  * main thread (it has none — [com.jarvis.app.messaging.JarvisMessagingService] calls this from
@@ -42,8 +49,9 @@ private const val BIG_PICTURE_FETCH_TIMEOUT_MS = 5_000L
  * what it says, this decides how it looks and posts it. A message with nothing to show (blank
  * text, no attachment, no block) is skipped, same as ever. The body renders under
  * [Notification.BigTextStyle] by default, [Notification.BigPictureStyle] when the message
- * carries an image ([fetchBigPicture]); tapping opens [MainActivity] at the chat's own bottom —
- * deep-linking straight to the message is deferred (`ARCH` D8).
+ * carries an image ([fetchBigPicture]); tapping routes to Chat's own normal open position,
+ * wherever the tap actually resumed ([EXTRA_NOTIFICATION_TAP]) — deep-linking straight to the
+ * message that fired is deferred (`ARCH` D8).
  */
 class Notifier(
     private val context: Context,
@@ -90,7 +98,8 @@ class Notifier(
             context,
             message.id,
             Intent(context, MainActivity::class.java)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_NOTIFICATION_TAP, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

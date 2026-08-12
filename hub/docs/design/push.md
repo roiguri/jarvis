@@ -130,10 +130,34 @@ message — the next sync (a later tickle, or the chat opening) still reconciles
 `NotifiedCursorStore` holds the id of the newest assistant message already posted, and
 `messagesToNotify` filters `syncOnce()`'s merge to `role == assistant && id > lastNotifiedId`.
 **Persisted** (DataStore), because a process restart between two tickles is exactly when a closed
-app is woken, and an in-memory cursor would re-notify everything the sync re-merges. **Monotonic**
-(`markNotified` never rewinds), so an older tickle's callback landing after a newer one already
-advanced the cursor cannot re-open messages it passed. The cursor advances whether or not the post
-itself succeeded — a failed `notify` is logged, never retried into a loop.
+app is woken, and an in-memory cursor would re-notify everything the sync re-merges. **Monotonic
+within a world, reset across worlds.** `markNotified` never rewinds — protection against a *stale
+tickle callback* landing after a newer one already advanced the cursor mid-world — and that guard
+stays untouched by the reset below; they are two different operations, not one weakened into the
+other. The cursor advances whether or not the post itself succeeded — a failed `notify` is logged,
+never retried into a loop.
+
+**The rule is not a list of call sites — it is that the cursor resets wherever the thread
+resets.** Enumerating sites is exactly how this cursor was first missed: `read_state` and
+`ReadSession`'s advance guard already reset on every occasion the thread does, and the cursor
+has to match that, not a hand-picked subset of it. Three call sites follow from `chat.md`'s own
+"a thread is scoped to (server, account), together": **sign-out**
+(`SessionRepositoryImpl.signOut()`, unconditional like every other local clear there), an
+**identity switch on sign-in** (`SessionRepositoryImpl.signIn()`, in the same
+`previousIdentity != newIdentity` branch that already clears `messageCache` — a same-identity
+re-pair keeps the thread and must keep the cursor with it), and a **`D20` hub rebuild**
+(`ChatViewModel.onHistoryRebuilt`, beside `ReadSession`'s own advance-guard reset). All three
+are moments the id space itself changes meaning — a fresh account, a fresh server, or a rebuilt
+hub restarts ids from 1 — so a cursor left at the old ceiling would silently swallow every early
+id as "already notified" until ids climbed back past it. `messagesToNotify`'s merged-batch
+scoping is what makes the reset storm-proof: eligibility only ever sees what one tickle's own
+sync newly merged, never the backlog, so a cursor at 0 cannot re-notify history on its own.
+
+**The clears are ordered cache-first, cursor-second at every site, and that ordering is what
+makes the reset race-free rather than merely narrow.** A tickle landing mid-reset reads its
+`lastNotifiedId` before syncing; because the cache is emptied first, that tickle's own
+`catchUp` hits its empty-anchor guard and merges nothing, so a stale ceiling can never be
+applied against a batch from a world it does not describe.
 
 ## 11. Foreground suppression, re-checked across the async gap
 
@@ -145,10 +169,27 @@ past that), and again immediately before `manager.notify`, because the best-effo
 await up to five seconds and the chat can foreground during it — only the second check catches a
 `cancelAll()` that fired mid-fetch.
 
+**Sign-out is the shade's other clearing edge, and it is not optional.** A notification already
+posted survives foregrounding the chat only until `cancelAll()` runs there — but it survives
+sign-out entirely unless something else clears it, because sign-out never goes through Chat's own
+foreground entry. `MenuViewModel.signOut` calls it directly, right after `SessionRepository
+.signOut()` — unconditionally, the same way the token, the connection and the message cache are
+all cleared regardless of whether the server revoke reached it (`chat.md`'s own "no one left here
+to owe those words to"). A signed-out phone still showing Jarvis message content in the shade is
+wrong on its own terms, independent of what tapping it would do. **The routing seam deliberately
+carries no session check on top of this** — `NavigationIntent.NotificationTap` (§12) would
+otherwise need to guard against a tap surviving into an unauthenticated Chat, a case this makes
+structurally unreachable rather than a case to detect and refuse.
+
 ## 12. A notification never writes read state
 
-Tapping opens the chat at its **normal position — the oldest unread** (architecture §6c); it does
-not deep-link to the message that fired (deferred, `D8`). Swiping a notification away marks nothing
+Tapping does **not** deep-link to the message that fired (deferred, `D8`) — but it does reach the
+chat, from anywhere: the `PendingIntent`'s `Intent` carries a marker `MainActivity` reads and hands
+to the navigation seam as a `NavigationIntent.NotificationTap`, which routes to Chat regardless of
+what screen the tap actually resumed (the activity is `singleTask`, the same reason `M11.1` fixed
+a share the same way) and forces the landing at the normal open position even over a reader who
+left scrolled up in history — an explicit ask to be shown the message that fired overrides the
+ordinary position-keeping return (architecture §6c). Swiping a notification away marks nothing
 read. Read state is the transcript's alone; the shade is a disposable view of it.
 
 ## 13. The body is derived on the client, once, and synthesised when absent

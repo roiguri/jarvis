@@ -52,4 +52,26 @@ class NotifiedCursorStoreTest {
 
         assertEquals(high + 1, store.lastNotifiedId())
     }
+
+    @Test
+    fun `reset drops the cursor back to unset`() = runTest {
+        store.markNotified(store.lastNotifiedId() + 100)
+
+        store.reset()
+
+        assertEquals(0, store.lastNotifiedId())
+    }
+
+    @Test
+    fun `a lower id is honoured again once reset has run`() = runTest {
+        // Without a reset, this is exactly `markNotified`'s guard rejecting a stale rewind
+        // (the test above) — reset is what makes a lower id legitimate again, for a new world
+        // where the old ceiling no longer means anything.
+        store.markNotified(store.lastNotifiedId() + 100)
+        store.reset()
+
+        store.markNotified(1)
+
+        assertEquals(1, store.lastNotifiedId())
+    }
 }

@@ -20,6 +20,15 @@ interface NotifiedCursorStore {
     /** Monotonic, like [com.jarvis.app.data.cache.MessageCache.markRead] — a stale id (an
      * older tickle's callback landing after a newer one already advanced it) never rewinds it. */
     suspend fun markNotified(id: Int)
+
+    /**
+     * Drops the cursor back to unset — a distinct operation from [markNotified], not a
+     * weakening of it. [markNotified]'s monotonic guard protects against a stale tickle
+     * callback rewinding the cursor mid-world; this is for a world change (sign-out, a `D20`
+     * hub rebuild), where the id space the old cursor pointed into no longer means anything
+     * and every id under it must read as never-notified again.
+     */
+    suspend fun reset()
 }
 
 private val Context.notifiedCursorDataStore by preferencesDataStore(name = "notified_cursor")
@@ -35,6 +44,10 @@ class DataStoreNotifiedCursorStore(context: Context) : NotifiedCursorStore {
             val current = prefs[LAST_NOTIFIED_ID] ?: 0
             if (id > current) prefs[LAST_NOTIFIED_ID] = id
         }
+    }
+
+    override suspend fun reset() {
+        dataStore.edit { prefs -> prefs.remove(LAST_NOTIFIED_ID) }
     }
 
     private companion object {
