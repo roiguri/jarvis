@@ -232,18 +232,24 @@ stays what it is today: a known, bounded property of the design, not a bug anyon
 
 ---
 
-## M17.8 — First open on a fresh box · *after M17.3 · decision first*
+## M17.8 — *(closed with no code: the contradiction it was filed against did not exist)*
 
-**Goal.** `P17.1`, still open. On a fresh account or a reinstall no read anchor is loaded, the
-divider suppresses itself, and the backlog is marked read at once — at odds with §7c's "a wipe
-costs `last_read_id`, everything reads unread once". `M17.1`'s gate narrows it; it does not close
-it. Decide with the owner before any code: seed the cursor at first sync, or treat "no anchor" as
-everything-unread and land at the oldest loaded row. May be no-code.
+`P17.1` was filed as "a fresh box marks the whole backlog read — at odds with §7c". Opening the
+section settled it: **§7c is the backward-compatibility posture and says nothing about unread**,
+and the sentence actually meant lives in §7's Room-migration note (*"a wipe costs `last_read_id`,
+everything reads unread once"*) as a **parenthetical describing an accepted consequence**, never a
+requirement. The mis-citation had been carried through the checklist, the architecture's Stage 17
+notes, this plan, and several of this session's own summaries — nobody, including the sessions
+that repeated it, had opened the section.
 
-**Files.** decided at the decision.
+Judged on its own merits the behaviour is right and is now stated as a decision in §6c: an
+anchorless cache opens already-read, because the overwhelmingly common cause is the same person
+reinstalling onto messages they have already read, and treating the backlog as unread would open
+them hundreds of messages back with a badge to clear. The Room note was corrected to describe what
+the app actually does.
 
-**Done when.** The behaviour on a fresh install is the intended one, or the checklist records why
-the current one is intended after all.
+**The lesson worth keeping:** a citation is a claim, and this one survived four documents because
+each reader trusted the last. Check the section, not the quote.
 
 ---
 
