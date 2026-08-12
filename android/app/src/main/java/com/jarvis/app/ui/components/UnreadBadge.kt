@@ -18,6 +18,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
+ * True exactly when a badge already on screen should give a "something new landed" pulse — the
+ * count grew, and it was already visible before this update. A badge going from hidden to shown
+ * gets its own entrance instead; this stays false on that frame so the two cues never stack.
+ */
+fun unreadCountPulsed(newCount: Int, previousCount: Int, wasVisible: Boolean): Boolean =
+    newCount > previousCount && wasVisible
+
+/**
  * A live count on a fixed-diameter accent circle, so it stays round whether it holds one digit
  * or two — the count is centred inside rather than stretching the shape into a pill. Capped at
  * "99+" (fits the circle at this font); past two digits the exact count is not worth showing.
