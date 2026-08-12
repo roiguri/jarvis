@@ -211,3 +211,21 @@ everything-unread and land at the oldest loaded row. May be no-code.
 
 **Done when.** The behaviour on a fresh install is the intended one, or the checklist records why
 the current one is intended after all.
+
+---
+
+## M17.9 — The app-screen badge enters with motion · *after M17.7 · owner request*
+
+**Goal.** The unread badge on `AppHeader`'s back arrow currently pops into existence on the frame
+the count goes 0→n. Give it an entrance. The FAB's own badge rides `JumpToNewestOverlay`'s
+fade+scale and pulses when the count grows while visible — whether this badge shares that
+vocabulary or gets its own smaller one is the design call to make at build time, on glass.
+
+**Files.** `ui/apps/AppHeader.kt` · possibly `ui/components/UnreadBadge.kt` if the entrance
+belongs to the badge rather than its host — decided by whether the FAB wants the same one.
+
+**Done when.** The badge animates in when the count goes 0→n while the screen is up, judged on
+glass by the owner. Reduced motion degrades to *just appear* — `Motion.kt`'s standing commitment,
+not a new rule. A count that is already nonzero when the screen composes does **not** animate
+(entering fitness with unread present shows the badge at rest — an entrance is for arrival, not
+for existing). Landscape unaffected.
