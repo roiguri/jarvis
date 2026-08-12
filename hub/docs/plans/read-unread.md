@@ -255,16 +255,30 @@ each reader trusted the last. Check the section, not the quote.
 
 ## M17.9 — The app-screen badge enters with motion · *after M17.7 · owner request*
 
-**Goal.** The unread badge on `AppHeader`'s back arrow currently pops into existence on the frame
-the count goes 0→n. Give it an entrance. The FAB's own badge rides `JumpToNewestOverlay`'s
-fade+scale and pulses when the count grows while visible — whether this badge shares that
-vocabulary or gets its own smaller one is the design call to make at build time, on glass.
+**Goal.** The unread badge on `AppHeader`'s back arrow pops into existence on the frame the count
+goes 0→n. Give it an entrance, and a cue for a count that grows while it is already up.
 
-**Files.** `ui/apps/AppHeader.kt` · possibly `ui/components/UnreadBadge.kt` if the entrance
-belongs to the badge rather than its host — decided by whether the FAB wants the same one.
+**The owner chose the quiet entrance over the conventional pop**, and the reason is the moment it
+fires in: a message arriving while the reader is deliberately doing something else. A spring
+overshoot in the corner of an app screen is a demand for attention a badge should not make. It is
+also the FAB badge's existing vocabulary — the two are the same component since `M17.7`, and one
+question should not have two answers.
 
-**Done when.** The badge animates in when the count goes 0→n while the screen is up, judged on
-glass by the owner. Reduced motion degrades to *just appear* — `Motion.kt`'s standing commitment,
-not a new rule. A count that is already nonzero when the screen composes does **not** animate
-(entering fitness with unread present shows the badge at rest — an entrance is for arrival, not
-for existing). Landscape unaffected.
+- **Entrance (0→n):** fade in with a subtle scale, matching `JumpToNewestOverlay`'s own
+  `fadeIn() + scaleIn(initialScale = 0.9f)` — reuse that pairing rather than restating numbers.
+- **Increment (n→n+1 while visible):** one subtle pulse, the cue the FAB already gives for the
+  same reason — a second arrival otherwise changes only a digit, which is close to invisible.
+  `ChatScreen`'s FAB pulse (an `Animatable` scale nudged when the count grows *and* the button was
+  already on screen) is the precedent; whether that logic can be shared or is cheaper restated
+  locally is the build's call — say which and why.
+
+**Files.** `ui/apps/AppHeader.kt` · possibly `ui/components/UnreadBadge.kt` if the entrance belongs
+to the badge rather than its host (deciding factor: whether the FAB should adopt the same wrapper,
+or keep its own `AnimatedVisibility` at the overlay level).
+
+**Done when.** A message arriving while an app screen is up fades the badge in; a second arrival
+pulses it. Judged on glass by the owner. Reduced motion degrades to *just appear* and *no pulse* —
+`Motion.kt`'s standing commitment, not a new rule. A count already nonzero when the screen composes
+does **not** animate: entering fitness with unread present shows the badge at rest, because an
+entrance is for arrival, not for existing. Landscape unaffected; no measurement change (the badge
+sits in an unclipped box whose size must not move — `M17.7`'s own constraint).
