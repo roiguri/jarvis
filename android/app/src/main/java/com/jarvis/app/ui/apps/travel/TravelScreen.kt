@@ -167,6 +167,7 @@ fun TravelApp(args: AppScreenArgs) {
                 name = args.name,
                 subtitle = args.tagline,
                 onBack = args.onBack,
+                unreadCount = args.unreadCount,
             )
         },
     ) { padding ->

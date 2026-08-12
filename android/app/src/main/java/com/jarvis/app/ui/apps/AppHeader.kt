@@ -2,6 +2,7 @@ package com.jarvis.app.ui.apps
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.components.TopBar
+import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val HEADER_ICON = 46.dp
@@ -45,6 +47,9 @@ private val HEADER_ICON = 46.dp
  * assumes it sits: the slot is drawn after the content, so the shadow lands *on* the page, and
  * owning the top inset is what runs the fill up under the status bar rather than starting below
  * it and casting a shadow upward onto the strip above.
+ *
+ * [unreadCount] is the only piece of chat data this bar ever wears — a plain live number handed
+ * in rather than read here, so no app screen gains its own reach into chat's cache (`apps.md`).
  */
 @Composable
 fun AppHeader(
@@ -53,17 +58,29 @@ fun AppHeader(
     subtitle: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    unreadCount: Int = 0,
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = LocalJarvisColors.current
 
     TopBar(modifier = modifier) {
-        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = MaterialTheme.colorScheme.onBackground,
-            )
+        // The badge sits outside the IconButton's own bounds, as a sibling in this unclipped
+        // box, rather than inside its content slot — the IconButton clips its own content to a
+        // circle for its ripple, which would cut off a corner-aligned badge before it ever drew.
+        Box(modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            if (unreadCount > 0) {
+                // TopStart, not the FAB's own TopEnd: this badge sits beside the screen's left
+                // edge, and the arrow's stem leaves the top-LEFT corner as the open one — on the
+                // right the badge collides with where the title's leading edge crowds in.
+                UnreadBadge(count = unreadCount, modifier = Modifier.align(Alignment.TopStart))
+            }
         }
         Image(
             painter = painterResource(icon),

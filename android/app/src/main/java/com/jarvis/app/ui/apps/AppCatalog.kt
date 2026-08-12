@@ -45,6 +45,8 @@ data class AppScreenArgs(
      */
     val onOpenFile: (String) -> Unit,
     val onBack: () -> Unit,
+    /** Chat's live unread count, for [AppHeader]'s badge. Not this app's own data. */
+    val unreadCount: Int = 0,
 )
 
 /**

@@ -122,6 +122,7 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 name = args.name,
                 subtitle = args.tagline,
                 onBack = args.onBack,
+                unreadCount = args.unreadCount,
             )
         },
     ) { padding ->

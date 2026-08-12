@@ -42,10 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -73,6 +70,7 @@ import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.components.TopBar
+import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -723,43 +721,8 @@ fun JumpToNewestButton(onClick: () -> Unit, count: Int = 0, modifier: Modifier =
             }
         }
         if (count > 0) {
-            JumpButtonBadge(count = count, modifier = Modifier.align(Alignment.TopEnd))
+            UnreadBadge(count = count, modifier = Modifier.align(Alignment.TopEnd))
         }
-    }
-}
-
-/**
- * The FAB's unread-count badge: a fixed-diameter accent circle, so it stays round whether it
- * holds one digit or two — the count is centred inside rather than stretching the shape into a
- * pill. Capped at "99+" (fits the circle at this font); past two digits the exact count is not
- * worth showing.
- */
-@Composable
-private fun JumpButtonBadge(count: Int, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (count > 99) "99+" else count.toString(),
-            fontSize = 9.sp,
-            lineHeight = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimary,
-            // Default text carries asymmetric font padding and a tall line box, which in a
-            // tiny badge reads as the number sitting low. Drop the padding and centre the
-            // glyph in its line so it sits dead-centre in the circle.
-            style = TextStyle(
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.Both,
-                ),
-            ),
-        )
     }
 }
 

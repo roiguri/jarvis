@@ -378,6 +378,12 @@ fun JarvisNavHost(
                 LaunchedEffect(route.ns) { navController.popBackStack() }
             } else {
                 val container = (LocalContext.current.applicationContext as JarvisApplication).container
+                // Read once here rather than by each app screen, so an app never gains its own
+                // reach into chat's cache (apps.md) — every screen only ever sees the plain Int
+                // AppHeader draws. Off-chat this is only as live as sync: SSE is chat-scoped, so
+                // Room moves only when a push tickle's syncOnce merges.
+                val unreadCount by container.messageCache.unreadCountFlow()
+                    .collectAsStateWithLifecycle(initialValue = 0)
                 entry.screen(
                     AppScreenArgs(
                         ns = route.ns,
@@ -396,6 +402,7 @@ fun JarvisNavHost(
                             navController.navigate(AppScreen(route.ns, path, file = true))
                         },
                         onBack = { navController.popBackStack() },
+                        unreadCount = unreadCount,
                     ),
                 )
             }
