@@ -88,11 +88,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.ImageLoader
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
@@ -165,7 +168,7 @@ private const val BANNER_ANIMATION_MILLIS = 200
  * The message row currently topmost on screen. `epochDay` is what the sticky pill shows;
  * `localId` and `pagingIndex` are what the backfill access-hint dedups on and touches Paging with.
  */
-private data class TopmostVisibleMessage(
+internal data class TopmostVisibleMessage(
     val epochDay: Long?,
     val localId: Long,
     val pagingIndex: Int,
@@ -180,10 +183,92 @@ private data class TopmostVisibleMessage(
  * screen the hub has seen (lowest on screen), read by advance-on-read — how far the read cursor
  * may follow the reader down. Unsent rows carry no serverId and are skipped: they are never unread.
  */
-private data class VisibleMessages(
+internal data class VisibleMessages(
     val topmost: TopmostVisibleMessage?,
     val newestVisibleServerId: Int?,
 )
+
+/**
+ * The identity a row is diffed and looked up by everywhere in [ChatScreen] that needs one — the
+ * `items` block's own `key`, and [resolveVisibleMessages]'s lookup against a frozen layout below.
+ * One function, so the two can never name a row differently from each other.
+ */
+private fun rowKey(row: ThreadRow): Any = when (row) {
+    // Room's own primary key — stable across recomposition and across a re-query (an SSE reply,
+    // a reconciled send), and never null, unlike the server id.
+    is ThreadRow.Message -> row.message.localId
+    // Stable across recomposition and across a relabel: the key is the DAY, not the text. When
+    // midnight turns "Today" into "Yesterday", the divider must update in place, not animate out
+    // a stranger and animate in a replacement.
+    is ThreadRow.DayDivider -> "day-${row.epochDay}"
+    // One per visit, pinned to the entry snapshot — a constant key so it never animates out and
+    // back as the count or rows around it move.
+    is ThreadRow.UnreadDivider -> "unread"
+}
+
+/**
+ * The pure core of [ChatScreen]'s shared visibility scan: which rows a FROZEN set of visible
+ * layout positions actually names, resolved against the CURRENT [rows] by KEY, never by index.
+ *
+ * A stopped activity (backgrounded, not killed) freezes recomposition and layout — the positions
+ * [visibleKeys] was captured from stop moving — but not composition's own coroutines, and Paging's
+ * collector lives in composition: a merge landing while stopped still delivers a new generation of
+ * [rows] underneath a layout that is no longer updating. Indexing into that frozen layout answers
+ * "what is at this POSITION now", which silently drifts to name whichever row a live merge has
+ * since put there — including a message that had not even arrived when the layout froze. A key
+ * can't drift that way: once resolved it either still names the row it named when the layout froze
+ * ([rows] still carries that key) or it names nothing at all (evicted from the loaded window) —
+ * never a different, newer occupant of the same slot.
+ *
+ * [visibleKeys] must carry the ORDER `visibleItemsInfo` itself reports (bottom-to-top in this
+ * reverse-layout list) — that ordering is a property of what was ON SCREEN, not of what the keys
+ * currently resolve to, so it is exactly as valid after a content swap underneath as before it.
+ * [pagingIndexByRow] is aligned to [rows] by position (`ChatScreen`'s own precomputed map): once
+ * a key resolves to a row's CURRENT index, that map is still the right one to read the paging
+ * index from, since both were built from the same generation of [rows].
+ */
+internal fun resolveVisibleMessages(
+    visibleKeys: List<Any>,
+    rows: List<ThreadRow>,
+    pagingIndexByRow: IntArray,
+): VisibleMessages {
+    val rowIndexByKey = HashMap<Any, Int>(rows.size)
+    for (i in rows.indices) rowIndexByKey[rowKey(rows[i])] = i
+
+    // From the TOP (last in the frozen order) downward, the first key that still resolves to a
+    // message.
+    var topmost: TopmostVisibleMessage? = null
+    for (key in visibleKeys.asReversed()) {
+        val index = rowIndexByKey[key] ?: continue
+        val row = rows[index]
+        if (row is ThreadRow.Message) {
+            topmost = TopmostVisibleMessage(
+                epochDay = row.epochDay,
+                localId = row.message.localId,
+                pagingIndex = pagingIndexByRow.getOrNull(index) ?: -1,
+            )
+            break
+        }
+    }
+
+    // From the BOTTOM (first in the frozen order) up, the newest message the hub has seen.
+    // Unsent rows (no serverId) are skipped: they are never unread and can never be a read-cursor
+    // value.
+    var newestVisibleServerId: Int? = null
+    for (key in visibleKeys) {
+        val index = rowIndexByKey[key] ?: continue
+        val row = rows[index]
+        if (row is ThreadRow.Message) {
+            val serverId = row.message.serverId
+            if (serverId != null) {
+                newestVisibleServerId = serverId
+                break
+            }
+        }
+    }
+
+    return VisibleMessages(topmost, newestVisibleServerId)
+}
 
 /**
  * Which of a selected message's own edges border an ALSO-selected neighbour — what
@@ -232,6 +317,10 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val colors = LocalJarvisColors.current
     val context = LocalContext.current
+    // What the RESUMED-scoped visibility collectors further down key their `repeatOnLifecycle`
+    // on — see the follow-scroll and advance-on-read effects' own notes on why they exist only
+    // in that window.
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     // Hoisted above the effects below, rather than staying beside the rest of the mic's own state
     // further down — a locked take still capturing when the chat leaves the foreground has to be
@@ -256,6 +345,13 @@ fun ChatScreen(
     // establish, but ordering it first means the shade is cleared no earlier than the connection
     // being kicked off, never before anything has started catching the chat back up.
     LifecycleStartEffect(Unit) {
+        // Must run before connect(): a genuine return resets the divider snapshot, the landing
+        // and EventStream's own catch-up flag (§6c) — connect()'s stream would otherwise race
+        // past that reset and leave the catch-up flag permanently stuck (ChatViewModel's own doc
+        // on `onChatForegroundReturn` has the full reasoning). A no-op on a rotation, the only
+        // case ReadSession does not count as a departure — this shares the edge deliberately, not
+        // by default.
+        viewModel.onChatForegroundReturn()
         viewModel.connect()
         lazyPagingItems.refresh()
         onChatForegrounded()
@@ -285,7 +381,13 @@ fun ChatScreen(
     // `stopVoiceTakeOnBackground` acts only on a LOCKED take — a still-held, unlocked mic is
     // untouched by this effect.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        if (activity?.isChangingConfigurations != true) {
+        val isConfigChange = activity?.isChangingConfigurations == true
+        // Books the pause — and where the reader was standing when it started (§6c) — that the
+        // next foreground return keys its landing on; see ChatViewModel.onChatBackgrounded's own
+        // doc. Unconditional: ReadSession is what tells a rotation apart from a real pause, not
+        // this call site, so it always has to hear about it.
+        viewModel.onChatBackgrounded(isConfigChange)
+        if (!isConfigChange) {
             viewModel.stopVoiceTakeOnBackground(voiceCacheDir)
         }
     }
@@ -673,13 +775,27 @@ fun ChatScreen(
     // "is the newest row visible now" check would read the index a reconnect's backlog merge
     // had already pushed up and wrongly conclude you had scrolled away — under-reacting exactly
     // where a burst of missed messages lands while you sit at the bottom.
-    var followBottom by remember { mutableStateOf(true) }
+    //
+    // `viewModel.followBottom` — not a local `remember` — for the same reason `hasLanded` just
+    // below already is not: a rotation recreates this composable, and only a value that survives
+    // that can answer "where did the reader leave from" truthfully. §6c keys a return's landing
+    // on exactly that answer, never on elapsed time, so a `remember`ed flag reset to `true` by the
+    // rotation itself would make every rotation claim "was at the bottom" and re-land — the very
+    // glitch a configuration change is supposed to be invisible to.
+    val followBottom by viewModel.followBottom.collectAsState()
+    val setFollowBottom: (Boolean) -> Unit = viewModel::setFollowBottom
 
-    // The initial position resolves once per visit: at the unread divider if there is unread, else
-    // at the bottom (§6c: never auto-scroll past unread on open). Until it has, the follow-scroll
-    // and advance-on-read below hold off — otherwise the bottom-anchored first frame would scroll
-    // to the newest and mark the whole unread run read before we ever land on the divider.
-    var hasLanded by remember { mutableStateOf(false) }
+    // The open position resolves once per VISIT, not once per composable (§6c): held exactly
+    // where the reader left it if they left scrolled up in history, else at the unread divider if
+    // there is unread, else at the bottom (never auto-scroll past unread on open).
+    // `viewModel.hasLanded` — not a local `remember` — is what makes a re-decide possible at all:
+    // a rotation recreates this composable, and only a ViewModel-owned flag survives that to hold
+    // the landing instead of re-running it against a boundary that has since moved. On a genuine
+    // foreground return `ChatViewModel.onChatForegroundReturn` drops it back to false, and the two
+    // effects below re-arm exactly as they do on the very first visit — otherwise a
+    // background-and-return's bottom-anchored first frame would scroll to the newest and mark the
+    // whole unread run read before the divider is ever landed on again.
+    val hasLanded by viewModel.hasLanded.collectAsState()
 
     // Follow the newest message down when you are at the bottom. Keyed on the IDENTITY of the
     // newest row — index 0 of the snapshot is the newest, the cache being newest-first — rather
@@ -687,13 +803,32 @@ fun ChatScreen(
     // reply both answer it, where a count is an indirect proxy that can move for reasons the
     // scroll should ignore (and, once a `maxSize` window lands, need not move at all). Gated on
     // `followBottom`, so a reply arriving while you read older history never yanks the view (§6c).
-    LaunchedEffect(listState) {
-        snapshotFlow { hasLanded }.first { it }
-        snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
-            .distinctUntilChanged()
-            .collect { newestLocalId ->
-                if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+    // `collectLatest` over `hasLanded`, not a one-shot `first { it }`: a genuine return drops
+    // `hasLanded` back to false, and the inner collector must stop following the newest row for
+    // that window too — resuming it before the fresh landing resolves is the same premature-scroll
+    // bug a re-armed advance-on-read guards against just below.
+    //
+    // Scoped to `Lifecycle.State.RESUMED`, not merely launched once: a STOPPED activity freezes
+    // recomposition and layout but not composition's own coroutines, so an unscoped collector
+    // would go on watching Paging's live snapshot and calling `animateScrollToItem` with nobody
+    // looking — the same armed-across-background shape the advance-on-read collector below has,
+    // and the one that actually corrupts the read cursor there (see that effect's own note).
+    // `repeatOnLifecycle` cancels this block below RESUMED and restarts it on every return, ordered
+    // against `onChatForegroundReturn` by the platform itself: that reset runs at `ON_START` (the
+    // `LifecycleStartEffect` above), this collector does not exist again until `ON_RESUME`, and
+    // `ON_START` always precedes `ON_RESUME` — so the reset is provably complete before this ever
+    // sees a frame.
+    LaunchedEffect(listState, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.hasLanded.collectLatest { landed ->
+                if (!landed) return@collectLatest
+                snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
+                    .distinctUntilChanged()
+                    .collect { newestLocalId ->
+                        if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+                    }
             }
+        }
     }
 
     // The jump-to-newest button shows exactly while the newest row is scrolled off the bottom.
@@ -737,11 +872,14 @@ fun ChatScreen(
     val readSnapshot by viewModel.readSnapshot.collectAsState()
     // What an inbound image cell needs to form its own fetch URL (architecture §6).
     val baseUrl by viewModel.baseUrl.collectAsState()
-    // The two signals the open-position decision needs: has this visit's catch-up finished (the
-    // unread often arrive through it, not Paging's load), and how many unread there are per Room
-    // (which updates on the merge, ahead of Paging's reload).
+    // `caughtUp` and `landingLeftAtBottom` are what the open-position decision itself reads —
+    // frozen for this visit the same way `readSnapshot` is (§6c). `unreadNow` below is NOT one of
+    // them: the decision reads `viewModel.unreadCountNow()` fresh from the cache instead (see that
+    // function's own doc for the requery-lag race a collected copy would lose). This collected
+    // copy is display-only — the jump-FAB's badge, further down.
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
+    val landingLeftAtBottom by viewModel.landingLeftAtBottom.collectAsState()
     val isThinking by viewModel.isThinking.collectAsState()
     val thinkingTier by viewModel.tier.collectAsState()
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
@@ -992,43 +1130,19 @@ fun ChatScreen(
     // a value built once still read the CURRENT rows and map on every evaluation.
     val liveReversedRows = rememberUpdatedState(reversedRows)
     val livePagingIndexByRow = rememberUpdatedState(pagingIndexByRow)
+    // `listState.layoutInfo.visibleItemsInfo` is FROZEN while the activity is stopped (backgrounded,
+    // not killed) — layout does not run without an active window — but `liveReversedRows` is not:
+    // Paging's collector lives in composition, which keeps running regardless. Resolving by KEY
+    // (`resolveVisibleMessages`) rather than the frozen `.index` is what keeps a pinned layout
+    // naming the messages it actually showed, never whichever new message a live merge has since
+    // shuffled into the same slot underneath it — see that function's own doc.
     val visibleMessages = remember {
         derivedStateOf {
-            val currentRows = liveReversedRows.value
-            val indexByRow = livePagingIndexByRow.value
-            val visible = listState.layoutInfo.visibleItemsInfo
-
-            // From the TOP (last, reversed) downward, the first row that is a message.
-            var topmost: TopmostVisibleMessage? = null
-            for (i in visible.indices.reversed()) {
-                val index = visible[i].index
-                val row = currentRows.getOrNull(index)
-                if (row is ThreadRow.Message) {
-                    topmost = TopmostVisibleMessage(
-                        epochDay = row.epochDay,
-                        localId = row.message.localId,
-                        pagingIndex = indexByRow.getOrNull(index) ?: -1,
-                    )
-                    break
-                }
-            }
-
-            // From the BOTTOM (first) up, the newest message the hub has seen — the newest row the
-            // reader has actually reached. Unsent rows (no serverId) are skipped: they are never
-            // unread and can never be a read-cursor value.
-            var newestVisibleServerId: Int? = null
-            for (i in visible.indices) {
-                val row = currentRows.getOrNull(visible[i].index)
-                if (row is ThreadRow.Message) {
-                    val serverId = row.message.serverId
-                    if (serverId != null) {
-                        newestVisibleServerId = serverId
-                        break
-                    }
-                }
-            }
-
-            VisibleMessages(topmost, newestVisibleServerId)
+            resolveVisibleMessages(
+                visibleKeys = listState.layoutInfo.visibleItemsInfo.map { it.key },
+                rows = liveReversedRows.value,
+                pagingIndexByRow = livePagingIndexByRow.value,
+            )
         }
     }
 
@@ -1108,8 +1222,8 @@ fun ChatScreen(
     val oldestUnreadIndex by remember {
         derivedStateOf {
             liveReversedRows.value.indexOfLast { row ->
-                row is ThreadRow.Message && row.message.serverId != null &&
-                    row.message.serverId > liveReadIdState.value && row.message.role != "user"
+                row is ThreadRow.Message &&
+                    ReadSession.isUnread(row.message.serverId, row.message.role, liveReadIdState.value)
             }
         }
     }
@@ -1123,7 +1237,7 @@ fun ChatScreen(
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling) {
-                followBottom = listState.firstVisibleItemIndex == 0
+                setFollowBottom(listState.firstVisibleItemIndex == 0)
                 // reverseLayout makes `firstVisibleItemIndex` the index at the BOTTOM of the
                 // viewport, so a value greater than the divider's index means the bottom of the
                 // screen shows a row OLDER than the divider — the reader has scrolled up past the
@@ -1150,20 +1264,36 @@ fun ChatScreen(
     // NEWEST-visible end of the shared scan, not the topmost. Whether a given id is an actual
     // advance (a smaller one, from a scroll back up, is not) is `ReadSession.advance`'s own call —
     // this only reports what is visible and writes what it is told to.
-    // Land on the oldest unread message on open, once per visit. With unread present, that message
-    // opens as the ONLY unread one on screen — anchored at the BOTTOM of the viewport, same as the
-    // ordinary open-at-newest position, just applied to the oldest unread instead of the true
-    // newest. Everything newer stays off-screen below, so you scroll DOWN to reach it and only what
-    // you actually reach is marked read (advance-on-read is gated on this, and its general "visible
-    // is read" rule already covers this landing spot — no special-casing needed). With none, the
-    // default bottom position stands — no scroll, so the cold-start launch path is untouched.
+    // A genuine return that left the reader scrolled up in history does not move them at all
+    // (§6c) — `viewModel.landingLeftAtBottom` carries that verdict in, frozen for this visit by
+    // `ChatViewModel.onChatForegroundReturn` rather than tracking the live `followBottom`, which
+    // starts moving again the moment this effect lands. Left from the bottom (or nothing has been
+    // booked yet — the very first visit, or a rebuild), land on the oldest unread message, once
+    // per visit: with unread present, that message opens as the ONLY unread one on screen —
+    // anchored at the BOTTOM of the viewport, same as the ordinary open-at-newest position, just
+    // applied to the oldest unread instead of the true newest. Everything newer stays off-screen
+    // below, so you scroll DOWN to reach it and only what you actually reach is marked read
+    // (advance-on-read is gated on this, and its general "visible is read" rule already covers
+    // this landing spot — no special-casing needed). With none, the default bottom position
+    // stands — no scroll, so the cold-start launch path is untouched.
     //
-    // The verdict itself — divider vs. bottom vs. wait — is `ReadSession.decideLanding`'s call (see
-    // its own doc for the race between Paging's load and the SSE catch-up that decides it); this
-    // effect only feeds it what is loaded and acts on what comes back. `hasReadAnchor` is
-    // recomputed on every firing rather than only when needed, since it is a cheap scan over an
-    // already-loaded page and reads the same either way.
-    LaunchedEffect(reversedRows, readSnapshot, caughtUp, unreadNow) {
+    // The verdict itself — keep position, divider, bottom, or wait — is
+    // `ReadSession.decideLanding`'s call (see its own doc for the race between Paging's load and
+    // the SSE catch-up that decides the divider-or-bottom branch); this effect only feeds it what
+    // is loaded and acts on what comes back. `hasReadAnchor` is recomputed on every firing rather
+    // than only when needed, since it is a cheap scan over an already-loaded page and reads the
+    // same either way. `hasLanded` is a key, not just a guard in the body: a genuine foreground
+    // return drops it, and that drop alone must be enough to make this effect reconsider even in
+    // the rare frame where `readSnapshot`/`caughtUp`/`landingLeftAtBottom` haven't recomposed yet.
+    //
+    // The unread count is `viewModel.unreadCountNow()` — read from Room inside the decision, on
+    // purpose, and the collected `unreadNow` above must never replace it. The collected copy lags
+    // `caughtUp` by a requery hop, so on a foreground return it still reads the pre-background
+    // zero in exactly the frame this effect fires — and "caught up with zero unread" is the
+    // land-at-the-bottom verdict, over messages the catch-up had already merged. That count is
+    // also deliberately NOT a key: the fresh read makes it redundant as a trigger, and every
+    // state it could announce arrives through a `reversedRows` emission anyway.
+    LaunchedEffect(reversedRows, readSnapshot, caughtUp, hasLanded, landingLeftAtBottom) {
         if (hasLanded) return@LaunchedEffect
         val snapshot = readSnapshot ?: return@LaunchedEffect
         val hasReadAnchor = reversedRows.any { row ->
@@ -1174,13 +1304,14 @@ fun ChatScreen(
                 dividerIndex = dividerIndex,
                 caughtUp = caughtUp,
                 rowsLoaded = reversedRows.isNotEmpty(),
-                unreadNow = unreadNow,
+                unreadNow = viewModel.unreadCountNow(),
                 hasReadAnchor = hasReadAnchor,
+                leftAtBottom = landingLeftAtBottom,
             )
         ) {
             is LandingVerdict.AtDivider -> {
                 // Not at the bottom, so the follow-scroll must not yank us there.
-                followBottom = false
+                setFollowBottom(false)
                 // Open ON the oldest unread message, the same way the cold-start launch opens on
                 // the newest: `scrollToItem(index)` anchors `index` to the layout's start, which
                 // in a reverse layout is the BOTTOM — so this alone makes the oldest unread the
@@ -1192,20 +1323,50 @@ fun ChatScreen(
                 // more of the unread run to fill the gap instead — an accepted edge case on a
                 // thin read history, not a position to fight with a second scroll.
                 listState.scrollToItem(verdict.index)
-                hasLanded = true
+                viewModel.land()
             }
-            LandingVerdict.AtBottom -> hasLanded = true
+            LandingVerdict.AtBottom -> viewModel.land()
+            // The reader left scrolled up in history — hold exactly there. `followBottom` is
+            // already false (it is what `landingLeftAtBottom` was booked from), so nothing here
+            // scrolls or re-arms the follow-scroll effect; the jump-FAB's badge (`unreadNow`)
+            // carries the count from here until the reader asks to be moved.
+            LandingVerdict.KeepPosition -> viewModel.land()
             LandingVerdict.Wait -> Unit
         }
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { hasLanded }.first { it }
-        snapshotFlow { visibleMessages.value.newestVisibleServerId }
-            .distinctUntilChanged()
-            .collect { serverId ->
-                viewModel.readSession.advance(serverId)?.let(viewModel::markRead)
+    // `collectLatest` over `hasLanded`, the same re-arming shape the follow-scroll effect above
+    // uses and for the same reason: the cursor may advance only INSIDE a landed session, so the
+    // rows a return newly measures are not read by the act of returning. A genuine foreground
+    // return drops `hasLanded`, which cancels whatever this was mid-collecting and holds the
+    // cursor still until the next landing resolves; a one-shot `first { it }` would only ever gate
+    // the very first visit, letting every later return mark its own newly-measured rows read on
+    // their first layout pass — exactly the "returning reads it" mistake this gate exists to rule
+    // out.
+    //
+    // Scoped to `Lifecycle.State.RESUMED`: a STOPPED activity (backgrounded, not killed) freezes
+    // recomposition and layout — `visibleItemsInfo` stops moving — but composition's own
+    // coroutines keep running, and Paging's collector lives in composition. An FCM tickle merging
+    // new messages into Room while stopped still reaches `visibleMessages` above; `hasLanded`
+    // alone does not stop it, since it stays `true` across a background — only a genuine RETURN
+    // resets it, and none has happened yet while merely stopped. RESUMED-scoping is what keeps
+    // this collector from existing at all outside the resumed window, closing the gap `hasLanded`
+    // alone cannot reach; `hasLanded` still gates the resumed-but-not-yet-landed window inside it,
+    // the two compose rather than one subsuming the other. `repeatOnLifecycle` cancels below
+    // RESUMED and restarts on every return, ordered against `onChatForegroundReturn` by the
+    // platform itself — see the follow-scroll effect's own note on why `ON_START` always precedes
+    // `ON_RESUME`.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.hasLanded.collectLatest { landed ->
+                if (!landed) return@collectLatest
+                snapshotFlow { visibleMessages.value.newestVisibleServerId }
+                    .distinctUntilChanged()
+                    .collect { serverId ->
+                        viewModel.readSession.advance(serverId)?.let(viewModel::markRead)
+                    }
             }
+        }
     }
 
     // Landscape leaves ~1080px of height. The keyboard takes most of it, and the top bar
@@ -1362,9 +1523,9 @@ fun ChatScreen(
                     // reversed list would mean deriving "above" as "a HIGHER index" at every one
                     // of them — which is why the builder is kept oldest-first and bridged by views.
                     //
-                    // Messages are keyed on `localId`, Room's own primary key — stable across
-                    // recomposition and across a re-query (an SSE reply, a reconciled send),
-                    // and never null, unlike the server id.
+                    // Each row's key is `rowKey`, above the composable — shared with
+                    // `resolveVisibleMessages` (also above) so the two can never name a row
+                    // differently from each other.
                     //
                     // Both row kinds fade in and dissolve out; neither ever MOVES. `animateItem`'s
                     // three specs are taken one at a time because its defaults give all three
@@ -1374,19 +1535,7 @@ fun ChatScreen(
                     // animation to put the movement straight back.
                     items(
                         items = reversedRows,
-                        key = { row ->
-                            when (row) {
-                                is ThreadRow.Message -> row.message.localId
-                                // Stable across recomposition and across a relabel: the key is the
-                                // DAY, not the text. When midnight turns "Today" into "Yesterday",
-                                // the divider must update in place, not animate out a stranger and
-                                // animate in a replacement.
-                                is ThreadRow.DayDivider -> "day-${row.epochDay}"
-                                // One per visit, pinned to the entry snapshot — a constant key so
-                                // it never animates out and back as the count or rows around it move.
-                                is ThreadRow.UnreadDivider -> "unread"
-                            }
-                        },
+                        key = ::rowKey,
                         contentType = { row -> row::class },
                     ) { row ->
                         val itemModifier = Modifier.animateItem(
@@ -1576,11 +1725,11 @@ fun ChatScreen(
                 val onJumpClick: () -> Unit = {
                     if (unreadNow > 0 && oldestUnreadIndex >= 0 && !fabArmedForNewest) {
                         jumpScope.launch { listState.animateScrollToItem(oldestUnreadIndex) }
-                        followBottom = false
+                        setFollowBottom(false)
                         fabArmedForNewest = true
                     } else {
                         jumpScope.launch { listState.animateScrollToItem(0) }
-                        followBottom = true
+                        setFollowBottom(true)
                         fabArmedForNewest = false
                     }
                 }
@@ -1645,7 +1794,7 @@ fun ChatScreen(
                         draftState.clearText()
                         // A send is a deliberate "show me what I just wrote": snap the follow flag on
                         // so the newest-row effect above scrolls to it, even if you had scrolled up.
-                        followBottom = true
+                        setFollowBottom(true)
                         // A send that reaches the hub proves it is reachable, so clear any stale
                         // "couldn't reach the hub" refresh error at the same time.
                         lazyPagingItems.retry()

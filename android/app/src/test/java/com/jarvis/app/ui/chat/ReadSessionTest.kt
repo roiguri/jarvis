@@ -1,16 +1,48 @@
 package com.jarvis.app.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The read policy in isolation — no Compose runtime, no Room, no Paging underneath it. Exercises
- * the three landing verdicts and the advance-on-read guard directly against plain data.
+ * The read policy in isolation — no Compose runtime, no Room, no Paging, no platform clock
+ * underneath it. Exercises the four landing verdicts, the advance-on-read guard, the
+ * foreground-return visit gate (and the position it carries) and the unread predicate directly
+ * against plain data.
  */
 class ReadSessionTest {
 
     // ---------------------------------------------------------------- decideLanding
+
+    @Test
+    fun `left scrolled up in history keeps position, regardless of the divider or unread state`() {
+        val verdict = ReadSession().decideLanding(
+            dividerIndex = 3,
+            caughtUp = true,
+            rowsLoaded = true,
+            unreadNow = 5,
+            hasReadAnchor = true,
+            leftAtBottom = false,
+        )
+        assertEquals(LandingVerdict.KeepPosition, verdict)
+    }
+
+    /** The position check wins even over a decided divider — there is nothing to move to once
+     * the reader left scrolled up, so nothing else here is worth waiting on either. */
+    @Test
+    fun `left scrolled up in history keeps position even before catch-up or rows are loaded`() {
+        val verdict = ReadSession().decideLanding(
+            dividerIndex = -1,
+            caughtUp = false,
+            rowsLoaded = false,
+            unreadNow = 0,
+            hasReadAnchor = false,
+            leftAtBottom = false,
+        )
+        assertEquals(LandingVerdict.KeepPosition, verdict)
+    }
 
     @Test
     fun `a loaded divider lands one row above it, the oldest unread`() {
@@ -20,6 +52,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 3,
             hasReadAnchor = true,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.AtDivider(4), verdict)
     }
@@ -38,6 +71,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 0,
             hasReadAnchor = false,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.AtDivider(0), verdict)
     }
@@ -50,6 +84,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 0,
             hasReadAnchor = false,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.AtBottom, verdict)
     }
@@ -65,6 +100,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 4,
             hasReadAnchor = false,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.AtBottom, verdict)
     }
@@ -80,6 +116,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 4,
             hasReadAnchor = true,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.Wait, verdict)
     }
@@ -92,6 +129,7 @@ class ReadSessionTest {
             rowsLoaded = true,
             unreadNow = 0,
             hasReadAnchor = false,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.Wait, verdict)
     }
@@ -104,6 +142,7 @@ class ReadSessionTest {
             rowsLoaded = false,
             unreadNow = 0,
             hasReadAnchor = false,
+            leftAtBottom = true,
         )
         assertEquals(LandingVerdict.Wait, verdict)
     }
@@ -143,5 +182,124 @@ class ReadSessionTest {
         assertNull(session.advance(10))
         // The guard still remembers 20 — a later id greater than 20 still advances.
         assertEquals(21, session.advance(21))
+    }
+
+    // ---------------------------------------------------------------- onForegroundReturn
+
+    @Test
+    fun `the very first foregrounding is always a visit, reading as left from the bottom`() {
+        val verdict = ReadSession().onForegroundReturn()
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = true), verdict)
+    }
+
+    /** No elapsed time is measured any more (§6c) — any real pause, however brief, is a genuine
+     * return. Only a configuration change ([onBackground]'s own `isConfigChange`) is not. */
+    @Test
+    fun `a real pause is always a visit, however brief`() {
+        val session = ReadSession()
+        session.onForegroundReturn() // consumes the first-ever visit
+        session.onBackground(isConfigChange = false, wasAtBottom = true)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = true), session.onForegroundReturn())
+    }
+
+    /** A configuration change books no pause at all — the next foreground holds position
+     * regardless of anything else, since nothing here can tell it apart from the same visit
+     * still going. */
+    @Test
+    fun `a configuration change is never a visit`() {
+        val session = ReadSession()
+        session.onForegroundReturn()
+        session.onBackground(isConfigChange = true, wasAtBottom = false)
+        assertEquals(ForegroundReturn.NotAVisit, session.onForegroundReturn())
+    }
+
+    @Test
+    fun `a visit left from the bottom carries true`() {
+        val session = ReadSession()
+        session.onForegroundReturn()
+        session.onBackground(isConfigChange = false, wasAtBottom = true)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = true), session.onForegroundReturn())
+    }
+
+    @Test
+    fun `a visit left scrolled up in history carries false`() {
+        val session = ReadSession()
+        session.onForegroundReturn()
+        session.onBackground(isConfigChange = false, wasAtBottom = false)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = false), session.onForegroundReturn())
+    }
+
+    /** A real background sitting BEFORE an unrelated later configuration change must still be
+     * honoured by the NEXT genuine return — the config change must not erase it, or smuggle its
+     * own (irrelevant) position in either. Not a sequence `ChatScreen` produces today (a rotation
+     * is not preceded by an un-consumed real pause), but the guard is worth pinning down directly
+     * rather than trusting it falls out of the others. */
+    @Test
+    fun `a real pause's position still counts after a later configuration change`() {
+        val session = ReadSession()
+        session.onForegroundReturn()
+        session.onBackground(isConfigChange = false, wasAtBottom = false)
+        session.onBackground(isConfigChange = true, wasAtBottom = true)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = false), session.onForegroundReturn())
+    }
+
+    /** Each visit books its own position independently — an earlier visit's booking never
+     * survives into the next one's own [onBackground] call. */
+    @Test
+    fun `consecutive visits each carry their own booked position`() {
+        val session = ReadSession()
+        session.onForegroundReturn()
+        session.onBackground(isConfigChange = false, wasAtBottom = false)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = false), session.onForegroundReturn())
+        session.onBackground(isConfigChange = false, wasAtBottom = true)
+        assertEquals(ForegroundReturn.Visit(leftAtBottom = true), session.onForegroundReturn())
+    }
+
+    // ---------------------------------------------------------------- onHistoryRebuilt
+
+    /** The guard the rebuild resets is the one [advance] itself calls "spared", not "protected" —
+     * see that guard's own doc — but a rewrite makes it actively wrong: every id it held a ceiling
+     * against no longer exists once ids restart from 1. */
+    @Test
+    fun `a rebuild lets a smaller id advance again`() {
+        val session = ReadSession()
+        session.advance(500) // a pre-rebuild high-water mark
+        session.onHistoryRebuilt()
+        assertEquals(1, session.advance(1))
+    }
+
+    /** [onHistoryRebuilt] touches only the advance guard — the pause/return tracking is a
+     * foreground-lifecycle concern a rewrite has nothing to do with, and must not be disturbed by
+     * one arriving mid-visit. */
+    @Test
+    fun `a rebuild does not disturb the foreground-return gate`() {
+        val session = ReadSession()
+        session.onForegroundReturn() // consumes the first-ever visit
+        session.onHistoryRebuilt()
+        session.onBackground(isConfigChange = true, wasAtBottom = false)
+        assertEquals(ForegroundReturn.NotAVisit, session.onForegroundReturn())
+    }
+
+    // ---------------------------------------------------------------- isUnread
+
+    @Test
+    fun `newer than the cursor and not the reader's own is unread`() {
+        assertTrue(ReadSession.isUnread(serverId = 5, role = "assistant", cursor = 4))
+    }
+
+    @Test
+    fun `at or below the cursor is not unread`() {
+        assertFalse(ReadSession.isUnread(serverId = 4, role = "assistant", cursor = 4))
+        assertFalse(ReadSession.isUnread(serverId = 3, role = "assistant", cursor = 4))
+    }
+
+    @Test
+    fun `the reader's own row is never unread, however new`() {
+        assertFalse(ReadSession.isUnread(serverId = 5, role = "user", cursor = 4))
+    }
+
+    @Test
+    fun `an unsent row — no serverId — is never unread`() {
+        assertFalse(ReadSession.isUnread(serverId = null, role = "assistant", cursor = 4))
     }
 }
