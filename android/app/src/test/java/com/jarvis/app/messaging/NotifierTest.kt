@@ -204,6 +204,17 @@ class NotifierTest {
         assertTrue(posted.none { (it.flags and Notification.FLAG_GROUP_SUMMARY) != 0 })
     }
 
+    // --- The tap payload ---
+
+    @Test
+    fun `the content intent carries the notification-tap extra, so a tap routes to Chat rather than resuming whatever was on top`() = runTest {
+        notifier().notify(assistantMessage(id = 40, text = "hello"))
+
+        val notification = shadowOf(manager).getNotification(40)
+        val savedIntent = shadowOf(notification.contentIntent).savedIntent
+        assertTrue(savedIntent.getBooleanExtra(EXTRA_NOTIFICATION_TAP, false))
+    }
+
     // --- Suppression ---
 
     @Test

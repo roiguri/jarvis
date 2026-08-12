@@ -77,7 +77,7 @@ class ReadSessionTest {
     }
 
     @Test
-    fun `caught up with zero unread lands at the bottom`() {
+    fun `caught up with zero unread lands at the bottom, unforced by default`() {
         val verdict = ReadSession().decideLanding(
             dividerIndex = -1,
             caughtUp = true,
@@ -86,7 +86,7 @@ class ReadSessionTest {
             hasReadAnchor = false,
             leftAtBottom = true,
         )
-        assertEquals(LandingVerdict.AtBottom, verdict)
+        assertEquals(LandingVerdict.AtBottom(forced = false), verdict)
     }
 
     /** A fresh account: unread is genuinely present, but no read anchor is loaded to prove the
@@ -102,7 +102,40 @@ class ReadSessionTest {
             hasReadAnchor = false,
             leftAtBottom = true,
         )
-        assertEquals(LandingVerdict.AtBottom, verdict)
+        assertEquals(LandingVerdict.AtBottom(forced = false), verdict)
+    }
+
+    /** §6c's override (a notification tap): the caller passes `forced = true`, and it rides
+     * straight through into the verdict — this is the bit `ChatScreen`'s own AtBottom branch
+     * reads to decide whether the viewport needs moving, not merely confirming. */
+    @Test
+    fun `a forced landing at the bottom carries the forced flag through`() {
+        val verdict = ReadSession().decideLanding(
+            dividerIndex = -1,
+            caughtUp = true,
+            rowsLoaded = true,
+            unreadNow = 0,
+            hasReadAnchor = false,
+            leftAtBottom = true,
+            forced = true,
+        )
+        assertEquals(LandingVerdict.AtBottom(forced = true), verdict)
+    }
+
+    /** `forced` only ever reaches [LandingVerdict.AtBottom] — a loaded divider wins regardless,
+     * and `AtDivider` already scrolls on its own, so nothing here needs to know it was forced. */
+    @Test
+    fun `forced has no effect once a divider is loaded`() {
+        val verdict = ReadSession().decideLanding(
+            dividerIndex = 5,
+            caughtUp = true,
+            rowsLoaded = true,
+            unreadNow = 3,
+            hasReadAnchor = true,
+            leftAtBottom = true,
+            forced = true,
+        )
+        assertEquals(LandingVerdict.AtDivider(4), verdict)
     }
 
     /** Caught up, unread present, AND a read anchor is loaded — the boundary is provable but

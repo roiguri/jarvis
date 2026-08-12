@@ -145,14 +145,28 @@ past that), and again immediately before `manager.notify`, because the best-effo
 await up to five seconds and the chat can foreground during it — only the second check catches a
 `cancelAll()` that fired mid-fetch.
 
+**Sign-out is the shade's other clearing edge, and it is not optional.** A notification already
+posted survives foregrounding the chat only until `cancelAll()` runs there — but it survives
+sign-out entirely unless something else clears it, because sign-out never goes through Chat's own
+foreground entry. `MenuViewModel.signOut` calls it directly, right after `SessionRepository
+.signOut()` — unconditionally, the same way the token, the connection and the message cache are
+all cleared regardless of whether the server revoke reached it (`chat.md`'s own "no one left here
+to owe those words to"). A signed-out phone still showing Jarvis message content in the shade is
+wrong on its own terms, independent of what tapping it would do. **The routing seam deliberately
+carries no session check on top of this** — `NavigationIntent.NotificationTap` (§12) would
+otherwise need to guard against a tap surviving into an unauthenticated Chat, a case this makes
+structurally unreachable rather than a case to detect and refuse.
+
 ## 12. A notification never writes read state
 
-Tapping does **not** deep-link to the message that fired (deferred, `D8`) — and it does not yet
-reliably reach the chat either: the activity is `singleTask` and the `PendingIntent` names only
-`MainActivity`, so a tap resumes whichever screen was on top, and only a cold start routes to the
-chat. `M17.6` gives the tap a destination; until then the shade's promise is weaker than it looks,
-and architecture §10 `D8` records the same thing. Swiping a notification away marks nothing read.
-Read state is the transcript's alone; the shade is a disposable view of it.
+Tapping does **not** deep-link to the message that fired (deferred, `D8`) — but it does reach the
+chat, from anywhere: the `PendingIntent`'s `Intent` carries a marker `MainActivity` reads and hands
+to the navigation seam as a `NavigationIntent.NotificationTap`, which routes to Chat regardless of
+what screen the tap actually resumed (the activity is `singleTask`, the same reason `M11.1` fixed
+a share the same way) and forces the landing at the normal open position even over a reader who
+left scrolled up in history — an explicit ask to be shown the message that fired overrides the
+ordinary position-keeping return (architecture §6c). Swiping a notification away marks nothing
+read. Read state is the transcript's alone; the shade is a disposable view of it.
 
 ## 13. The body is derived on the client, once, and synthesised when absent
 

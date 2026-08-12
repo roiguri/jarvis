@@ -61,6 +61,19 @@ class ReadSession {
      *   landed yet — waiting forever here would be wrong only in the suppressed-divider case
      *   above, which is exactly why that case is carved out rather than folded into "wait".
      *
+     * [forced] rides along into [LandingVerdict.AtBottom] only — it says nothing about whether
+     * the verdict itself is reached, only what the caller must do once it is. §6c's override (a
+     * notification tap) sets [leftAtBottom] to `true` regardless of where the reader actually
+     * left from, which is enough on its own for [LandingVerdict.AtDivider] (it already scrolls,
+     * unread or not) and for the ordinary bottom-landing callers (a fresh visit or a genuine
+     * return that really did leave at the bottom, where the viewport is already there and a
+     * scroll would be a no-op at best). It is NOT enough for a forced [LandingVerdict.AtBottom]
+     * with the viewport left somewhere else entirely: nothing about `leftAtBottom` alone tells
+     * the caller the position needs correcting rather than merely confirming. [forced] is that
+     * missing bit, read only by the caller's own bottom-landing branch, and it must default to
+     * `false` — an unforced landing that scrolled unconditionally could yank a reader who
+     * scrolled up mid-catch-up, exactly the class of jump `M17.3` exists to prevent.
+     *
      * Stateless: it is the caller's job to ask only once per visit — `ChatViewModel`'s own
      * `hasLanded` flag, reset on every genuine [onForegroundReturn] — so a verdict already acted
      * on is never reconsidered until the next visit actually begins.
@@ -72,10 +85,11 @@ class ReadSession {
         unreadNow: Int,
         hasReadAnchor: Boolean,
         leftAtBottom: Boolean,
+        forced: Boolean = false,
     ): LandingVerdict = when {
         !leftAtBottom -> LandingVerdict.KeepPosition
         dividerIndex >= 0 -> LandingVerdict.AtDivider(dividerIndex - 1)
-        caughtUp && rowsLoaded && (unreadNow == 0 || !hasReadAnchor) -> LandingVerdict.AtBottom
+        caughtUp && rowsLoaded && (unreadNow == 0 || !hasReadAnchor) -> LandingVerdict.AtBottom(forced)
         else -> LandingVerdict.Wait
     }
 
@@ -186,8 +200,13 @@ sealed interface LandingVerdict {
     data class AtDivider(val index: Int) : LandingVerdict
 
     /** Land at the bottom — nothing unread, or the boundary can never be proven from what is
-     * loaded. */
-    data object AtBottom : LandingVerdict
+     * loaded. [forced] is [ReadSession.decideLanding]'s own `forced` input, carried through
+     * unchanged: `false` in every ordinary case reachable today, where the viewport is already at
+     * the bottom by construction (a fresh visit's list defaults there; a genuine return that left
+     * the reader at the bottom never moved the viewport away) and the caller must not scroll.
+     * `true` only for §6c's override — the viewport was left somewhere else entirely, and the
+     * caller must move it there itself rather than merely confirming a position already held. */
+    data class AtBottom(val forced: Boolean) : LandingVerdict
 
     /** Hold exactly where the reader already was (§6c) — a genuine return that left the chat
      * scrolled up in history. No scroll happens; the jump-FAB's badge carries the unread count

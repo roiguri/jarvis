@@ -489,6 +489,18 @@ it must still fire when the divider is **suppressed**: a fresh or far-behind acc
 anchor, so the divider can never appear, and gating the landing on it would strand the reader
 forever.
 
+**Landing at the bottom is a no-scroll verdict — except when it is forced.** Every ordinary caller
+of `LandingVerdict.AtBottom` reaches it with the viewport already at index 0 by construction (a
+fresh visit's list state defaults there; a genuine return that left the reader at the bottom never
+moved it away), so `ChatScreen` only calls `land()`, no scroll. A notification tap (§6c) breaks
+that assumption on purpose — an explicit ask to be shown the thread overrides a reader left
+scrolled up in history, and the viewport it is overriding was never at the bottom to begin with.
+`LandingVerdict.AtBottom.forced` (`ReadSession.decideLanding`'s own `forced` input, carried
+through) is what tells the two apart: only a forced `AtBottom` scrolls (`scrollToItem(0)`, the
+same plain non-animated jump `AtDivider` already uses to open) and sets `followBottom` back to
+true. Scrolling unconditionally would reintroduce the exact yank M17.3 exists to prevent — a
+reader who scrolled up mid-catch-up getting pulled back down by an ordinary, unforced return.
+
 ## The jump-FAB is a two-stage tap keyed on the live cursor
 
 The FAB shows whenever the newest row (index 0) is off-screen — a plain scroll-to-newest

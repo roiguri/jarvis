@@ -96,6 +96,30 @@ fun JarvisNavHost(
         navigationIntents.consume()
     }
 
+    // A tapped notification routes to Chat from wherever the tap actually resumed — an app, a
+    // media preview, the drawer — because MainActivity is singleTask and would otherwise simply
+    // restore whatever was already on top. An EVENT, same as the pairing link above: keyed on the
+    // intent alone, never on the current destination.
+    //
+    // Deliberately does NOT consume it. Chat's own foreground-return effect is the one place that
+    // claims a tap (`ChatScreen`'s own doc on `navigationIntents` has the reasoning) — it needs
+    // the claim to happen synchronously, ahead of its own landing decision, and racing that
+    // against a second claim here would let whichever wins first leave the other reading an
+    // already-empty slot. Navigating off the live value without claiming it is safe here only
+    // because doing so twice costs nothing: `launchSingleTop` makes a repeat navigate to an
+    // already-current Chat a no-op, which is exactly the shape of the "already on Chat, scrolled
+    // up, backgrounded, tapped" case this exists for — the activity just resumes, no navigation
+    // fires at all, and Chat's own effect is what has to do the forcing.
+    LaunchedEffect(navigationIntent) {
+        if (navigationIntent !is NavigationIntent.NotificationTap) return@LaunchedEffect
+        navController.navigate(Chat) {
+            // Return to the Chat already on the stack rather than stacking a second one, the same
+            // shape the composer's own share-routing already uses below.
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
     // A share is delivered to whatever the app was last showing — the activity is singleTask, so
     // nothing about the intent moves the user off an app screen. Only the chat can compose it, so
     // a request waiting while an app is on top routes there.
@@ -260,6 +284,7 @@ fun JarvisNavHost(
                     container.sessionRepository,
                     container.appsCache,
                     container.appOrderStore,
+                    cancelAllNotifications = container.notifier::cancelAll,
                 ),
             )
             val menuState by menuVm.state.collectAsStateWithLifecycle()
@@ -365,6 +390,7 @@ fun JarvisNavHost(
                     audioPlayback = container.audioPlaybackController,
                     attachmentSaver = container.attachmentSaver,
                     composerRequests = composerRequests,
+                    navigationIntents = navigationIntents,
                     onContentReady = onChatContentReady,
                     onChatForegrounded = { container.notifier.cancelAll() },
                     // A share landing while the drawer is open used to route out of the menu,

@@ -278,6 +278,24 @@ class ChatViewModelRebuiltHubTest {
         assertTrue(vm.landingLeftAtBottom.value)
     }
 
+    /** A rebuild is not a tap, whatever a visit that predates it last booked — the same reasoning
+     * [landingLeftAtBottom]'s own reset above carries, for the flag that tells a forced AtBottom
+     * apart from an ordinary one. A stale `true` left standing would have `ChatScreen`'s AtBottom
+     * branch scroll on the rebuilt hub's own ordinary landing, which is not a tap either. */
+    @Test
+    fun `a rebuild clears a stale forced flag`() = runTest {
+        buildVm(startingEpoch = "epoch-old")
+        cache.merge(listOf(serverMessage(1)))
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn(forceOpenAtNormalPosition = true)
+        assertTrue("setup: this visit must have been forced", vm.landingForced.value)
+        healthApi.next = ok(epoch = "epoch-new")
+
+        vm.onReconnectHealthCheck()
+
+        assertFalse(vm.landingForced.value)
+    }
+
     private fun serverMessage(id: Int) = Message(
         id = id,
         role = Role.ASSISTANT,

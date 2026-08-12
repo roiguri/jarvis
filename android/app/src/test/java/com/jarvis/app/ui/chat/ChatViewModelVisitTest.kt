@@ -259,6 +259,41 @@ class ChatViewModelVisitTest {
         assertFalse(vm.landingLeftAtBottom.value)
     }
 
+    /** §6c's override: a tap is an explicit ask to be shown the message that fired, not a passive
+     * return, so it wins even over a reader who left scrolled up in history — the exact case a
+     * plain return must otherwise honour (the test just above this one). Also asserts
+     * [ChatViewModel.landingForced] — `landingLeftAtBottom` alone cannot tell a forced AtBottom
+     * apart from an ordinary one, which is exactly the bug a scroll-less forced landing shipped
+     * with: the viewport never moved because nothing downstream knew this return was different
+     * from any other "left from the bottom" one. */
+    @Test
+    fun `a notification tap forces true into the landing decision, and marks the visit forced`() = runTest {
+        vm.onChatForegroundReturn() // consumes the first-ever visit
+        advanceUntilIdle()
+
+        vm.setFollowBottom(false) // scrolled up in history when the chat left
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn(forceOpenAtNormalPosition = true)
+
+        assertTrue(vm.landingLeftAtBottom.value)
+        assertTrue(vm.landingForced.value)
+    }
+
+    /** The ordinary case must stay unmarked — only a tap's own return may set
+     * [ChatViewModel.landingForced], never an ordinary "left from the bottom" one, or
+     * `ChatScreen`'s AtBottom branch would scroll (and yank) on every plain return too. */
+    @Test
+    fun `an ordinary return left from the bottom is not marked forced`() = runTest {
+        vm.onChatForegroundReturn() // consumes the first-ever visit
+        advanceUntilIdle()
+
+        vm.setFollowBottom(true)
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn()
+
+        assertFalse(vm.landingForced.value)
+    }
+
     /** A configuration change books no departure, so the position it reads at [onChatBackgrounded]
      * time must never reach the landing decision — the next GENUINE return still carries its own
      * booking, from where the reader actually was when they left for real. */

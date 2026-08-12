@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.navigation.NavigationIntent
+import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
 import com.jarvis.app.ui.navigation.JarvisNavHost
@@ -65,6 +66,11 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * The link is CONSUMED off the Intent once read. It is an event, not state: the
  * Intent outlives a config-change recreate, so leaving the link on it means onCreate
  * re-reads getIntent() after a rotation and routes the very same link a second time.
+ *
+ * A tapped notification arrives the same two ways, carrying [EXTRA_NOTIFICATION_TAP] rather
+ * than a link — singleTask is the whole reason this app is even the one to receive it back,
+ * rather than a second MainActivity stacking on top the way an ordinary launch would. Consumed
+ * off the Intent for the same replay reason as the link.
  *
  * Another app's share arrives the same two ways and is consumed for the same reason,
  * but it does not route anywhere: it is handed to the composer-request holder, which
@@ -138,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
         readPairingLink(intent)
         readShare(intent)
+        readNotificationTap(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -189,6 +196,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         readPairingLink(intent)
         readShare(intent)
+        readNotificationTap(intent)
     }
 
     /** Hands a pairing link to the navigation seam, and consumes it so it cannot fire twice. */
@@ -197,6 +205,18 @@ class MainActivity : ComponentActivity() {
         intent.data = null
         val container = (application as JarvisApplication).container
         container.navigationIntents.submit(NavigationIntent.Pairing(parsed.baseUrl))
+    }
+
+    /**
+     * Hands a tapped notification to the navigation seam, and consumes it so it cannot fire
+     * twice. Carries no message id: the tap means "show me the thread", not "show me message N"
+     * (`ARCH` D8).
+     */
+    private fun readNotificationTap(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_NOTIFICATION_TAP, false) != true) return
+        intent.removeExtra(EXTRA_NOTIFICATION_TAP)
+        val container = (application as JarvisApplication).container
+        container.navigationIntents.submit(NavigationIntent.NotificationTap)
     }
 
     /**

@@ -213,6 +213,21 @@ class ChatViewModel internal constructor(
     private val landingLeftAtBottomFlow = MutableStateFlow(true)
     val landingLeftAtBottom: StateFlow<Boolean> = landingLeftAtBottomFlow.asStateFlow()
 
+    /**
+     * Whether THIS visit's landing was forced by a notification tap (§6c) — [ReadSession
+     * .decideLanding]'s own `forced` input, one visit removed the same way [landingLeftAtBottom]
+     * is. `landingLeftAtBottom` alone cannot carry this: forcing sets it to `true` exactly the
+     * way an ordinary "left from the bottom" return already does, but the two need different
+     * handling once `LandingVerdict.AtBottom` comes back — an ordinary one means the viewport is
+     * already at the bottom by construction and must not be touched, where a forced one means the
+     * viewport was left somewhere else and must be moved there. Set alongside
+     * `landingLeftAtBottomFlow` by [onChatForegroundReturn] and pinned back to `false` by
+     * [onHistoryRebuilt] for the same reason that flow is pinned to `true` — a rewrite is not a
+     * tap, whatever a visit that predates it last booked.
+     */
+    private val landingForcedFlow = MutableStateFlow(false)
+    val landingForced: StateFlow<Boolean> = landingForcedFlow.asStateFlow()
+
     /** The open-position verdict, the advance-on-read guard and the foreground-return visit gate
      * for this ViewModel's whole life — see [ReadSession]'s own doc. `ChatScreen` reports what is
      * loaded and what is visible; this decides what that means. The policy itself holds no
@@ -243,20 +258,33 @@ class ChatViewModel internal constructor(
      * [landingLeftAtBottomFlow] takes the return's own [ForegroundReturn.Visit.leftAtBottom], so
      * the pending landing decision reads where THIS return left from, not a stale value.
      *
+     * [forceOpenAtNormalPosition] overrides that last part: `true` when THIS return is a
+     * notification tap (`ChatScreen`'s own caller claims the seam's tap event synchronously,
+     * ahead of this call, and passes the answer straight in — no flag held here for a later call
+     * to race against). §6c's override — a tap is an explicit ask to be shown the message that
+     * fired, not a passive return, so it must win even over a reader who left scrolled up in
+     * history. [ReadSession] itself stays untouched: the override is layered on top of its
+     * ordinary booked verdict, not fed back into it, since `ReadSession` never sees the platform
+     * events (a notification, an Intent) that could tell the two apart.
+     *
      * [EventStream.beginSession] resets [caughtUp] here rather than at construction, for the same
      * reason: it must run before [connect] launches the stream whose own catch-up would otherwise
      * race past it and set [caughtUp] back to `true` with nothing left to reset it for this visit.
      *
      * A no-op when this is not a genuine return — a configuration change, the only case
      * [ReadSession.onForegroundReturn] does not count as one — the divider, the landing and the
-     * catch-up flag all hold exactly where they were.
+     * catch-up flag all hold exactly where they were. Unreachable for a tap in practice: a
+     * notification only ever posts while this chat is NOT the interactive foreground, so the
+     * return it causes is always genuine — but the override still applies only within a real
+     * visit, never smuggled into a rotation the way a booked position must not be either.
      */
-    fun onChatForegroundReturn() {
+    fun onChatForegroundReturn(forceOpenAtNormalPosition: Boolean = false) {
         val result = readSession.onForegroundReturn()
         if (result !is ForegroundReturn.Visit) return
         hasLandedFlow.value = false
         readSnapshotFlow.value = null
-        landingLeftAtBottomFlow.value = result.leftAtBottom
+        landingLeftAtBottomFlow.value = if (forceOpenAtNormalPosition) true else result.leftAtBottom
+        landingForcedFlow.value = forceOpenAtNormalPosition
         eventStream.beginSession()
         viewModelScope.launch { readSnapshotFlow.value = cache.lastReadId() }
     }
@@ -277,12 +305,14 @@ class ChatViewModel internal constructor(
      * second catch-up over an anchor that no longer means anything.
      *
      * [landingLeftAtBottomFlow] is pinned to `true` here too — see that flow's own doc for why a
-     * rewrite must never let a stale booked position steer its landing.
+     * rewrite must never let a stale booked position steer its landing. [landingForcedFlow] is
+     * pinned to `false` for the same reason: a rewrite is not a tap.
      */
     private suspend fun onHistoryRebuilt() {
         hasLandedFlow.value = false
         readSnapshotFlow.value = null
         landingLeftAtBottomFlow.value = true
+        landingForcedFlow.value = false
         readSession.onHistoryRebuilt()
         readSnapshotFlow.value = cache.lastReadId()
     }

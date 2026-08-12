@@ -112,6 +112,7 @@ import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.AttachSheetState
@@ -294,6 +295,11 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
  * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
  * the `Scaffold` below, over the whole screen rather than only its content area.
+ *
+ * [navigationIntents] is read for exactly one thing: whether the return that is about to happen
+ * (or has just happened) is a notification tap, claimed synchronously inside the same effect that
+ * calls [ChatViewModel.onChatForegroundReturn] — see that call's own note on why the claim lives
+ * there rather than in a separate collector.
  */
 @Composable
 fun ChatScreen(
@@ -304,6 +310,7 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     composerRequests: ComposerRequests,
+    navigationIntents: NavigationIntents,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
     /**
@@ -345,13 +352,22 @@ fun ChatScreen(
     // establish, but ordering it first means the shade is cleared no earlier than the connection
     // being kicked off, never before anything has started catching the chat back up.
     LifecycleStartEffect(Unit) {
+        // Claimed here, synchronously, rather than through a Compose collector: a notification
+        // tap's own Intent is read in MainActivity's onNewIntent, which the platform guarantees
+        // runs before onResume — and therefore before this ON_START callback — so the seam's
+        // value is already settled by the time this line runs, no recomposition required to see
+        // it. `consumeNotificationTap` (not `consume`) so a pairing link that happens to be
+        // waiting in the same slot is left for the routing collector's own claim, and so nothing
+        // here can race that collector over the same event: the routing collector never claims a
+        // tap at all, only navigates off it, leaving this the one place that does.
+        val forceOpenAtNormalPosition = navigationIntents.consumeNotificationTap()
         // Must run before connect(): a genuine return resets the divider snapshot, the landing
         // and EventStream's own catch-up flag (§6c) — connect()'s stream would otherwise race
         // past that reset and leave the catch-up flag permanently stuck (ChatViewModel's own doc
         // on `onChatForegroundReturn` has the full reasoning). A no-op on a rotation, the only
         // case ReadSession does not count as a departure — this shares the edge deliberately, not
         // by default.
-        viewModel.onChatForegroundReturn()
+        viewModel.onChatForegroundReturn(forceOpenAtNormalPosition)
         viewModel.connect()
         lazyPagingItems.refresh()
         onChatForegrounded()
@@ -880,6 +896,10 @@ fun ChatScreen(
     val caughtUp by viewModel.caughtUp.collectAsState()
     val unreadNow by viewModel.unreadCount.collectAsState(initial = 0)
     val landingLeftAtBottom by viewModel.landingLeftAtBottom.collectAsState()
+    // Whether THIS visit's landing is a notification tap's override (§6c) — `viewModel.landingForced`'s
+    // own doc has why `landingLeftAtBottom` alone cannot carry this. Read only by the landing
+    // effect's own AtBottom branch below.
+    val landingForced by viewModel.landingForced.collectAsState()
     val isThinking by viewModel.isThinking.collectAsState()
     val thinkingTier by viewModel.tier.collectAsState()
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
@@ -1293,7 +1313,7 @@ fun ChatScreen(
     // land-at-the-bottom verdict, over messages the catch-up had already merged. That count is
     // also deliberately NOT a key: the fresh read makes it redundant as a trigger, and every
     // state it could announce arrives through a `reversedRows` emission anyway.
-    LaunchedEffect(reversedRows, readSnapshot, caughtUp, hasLanded, landingLeftAtBottom) {
+    LaunchedEffect(reversedRows, readSnapshot, caughtUp, hasLanded, landingLeftAtBottom, landingForced) {
         if (hasLanded) return@LaunchedEffect
         val snapshot = readSnapshot ?: return@LaunchedEffect
         val hasReadAnchor = reversedRows.any { row ->
@@ -1307,6 +1327,7 @@ fun ChatScreen(
                 unreadNow = viewModel.unreadCountNow(),
                 hasReadAnchor = hasReadAnchor,
                 leftAtBottom = landingLeftAtBottom,
+                forced = landingForced,
             )
         ) {
             is LandingVerdict.AtDivider -> {
@@ -1321,11 +1342,26 @@ fun ChatScreen(
                 // leave blank space at the far edge, so if there is not enough read history
                 // loaded above the divider to fill the viewport on its own, it pulls in a little
                 // more of the unread run to fill the gap instead — an accepted edge case on a
-                // thin read history, not a position to fight with a second scroll.
+                // thin read history, not a position to fight with a second scroll. `verdict.forced`
+                // needs no read here: a tap with unread present already lands on the oldest
+                // unread, which is exactly what this branch already does — nothing left to force.
                 listState.scrollToItem(verdict.index)
                 viewModel.land()
             }
-            LandingVerdict.AtBottom -> viewModel.land()
+            is LandingVerdict.AtBottom -> {
+                // Ordinary case: the viewport is already at the bottom by construction (a fresh
+                // visit's list defaults there; a genuine unforced return that left the reader at
+                // the bottom never moved it away), so nothing here may touch it — an
+                // unconditional scroll would yank a reader who scrolled up mid-catch-up, the
+                // exact jump `M17.3` exists to prevent. Only §6c's override earns a scroll: a
+                // notification tap is an explicit ask to be shown the thread, and the viewport it
+                // is overriding was left somewhere else entirely, not merely un-scrolled.
+                if (verdict.forced) {
+                    setFollowBottom(true)
+                    listState.scrollToItem(0)
+                }
+                viewModel.land()
+            }
             // The reader left scrolled up in history — hold exactly there. `followBottom` is
             // already false (it is what `landingLeftAtBottom` was booked from), so nothing here
             // scrolls or re-arms the follow-scroll effect; the jump-FAB's badge (`unreadNow`)

@@ -1,7 +1,9 @@
 package com.jarvis.app.data.navigation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationIntentsTest {
@@ -53,5 +55,37 @@ class NavigationIntentsTest {
 
         intents.submit(NavigationIntent.Pairing("https://second.example"))
         assertEquals(NavigationIntent.Pairing("https://second.example"), intents.consume())
+    }
+
+    // --- consumeNotificationTap: the tap's own second reader, claiming only its own event ---
+
+    @Test
+    fun `a pending notification tap is claimed by consumeNotificationTap, and only once`() {
+        intents.submit(NavigationIntent.NotificationTap)
+
+        assertTrue(intents.consumeNotificationTap())
+        assertFalse(intents.consumeNotificationTap())
+        assertNull(intents.pending.value)
+    }
+
+    @Test
+    fun `consumeNotificationTap finds nothing when nothing is pending`() {
+        assertFalse(intents.consumeNotificationTap())
+    }
+
+    @Test
+    fun `consumeNotificationTap leaves a pending pairing link untouched for the ordinary consume`() {
+        intents.submit(NavigationIntent.Pairing("https://hub.example"))
+
+        assertFalse(intents.consumeNotificationTap())
+        assertEquals(NavigationIntent.Pairing("https://hub.example"), intents.consume())
+    }
+
+    @Test
+    fun `the ordinary consume claims a pending notification tap too — it is not type-selective`() {
+        intents.submit(NavigationIntent.NotificationTap)
+
+        assertEquals(NavigationIntent.NotificationTap, intents.consume())
+        assertFalse("already claimed by consume() above — nothing left for consumeNotificationTap", intents.consumeNotificationTap())
     }
 }
