@@ -21,6 +21,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
+import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
 import com.jarvis.app.ui.navigation.JarvisNavHost
@@ -75,8 +76,6 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * repainting the app's own accent.
  */
 class MainActivity : ComponentActivity() {
-
-    private var pendingPairing by mutableStateOf<ConnectPayload.Parsed?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -165,8 +164,7 @@ class MainActivity : ComponentActivity() {
                             healthApi = container.healthApi,
                             composerRequests = container.composerRequests,
                             startDestination = start,
-                            pendingPairing = pendingPairing,
-                            onPairingHandled = { pendingPairing = null },
+                            navigationIntents = container.navigationIntents,
                             // Only a cold start into Chat waits on this; flipping it releases
                             // the splash hold above. The invalidate forces a draw pass so the
                             // keep-condition is re-checked at once. Every other entry ignores it.
@@ -193,11 +191,12 @@ class MainActivity : ComponentActivity() {
         readShare(intent)
     }
 
-    /** Hands a pairing link to the NavHost, and consumes it so it cannot fire twice. */
+    /** Hands a pairing link to the navigation seam, and consumes it so it cannot fire twice. */
     private fun readPairingLink(intent: Intent?) {
         val parsed = intent?.data?.toString()?.let(ConnectPayload::parse) ?: return
         intent.data = null
-        pendingPairing = parsed
+        val container = (application as JarvisApplication).container
+        container.navigationIntents.submit(NavigationIntent.Pairing(parsed.baseUrl))
     }
 
     /**

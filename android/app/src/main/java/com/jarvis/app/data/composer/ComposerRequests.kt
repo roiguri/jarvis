@@ -13,9 +13,15 @@ import kotlinx.coroutines.flow.update
  * arrived — a share can land while the app is showing another destination, or while there is no
  * signed-in destination to show at all.
  *
- * Both slots are events, not state. Each is claimed atomically and leaves nothing behind, so two
- * collectors racing the same value cannot both apply it, and a screen recreated by a rotation
- * cannot replay one that has already landed.
+ * Both slots are **claimed atomically** and leave nothing behind, so two collectors racing the
+ * same value cannot both apply it, and a screen recreated by a rotation cannot replay one that
+ * has already landed.
+ *
+ * Claim-once does not make [pending] an *event*, though. For routing purposes it is a **level**
+ * ("is there content waiting") — read directly by whoever routes on it (`JarvisNavHost`), never
+ * through `NavigationIntents`, because it has to stay re-checkable against whatever destination
+ * the user is on for as long as it goes unclaimed. See `navigation.md` for why folding it into a
+ * one-shot navigation intent lost the wrong thing.
  */
 class ComposerRequests {
 
