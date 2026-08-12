@@ -169,36 +169,29 @@ its normal open position. A cold-start tap is unchanged. `D8` and `push.md` §12
 
 ---
 
-## M17.4 — What notifies is read from the transcript · *with M17.6*
+## M17.4 — *(downgraded to a decision: observe on staging, likely close with nothing built)*
 
-**Goal.** Notification eligibility is derived from the list `syncOnce()` happened to merge, so a
-message merged first by any other writer — an SSE teardown race, a foreground refresh — becomes
-permanently un-notifiable. Decide it from state instead: an assistant message past the notified
-cursor that the transcript holds. Touches no chat code. Runs beside `M17.6` because both need a
-real push path the local hub's `NoopSender` cannot give — one staging trip, not two.
+**The original premise, and why it no longer justifies code.** The slice was specced to fix
+notification eligibility being derived from the list `syncOnce()` happened to merge — a message
+merged first by any other writer would be permanently un-notifiable. That race is real in the
+code, but **no user-facing instance of it has ever been measured**, and the evidence once read as
+supporting it does not. The dev session's zero-notifications (2026-08-11: ~20 tickles, nothing
+posted, with `POST_NOTIFICATIONS` granted, the channel enabled, standby bucket ACTIVE, and every
+hub-side send returning OK) was attributed to the race plus quota demotion — but the decisive
+test contradicts the race half: with the app backgrounded and waiting 90 seconds,
+`onMessageReceived` **never ran at all**. That is *non-delivery*, which the race cannot produce —
+the race requires the tickle to arrive and find its work already done. Meanwhile **prod delivers
+notifications instantly**, per the owner — so with real FCM latency the tickle's sync is
+effectively always the first merger for a background arrival, and the foregrounded case wants no
+notification anyway (invariant 11). The dev loop's non-delivery is an **environment question**
+(the debug registration, dev config, or the device's treatment of a sideloaded app), not an
+app-code defect, and the owner declined adding app complexity against an unmeasured hazard.
 
-**Files.** `messaging/JarvisMessagingService.kt` · `data/cache/MessageDao.kt` ·
-`data/cache/MessageCache.kt` · `test/.../messaging/MessagesToNotifyTest.kt`
-
-**Done when.** A message another writer merged first still notifies exactly once. The
-`NotifiedCursorStore` contract (persisted, monotonic, advances whether or not the post succeeded)
-is unchanged, as is push invariant 10. No new column, so no migration. Tests cover
-merged-by-someone-else and already-notified.
-
-**Established during `M17.3`'s glass pass (2026-08-11), so this slice starts from evidence, not
-guesses.** Zero notifications posted across a ~20-tickle dev session. Verified healthy on-device:
-`POST_NOTIFICATIONS` granted, the `messages` channel enabled at importance 3, standby bucket
-ACTIVE, no battery restriction; hub-side every send returned OK ("tickled 1 device, pruned 0").
-Two mechanisms account for it, and both matter here. First, this slice's own bug under a
-fast-return cadence: the return's catch-up merges the message milliseconds before the tickle's
-sync runs, so eligibility-from-one-sync's-batch comes up empty every time. Second, with the
-process backgrounded and alive for 70+ seconds, GmsCore never dispatched the tickle at all —
-consistent with **high-priority quota demotion** (a session of tickles that never produce a
-visible notification gets later ones demoted and batched until the app is next active), which the
-fix for the first mechanism also mitigates, since tickles start producing notifications again.
-The cached-app freezer froze the process at ~73s backgrounded; delivery to a frozen process is
-part of what the staging trip must observe. The dev loop's fast cadence is structurally hostile
-to push observation — prove this slice on staging with real waits, not locally.
+**What remains of the slice.** During the staging trip `M17.6` needs anyway: watch real
+notification behaviour — background arrivals, multi-message bursts, an arrival while the chat is
+open followed by a quick background. If a genuinely missed notification is measured, reopen this
+with that case as the spec. Otherwise it closes with nothing built, and the merged-first race
+stays what it is today: a known, bounded property of the design, not a bug anyone has met.
 
 ---
 
