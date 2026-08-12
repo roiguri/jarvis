@@ -129,9 +129,12 @@ unaffected. Verified on glass by the owner.
 
 **Goal.** A pure move. Three unrelated holders decide navigation today — `pendingPairing` (a
 `MainActivity` field), `composerRequests.pending` (an `AppContainer` holder), and nothing at all
-for a notification tap. They become one typed, consume-once navigation-intent holder that
-outlives whichever destination is on screen, with the routing rule in a single collector.
-`D8`'s deep links and jump-to-message land here later rather than adding a fourth holder.
+for a notification tap. The nav host becomes the one routing authority, with a typed consume-once
+intent holder for **events** (a pairing link; next slice's notification tap; later `D8` and
+jump-to-message) — *as built, the composer share stays outside it*: content-waiting is a **level**
+re-checked from its own source of truth on destination change, and the first attempt at folding it
+into the event slot lost a share to an overwrite (the review's finding; `navigation.md` now states
+the distinction as the rule).
 
 **Files.** new `data/navigation/NavigationIntents.kt` · `MainActivity.kt` · `AppContainer.kt` ·
 `ui/navigation/JarvisNavHost.kt` · `data/composer/ComposerRequests.kt` · new
