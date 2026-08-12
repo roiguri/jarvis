@@ -169,7 +169,41 @@ its normal open position. A cold-start tap is unchanged. `D8` and `push.md` §12
 
 ---
 
-## M17.4 — *(downgraded to a decision: observe on staging, likely close with nothing built)*
+## M17.4 — The notified cursor resets with the world it describes · *reopened with a measured case*
+
+**The measured case the downgrade demanded.** Instrumented on-device (2026-08-12): the phone's
+`lastNotifiedId` sat at 108, poisoned from an older thread; dev messages with ids 45–77 arrived,
+merged, and were filtered as already-notified — `merged=1 … eligible=0`, silence, no error
+anywhere. The app keeps three monotonic id-ceilings, and two of them already reset when the world
+changes: `read_state` clears on sign-out and rebuild by original design, and `ReadSession`'s
+advance guard learned the rebuild reset in `M17.3` after the same class of bug. The notified
+cursor is the third and never resets — it survives sign-out, hub switches, and `D20` rebuilds,
+after which every id under the old ceiling is silently swallowed until ids climb past it.
+
+**Goal.** Reset `lastNotifiedId` where the other two cursors already reset: at **sign-out**
+(beside the shade-clear `M17.6` added — same moment, same "no one left to owe" reasoning) and on
+the **rebuild path** (beside `onHistoryRebuilt`). No eligibility redesign — the merged-batch
+scoping stays exactly as it is, and it is what makes a reset storm-proof: eligibility only ever
+sees what one tickle's sync newly merged, never the backlog, so a cursor at 0 cannot re-notify
+history.
+
+**The contract nuance that needs its doc.** `push.md` invariant 10 says the cursor is monotonic —
+that protects against a *stale tickle callback* rewinding it mid-world, and must survive
+untouched. The reset is a distinct operation for a *world change*, not a weakening of
+`markNotified`: monotonic within a world, reset across worlds. Invariant 10 gains that sentence.
+
+**Files.** `data/push/NotifiedCursorStore.kt` (a `reset()`) · the sign-out and rebuild call sites
+(placement is the builder's design — layering matters, see the slice's review) · their tests ·
+`docs/design/push.md` invariant 10.
+
+**Done when.** Sign-out resets the cursor (JVM-pinned at the wiring level, the `MenuViewModel`
+shade-clear test's pattern). A rebuild resets it (the `ChatViewModelRebuiltHubTest` pattern).
+`markNotified` stays monotonic against stale callbacks — its existing guarantee untouched and
+still tested. No change to eligibility, suppression, or the send path.
+
+---
+
+## M17.4-history — *(the earlier downgrade, kept for the record)*
 
 **The original premise, and why it no longer justifies code.** The slice was specced to fix
 notification eligibility being derived from the list `syncOnce()` happened to merge — a message
