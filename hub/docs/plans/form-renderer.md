@@ -10,25 +10,26 @@ user-visible string below is quoted from there, never invented.
 
 ---
 
-## Slice 0 — Record the settled taxonomy in ARCH and `blocks.md`
+## Slice 0 — Record the settled taxonomy in ARCH
 
 **Goal.** The eight taxonomy decisions become doc *before* they become code. ARCH §9's `P21.3`
-paragraph currently describes the taxonomy as the undecided part of the work, and `blocks.md` has no
-`form` invariants at all — so writing the models first would leave the highest-authority doc
-contradicting the code it governs.
+paragraph currently describes the taxonomy as the undecided part of the work — so writing the models
+first would leave the highest-authority doc contradicting the code it governs.
+
+**`blocks.md` is deliberately not touched here, and not until slice 8.** It holds *invariants* — what
+must stay true and what breaks if it changes — and an invariant written before the code exists is a
+guess. ARCH records the decision, which is settled now; `blocks.md` records what the decision turned
+out to mean, which is settled only at the close. **This works because the plan file outlives every
+slice** and is deleted only after slice 8, so nothing discovered along the way is lost in between —
+each slice that learns something a later reader needs writes it *here*, and slice 8 moves it.
 
 **Files.**
 - `docs/JARVIS_APP_ARCHITECTURE.md` — §9 Stage 21's `P21.3` paragraph: the taxonomy as settled, with
   the reasoning for each call. Its prior-art passage stays; what changes is that the question it poses
   now has an answer
-- `docs/design/blocks.md` — a `form` section in the doc's own idiom (constraint · why · what breaks):
-  rows rather than a flat field list · `unit` mandatory on a multi-field row · no field `label`, no
-  `required`, no `placeholder` · `default` is the prepopulation and must agree with its `type` ·
-  typed end to end with the phone filtering input · the reserved `"submit"` · `values` strictness in
-  both directions
 
-**Done when.** ARCH §9 states the taxonomy and why each call went the way it did; `blocks.md` carries
-each rule with what breaks if it changes; **no `CONTRACT.md` edit** (generated); no code.
+**Done when.** ARCH §9 states the taxonomy and why each call went the way it did; **no `CONTRACT.md`
+edit** (generated); no `blocks.md` edit; no code.
 
 **Depends on.** independent
 
@@ -69,7 +70,7 @@ confirmation card behaves identically across all eight of its states on glass.
 
 ---
 
-## Slice 1b — Extract the shared block chrome
+## Slice 2 — Extract the shared block chrome
 
 **Goal.** Five composable groups sitting private inside `ConfirmationBlockCard.kt` (798 lines) are
 block *grammar*, not confirmation-specific — and the design says so for each: K1 is *"the same
@@ -78,33 +79,67 @@ grammar as H3 — glyph, chip, verb"*, K5 shares H5's dashed rule and hollow gly
 **before** a second card needs them, so the move is provable against the confirmation card alone. No
 behaviour change.
 
-They land in `ui/chat/blocks/`, **not `ui/components/`**: both consumers live in this package, and
-`ui/components/` is the cross-*screen* bin (`TopBar`, `SearchField`, `JarvisTextField`).
-`ActionErrorStrip.kt` is the precedent — the design called it a reusable strip that carries to any
-block type, and it already sits outside the card, generic.
+**Extract for the two consumers that exist — `confirmation` and `form` — and nothing more.** `card`
+and `buttons` are not built and are not designed, so nothing here is shaped around a guess about
+them; whatever they need is settled when they are built.
 
-**Files.**
+They land in `ui/chat/blocks/`, **not `ui/components/`**: both consumers live in this package, and
+`ui/components/` is the cross-*screen* bin, where `JarvisPrimaryButton` is a full-width screen CTA —
+a different job from a content-sized pill inside a chat bubble, which is the test `M15.4` already
+applied to `JarvisTextField`. `ActionErrorStrip.kt` is the precedent: already generic, already outside
+the card, and **not touched by this slice** — it needs nothing.
+
+**Files.** Three, on three axes — container, control, resolution-time content.
 - new `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/BlockCard.kt` — the card box (max
   width, shape, border width, surface) **and the container-level height interpolation between
-  render-state branches**, which is what the form's collapse-on-submit needs too
+  render-state branches**, which is what the form's collapse-on-submit needs too.
+  `STATE_TRANSITION_DURATION_MS` becomes a shared token here rather than staying private: it already
+  times both the height interpolation and the error strip's fade, and a second card redeclaring its
+  own `180` is how one timing becomes two
+- new `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/BlockPill.kt` — **the tappable
+  primitive alone.** `ConfirmationPill` is the one place in this codebase that implements CLAUDE.md's
+  paired touch-target rule correctly — the 48 dp box carrying the target with `indication = null`, the
+  clipped shape carrying the ripple off a shared `MutableInteractionSource` — and a rule this repo has
+  broken twice is worth inheriting rather than re-deriving. **Its containing `Row` does not come with
+  it:** confirmation's is two right-aligned pills in cancel-then-confirm order and a form's is one
+  full-width button, so a shared *row* would already fight the two kinds that exist. The primitive
+  underneath fights neither
 - new `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/BlockFooters.kt` — the resolved footer,
   parameterised on what actually varies (dashed rule · glyph · optional chip · verb and its colour);
   the label chip; the awaiting row and `PulsingDots`; the timed-out row and its clock glyph
 - `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/ConfirmationBlockCard.kt` — consumes them,
-  keeping only what is genuinely its own: `ConfirmationOutcome` and its mapping, the confirm/cancel
-  labels and their defaults, the two-pill action row, the destructive tone, `"Expired - no answer"`
+  keeping what is genuinely its own: `ConfirmationOutcome` and its mapping (**including the pinned
+  unrecognised-state trade-off in `confirmationOutcomeFor`'s KDoc**), the confirm/cancel labels and
+  their defaults, `ConfirmationActionButtons`' *arrangement* — order, destructive tint, commit-alpha
+  dimming — and `"Expired - no answer"`
+- **No `blocks.md` edit here.** The render-layer invariants land at slice 8, after every slice that
+  could still change them has run — an invariant written mid-bin is a guess that later slices rewrite.
+  What this slice owes a future kind is recorded *below*, in this file, and slice 8 is what moves it
+  into the doc.
 - `android/app/src/test/java/com/jarvis/app/ui/chat/blocks/` — whatever the extraction forces on the
   render-state test; **no assertion changes**
 
+**What slice 8 must carry into `blocks.md` from this slice**, written here as it is learned and moved
+there once the bin has stopped changing it: *what a kind gets* — the container and its timing; the
+footer, on those four parameters; the awaiting and timed-out rows, varying only by the action's own
+label; the pill. *What a kind supplies itself* — its own prose or rows, its own action-row arrangement
+and count, any tonal styling.
+
+Stated once so it is not mistaken for settled: **the shared set is proven against two kinds, not
+four.** The title-and-body pair stays unextracted here because it has one consumer. Whether any of
+this fits `card` or `buttons` is not examined and not designed for — that is answered when they are
+built.
+
 **Done when.** The Android suite is green with no assertion changed; `ConfirmationBlockCard.kt` holds
-only confirmation-specific drawing; and the confirmation card is unchanged on glass across H0–H7 —
-including the height interpolation between states and the dashed rule on expiry.
+only confirmation-specific drawing; the confirmation card is unchanged on glass across H0–H7,
+including the height interpolation between states and the dashed rule on expiry; and what the doc owes
+a later kind is written down here, ready for slice 8 to move.
 
 **Depends on.** after slice 1
 
 ---
 
-## Slice 2 — The contract: the `form` taxonomy, `logged|expired`, `values` on the action
+## Slice 3 — The contract: the `form` taxonomy, `logged|expired`, `values` on the action
 
 **Goal.** Grow `form` from `fields: [{field_id, label}]` into a taxonomy a renderer can draw, and give
 the action path a way to carry what was typed. Hub-side only; nothing renders it yet.
@@ -127,14 +162,31 @@ ActionUpdate  { …, values }                                      # relayed unc
 JSON, so neither change touches a column.
 
 **Files.**
-- `backend/jarvis_app_backend/messages/models.py` — the four models; `FormRow`'s `model_validator` for
-  the mandatory-`unit` rule; `ActionRequest.values` (its docstring's *"No `values` field here"* is now
-  wrong and goes)
+- `backend/jarvis_app_backend/messages/models.py` — the models, and **the two rules are enforced
+  differently on purpose**, because `blocks.md` prefers structure over a validator: *"a
+  `model_validator` would move a guarantee the type system already makes into code that has to be
+  right."*
+  `default` agreeing with `type` is **structural** — `FormField` is a discriminated union on `type`
+  (`TextField{type:"text", default: str|None}` · `NumberField{type:"number", default: float|None}`,
+  `Field(discriminator="type")`), the same tagged-union technique `Block` itself uses, so
+  `{type:"number", default:"sixty"}` is unrepresentable rather than caught. `unit` on a multi-field
+  row is **the one genuine `model_validator`**, on `FormRow` — it constrains fields against each
+  other and no type can express it. `ConfirmationPayload` needed neither, which is why this is worth
+  writing down rather than looking like an inconsistency.
+  Also `ActionRequest.values` (its docstring's *"No `values` field here"* is now wrong and goes)
+- `docs/JARVIS_APP_ARCHITECTURE.md` — §5's `POST /v1/actions` bullet, *"A `values` field for submitted
+  form data arrives with the `form` renderer, which is the only thing that would read it"*, becomes
+  false **the moment this slice lands**, not at the end of the bin. It is the exact twin of the
+  `models.py` docstring above and retires in the same commit, so the contract and the doc that
+  describes it never disagree
 - `backend/jarvis_app_backend/bot/models.py` — `ActionUpdate.values`
 - `backend/jarvis_app_backend/bot/db.py` — `enqueue_action_update` stamps `values` from the same
   transaction as `block_kind`/`callback_id`
 - `backend/jarvis_app_backend/routes/actions.py` — `_validate_tap`'s `form` branch (the reserved
-  `"submit"`, alongside `confirmation`'s reserved pair) and the `values` key check;
+  `"submit"`, alongside `confirmation`'s reserved pair). **It enforces two separate rules and so
+  needs `values` threaded into it from `post_action`, widening its signature past
+  `(block, action_id)`:** the form-only key strictness (no unknown key, no missing declared key) and
+  the cross-kind rule that a non-`form` tap may carry no `values` at all.
   `_declared_action_ids`' docstring already says `form` declares none — that stays true
 - `docs/CONTRACT.md` + `docs/contract_version.txt` — regenerated via `scripts/export_contract.py`,
   never hand-edited
@@ -150,7 +202,7 @@ reaches `GET /bot/v1/updates` unchanged.
 
 ---
 
-## Slice 3 — A producer: the `fake_agent` demo, and the Track B handoff
+## Slice 4 — A producer: the `fake_agent` demo, and the Track B handoff
 
 **Goal.** Nothing can be verified without something that sends a form. `fake_agent` gains the local
 producer; the real agent gets its handoff **now** rather than at the end, so staging is not the first
@@ -165,15 +217,15 @@ time `jarvis-agent` sees this.
   the store has never seen
 
 **Done when.** `/logset` in the local dev loop produces a block the hub accepts and the phone shows as
-the unknown-block chip (its renderer arrives in slice 4); `test_fake_agent.py` covers send → action
+the unknown-block chip (its renderer arrives in slice 5); `test_fake_agent.py` covers send → action
 carrying `values` → PATCH `logged`, and the TTL sweep to `expired`; the handoff prompt is written and
-shown to the user before slice 5 needs it.
+shown to the user before slice 6 needs it.
 
-**Depends on.** after slice 2
+**Depends on.** after slice 3
 
 ---
 
-## Slice 4 — The card, server-state only: K0 · K3 · K5
+## Slice 5 — The card, server-state only: K0 · K3 · K5
 
 **Goal.** Decode `form` on Android and draw the three states that come from the hub's own `state` —
 open, logged, expired. No tapping yet, so this is provable from a fixture alone.
@@ -182,8 +234,10 @@ open, logged, expired. No tapping yet, so this is provable from a fixture alone.
 - `android/app/src/main/java/com/jarvis/app/data/model/Block.kt` — `FormBlock`, `FormPayload`,
   `FormRow`, `FormField`; a `BlockSerializer` decode branch and a `serialize` branch
 - new `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt` — drawn inside slice
-  1b's `BlockCard`, with K3's and K5's footers coming from `BlockFooters.kt`. **The input boxes are
-  local to this file and do not reuse `JarvisTextField`** — that is onboarding's *labelled* field,
+  2's `BlockCard`, with K3's and K5's footers from `BlockFooters.kt` and the `Log workout` button as
+  a full-width `BlockPill` rather than a new control — **if that needs a variant 1b did not expose,
+  the pill's seam is wrong and it is fixed there.** **The input boxes are local to this file and do
+  not reuse `JarvisTextField`** — that is onboarding's *labelled* field,
   where these are 44–52 dp unlabelled boxes with the unit outside them; `M15.4` ruled on this exact
   shape, *"a different job, not a different skin"*
 - `android/app/src/main/java/com/jarvis/app/ui/chat/ChatComponents.kt` — the `when (block)` branch the
@@ -215,11 +269,11 @@ degrades to `UnknownBlock`; theme tokens only, `sp` typography, every field's to
 **with press feedback moved back onto the drawn shape** (CLAUDE.md's paired rule — check both),
 landscape intact.
 
-**Depends on.** after slice 1b, slice 2
+**Depends on.** after slice 2, slice 3
 
 ---
 
-## Slice 5 — Submit: `values` on the wire, K1 · K2 · K6 · K7
+## Slice 6 — Submit: `values` on the wire, K1 · K2 · K6 · K7
 
 **Goal.** The tap that carries a payload. Everything here is slice 1's generic machinery with one new
 argument, plus the four live-only states.
@@ -229,24 +283,28 @@ argument, plus the four live-only states.
   `ActionRequestBody` and the `post` signature
 - `android/app/src/main/java/com/jarvis/app/ui/chat/ChatViewModel.kt` — the block tap carries `values`
 - `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt` — submit wiring; K1's
-  collapsed rows above slice 1b's awaiting row, K2's timed-out row from the same file, K6/K7 through
+  collapsed rows above slice 2's awaiting row, K2's timed-out row from the same file, K6/K7 through
   the already-generic `ActionErrorStrip`. **No new chrome should be needed here** — if a state wants
   something 1b did not expose, that is a seam 1b got wrong, and it is fixed there
 - `android/app/src/test/java/com/jarvis/app/ui/chat/ChatViewModelBlockTapTest.kt`
 
 **Done when.** Submit collapses each row to its joined value and removes the button, so a second
-submit is impossible, under `Sent **Log workout** — waiting for Jarvis`; the POST carries **every**
+submit is impossible, under `Sent ` + **Log workout** + ` - waiting for Jarvis` — **the shipped
+string, hyphen included, drawn by slice 2's shared row with nothing form-specific added.** The
+design writes that line with an em dash and the neighbouring expired line with a plain hyphen; the
+shipped card normalised both to a hyphen, and this bin keeps that rather than splitting the dash
+style across two rows of one card. The POST carries **every**
 declared `field_id`, `null` for a blank one; timeout draws `Jarvis hasn't answered` and offers no
 retry, values still visible; offline draws `Can't send while offline — nothing was queued` with no
 retry; send-failed draws `Couldn't send — nothing was logged` with `Retry`; **both failures leave the
 card live with every typed value intact** — the one place this differs from confirmation, because here
 the payload is the user's own work; and a real resolution over SSE beats any local tap state.
 
-**Depends on.** after slice 3, slice 4
+**Depends on.** after slice 4, slice 5
 
 ---
 
-## Slice 6 — Local drafts in Room
+## Slice 7 — Local drafts in Room
 
 **Goal.** ARCH §4's offline-widget row: *"forms keep local drafts in Room until submitted"* — the half
 that had no form to draft before now. K0 is flagged **persisted · survives restart** in the design;
@@ -269,29 +327,46 @@ The draft table lands here, with the slice that first reads it, not earlier. Roo
 **Done when.** Values typed into K0 survive process death; a resolved or expired block leaves no draft
 row behind; nothing writes a draft for a message that has no `serverId` yet.
 
-**Depends on.** after slice 5
-
----
-
-## Slice 7 — Close: the docs that still describe a deferred renderer
-
-**Goal.** Several passages state, correctly today and wrongly after slice 6, that only `confirmation`
-renders and that `values` arrives later. They are reconciled once they are false, not before.
-
-**Files.**
-- `docs/JARVIS_APP_ARCHITECTURE.md` — §5's `POST /v1/actions` bullet (*"A `values` field … arrives
-  with the `form` renderer"*) and §8's *"MVP renders exactly one block kind"* passage
-- `docs/design/blocks.md` — the **MVP scope** section's last two sentences
-- `docs/JARVIS_APP_CHECKLIST.md` — `P21.3` recorded, progress and ordering only
-
-**Done when.** No doc still says `values` is unread or that `confirmation` is the only rendered kind;
-the checklist records what shipped and what was deferred out of the tail below.
-
 **Depends on.** after slice 6
 
 ---
 
-## Slices 8+ *(optional — may be deferred out of this bin)* — the rest of the type vocabulary
+## Slice 8 — Close: the docs that still describe a deferred renderer
+
+**Goal.** Several passages state, correctly today and wrongly once a form actually draws, that
+`confirmation` is the only rendered kind. They are reconciled the slice they become false, not at
+whatever point is convenient — which is why §5's `values` sentence is **not** here: it dies in slice
+3, with the contract change that falsifies it.
+
+**And this is where `blocks.md` is written**, for both halves of the bin at once — the contract
+invariants settled in slice 3 and the render-layer invariants settled in slice 2. Neither was written
+when it was decided, because an invariant is *what must stay true*, and the slices between here and
+there are exactly what could still have changed it. Everything they owe this doc is already recorded
+in this plan, slice by slice; this slice moves it and then the plan is deleted.
+
+**Files.**
+- `docs/design/blocks.md` — three additions and one correction. **The `form` contract invariants**
+  in the doc's own idiom (constraint · why · what breaks): rows rather than a flat field list · `unit`
+  mandatory on a multi-field row · no field `label`, no `required`, no `placeholder` · `default` is
+  the prepopulation and must agree with its `type` · typed end to end with the phone filtering input ·
+  the reserved `"submit"` · `values` strictness in both directions. **The render-layer section** —
+  what a kind gets and what it supplies itself, carried from slice 2, and stated as proven against two
+  kinds rather than as a general law. And the **MVP scope** section's last two sentences, now false
+- `docs/JARVIS_APP_ARCHITECTURE.md` — §8's *"MVP renders exactly one block kind"* passage
+- `docs/JARVIS_APP_CHECKLIST.md` — the `P21.3` slices ticked off, progress and ordering only
+
+**Done when.** No doc anywhere still describes the `form` renderer as deferred or `confirmation` as
+the only rendered kind — a sweep across ARCH, `docs/design/*.md` and the checklist, not just the
+passages named above, since this bin has already turned up one claim that had drifted across four
+documents; `blocks.md` answers *"what do I get for free, what must I write myself, and what is still
+unknown"* for a kind that does not exist yet; the checklist records what shipped and what was deferred
+out of the tail below.
+
+**Depends on.** after slice 7
+
+---
+
+## Slices 9+ *(optional — may be deferred out of this bin)* — the rest of the type vocabulary
 
 **Goal.** Extend `type` from `text|number` to the prior art's full set — `select`, `toggle`, `date`,
 `time`. **These start in Claude Design, not in code:** there is no mock for a picker, a switch or an
@@ -301,7 +376,7 @@ Ordered `8a` design (Blocks board, user approves) → `8b` contract extension (`
 `bool` re-entering the value union with `toggle`) → `8c` renderers. **The four names do not enter the
 enum until `8c` draws them** — otherwise they are a promise the phone cannot keep.
 
-**Done when.** Either all three land, or the bin closes at slice 7 and this tail becomes its own
+**Done when.** Either all three land, or the bin closes at slice 8 and this tail becomes its own
 checklist entry with the design question stated.
 
-**Depends on.** after slice 7
+**Depends on.** after slice 8
