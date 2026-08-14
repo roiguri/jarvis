@@ -134,10 +134,23 @@ the card, and **not touched by this slice** — it needs nothing.
   render-state test; **no assertion changes**
 
 **What slice 9 must carry into `blocks.md` from this slice**, written here as it is learned and moved
-there once the bin has stopped changing it: *what a kind gets* — the container and its timing; the
-footer, on those four parameters; the awaiting and timed-out rows, varying only by the action's own
-label; the pill. *What a kind supplies itself* — its own prose or rows, its own action-row arrangement
-and count, any tonal styling.
+there once the bin has stopped changing it.
+
+*What a kind gets:* `BlockCard(modifier, errorStrip, content)` — the bordered surface, the
+container-level height interpolation, **and the failure strip below it**; `BlockPill` — the tappable
+primitive with both halves of the touch-target/ripple pair; `BlockResolvedFooter(verb, verbColor,
+dashed, chipText?, glyph)`; `BlockAwaitingRow(tappedLabel)`; `BlockTimedOutRow()`.
+
+*What a kind supplies itself:* its own prose or rows, its own action-row arrangement and count, any
+tonal styling, its own glyph, and the vocabulary the footer never interprets.
+
+**The error strip moved into the container, which this slice did not set out to do.** It was going to
+stay with the confirmation card, but the strip is not drawn *inside* the card box — it sits below it,
+inside an outer column, and it is held one render past the state that produced it so its exit
+animation still has something to draw. That hold is subtle enough that a second kind would have
+re-derived it wrongly or not at all, and the strip is already the design's own example of chrome that
+"carries to any block type we add later". Leaving it behind would have meant duplicating the one part
+of the container a new kind is most likely to get subtly wrong.
 
 Stated once so it is not mistaken for settled: **the shared set is proven against two kinds, not
 four.** The title-and-body pair stays unextracted here because it has one consumer. Whether any of

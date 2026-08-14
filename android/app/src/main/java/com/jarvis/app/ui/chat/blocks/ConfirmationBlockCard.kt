@@ -1,57 +1,21 @@
 package com.jarvis.app.ui.chat.blocks
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.model.ConfirmationBlock
@@ -90,51 +54,12 @@ internal fun confirmationOutcomeFor(state: String): ConfirmationOutcome = when (
     else -> ConfirmationOutcome.EXPIRED
 }
 
-private val CARD_SHAPE = RoundedCornerShape(18.dp)
-private val CARD_MAX_WIDTH = 330.dp
-private val CARD_BORDER_WIDTH = 1.dp
-private val CARD_PADDING_HORIZONTAL = 18.dp
-private val CARD_PADDING_VERTICAL = 16.dp
-private val FOOTER_ICON_SIZE = 18.dp
-private val FOOTER_TOP_PADDING = 12.dp
 private val BUTTON_GAP = 8.dp
-private val BUTTON_PADDING_HORIZONTAL = 16.dp
-private val BUTTON_PADDING_VERTICAL = 9.dp
-private val LABEL_CHIP_CORNER_RADIUS = 8.dp
-private val LABEL_CHIP_PADDING_HORIZONTAL = 8.dp
-private val LABEL_CHIP_PADDING_VERTICAL = 3.dp
 
 /** [committedAlpha]'s own dim — the untapped pill in [BlockRenderState.Committed], never
  * low enough to read as disabled-and-forgotten (the tapped pill beside it is still full opacity,
  * the actual signal), just enough to say neither is live any more. */
 private const val COMMITTED_UNCHOSEN_ALPHA = 0.45f
-
-/** Shared by the card's own height smoothing and the error strip's fade/expand, so a state change
- * that touches both moves at one visible speed rather than two. Short and subtle on purpose — this
- * plays on every render change a confirmation makes, not a one-off transition worth calling
- * attention to. */
-private const val STATE_TRANSITION_DURATION_MS = 180
-
-/** [ConfirmationAwaitingRow]/[ConfirmationTimedOutRow]'s own row gap between the glyph (dots or
- * clock) and the words beside it — narrower than [BUTTON_GAP], matching the design's own
- * `gap:9px` on both H1 and H2, distinct from the locked footer's `gap:8px`. */
-private val PROGRESS_ROW_GAP = 9.dp
-
-/** [ConfirmationAwaitingRow]'s own three dots. */
-private val AWAITING_DOT_SIZE = 5.dp
-private val AWAITING_DOT_GAP = 3.5.dp
-
-/** [ConfirmationTimedOutRow]'s own clock glyph — smaller than [FOOTER_ICON_SIZE], matching the
- * design's own 15px against the locked footer's 18px. */
-private val TIMED_OUT_ICON_SIZE = 15.dp
-
-/** The app's own touch-target floor, applied on both axes to a pill's tap box even though
- * nothing is wired to it yet — see [ConfirmationPill]'s own doc for why the box is sized now
- * regardless. Both dimensions matter: a short agent-supplied label (`confirm_label`/
- * `cancel_label` are theirs to set) would otherwise clear the height floor on padding alone while
- * staying narrower than the width floor. */
-private val BUTTON_MIN_TOUCH_HEIGHT = 48.dp
-private val BUTTON_MIN_TOUCH_WIDTH = 48.dp
 
 /** The words a `null` label falls back to. The block always carries a real question in its own
  * `payload.body`; only the two button labels are ever missing, and this is the one place that
@@ -142,17 +67,22 @@ private val BUTTON_MIN_TOUCH_WIDTH = 48.dp
 private const val DEFAULT_CONFIRM_LABEL = "Confirm"
 private const val DEFAULT_CANCEL_LABEL = "Cancel"
 
-/** [ConfirmationAwaitingRow]'s own echo of which button was tapped — the same "confirm"/"cancel"
- * mapping [ConfirmationLockedFooter] already makes off [ConfirmationOutcome], read here straight
+/** [BlockAwaitingRow]'s own echo of which button was tapped — the same "confirm"/"cancel"
+ * mapping [ConfirmationResolvedFooter] already makes off [ConfirmationOutcome], read here straight
  * off the raw `action_id` instead, since awaiting has no [ConfirmationOutcome] yet to key from. */
 private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel: String): String =
     if (actionId == "confirm") confirmLabel else cancelLabel
 
 /**
- * A confirmation, drawn as its own card — never bound to the message's `text` (architecture §5:
- * the question lives in the block's own `payload` now, not there, so there is nothing left in
- * `text` to bind to). [block]'s own `state`, combined with [tapState], decides everything past
- * the question via [blockRenderState] — see that function's own doc.
+ * A confirmation, drawn on the shared [BlockCard] — never bound to the message's `text`
+ * (architecture §5: the question lives in the block's own `payload` now, not there, so there is
+ * nothing left in `text` to bind to). [block]'s own `state`, combined with [tapState], decides
+ * everything past the question via [blockRenderState] — see that function's own doc.
+ *
+ * **What is this file's and not the shared chrome's:** the three-outcome vocabulary and its glyphs,
+ * the two default button labels, and the two-pill row's own arrangement — order, tint and commit
+ * dimming. The container, the pill primitive, and the awaiting/timed-out/resolved rows are shared,
+ * because they describe where a *tap* got to rather than what this kind decided.
  *
  * `payload.body` is prose an agent wrote, so it renders through [RichText] like every other
  * prose surface in this app — a question that says `**delete** 3 files` must not show its own
@@ -221,117 +151,81 @@ fun ConfirmationBlockCard(
     val outcome = (renderState as? BlockRenderState.Resolved)?.let { confirmationOutcomeFor(it.serverState) }
     val expired = outcome == ConfirmationOutcome.EXPIRED
     val titleColor = if (expired) colors.textSecondary else MaterialTheme.colorScheme.onSurface
-    // Computed once, not per branch: the locked footer's own echo of the tapped label, and H1's
+    // Computed once, not per branch: the resolved footer's own echo of the tapped label, and H1's
     // own echo below, both read the same defaulted words the live buttons show, never a second,
     // independently-defaulted copy.
     val confirmLabel = block.payload.confirmLabel ?: DEFAULT_CONFIRM_LABEL
     val cancelLabel = block.payload.cancelLabel ?: DEFAULT_CANCEL_LABEL
+    val errorStrip = when (renderState) {
+        is BlockRenderState.Failed ->
+            ActionErrorKind.FAILED to "Couldn't send - try again later"
+        is BlockRenderState.OfflineRefused ->
+            ActionErrorKind.OFFLINE to "Can't send while offline - nothing was queued"
+        else -> null
+    }
 
-    // The outer column carries the caller's own spacing modifier; the strip below (H6/H7 only)
-    // draws OUTSIDE the card's own box on purpose — design: "the failure is a generic strip below
-    // the block... it knows nothing about confirmations". Nesting it inside the bordered/padded
-    // card box the way the live buttons are would make it look like the card's own content.
-    Column(modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = CARD_MAX_WIDTH)
-                .clip(CARD_SHAPE)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(CARD_BORDER_WIDTH, colors.borderCard, CARD_SHAPE)
-                // The only motion this card gets: one container-level height interpolation between
-                // whatever two consecutive `when(renderState)` branches below measure to. The
-                // `when` swap itself stays atomic (a plain branch return, not per-child
-                // AnimatedVisibility) so there is never a frame with neither the old content nor
-                // the new — animating each state row in and out independently would let a
-                // live→locked jump pass through an empty in-between frame, shrinking the card to
-                // the bare question before the footer mounts, instead of moving once.
-                .animateContentSize(animationSpec = tween(STATE_TRANSITION_DURATION_MS))
-                .padding(horizontal = CARD_PADDING_HORIZONTAL, vertical = CARD_PADDING_VERTICAL),
-        ) {
-            block.payload.title?.let { title ->
-                Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = titleColor)
-            }
-            RichText(
-                text = block.payload.body,
-                localId = localId,
-                fontSize = 14.5.sp,
-                lineHeight = 21.75.sp,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(top = if (block.payload.title != null) 5.dp else 0.dp, bottom = 14.dp),
+    BlockCard(modifier = modifier, errorStrip = errorStrip) {
+        block.payload.title?.let { title ->
+            Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = titleColor)
+        }
+        RichText(
+            text = block.payload.body,
+            localId = localId,
+            fontSize = 14.5.sp,
+            lineHeight = 21.75.sp,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(top = if (block.payload.title != null) 5.dp else 0.dp, bottom = 14.dp),
+        )
+        when (renderState) {
+            is BlockRenderState.Live -> ConfirmationActionButtons(
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                onTap = onTap,
             )
-            when (renderState) {
-                is BlockRenderState.Live -> ConfirmationActionButtons(
-                    confirmLabel = confirmLabel,
-                    cancelLabel = cancelLabel,
-                    onTap = onTap,
-                )
-                is BlockRenderState.Committed -> ConfirmationActionButtons(
-                    confirmLabel = confirmLabel,
-                    cancelLabel = cancelLabel,
-                    onTap = null,
-                    committedActionId = renderState.tappedActionId,
-                )
-                is BlockRenderState.Awaiting -> ConfirmationAwaitingRow(
-                    tappedLabel = labelForActionId(renderState.tappedActionId, confirmLabel, cancelLabel),
-                )
-                is BlockRenderState.TimedOut -> ConfirmationTimedOutRow()
-                // H6/H7: the two buttons stay exactly as `live` draws them — nothing was ever
-                // accepted, so a re-tap is correct (architecture §4). Only the strip below differs.
-                is BlockRenderState.Failed -> ConfirmationActionButtons(
-                    confirmLabel = confirmLabel,
-                    cancelLabel = cancelLabel,
-                    onTap = onTap,
-                )
-                is BlockRenderState.OfflineRefused -> ConfirmationActionButtons(
-                    confirmLabel = confirmLabel,
-                    cancelLabel = cancelLabel,
-                    onTap = onTap,
-                )
-                is BlockRenderState.Resolved -> ConfirmationLockedFooter(
-                    outcome = confirmationOutcomeFor(renderState.serverState),
-                    confirmLabel = confirmLabel,
-                    cancelLabel = cancelLabel,
-                )
-            }
-        }
-        val errorStrip = when (renderState) {
-            is BlockRenderState.Failed ->
-                ActionErrorKind.FAILED to "Couldn't send - try again later"
-            is BlockRenderState.OfflineRefused ->
-                ActionErrorKind.OFFLINE to "Can't send while offline - nothing was queued"
-            else -> null
-        }
-        // Held past the render that produced it so the exit animation below still has a kind and
-        // message to draw while it fades/collapses out — `errorStrip` itself goes null the instant
-        // renderState moves on, before that animation finishes.
-        var lastErrorStrip by remember { mutableStateOf(errorStrip) }
-        if (errorStrip != null) lastErrorStrip = errorStrip
-        AnimatedVisibility(
-            visible = errorStrip != null,
-            enter = fadeIn(tween(STATE_TRANSITION_DURATION_MS)) + expandVertically(tween(STATE_TRANSITION_DURATION_MS)),
-            exit = fadeOut(tween(STATE_TRANSITION_DURATION_MS)) + shrinkVertically(tween(STATE_TRANSITION_DURATION_MS)),
-        ) {
-            lastErrorStrip?.let { (kind, message) ->
-                ActionErrorStrip(
-                    kind = kind,
-                    message = message,
-                    modifier = Modifier.widthIn(max = CARD_MAX_WIDTH).padding(top = 8.dp),
-                )
-            }
+            is BlockRenderState.Committed -> ConfirmationActionButtons(
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                onTap = null,
+                committedActionId = renderState.tappedActionId,
+            )
+            is BlockRenderState.Awaiting -> BlockAwaitingRow(
+                tappedLabel = labelForActionId(renderState.tappedActionId, confirmLabel, cancelLabel),
+            )
+            is BlockRenderState.TimedOut -> BlockTimedOutRow()
+            // H6/H7: the two buttons stay exactly as `live` draws them — nothing was ever
+            // accepted, so a re-tap is correct (architecture §4). Only the strip below differs.
+            is BlockRenderState.Failed -> ConfirmationActionButtons(
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                onTap = onTap,
+            )
+            is BlockRenderState.OfflineRefused -> ConfirmationActionButtons(
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                onTap = onTap,
+            )
+            is BlockRenderState.Resolved -> ConfirmationResolvedFooter(
+                outcome = confirmationOutcomeFor(renderState.serverState),
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+            )
         }
     }
 }
 
 /** The card's own two pills, right-aligned, cancel on the left of confirm — same order the mock
- * draws them in, "the safe option" nearest the reading direction's start. Shared by [live][BlockRenderState.Live]
- * and the two pre-resolution failures, [failed][BlockRenderState.Failed] and
+ * draws them in, "the safe option" nearest the reading direction's start. **This arrangement is
+ * confirmation's and is deliberately not shared:** two right-aligned pills suit a decision, where a
+ * kind collecting input wants one full-width control, and a row built for either would fight the
+ * other. Only the pill underneath is shared. Drawn by [live][BlockRenderState.Live] and the two
+ * pre-resolution failures, [failed][BlockRenderState.Failed] and
  * [offlineRefused][BlockRenderState.OfflineRefused] — all three keep the buttons live and
  * tappable, since in none of them has anything been accepted yet (architecture §4). Also draws
  * [committed][BlockRenderState.Committed]'s own inert echo of this same row — [onTap] null
  * and [committedActionId] set dims the pill that was not chosen, at the identical size, so commit
  * never moves the card's height. Only [awaiting][BlockRenderState.Awaiting] and
  * [timedOut][BlockRenderState.TimedOut] draw something else entirely in this row's place —
- * see [ConfirmationAwaitingRow]/[ConfirmationTimedOutRow].
+ * see [BlockAwaitingRow]/[BlockTimedOutRow].
  */
 @Composable
 private fun ConfirmationActionButtons(
@@ -346,7 +240,7 @@ private fun ConfirmationActionButtons(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP, Alignment.End),
     ) {
-        ConfirmationPill(
+        BlockPill(
             text = cancelLabel,
             background = colors.menuFooter,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -354,7 +248,7 @@ private fun ConfirmationActionButtons(
             onClick = onTap?.let { tap -> { tap("cancel") } },
             modifier = Modifier.alpha(committedAlpha(committedActionId, "cancel")),
         )
-        ConfirmationPill(
+        BlockPill(
             text = confirmLabel,
             background = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError,
@@ -374,274 +268,41 @@ private fun committedAlpha(committedActionId: String?, thisActionId: String): Fl
     if (committedActionId != null && committedActionId != thisActionId) COMMITTED_UNCHOSEN_ALPHA else 1f
 
 /**
- * One pill button. Its tap box is still sized to the app's ≥48dp touch floor on both axes around
- * the smaller visual pill, the same "small visual, larger box" shape this app's own retry badge
- * and jump button already use elsewhere in this package. The two boxes also split the ripple from
- * the hit-testing: the outer box owns [onClick] and the touch floor but draws no indication of its
- * own, while the inner box — clipped to the pill's own stadium — carries the ripple via a shared
- * [MutableInteractionSource], so the press feedback stops at the visible pill's edge instead of
- * filling the taller touch box around it.
- */
-@Composable
-private fun ConfirmationPill(
-    text: String,
-    background: Color,
-    contentColor: Color,
-    fontWeight: FontWeight,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = BUTTON_MIN_TOUCH_WIDTH, minHeight = BUTTON_MIN_TOUCH_HEIGHT)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .indication(interactionSource, indication)
-                .background(background)
-                .padding(horizontal = BUTTON_PADDING_HORIZONTAL, vertical = BUTTON_PADDING_VERTICAL),
-        ) {
-            Text(text = text, fontSize = 14.5.sp, fontWeight = fontWeight, color = contentColor)
-        }
-    }
-}
-
-/**
- * H1 — both buttons are gone, replaced by the tapped choice as inert text beside three pulsing
- * dots (design: "Confirmation lifecycle"). There is deliberately no target for a second tap here:
- * the choice already reached the hub, so the row can only report it, never re-offer it.
- */
-@Composable
-private fun ConfirmationAwaitingRow(tappedLabel: String, modifier: Modifier = Modifier) {
-    val colors = LocalJarvisColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(colors.borderCard, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-            }
-            .padding(top = FOOTER_TOP_PADDING),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PROGRESS_ROW_GAP),
-    ) {
-        PulsingDots()
-        Text(
-            text = buildAnnotatedString {
-                append("Sent ")
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold)) {
-                    append(tappedLabel)
-                }
-                append(" - waiting for Jarvis")
-            },
-            fontSize = 13.5.sp,
-            lineHeight = 18.9.sp,
-            color = colors.textSecondary,
-        )
-    }
-}
-
-/** [ConfirmationAwaitingRow]'s own three dots — a staggered alpha pulse, one accent-coloured
- * circle each. `MaterialTheme.colorScheme.primary`, not a raw hex: this app already lets Material
- * You's wallpaper accent replace the dusty-blue default (`JarvisTheme`), and every other
- * accent-tinted decoration in this app (the jump-to-newest FAB, the selection bar) already reads
- * the same token for the same reason. */
-@Composable
-private fun PulsingDots(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "confirmationAwaitingDots")
-    val dotColor = MaterialTheme.colorScheme.primary
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(AWAITING_DOT_GAP)) {
-        repeat(3) { index ->
-            val dotAlpha = transition.animateFloat(
-                initialValue = 0.3f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 650),
-                    repeatMode = RepeatMode.Reverse,
-                    initialStartOffset = StartOffset(index * 180),
-                ),
-                label = "confirmationAwaitingDot$index",
-            )
-            Box(
-                modifier = Modifier
-                    .size(AWAITING_DOT_SIZE)
-                    .alpha(dotAlpha.value)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
-        }
-    }
-}
-
-/**
- * H2 — the wait ran past its budget. No button of any kind: [BlockTapState.TimedOut]'s own
- * doc is why a tap here would send a second action once the agent returns. Distinct from
- * [ConfirmationLockedFooter] on purpose — this is not a decision, so it must not borrow that
- * footer's confirmed/cancelled/expired vocabulary or iconography.
- */
-@Composable
-private fun ConfirmationTimedOutRow(modifier: Modifier = Modifier) {
-    val colors = LocalJarvisColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(colors.borderCard, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-            }
-            .padding(top = FOOTER_TOP_PADDING),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(PROGRESS_ROW_GAP),
-    ) {
-        ConfirmationClockGlyph(modifier = Modifier.padding(top = 2.dp))
-        Text(
-            text = "Jarvis hasn't answered",
-            fontSize = 13.5.sp,
-            lineHeight = 18.9.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-/** [ConfirmationTimedOutRow]'s own glyph — a hollow clock face, never the same hollow ring
- * [ConfirmationOutcomeGlyph] draws for [ConfirmationOutcome.EXPIRED]: that one marks an outcome
- * that will never come; this one marks a wait that might still resolve. `textTertiary` is an
- * exact match for the design's `#A79D8F`, not a near-miss. */
-@Composable
-private fun ConfirmationClockGlyph(modifier: Modifier = Modifier) {
-    val colors = LocalJarvisColors.current
-    Canvas(modifier = modifier.size(TIMED_OUT_ICON_SIZE)) {
-        val stroke = 1.6.dp.toPx()
-        val handStroke = 1.4.dp.toPx()
-        drawCircle(color = colors.textTertiary, radius = size.minDimension / 2f - stroke / 2f, center = center, style = Stroke(stroke))
-        drawLine(
-            colors.textTertiary,
-            Offset(center.x, center.y - size.minDimension * 0.28f),
-            center,
-            handStroke,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            colors.textTertiary,
-            center,
-            Offset(center.x + size.minDimension * 0.28f, center.y),
-            handStroke,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
-/**
- * The resolved footer: one icon, an optional echo of the tapped label, then the outcome word —
- * above a rule that separates it from the question. [ConfirmationOutcome.EXPIRED] draws the rule
- * dashed rather than solid — the one visual difference that keeps it from reading as a dimmed
- * [ConfirmationOutcome.CANCELLED]. All three share this same row shape deliberately: the parallel
- * structure between `confirmed` and `cancelled` is what makes expiry legible as the odd one out,
- * rather than a fourth unrelated layout.
+ * Confirmation's own reading of the shared resolved footer: which word, which colour, whether the
+ * rule breaks, and whether there is a label left to echo. [ConfirmationOutcome.EXPIRED] draws the
+ * rule dashed and no chip at all — nobody chose, so there is nothing to echo, and that absence
+ * carries the same distinction the dashed rule and the hollow glyph already make, on a third axis.
  *
- * [confirmLabel]/[cancelLabel] are echoed verbatim in a muted chip — "`Delete list` confirmed"
- * names what was decided, not only that something was. [ConfirmationOutcome.EXPIRED] draws no
- * chip: nobody chose, so there is no label to echo — the same distinction the dashed rule and the
- * hollow glyph already carry, on a third axis.
+ * [confirmLabel]/[cancelLabel] are echoed verbatim in the chip — "`Delete list` confirmed" names
+ * what was decided, not only that something was.
  */
 @Composable
-private fun ConfirmationLockedFooter(
+private fun ConfirmationResolvedFooter(
     outcome: ConfirmationOutcome,
     confirmLabel: String,
     cancelLabel: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
-    val tappedLabel = when (outcome) {
-        ConfirmationOutcome.CONFIRMED -> confirmLabel
-        ConfirmationOutcome.CANCELLED -> cancelLabel
-        ConfirmationOutcome.EXPIRED -> null
-    }
-    val outcomeWord = when (outcome) {
-        ConfirmationOutcome.CONFIRMED -> "confirmed"
-        ConfirmationOutcome.CANCELLED -> "cancelled"
-        ConfirmationOutcome.EXPIRED -> "Expired - no answer"
-    }
-    val labelColor = when (outcome) {
-        ConfirmationOutcome.CONFIRMED -> colors.onDestructiveSurface
-        ConfirmationOutcome.CANCELLED, ConfirmationOutcome.EXPIRED -> colors.textSecondary
-    }
-    val ruleColor = colors.borderCard
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val thickness = 1.dp.toPx()
-                drawLine(
-                    color = ruleColor,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = thickness,
-                    pathEffect = if (outcome == ConfirmationOutcome.EXPIRED) {
-                        PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                    } else {
-                        null
-                    },
-                )
-            }
-            .padding(top = FOOTER_TOP_PADDING),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ConfirmationOutcomeGlyph(outcome = outcome)
-        // The glyph above and the outcome word below are fixed content and never give up space;
-        // only the chip may shrink — `fill = false` so it still hugs a short label instead of
-        // stretching to fill the row when there is room to spare.
-        tappedLabel?.let { ConfirmationLabelChip(text = it, modifier = Modifier.weight(1f, fill = false)) }
-        Text(text = outcomeWord, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = labelColor)
-    }
-}
-
-/**
- * The tapped label, echoed verbatim beside the outcome word it precedes. Muted, never the tinted
- * colour a live button draws in — an inert echo painted in that tone would read as still
- * tappable, the same honesty concern the buttons' own inertness already has to answer. Carries no
- * touch floor: [ConfirmationPill]'s ≥48dp box exists for a control a later slice wires a tap into,
- * and this is not, and will not become, one.
- */
-@Composable
-private fun ConfirmationLabelChip(text: String, modifier: Modifier = Modifier) {
-    val colors = LocalJarvisColors.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(LABEL_CHIP_CORNER_RADIUS))
-            .background(colors.chipBackground)
-            .padding(horizontal = LABEL_CHIP_PADDING_HORIZONTAL, vertical = LABEL_CHIP_PADDING_VERTICAL),
-    ) {
-        Text(
-            text = text,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.textSecondary,
-            // An agent's label is unbounded in length. Hard-clipping it at the card's own edge
-            // would shorten the word without saying so — "Delete everything" cut to "Delete
-            // every" reads as a different, complete label, not a truncated one. The ellipsis is
-            // what keeps a shortened echo legible as shortened rather than misrepresenting what
-            // was actually decided.
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    BlockResolvedFooter(
+        verb = when (outcome) {
+            ConfirmationOutcome.CONFIRMED -> "confirmed"
+            ConfirmationOutcome.CANCELLED -> "cancelled"
+            ConfirmationOutcome.EXPIRED -> "Expired - no answer"
+        },
+        verbColor = when (outcome) {
+            ConfirmationOutcome.CONFIRMED -> colors.onDestructiveSurface
+            ConfirmationOutcome.CANCELLED, ConfirmationOutcome.EXPIRED -> colors.textSecondary
+        },
+        dashed = outcome == ConfirmationOutcome.EXPIRED,
+        chipText = when (outcome) {
+            ConfirmationOutcome.CONFIRMED -> confirmLabel
+            ConfirmationOutcome.CANCELLED -> cancelLabel
+            ConfirmationOutcome.EXPIRED -> null
+        },
+        modifier = modifier,
+        glyph = { ConfirmationOutcomeGlyph(outcome = outcome) },
+    )
 }
 
 /**
