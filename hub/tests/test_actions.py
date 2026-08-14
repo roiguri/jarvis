@@ -10,6 +10,11 @@ naming an unknown message, a message with no block, or a *user* message is
 a 404 · the surface is client-only · the hub never flips `state` itself —
 only the PATCH the agent later sends does that · acking past an action
 update deletes it and never crashes the poll.
+
+For a `form`: the reserved `submit` is the only action it accepts · `values`
+reaches the agent unchanged, `null`s included · an unknown key, a missing
+declared field, or no `values` at all are each a 422 · and `values` on a kind
+that declares no fields is refused outright.
 """
 
 from __future__ import annotations
@@ -322,9 +327,13 @@ async def test_an_agent_token_is_not_a_device_token(client, agent_headers):
     assert r.status_code == 401
 
 
-async def test_values_is_not_on_the_action_payload(client, agent_headers, auth_headers):
-    """`extra="forbid"` makes this structural: `values` belongs to the `form`
-    renderer alone, and nothing reads it before that (architecture §5)."""
+async def test_values_on_a_kind_that_declares_no_fields_is_a_422(client, agent_headers, auth_headers):
+    """`values` belongs to a `form` and to nothing else. This used to be
+    structural — the field did not exist, so `extra="forbid"` refused the key —
+    and is now an explicit check, because the field does exist and the request
+    body cannot tell which kind it names until the block is looked up. An empty
+    dict is refused like any other: the rule is about the key being there at
+    all, not about it carrying anything."""
     sent = await _send_block(client, agent_headers, CONFIRMATION)
     r = await client.post(
         "/v1/actions",
@@ -332,3 +341,152 @@ async def test_values_is_not_on_the_action_payload(client, agent_headers, auth_h
         headers=auth_headers,
     )
     assert r.status_code == 422
+
+
+# ---------------------------------------------------------------- form submits
+
+FORM = {
+    "kind": "form",
+    "summary": "Push day - 3 boxes to fill",
+    "payload": {
+        "callback_id": "w1",
+        "title": "Push day",
+        "subtitle": "2 exercises",
+        "submit_label": "Log workout",
+        "rows": [
+            {
+                "label": "Bench press",
+                "fields": [
+                    {"field_id": "bench_reps", "type": "number", "unit": "reps", "default": 8},
+                    {"field_id": "bench_weight", "type": "number", "unit": "kg", "default": 60},
+                ],
+            },
+            {
+                "label": "Core finisher",
+                "fields": [{"field_id": "core", "type": "text", "default": "plank 3x45s"}],
+            },
+        ],
+    },
+}
+
+ALL_FIELDS = {"bench_reps": 8, "bench_weight": 62.5, "core": "plank 3x60s"}
+
+
+async def test_a_form_submit_reaches_the_agent_with_its_values_unchanged(
+    client, agent_headers, auth_headers
+):
+    sent = await _send_block(client, agent_headers, FORM)
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+    assert r.status_code == 202
+
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["action_id"] == "submit"
+    assert update["block_kind"] == "form"
+    assert update["callback_id"] == "w1"
+    assert update["values"] == ALL_FIELDS
+
+
+async def test_a_whole_number_reaches_the_agent_as_a_whole_number(
+    client, agent_headers, auth_headers
+):
+    """A count must not widen into a decimal on the way. `8 == 8.0` in Python,
+    so the equality check in the test above cannot see this — it needs the
+    types themselves, and it exists because `8.0` reps is not what anybody
+    typed."""
+    sent = await _send_block(client, agent_headers, FORM)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+
+    updates = await _updates(client, agent_headers)
+    values = [u for u in updates if u["type"] == "action"][0]["values"]
+    assert isinstance(values["bench_reps"], int) and not isinstance(values["bench_reps"], bool)
+    assert isinstance(values["bench_weight"], float)
+    assert isinstance(values["core"], str)
+
+
+async def test_a_field_left_empty_travels_as_null_and_is_accepted(
+    client, agent_headers, auth_headers
+):
+    """The distinction the missing-key refusal exists to protect: `null` says
+    the user saw the box and left it, which the agent can act on."""
+    sent = await _send_block(client, agent_headers, FORM)
+    values = {**ALL_FIELDS, "bench_weight": None}
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": values},
+        headers=auth_headers,
+    )
+    assert r.status_code == 202
+
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["values"]["bench_weight"] is None
+
+
+async def test_an_unknown_key_in_values_is_a_422(client, agent_headers, auth_headers):
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": {**ALL_FIELDS, "squat": 100}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_declared_field_missing_from_values_is_a_422(client, agent_headers, auth_headers):
+    """Absence must stay impossible, or `null` stops meaning "left empty" and
+    starts meaning "either left empty or dropped in transit"."""
+    sent = await _send_block(client, agent_headers, FORM)
+    partial = {k: v for k, v in ALL_FIELDS.items() if k != "core"}
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": partial},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_form_submit_with_no_values_at_all_is_a_422(client, agent_headers, auth_headers):
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_form_tap_naming_anything_but_submit_is_a_422(client, agent_headers, auth_headers):
+    """A form declares no actions and has exactly one outcome, so `submit` is
+    reserved the way `confirm`/`cancel` are for a confirmation."""
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "log", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_confirmation_tap_still_carries_no_values_key_to_the_agent(
+    client, agent_headers, auth_headers
+):
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["values"] is None

@@ -82,22 +82,120 @@ class CardPayload(BaseModel):
     actions: list[Action] = Field(default_factory=list)
 
 
-class FormField(BaseModel):
+class FormFieldBase(BaseModel):
+    """What every field carries whatever it collects: an id to submit under,
+    and the short word that names its box.
+
+    **`unit` sits here rather than on each type because a rule reads it across
+    a whole row** — `FormRow` requires one on every field once a row holds more
+    than one, and it can only do that if every field has the attribute to read.
+    On the base that is structural; repeated per type it would be a convention
+    a new type could forget, and forgetting it would fail inside validation
+    rather than at the schema.
+
+    `type` and `default` are deliberately *not* here: the tag has to be a
+    `Literal` per subclass for the union below to discriminate on it, and
+    pinning `default` to that tag is the entire reason these are separate
+    models rather than one with an untyped default."""
+
     model_config = ConfigDict(extra="forbid")
 
     field_id: str
-    label: str
+    unit: str | None = None
 
 
-class FormPayload(BaseModel):
-    """`fields` carries a label and an id and nothing else — there is no field
-    *type*, no required flag, no default. That is the whole taxonomy, and it
-    stays this small until a renderer forces the question: a type nothing can
-    draw is a promise the system cannot keep."""
+class TextField(FormFieldBase):
+    """A free-text box. `default` is the *prepopulation*, not a hint: a form
+    arrives with the agent's best guess already in the box, to be corrected or
+    accepted rather than composed from nothing. There is no placeholder — that
+    renders only into an empty box, which is a state nothing draws — and no
+    per-field label, because `unit` is what names a box on screen and in the
+    name a screen reader composes from the row's label plus it."""
+
+    type: Literal["text"] = "text"
+    default: str | None = None
+
+
+class NumberField(FormFieldBase):
+    """A numeric box. Identical to `TextField` but for what `default` may hold,
+    which is the whole reason these are two models rather than one with a
+    `type` tag beside an untyped default."""
+
+    type: Literal["number"] = "number"
+    default: float | None = None
+
+
+# A `default` whose type disagrees with its field's is *unrepresentable* rather
+# than rejected by a check: the tag selects the model, and the model fixes the
+# type. `{"type": "number", "default": "sixty"}` fails because no member of this
+# union accepts it, not because anything went looking. Same technique as `Block`
+# itself, and for the same stated reason — a `model_validator` would move a
+# guarantee the type system already makes into code that has to be right.
+#
+# **One value slips through that framing, and it is written down rather than
+# closed:** `bool` subclasses `int` in Python, so `{"type": "number", "default":
+# true}` is accepted and widens to `1.0` instead of being refused. Closing it
+# needs a hand-written check — precisely the thing this shape exists to avoid —
+# to guard a value no field type collects and nothing in the system produces.
+# The same coercion applies to a submitted value; `ActionRequest` says so there.
+#
+# A further type is a subclass of `FormFieldBase` and one more member here, and
+# nothing downstream changes: `FormRow`, `FormPayload` and the action route all
+# read fields without knowing what any of them collects. The union is also what
+# keeps a type's own fields off the others — a choice's `options` would belong
+# to that subclass alone, rather than existing on every field as a nullable
+# nothing else reads.
+FormField = Annotated[TextField | NumberField, Field(discriminator="type")]
+
+
+class FormRow(BaseModel):
+    """One labelled thing being filled in, and the one or two boxes it takes —
+    *"Bench press"* with a reps box and a kg box beside it. The grouping lives
+    here rather than being inferred from a flat list because the resolved and
+    expired renders collapse a **row** to a single value, so it has to exist in
+    the payload rather than be re-derived at draw time. A flat list carrying a
+    `group` key was rejected for the reason the union above exists: the
+    grouping would become a convention the hub cannot check."""
 
     model_config = ConfigDict(extra="forbid")
 
-    fields: list[FormField]
+    label: str
+    fields: list[FormField] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _multi_field_rows_name_every_box(self) -> FormRow:
+        """The one hand-written check in this payload, and it earns that by
+        constraining a row's fields *against each other* — no type can say
+        "required only when there is a sibling". Two bare boxes on one row are
+        ambiguous to the eye and identical to a screen reader, which reads the
+        row's label for both; the unit is what tells them apart in each case."""
+        if len(self.fields) > 1 and any(field.unit is None for field in self.fields):
+            raise ValueError("every field in a row of two or more must carry a `unit`")
+        return self
+
+
+class FormPayload(BaseModel):
+    """`type` opens at `text` and `number` alone — the two a renderer draws.
+    The wider set a form could plausibly want (a choice, a toggle, a date, a
+    time) is deliberately absent rather than declared and unhandled: a type
+    nothing can draw is a promise the system cannot keep, and each of those
+    needs a design before it needs a schema.
+
+    `callback_id` sits here because the hub stamps it onto every action update,
+    which is what lets an agent resolve the right pending decision without
+    keeping a `message_id`→handle map it would lose on each deploy.
+
+    A form declares no actions. It has exactly one, so naming it would be a
+    second name for the same thing, and its tap carries the reserved
+    `"submit"` — the same shape `confirmation` uses for its own two fixed
+    outcomes. `submit_label` is the words on that one control, nothing more."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    callback_id: str
+    title: str
+    subtitle: str | None = None
+    rows: list[FormRow]
     submit_label: str = "Submit"
 
 
@@ -165,7 +263,13 @@ class CardBlock(BlockBase):
 
 
 class FormBlock(BlockBase):
+    """`state` narrows to two values, not three: a form has nothing to decline,
+    so there is no `cancelled` to sit beside `logged`. `expired` still applies —
+    that is the absence of a decision, which a form can have like any other
+    kind."""
+
     kind: Literal["form"] = "form"
+    state: Literal["logged", "expired"] | None = None
     payload: FormPayload
 
 
@@ -269,11 +373,25 @@ class ActionRequest(BaseModel):
     """`POST /v1/actions`'s body — a tap on a live block. `action_id` names
     one of the block's declared affordances, or, for `confirmation` (which
     declares none of its own — it has exactly two outcomes), the reserved
-    `"confirm"`/`"cancel"` (architecture §5). No `values` field here: it
-    exists for submitted form data, and nothing reads it until a `form`
-    renderer exists."""
+    `"confirm"`/`"cancel"` (architecture §5).
+
+    `values` carries what was typed into a `form`, and only a `form`: a kind
+    that declares no fields may not send it at all. Every declared `field_id`
+    must be present and `null` stands for a box left empty, so the agent can
+    tell *"seen and left blank"* from *"the app dropped a field"* — an
+    ambiguity that would otherwise have no answer.
+
+    `int` sits in the union ahead of `float` so a count stays a count: a reps
+    box holding `8` reaches the agent as `8`, not `8.0`, which it would if
+    every number widened to the only numeric type on offer. **A `bool` is not
+    refused, it is coerced** — Python's `bool` subclasses `int`, so `true`
+    arrives as `1`. Nothing this app ships can send one (no field type
+    collects a boolean), and refusing it would mean hand-written validation
+    guarding against a value our own client cannot produce; it is recorded
+    here rather than defended against."""
 
     model_config = ConfigDict(extra="forbid")
 
     message_id: int
     action_id: str
+    values: dict[str, str | int | float | None] | None = None

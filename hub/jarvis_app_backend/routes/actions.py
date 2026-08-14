@@ -3,15 +3,18 @@
 The hub never resolves a block (architecture §5, §10 D13) — it validates the
 tap against the block's *current* stored state and relays it to the agent as
 a `bot_updates` row; the agent decides the outcome and PATCHes the block
-later. So there are two checks here, and only one of them is generic:
+later. So there are three checks here, and only one of them is generic:
 staleness reads off the base envelope (`state is not None` means resolved,
 for every kind that will ever exist); whether `action_id` names a real
-affordance is per-kind — the reserved `confirm`/`cancel` for `confirmation`,
-since it declares none of its own, and whatever ids `card`/`buttons` actually
-declared. The lookup, both checks and the enqueue run inside one transaction,
-since `block_kind`/`callback_id` on the enqueued update are stamped straight
-from the same row the checks read — a second, later read could see a
-different state than the one just validated.
+affordance is per-kind — the reserved `confirm`/`cancel` for `confirmation`
+and `submit` for `form`, neither of which declares actions of its own, and
+whatever ids `card`/`buttons` actually declared; and whether the tap may carry
+`values` at all, which only a `form` may. The lookup, all three checks and the
+enqueue run inside one transaction, since `block_kind`, `callback_id` and
+`values` on the enqueued update are stamped straight from the same row the
+checks read — a second, later read could see a different state than the one
+just validated, and `values` was checked against the very fields that row
+declared.
 """
 
 from __future__ import annotations
@@ -43,8 +46,62 @@ def _declared_action_ids(block: dict) -> set[str]:
     return set()
 
 
-def _validate_tap(block: dict, action_id: str) -> None:
-    if block["kind"] == "confirmation":
+def _validate_form_values(block: dict, values: dict | None) -> None:
+    """`values` must name every declared field and nothing else.
+
+    Both halves are refusals rather than repairs. An **unknown** key is the same
+    class of mistake as an undeclared `action_id` and gets the same answer. A
+    **missing** one is refused because the alternative is worse than strictness:
+    a field left empty travels as an explicit `null`, so the agent can tell
+    *"seen and left blank"* from *"the app never sent it"* — and that only holds
+    if absence is impossible. Accepting a partial body would collapse the two
+    into one indistinguishable case, permanently.
+    """
+    declared = {field["field_id"] for row in block["payload"]["rows"] for field in row["fields"]}
+    submitted = set(values or {})
+    unknown = sorted(submitted - declared)
+    if unknown:
+        raise ApiException(
+            422,
+            "validation_error",
+            f"Unknown field(s) for this form: {', '.join(f'`{f}`' for f in unknown)}.",
+        )
+    missing = sorted(declared - submitted)
+    if missing:
+        raise ApiException(
+            422,
+            "validation_error",
+            f"Missing field(s) for this form: {', '.join(f'`{f}`' for f in missing)}. "
+            "A field left empty is sent as `null`, never omitted.",
+        )
+
+
+def _validate_tap(block: dict, action_id: str, values: dict | None) -> None:
+    """Two rules, and only one of them is about the tap's own kind.
+
+    `values` belongs to a `form` and to nothing else, so a tap on any other kind
+    carrying it is refused here rather than quietly relayed — that is the same
+    strictness `extra="forbid"` gives a payload, applied to a field the request
+    body cannot type on its own, since the body does not know the kind until
+    this lookup does.
+    """
+    kind = block["kind"]
+    if kind == "form":
+        if action_id != "submit":
+            raise ApiException(
+                422,
+                "validation_error",
+                f"Unknown action `{action_id}` for a form.",
+            )
+        _validate_form_values(block, values)
+        return
+    if values is not None:
+        raise ApiException(
+            422,
+            "validation_error",
+            f"A `{kind}` block declares no fields, so this tap may carry no `values`.",
+        )
+    if kind == "confirmation":
         if action_id not in ("confirm", "cancel"):
             raise ApiException(
                 422,
@@ -77,13 +134,14 @@ async def post_action(
                     "This block has already been resolved.",
                     detail={"state": block["state"]},
                 )
-            _validate_tap(block, body.action_id)
+            _validate_tap(block, body.action_id, body.values)
             enqueue_action_update(
                 conn,
                 message_id=body.message_id,
                 action_id=body.action_id,
                 block_kind=block["kind"],
                 callback_id=block["payload"].get("callback_id"),
+                values=body.values,
             )
 
     await run_in_threadpool(_write)

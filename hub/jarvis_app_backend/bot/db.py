@@ -50,15 +50,19 @@ def enqueue_action_update(
     action_id: str,
     block_kind: str,
     callback_id: str | None,
+    values: dict[str, str | int | float | None] | None = None,
 ) -> int:
     """Queue a validated tap for the agent, returning the new `update_id`.
 
     Called inside the *same* transaction as the current-block-state lookup
-    that validated the tap (`routes/actions.py`), so `block_kind` and
-    `callback_id` are stamped from that lookup rather than a second, possibly
-    stale read. `fetch_and_ack`'s ack-stamp path filters `type = 'message'`,
-    so an `"action"` row here is acked and deleted like any other update but
-    never mistaken for a message delivery.
+    that validated the tap (`routes/actions.py`), so `block_kind`,
+    `callback_id` and `values` are stamped from that lookup rather than a
+    second, possibly stale read — `values` was checked against the very fields
+    that lookup returned, and a re-read could disagree with what was validated.
+
+    `fetch_and_ack`'s ack-stamp path filters `type = 'message'`, so an
+    `"action"` row here is acked and deleted like any other update but never
+    mistaken for a message delivery.
     """
     payload = json.dumps(
         {
@@ -66,6 +70,7 @@ def enqueue_action_update(
             "action_id": action_id,
             "block_kind": block_kind,
             "callback_id": callback_id,
+            "values": values,
         }
     )
     cur = conn.execute("INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("action", payload))
