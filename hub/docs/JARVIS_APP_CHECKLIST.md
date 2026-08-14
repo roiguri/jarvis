@@ -187,17 +187,18 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 
 - [ ] **P21.1** The `card` renderer — pairs with **B4**, the producer that would first send one *(Track B, Stage 8)*
 - [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
-- [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts. Sliced in nine on `form-renderer`, plus an optional tail; the *how* lives in `docs/plans/form-renderer.md` until the bin closes
-  - [ ] **P21.3.0** The settled taxonomy into ARCH §9 — doc before code. `blocks.md` deliberately waits for the close, since an invariant written mid-bin is one the later slices rewrite
+- [ ] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts. Sliced in ten on `form-renderer`, plus an optional tail; the *how* lives in `docs/plans/form-renderer.md` until the bin closes
+  - [x] **P21.3.0** The settled taxonomy into ARCH §9 — doc before code, since §9 framed the taxonomy as the open question and a reader trusts ARCH over a diff. Eight calls recorded with what each refused as well as what it took; the prior-art passage kept intact, its one unanswerable question (a `default` whose type disagreed with its field) now closed by making the disagreement unrepresentable. **The mock is cited by filename**, because the previous attempt at this bin quoted a design nobody could later locate and the plan file holding that pointer is deleted at the close. `blocks.md` deliberately untouched until then, since an invariant written mid-bin is one the later slices rewrite
   - [ ] **P21.3.1** Generalise the block-action machinery — names and one render-state member; no behaviour change
   - [ ] **P21.3.2** Extract the shared block chrome — `BlockCard` · `BlockPill` · `BlockFooters`, for the two kinds that exist; `P21.1`/`P21.2` are not designed for here
-  - [ ] **P21.3.3** The contract — the taxonomy, `logged|expired`, `values` on the action. No migration; blocks ride as JSON
-  - [ ] **P21.3.4** A producer — the `fake_agent` demo, and the Track B handoff ahead of the slice that needs it
-  - [ ] **P21.3.5** The card, server-state only — K0 · K3 · K5
-  - [ ] **P21.3.6** Submit — `values` on the wire, K1 · K2 · K6 · K7
-  - [ ] **P21.3.7** Local drafts in Room — ARCH §4's offline-widget half that had no form to draft before now
-  - [ ] **P21.3.8** Close — `blocks.md` written for both halves at once, and every passage still calling the renderer deferred
-  - [ ] **P21.3.9+** *(optional, may be deferred out)* The rest of the type vocabulary — `select`/`toggle`/`date`/`time`, starting in Claude Design since none of them has a mock
+  - [ ] **P21.3.3** The wait starts at the tap, not the `202` — **the one behaviour change in the machinery work**, found on glass: today a tap draws nothing while the POST is in flight, and both pills stay clickable and ripple at a tap that is dropped. One waiting state now covers both halves of the wait, since the reader cannot tell a slow hub from a slow agent and the error strip names whichever failed. Re-read `P17.7` after, don't delete it
+  - [ ] **P21.3.4** The contract — the taxonomy, `logged|expired`, `values` on the action. No migration; blocks ride as JSON
+  - [ ] **P21.3.5** A producer — the `fake_agent` demo, and the Track B handoff ahead of the slice that needs it
+  - [ ] **P21.3.6** The card, server-state only — K0 · K3 · K5
+  - [ ] **P21.3.7** Submit — `values` on the wire, K1 · K2 · K6 · K7
+  - [ ] **P21.3.8** Local drafts in Room — ARCH §4's offline-widget half that had no form to draft before now
+  - [ ] **P21.3.9** Close — `blocks.md` written for both halves at once, and every passage still calling the renderer deferred
+  - [ ] **P21.3.10+** *(optional, may be deferred out)* The rest of the type vocabulary — `select`/`toggle`/`date`/`time`, starting in Claude Design since none of them has a mock
 
 ## Stage 22 — Hub reliability
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22

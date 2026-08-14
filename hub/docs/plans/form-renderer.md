@@ -1,6 +1,6 @@
 # P21.3 — the `form` renderer
 
-Nine slices, plus an optional tail. Reasoning lives in ARCH §9 (Stage 21) and `docs/design/blocks.md`;
+Ten slices, plus an optional tail. Reasoning lives in ARCH §9 (Stage 21) and `docs/design/blocks.md`;
 this file is the slicing and nothing more, and is deleted when the bin closes.
 
 The design is Claude Design project `9e8f2146-d1f6-48ed-9511-d23fdf626786`, file
@@ -16,12 +16,12 @@ user-visible string below is quoted from there, never invented.
 paragraph currently describes the taxonomy as the undecided part of the work — so writing the models
 first would leave the highest-authority doc contradicting the code it governs.
 
-**`blocks.md` is deliberately not touched here, and not until slice 8.** It holds *invariants* — what
+**`blocks.md` is deliberately not touched here, and not until slice 9.** It holds *invariants* — what
 must stay true and what breaks if it changes — and an invariant written before the code exists is a
 guess. ARCH records the decision, which is settled now; `blocks.md` records what the decision turned
 out to mean, which is settled only at the close. **This works because the plan file outlives every
-slice** and is deleted only after slice 8, so nothing discovered along the way is lost in between —
-each slice that learns something a later reader needs writes it *here*, and slice 8 moves it.
+slice** and is deleted only after slice 9, so nothing discovered along the way is lost in between —
+each slice that learns something a later reader needs writes it *here*, and slice 9 moves it.
 
 **Files.**
 - `docs/JARVIS_APP_ARCHITECTURE.md` — §9 Stage 21's `P21.3` paragraph: the taxonomy as settled, with
@@ -63,8 +63,22 @@ mapping, unchanged.**
   → `BlockRenderStateTest.kt`; `android/app/src/test/java/com/jarvis/app/ui/chat/`
   `ChatViewModelConfirmationTapTest.kt` → `ChatViewModelBlockTapTest.kt`
 
-**Done when.** The full Android suite is green with **no test assertion changed — only names**, and the
-confirmation card behaves identically across all eight of its states on glass.
+**Done when.** The full Android suite is green and the confirmation card behaves identically across
+all eight of its states on glass.
+
+**No fact currently pinned by a test may stop being pinned** — which is a different bar from *no
+assertion changes*, and the difference is the whole of this slice. `Resolved` carries a raw string
+where `Locked` carried an outcome, so every assertion naming it changes shape; that is the change,
+not a symptom of one. What must not happen is the four assertions covering confirmation's own
+vocabulary — `confirmed`/`cancelled`/`expired`, and an unrecognised value folding into `expired` —
+quietly becoming assertions about a string passing through. That fold is a recorded trade-off against
+a version-skewed hub, and its test is what makes it pinned rather than incidental. So the vocabulary
+gets its own test against `confirmationOutcomeFor`, which widens to `internal`: module-scoped, visible
+to the test source set, invisible to everything that ships. **Whether that function belongs in the
+data layer instead** — interpreting the contract's per-kind `state` vocabulary is arguably a model
+concern, and it would then be public for a real reason rather than for a test — is left to slice 2,
+which is already taking this file apart, and the new test is what would prove such a move changed
+nothing.
 
 **Depends on.** independent
 
@@ -112,14 +126,14 @@ the card, and **not touched by this slice** — it needs nothing.
   unrecognised-state trade-off in `confirmationOutcomeFor`'s KDoc**), the confirm/cancel labels and
   their defaults, `ConfirmationActionButtons`' *arrangement* — order, destructive tint, commit-alpha
   dimming — and `"Expired - no answer"`
-- **No `blocks.md` edit here.** The render-layer invariants land at slice 8, after every slice that
+- **No `blocks.md` edit here.** The render-layer invariants land at slice 9, after every slice that
   could still change them has run — an invariant written mid-bin is a guess that later slices rewrite.
-  What this slice owes a future kind is recorded *below*, in this file, and slice 8 is what moves it
+  What this slice owes a future kind is recorded *below*, in this file, and slice 9 is what moves it
   into the doc.
 - `android/app/src/test/java/com/jarvis/app/ui/chat/blocks/` — whatever the extraction forces on the
   render-state test; **no assertion changes**
 
-**What slice 8 must carry into `blocks.md` from this slice**, written here as it is learned and moved
+**What slice 9 must carry into `blocks.md` from this slice**, written here as it is learned and moved
 there once the bin has stopped changing it: *what a kind gets* — the container and its timing; the
 footer, on those four parameters; the awaiting and timed-out rows, varying only by the action's own
 label; the pill. *What a kind supplies itself* — its own prose or rows, its own action-row arrangement
@@ -133,13 +147,59 @@ built.
 **Done when.** The Android suite is green with no assertion changed; `ConfirmationBlockCard.kt` holds
 only confirmation-specific drawing; the confirmation card is unchanged on glass across H0–H7,
 including the height interpolation between states and the dashed rule on expiry; and what the doc owes
-a later kind is written down here, ready for slice 8 to move.
+a later kind is written down here, ready for slice 9 to move.
 
 **Depends on.** after slice 1
 
 ---
 
-## Slice 3 — The contract: the `form` taxonomy, `logged|expired`, `values` on the action
+## Slice 3 — The wait starts at the tap, not the `202`
+
+**Goal.** A tap draws nothing until `POST /v1/actions` answers. The card holds `Live`, both pills stay
+`clickable` and fire their ripple, and the ViewModel silently drops the second tap — so a control
+visibly responds to a finger and does nothing. Against a local hub that window is milliseconds and
+invisible; behind a stalled link it is seconds, which is how it was found on glass. **The waiting
+state covers both halves of the wait — the request in flight and the agent thinking — because the
+reader cannot tell them apart and does not need to: whichever one fails, the error strip says so.**
+
+**This is the one deliberate behaviour change in the machinery work**, which is why it is its own
+slice rather than folded into slice 1 or 2, and why it needs its own pass on glass.
+
+`Committed` is set **at the tap**, before the POST, and the grace starts there rather than at the
+`202`. A fast resolve still goes straight to resolved with no dots; a slow one now shows the dots it
+should. `Success` becomes a no-op for state, since the work already happened. **Every failure path
+must cancel the pending grace and timeout jobs** — they cannot dangle today because nothing starts
+them until after success, and that stops being true here.
+
+**The cost, accepted:** a tap that fails now draws a commit — and past the grace, the dots — before
+reverting to live buttons and an error strip. A state is shown that turned out not to have happened,
+which today cannot occur. It is judged worth it because the reversal never happens silently: the
+buttons return at the same instant the strip explains why, so the sequence reads *waiting → couldn't
+send, here are your buttons back*. Leaving them gone is not an option — a failed tap must stay
+retryable (architecture §4).
+
+**No `blocks.md` edit.** It already claims *"on tap the buttons commit immediately (inert, no layout
+change, no second action)"* — today an overstatement, and true once this lands. The code is catching
+up to the doc, which is the sign the design always intended this.
+
+**Files.**
+- `android/app/src/main/java/com/jarvis/app/ui/chat/ChatViewModel.kt` — `Committed` and the grace move
+  to the tap; the failure paths cancel both jobs. **`blockTapInFlightFlow` is expected to become
+  dead** once the `Committed` guard fires synchronously at tap time and covers the same double-tap —
+  delete it if so, and keep it only if a race proves it still earns its place
+- `android/app/src/test/java/com/jarvis/app/ui/chat/ChatViewModelBlockTapTest.kt`
+
+**Done when.** A tap commits the buttons with no layout change before any network answer; the dots
+appear 250 ms after the *tap*; a fast resolve still never draws them; a failed or refused tap cancels
+its grace and timeout, reverts to live buttons, and shows the strip in the same frame; no tap is ever
+accepted and dropped. **`P17.7` is re-read, not deleted** — its boundary flash survives, now measured
+from the tap.
+
+**Depends on.** after slice 2
+
+---
+
+## Slice 4 — The contract: the `form` taxonomy, `logged|expired`, `values` on the action
 
 **Goal.** Grow `form` from `fields: [{field_id, label}]` into a taxonomy a renderer can draw, and give
 the action path a way to carry what was typed. Hub-side only; nothing renders it yet.
@@ -202,7 +262,7 @@ reaches `GET /bot/v1/updates` unchanged.
 
 ---
 
-## Slice 4 — A producer: the `fake_agent` demo, and the Track B handoff
+## Slice 5 — A producer: the `fake_agent` demo, and the Track B handoff
 
 **Goal.** Nothing can be verified without something that sends a form. `fake_agent` gains the local
 producer; the real agent gets its handoff **now** rather than at the end, so staging is not the first
@@ -217,15 +277,15 @@ time `jarvis-agent` sees this.
   the store has never seen
 
 **Done when.** `/logset` in the local dev loop produces a block the hub accepts and the phone shows as
-the unknown-block chip (its renderer arrives in slice 5); `test_fake_agent.py` covers send → action
+the unknown-block chip (its renderer arrives in slice 6); `test_fake_agent.py` covers send → action
 carrying `values` → PATCH `logged`, and the TTL sweep to `expired`; the handoff prompt is written and
-shown to the user before slice 6 needs it.
+shown to the user before slice 7 needs it.
 
-**Depends on.** after slice 3
+**Depends on.** after slice 4
 
 ---
 
-## Slice 5 — The card, server-state only: K0 · K3 · K5
+## Slice 6 — The card, server-state only: K0 · K3 · K5
 
 **Goal.** Decode `form` on Android and draw the three states that come from the hub's own `state` —
 open, logged, expired. No tapping yet, so this is provable from a fixture alone.
@@ -269,11 +329,11 @@ degrades to `UnknownBlock`; theme tokens only, `sp` typography, every field's to
 **with press feedback moved back onto the drawn shape** (CLAUDE.md's paired rule — check both),
 landscape intact.
 
-**Depends on.** after slice 2, slice 3
+**Depends on.** after slice 2, slice 4
 
 ---
 
-## Slice 6 — Submit: `values` on the wire, K1 · K2 · K6 · K7
+## Slice 7 — Submit: `values` on the wire, K1 · K2 · K6 · K7
 
 **Goal.** The tap that carries a payload. Everything here is slice 1's generic machinery with one new
 argument, plus the four live-only states.
@@ -300,11 +360,11 @@ retry; send-failed draws `Couldn't send — nothing was logged` with `Retry`; **
 card live with every typed value intact** — the one place this differs from confirmation, because here
 the payload is the user's own work; and a real resolution over SSE beats any local tap state.
 
-**Depends on.** after slice 4, slice 5
+**Depends on.** after slice 3, slice 5, slice 6
 
 ---
 
-## Slice 7 — Local drafts in Room
+## Slice 8 — Local drafts in Room
 
 **Goal.** ARCH §4's offline-widget row: *"forms keep local drafts in Room until submitted"* — the half
 that had no form to draft before now. K0 is flagged **persisted · survives restart** in the design;
@@ -327,19 +387,19 @@ The draft table lands here, with the slice that first reads it, not earlier. Roo
 **Done when.** Values typed into K0 survive process death; a resolved or expired block leaves no draft
 row behind; nothing writes a draft for a message that has no `serverId` yet.
 
-**Depends on.** after slice 6
+**Depends on.** after slice 7
 
 ---
 
-## Slice 8 — Close: the docs that still describe a deferred renderer
+## Slice 9 — Close: the docs that still describe a deferred renderer
 
 **Goal.** Several passages state, correctly today and wrongly once a form actually draws, that
 `confirmation` is the only rendered kind. They are reconciled the slice they become false, not at
 whatever point is convenient — which is why §5's `values` sentence is **not** here: it dies in slice
-3, with the contract change that falsifies it.
+4, with the contract change that falsifies it.
 
 **And this is where `blocks.md` is written**, for both halves of the bin at once — the contract
-invariants settled in slice 3 and the render-layer invariants settled in slice 2. Neither was written
+invariants settled in slice 4 and the render-layer invariants settled in slice 2. Neither was written
 when it was decided, because an invariant is *what must stay true*, and the slices between here and
 there are exactly what could still have changed it. Everything they owe this doc is already recorded
 in this plan, slice by slice; this slice moves it and then the plan is deleted.
@@ -362,11 +422,11 @@ documents; `blocks.md` answers *"what do I get for free, what must I write mysel
 unknown"* for a kind that does not exist yet; the checklist records what shipped and what was deferred
 out of the tail below.
 
-**Depends on.** after slice 7
+**Depends on.** after slice 8
 
 ---
 
-## Slices 9+ *(optional — may be deferred out of this bin)* — the rest of the type vocabulary
+## Slices 10+ *(optional — may be deferred out of this bin)* — the rest of the type vocabulary
 
 **Goal.** Extend `type` from `text|number` to the prior art's full set — `select`, `toggle`, `date`,
 `time`. **These start in Claude Design, not in code:** there is no mock for a picker, a switch or an
@@ -376,7 +436,7 @@ Ordered `8a` design (Blocks board, user approves) → `8b` contract extension (`
 `bool` re-entering the value union with `toggle`) → `8c` renderers. **The four names do not enter the
 enum until `8c` draws them** — otherwise they are a promise the phone cannot keep.
 
-**Done when.** Either all three land, or the bin closes at slice 8 and this tail becomes its own
+**Done when.** Either all three land, or the bin closes at slice 9 and this tail becomes its own
 checklist entry with the design question stated.
 
-**Depends on.** after slice 8
+**Depends on.** after slice 9
