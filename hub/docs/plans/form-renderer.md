@@ -446,6 +446,16 @@ in this plan, slice by slice; this slice moves it and then the plan is deleted.
 - `docs/JARVIS_APP_ARCHITECTURE.md` — §8's *"MVP renders exactly one block kind"* passage
 - `docs/JARVIS_APP_CHECKLIST.md` — the `P21.3` slices ticked off, progress and ordering only
 
+**Two dev-loop traps this bin hit, to raise with the owner at the close** — both cost real
+confusion, neither is in `jarvis-dev-loop`, and both bite *any* backend change rather than anything
+about forms. **The local hub serves the code it started with:** `dev_stack.sh start` reports "hub
+already up" without restarting, and `stop` removed the pid file while leaving the process holding
+the port, so a day-old hub kept refusing a contract the tests had long since accepted — pytest
+builds its own app in-process and never touches it. **And a contract change is an Android change:**
+`build.gradle.kts` bakes `docs/contract_version.txt` into `BuildConfig.CONTRACT_VERSION` at build
+time, so regenerating the contract skews the installed APK against the hub even when no `.kt` file
+moved, and `ContractGuard` correctly refuses to talk.
+
 **Done when.** No doc anywhere still describes the `form` renderer as deferred or `confirmation` as
 the only rendered kind — a sweep across ARCH, `docs/design/*.md` and the checklist, not just the
 passages named above, since this bin has already turned up one claim that had drifted across four
@@ -471,3 +481,155 @@ enum until `8c` draws them** — otherwise they are a promise the phone cannot k
 checklist entry with the design question stated.
 
 **Depends on.** after slice 9
+
+---
+
+# Appendix — the Track B handoff
+
+**Kept here rather than in a doc of its own, and it dies with this file.** Track B lives in the
+`jarvis-agent` repo and coordination with it runs through handoff prompts, not a companion doc in
+this one — so this is scaffolding for the bin, parked where it can be found until it is carried
+across. It is needed **before slice 7**, where submit goes on the wire, so that staging is not the
+first time the real agent meets this contract.
+
+Hand the section below to `jarvis-agent` as-is; it is written to be read by someone who cannot see
+this repo.
+
+## Handoff: the `form` block is on the wire
+
+The hub now accepts a new interactive block kind, **`form`** — a small set of labelled boxes the
+user fills in and submits in one go. This is what the agent needs to do to send one, read what came
+back, and close it out. Everything here is on the Bot API you already use; there is no new endpoint
+and no new auth.
+
+**Deploy order matters:** the hub validates strictly, so it must be running this contract before the
+agent sends its first `form`. A `form` sent to an older hub is a `422`, not a degraded render.
+
+---
+
+### 1 · Sending a form
+
+`POST <hub-base-url>/bot/v1/messages`, exactly as you send any other block.
+
+```json
+{
+  "text": "Got it — push day. Fill in what you hit.",
+  "blocks": [{
+    "kind": "form",
+    "summary": "Push day: 4 exercises to log",
+    "payload": {
+      "callback_id": "workout-2026-08-14-push",
+      "title": "Push day",
+      "subtitle": "4 exercises",
+      "submit_label": "Log workout",
+      "rows": [
+        { "label": "Bench press", "fields": [
+            { "field_id": "bench_reps",   "type": "number", "unit": "reps", "default": 8  },
+            { "field_id": "bench_weight", "type": "number", "unit": "kg",   "default": 60 } ] },
+        { "label": "Cable fly", "fields": [
+            { "field_id": "fly_weight",   "type": "number", "unit": "kg",   "default": 22.5 } ] },
+        { "label": "Core finisher", "fields": [
+            { "field_id": "core",         "type": "text",   "default": "plank 3×45s" } ] }
+      ]
+    }
+  }]
+}
+```
+
+#### The rules the hub enforces, so you get a 422 rather than a broken card
+
+- **`type` is `text` or `number`. Nothing else.** No choice, toggle, date or time yet — those have no
+  design and nothing can draw them. Sending one is a `422`.
+- **`default` must match its `type`.** `{"type": "number", "default": "sixty"}` is refused.
+  (One wrinkle: `true` is accepted and becomes `1`, because a bool is an int in Python. Don't rely
+  on it; nothing should be sending booleans.)
+- **A row with two or more fields must give every one of them a `unit`.** Two bare boxes on one row
+  are indistinguishable to a screen reader, which has only the row's label to read. A row with a
+  single field needs no unit.
+- **A row must have at least one field.**
+- **`callback_id` is required**, and must be unique per live form — see §3.
+- **One interactive block per message.** Two forms means two messages.
+- Unlike `confirmation`, a form's payload carries **no prose**, so put your sentence in the
+  message's own `text` or the card opens cold.
+
+#### Why `default` matters more than it looks
+
+A form is **corrected, not composed**. Every box should arrive prefilled with your best guess — last
+week's weights, the usual reps — so submitting unchanged is the common case. There is no placeholder
+and no per-field label; `unit` is the only text beside a box.
+
+---
+
+### 2 · Reading the submit
+
+The tap arrives on your existing `GET <hub-base-url>/bot/v1/updates` long-poll, as a
+`type: "action"` update:
+
+```json
+{
+  "update_id": 8814,
+  "type": "action",
+  "message_id": 412,
+  "action_id": "submit",
+  "block_kind": "form",
+  "callback_id": "workout-2026-08-14-push",
+  "values": { "bench_reps": 8, "bench_weight": 62.5, "fly_weight": null, "core": "plank 3×45s" }
+}
+```
+
+- **Route on `block_kind`.** The hub stamps it so you can switch on a type rather than sniff the
+  payload. A `form` always arrives with `action_id: "submit"` — that is the only action it has, and
+  it is reserved the way `"confirm"`/`"cancel"` are for a confirmation.
+- **`values` names every field you declared.** Not a subset — the hub refuses a partial body. So you
+  never have to ask whether a key is missing because the user skipped it or because something got
+  lost.
+- **`null` means "seen and left empty".** That is the whole reason absence is impossible: `null` is
+  informative, a missing key would be ambiguous.
+- **Types come back as sent:** a whole number stays a whole number (`8`, not `8.0`), a decimal stays
+  a decimal, a `text` field is a string.
+- **`values` only ever appears on a `form`.** A tap on any other kind that carries it is rejected by
+  the hub, so if you see it, the block declared fields.
+
+---
+
+### 3 · Resolving it
+
+`PATCH <hub-base-url>/bot/v1/messages/{message_id}` with `state` and nothing else:
+
+```json
+{ "state": "logged" }
+```
+
+**A form's vocabulary is `logged` or `expired`. There is no `cancelled`** — a form has nothing to
+decline. Sending `cancelled` is a `422`.
+
+The hub relays; it never decides. Until you PATCH, the user's card sits waiting.
+
+#### The rule that is easy to miss
+
+**A tap naming a `callback_id` your store has never seen must be answered by PATCHing `expired`.**
+
+Your pending-decision store is in memory, so a deploy forgets what was outstanding. From the user's
+side an orphaned form looks live until they tap it — and if that tap goes unanswered the card waits
+forever. An unknown handle *means* the decision is gone, so say so.
+
+Tell that apart from a `callback_id` you have **already resolved**: re-affirm the outcome you
+already recorded rather than expiring over it. The hub refuses a `state` change once one is set, so
+getting this backwards means every second tap trips a guard.
+
+**Expiry is yours alone.** The hub holds no clock over a block and will never expire anything. If
+you want untapped forms to lapse, sweep your own store on a TTL.
+
+---
+
+### Checklist
+
+- [ ] Hub deployed with the `form` contract **before** the agent sends one
+- [ ] Send: `rows` of `fields`, every box with a `default`, units on any multi-field row
+- [ ] Prose goes in the message's `text` — the form payload has none
+- [ ] Route on `block_kind == "form"`, action is always `"submit"`
+- [ ] Read `values`: every declared `field_id` present, `null` = left empty
+- [ ] Resolve with `PATCH {"state": "logged"}`
+- [ ] Unknown `callback_id` → `PATCH {"state": "expired"}`
+- [ ] Already-resolved `callback_id` → re-affirm, don't expire
+- [ ] Sweep your own store if you want a TTL; the hub has no clock
