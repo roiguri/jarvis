@@ -64,7 +64,7 @@ import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
-import com.jarvis.app.ui.chat.blocks.ConfirmationTapState
+import com.jarvis.app.ui.chat.blocks.BlockTapState
 import com.jarvis.app.ui.chat.blocks.UnknownBlockChip
 import com.jarvis.app.ui.components.MARK_CANVAS
 import com.jarvis.app.ui.components.RetryGlyph
@@ -238,8 +238,9 @@ private fun DebugBadge() {
  * confirmation ([ConfirmationBlock]); every other kind decodes to an opaque [UnknownBlock] and
  * draws its own `summary` here as plain text — never through [RichText]'s markdown, since a
  * summary is not markdown — followed by [UnknownBlockChip], the honest stand-in for a block this
- * build cannot draw. [confirmationTapState]/[onConfirmationTap] carry a confirmation's tap
- * through to [ConfirmationBlockCard] — both are already scoped to *this* row's own block by the
+ * build cannot draw. [blockTapState]/[onBlockTap] carry the tap state of whichever kind this row
+ * draws — today only a confirmation, since it is the only kind with a renderer — through
+ * to [ConfirmationBlockCard] — both are already scoped to *this* row's own block by the
  * caller, since at most one interactive block may ride one message (architecture §5), so this
  * row never needs to key either by anything of its own.
  */
@@ -267,8 +268,8 @@ fun MessageRow(
     blocks: List<Block> = emptyList(),
     baseUrl: String? = null,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
-    confirmationTapState: ConfirmationTapState? = null,
-    onConfirmationTap: ((actionId: String) -> Unit)? = null,
+    blockTapState: BlockTapState? = null,
+    onBlockTap: ((actionId: String) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -392,8 +393,8 @@ fun MessageRow(
                         ConfirmationBlockCard(
                             block = block,
                             localId = localId,
-                            tapState = confirmationTapState,
-                            onTap = onConfirmationTap,
+                            tapState = blockTapState,
+                            onTap = onBlockTap,
                             modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
                         )
                         hasPrecedingContent = true

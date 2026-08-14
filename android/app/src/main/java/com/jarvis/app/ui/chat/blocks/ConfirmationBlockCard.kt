@@ -67,107 +67,7 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 enum class ConfirmationOutcome { CONFIRMED, CANCELLED, EXPIRED }
 
 /**
- * What a tap has done to a block *this device does not yet see resolved* — never persisted (a
- * restart's only truthful render is the hub's own `state`; a resolution missed while this device
- * was not listening is corrected by a later reconciliation on reconnect, not by anything held
- * here). Held only for the life of the tap: once the block's own `state` turns non-null,
- * [confirmationRenderState] prefers it unconditionally, and this stops being consulted.
- */
-sealed interface ConfirmationTapState {
-    /** The `POST` landed (`202`) — the buttons commit right away, but the grace window a
-     * below-LLM resolve routinely beats has not yet elapsed, so this is not yet drawn as
-     * [Awaiting]. Promotes to [Awaiting] only if the grace passes with nothing back
-     * ([com.jarvis.app.ui.chat.ChatViewModel]'s own delayed-promotion job). */
-    data class Committed(val tappedActionId: String) : ConfirmationTapState
-
-    /** The grace window passed with no answer — waiting for `message_updated` to say what the
-     * agent decided. */
-    data class Awaiting(val tappedActionId: String) : ConfirmationTapState
-
-    /** [Awaiting] sat unanswered past the timeout. Distinct from [Failed]: the tap already
-     * reached the hub and sits durably in `bot_updates`, so a re-tap here would send a *second*
-     * action once the agent returns — the render must say Jarvis has not answered, never invite
-     * another tap. */
-    data object TimedOut : ConfirmationTapState
-
-    /** The `POST` itself left the device and came back wrong — a non-2xx, a timeout on the
-     * request, an unreachable host, or a malformed response. Nothing was ever accepted, so
-     * unlike [TimedOut] a retry here is exactly correct (architecture §4) — a fresh tap on either
-     * live button, which is why this carries no `action_id` of its own: nothing replays a stored
-     * choice (the control that once did was removed — a strip that could replay a stale action
-     * beside live buttons that might pick a different one was a §7b trap, found on-glass). */
-    data object Failed : ConfirmationTapState
-
-    /** The offline pre-flight refused before the `POST` ever left the device — architecture §4's
-     * asymmetry with a queued message send. Distinct from [Failed]: nothing was even attempted,
-     * so the design gives this its own copy rather than reusing "couldn't send". Carries no
-     * `action_id` for the same reason [Failed] does not. */
-    data object OfflineRefused : ConfirmationTapState
-
-    /** The tap named a block already resolved elsewhere — the `422 already_resolved` refusal
-     * named the real [state] in its own `detail` (architecture §5, Conventions). Locks to it
-     * without a refetch, the same outcome the hub's own `message_updated` would eventually drive
-     * this render to once the cache catches up. */
-    data class ResolvedElsewhere(val state: String) : ConfirmationTapState
-}
-
-/** What a confirmation block draws, decided from its own `state` plus any not-yet-settled
- * [ConfirmationTapState] this device is holding locally for it. */
-sealed interface ConfirmationRenderState {
-    /** Nothing has been decided yet — both buttons draw live. */
-    data object Live : ConfirmationRenderState
-
-    /** The tap just committed — the buttons draw one last time, inert, [tappedActionId]
-     * emphasized, at the same height as [Live]'s row. Never a tappable target: this exists so a
-     * fast, below-LLM resolve goes straight to [Locked] without ever passing through [Awaiting]'s
-     * dots. */
-    data class Committed(val tappedActionId: String) : ConfirmationRenderState
-
-    /** A tap is in flight, awaiting the agent's answer; [tappedActionId] is which button. */
-    data class Awaiting(val tappedActionId: String) : ConfirmationRenderState
-
-    /** [Awaiting] timed out with no answer. Draws no tappable buttons — see
-     * [ConfirmationTapState.TimedOut] for why a retry here would be wrong. */
-    data object TimedOut : ConfirmationRenderState
-
-    /** The tap left the device and came back wrong. Draws the live buttons again — a fresh tap on
-     * either one is the retry (architecture §4). */
-    data object Failed : ConfirmationRenderState
-
-    /** The tap never left the device — the offline pre-flight refused it. Same shape as [Failed]:
-     * the live buttons stay the only way to try again. */
-    data object OfflineRefused : ConfirmationRenderState
-
-    /** A decision exists, or the chance to make one is gone; [outcome] says which. */
-    data class Locked(val outcome: ConfirmationOutcome) : ConfirmationRenderState
-}
-
-/**
- * The pure state→render decision this card's layout branches on. The block's own `state` is
- * server truth and wins unconditionally the moment it is non-null — a resolution is terminal
- * (architecture §5), so [localTap] is never consulted once it exists. While `state` is still
- * null, [localTap] is what tells `live` apart from a tap this device is mid-flight on, timed out
- * on, or failed/refused to send.
- *
- * [localTap] defaults to `null` so every call site that never taps (today, every one but
- * [com.jarvis.app.ui.chat.ChatViewModel]'s own) reads exactly as it did before this parameter
- * existed.
- */
-fun confirmationRenderState(state: String?, localTap: ConfirmationTapState? = null): ConfirmationRenderState {
-    if (state != null) return ConfirmationRenderState.Locked(confirmationOutcomeFor(state))
-    return when (localTap) {
-        null -> ConfirmationRenderState.Live
-        is ConfirmationTapState.Committed -> ConfirmationRenderState.Committed(localTap.tappedActionId)
-        is ConfirmationTapState.Awaiting -> ConfirmationRenderState.Awaiting(localTap.tappedActionId)
-        ConfirmationTapState.TimedOut -> ConfirmationRenderState.TimedOut
-        ConfirmationTapState.Failed -> ConfirmationRenderState.Failed
-        ConfirmationTapState.OfflineRefused -> ConfirmationRenderState.OfflineRefused
-        is ConfirmationTapState.ResolvedElsewhere -> ConfirmationRenderState.Locked(confirmationOutcomeFor(localTap.state))
-    }
-}
-
-/**
- * `null` is handled by [confirmationRenderState] itself (the only value that ever means live);
+ * `null` is handled by [blockRenderState] itself (the only value that ever means live);
  * today's hub only ever sends `confirmed | cancelled | expired` here, since the contract's own
  * typing narrows it there. The `else` branch is what keeps this total against the wider
  * `String?` the client actually decodes into ([ConfirmationBlock.state]) — unreached by *this*
@@ -183,7 +83,7 @@ fun confirmationRenderState(state: String?, localTap: ConfirmationTapState? = nu
  * "fixed" by picking a different single outcome to fold into, which would just move the same
  * false claim onto a different label.
  */
-private fun confirmationOutcomeFor(state: String): ConfirmationOutcome = when (state) {
+internal fun confirmationOutcomeFor(state: String): ConfirmationOutcome = when (state) {
     "confirmed" -> ConfirmationOutcome.CONFIRMED
     "cancelled" -> ConfirmationOutcome.CANCELLED
     "expired" -> ConfirmationOutcome.EXPIRED
@@ -204,7 +104,7 @@ private val LABEL_CHIP_CORNER_RADIUS = 8.dp
 private val LABEL_CHIP_PADDING_HORIZONTAL = 8.dp
 private val LABEL_CHIP_PADDING_VERTICAL = 3.dp
 
-/** [committedAlpha]'s own dim — the untapped pill in [ConfirmationRenderState.Committed], never
+/** [committedAlpha]'s own dim — the untapped pill in [BlockRenderState.Committed], never
  * low enough to read as disabled-and-forgotten (the tapped pill beside it is still full opacity,
  * the actual signal), just enough to say neither is live any more. */
 private const val COMMITTED_UNCHOSEN_ALPHA = 0.45f
@@ -252,7 +152,7 @@ private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel
  * A confirmation, drawn as its own card — never bound to the message's `text` (architecture §5:
  * the question lives in the block's own `payload` now, not there, so there is nothing left in
  * `text` to bind to). [block]'s own `state`, combined with [tapState], decides everything past
- * the question via [confirmationRenderState] — see that function's own doc.
+ * the question via [blockRenderState] — see that function's own doc.
  *
  * `payload.body` is prose an agent wrote, so it renders through [RichText] like every other
  * prose surface in this app — a question that says `**delete** 3 files` must not show its own
@@ -273,15 +173,15 @@ private fun labelForActionId(actionId: String, confirmLabel: String, cancelLabel
  *
  * **Seven renders, from the design's own "Confirmation lifecycle" section** (`Jarvis Chat -
  * Content Types.dc.html`, projectId `9e8f2146-d1f6-48ed-9511-d23fdf626786`) — `live` maps to
- * [ConfirmationRenderState.Live], `confirmed`/`cancelled`/`expired` to [ConfirmationRenderState.Locked]
- * (H3–H5), plus four more: [ConfirmationRenderState.Awaiting]
+ * [BlockRenderState.Live], `confirmed`/`cancelled`/`expired` to [BlockRenderState.Resolved]
+ * (H3–H5), plus four more: [BlockRenderState.Awaiting]
  * (H1 — both buttons *removed*, replaced by the tapped choice as inert text beside three pulsing
- * dots), [ConfirmationRenderState.TimedOut] (H2 — a clock glyph and "Jarvis hasn't answered", no
- * button at all), and [ConfirmationRenderState.Failed]/[ConfirmationRenderState.OfflineRefused]
+ * dots), [BlockRenderState.TimedOut] (H2 — a clock glyph and "Jarvis hasn't answered", no
+ * button at all), and [BlockRenderState.Failed]/[BlockRenderState.OfflineRefused]
  * (H7/H6 — both keep the live buttons, since nothing was ever accepted, and draw a message-only
  * [ActionErrorStrip] below the card rather than inside it — see that composable's own doc for why
  * neither carries a retry of its own, reversing what the mock draws for H7). One render past the
- * mock's own seven: [ConfirmationRenderState.Committed] — the same button row as `live`, inert,
+ * mock's own seven: [BlockRenderState.Committed] — the same button row as `live`, inert,
  * the untapped pill dimmed — found on glass once a below-LLM resolve made [Awaiting]'s dots flash
  * for milliseconds; not in the mock because the mock never had to answer for a resolve this fast.
  *
@@ -311,12 +211,15 @@ fun ConfirmationBlockCard(
     block: ConfirmationBlock,
     localId: Long,
     modifier: Modifier = Modifier,
-    tapState: ConfirmationTapState? = null,
+    tapState: BlockTapState? = null,
     onTap: ((actionId: String) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
-    val renderState = confirmationRenderState(block.state, tapState)
-    val expired = (renderState as? ConfirmationRenderState.Locked)?.outcome == ConfirmationOutcome.EXPIRED
+    val renderState = blockRenderState(block.state, tapState)
+    // [BlockRenderState.Resolved] carries the hub's raw string; reading it as one of this kind's
+    // three outcomes is this card's own job, since the vocabulary is confirmation's alone.
+    val outcome = (renderState as? BlockRenderState.Resolved)?.let { confirmationOutcomeFor(it.serverState) }
+    val expired = outcome == ConfirmationOutcome.EXPIRED
     val titleColor = if (expired) colors.textSecondary else MaterialTheme.colorScheme.onSurface
     // Computed once, not per branch: the locked footer's own echo of the tapped label, and H1's
     // own echo below, both read the same defaulted words the live buttons show, never a second,
@@ -357,44 +260,44 @@ fun ConfirmationBlockCard(
                 modifier = Modifier.padding(top = if (block.payload.title != null) 5.dp else 0.dp, bottom = 14.dp),
             )
             when (renderState) {
-                is ConfirmationRenderState.Live -> ConfirmationActionButtons(
+                is BlockRenderState.Live -> ConfirmationActionButtons(
                     confirmLabel = confirmLabel,
                     cancelLabel = cancelLabel,
                     onTap = onTap,
                 )
-                is ConfirmationRenderState.Committed -> ConfirmationActionButtons(
+                is BlockRenderState.Committed -> ConfirmationActionButtons(
                     confirmLabel = confirmLabel,
                     cancelLabel = cancelLabel,
                     onTap = null,
                     committedActionId = renderState.tappedActionId,
                 )
-                is ConfirmationRenderState.Awaiting -> ConfirmationAwaitingRow(
+                is BlockRenderState.Awaiting -> ConfirmationAwaitingRow(
                     tappedLabel = labelForActionId(renderState.tappedActionId, confirmLabel, cancelLabel),
                 )
-                is ConfirmationRenderState.TimedOut -> ConfirmationTimedOutRow()
+                is BlockRenderState.TimedOut -> ConfirmationTimedOutRow()
                 // H6/H7: the two buttons stay exactly as `live` draws them — nothing was ever
                 // accepted, so a re-tap is correct (architecture §4). Only the strip below differs.
-                is ConfirmationRenderState.Failed -> ConfirmationActionButtons(
+                is BlockRenderState.Failed -> ConfirmationActionButtons(
                     confirmLabel = confirmLabel,
                     cancelLabel = cancelLabel,
                     onTap = onTap,
                 )
-                is ConfirmationRenderState.OfflineRefused -> ConfirmationActionButtons(
+                is BlockRenderState.OfflineRefused -> ConfirmationActionButtons(
                     confirmLabel = confirmLabel,
                     cancelLabel = cancelLabel,
                     onTap = onTap,
                 )
-                is ConfirmationRenderState.Locked -> ConfirmationLockedFooter(
-                    outcome = renderState.outcome,
+                is BlockRenderState.Resolved -> ConfirmationLockedFooter(
+                    outcome = confirmationOutcomeFor(renderState.serverState),
                     confirmLabel = confirmLabel,
                     cancelLabel = cancelLabel,
                 )
             }
         }
         val errorStrip = when (renderState) {
-            is ConfirmationRenderState.Failed ->
+            is BlockRenderState.Failed ->
                 ActionErrorKind.FAILED to "Couldn't send - try again later"
-            is ConfirmationRenderState.OfflineRefused ->
+            is BlockRenderState.OfflineRefused ->
                 ActionErrorKind.OFFLINE to "Can't send while offline - nothing was queued"
             else -> null
         }
@@ -420,14 +323,14 @@ fun ConfirmationBlockCard(
 }
 
 /** The card's own two pills, right-aligned, cancel on the left of confirm — same order the mock
- * draws them in, "the safe option" nearest the reading direction's start. Shared by [live][ConfirmationRenderState.Live]
- * and the two pre-resolution failures, [failed][ConfirmationRenderState.Failed] and
- * [offlineRefused][ConfirmationRenderState.OfflineRefused] — all three keep the buttons live and
+ * draws them in, "the safe option" nearest the reading direction's start. Shared by [live][BlockRenderState.Live]
+ * and the two pre-resolution failures, [failed][BlockRenderState.Failed] and
+ * [offlineRefused][BlockRenderState.OfflineRefused] — all three keep the buttons live and
  * tappable, since in none of them has anything been accepted yet (architecture §4). Also draws
- * [committed][ConfirmationRenderState.Committed]'s own inert echo of this same row — [onTap] null
+ * [committed][BlockRenderState.Committed]'s own inert echo of this same row — [onTap] null
  * and [committedActionId] set dims the pill that was not chosen, at the identical size, so commit
- * never moves the card's height. Only [awaiting][ConfirmationRenderState.Awaiting] and
- * [timedOut][ConfirmationRenderState.TimedOut] draw something else entirely in this row's place —
+ * never moves the card's height. Only [awaiting][BlockRenderState.Awaiting] and
+ * [timedOut][BlockRenderState.TimedOut] draw something else entirely in this row's place —
  * see [ConfirmationAwaitingRow]/[ConfirmationTimedOutRow].
  */
 @Composable
@@ -464,7 +367,7 @@ private fun ConfirmationActionButtons(
 
 /** [ConfirmationActionButtons]' own commit cue — the pill matching [committedActionId] stays at
  * full opacity, the other dims to [COMMITTED_UNCHOSEN_ALPHA]. `1f` whenever [committedActionId]
- * is null (every render but [ConfirmationRenderState.Committed]), so this is a no-op everywhere
+ * is null (every render but [BlockRenderState.Committed]), so this is a no-op everywhere
  * else. Alpha only, never a size change — [Live]'s and [Committed]'s rows must measure identical,
  * or the card's own single height animation would have two states to move between instead of one. */
 private fun committedAlpha(committedActionId: String?, thisActionId: String): Float =
@@ -585,7 +488,7 @@ private fun PulsingDots(modifier: Modifier = Modifier) {
 }
 
 /**
- * H2 — the wait ran past its budget. No button of any kind: [ConfirmationTapState.TimedOut]'s own
+ * H2 — the wait ran past its budget. No button of any kind: [BlockTapState.TimedOut]'s own
  * doc is why a tap here would send a second action once the agent returns. Distinct from
  * [ConfirmationLockedFooter] on purpose — this is not a decision, so it must not borrow that
  * footer's confirmed/cancelled/expired vocabulary or iconography.

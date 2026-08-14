@@ -28,7 +28,7 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
-import com.jarvis.app.ui.chat.blocks.ConfirmationTapState
+import com.jarvis.app.ui.chat.blocks.BlockTapState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,9 +51,9 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * [ChatViewModel.tapConfirmation]'s own state machine — what a `POST /v1/actions` outcome does to
- * [ChatViewModel.confirmationTaps], never what the block itself draws (that is
- * `ConfirmationRenderStateTest`'s job) or what `ActionsApi` puts on the wire (`ActionsApiTest`'s).
+ * [ChatViewModel.tapBlockAction]'s own state machine — what a `POST /v1/actions` outcome does to
+ * [ChatViewModel.blockTaps], never what the block itself draws (that is
+ * `BlockRenderStateTest`'s job) or what `ActionsApi` puts on the wire (`ActionsApiTest`'s).
  *
  * Robolectric, same as [ChatViewModelTest], for the same reason: `ChatViewModel`'s own
  * `messages` property builds a real `Pager` off a real Room `PagingSource` at construction time.
@@ -61,7 +61,7 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class ChatViewModelConfirmationTapTest {
+class ChatViewModelBlockTapTest {
 
     private lateinit var db: ChatDatabase
     private lateinit var vm: ChatViewModel
@@ -69,9 +69,9 @@ class ChatViewModelConfirmationTapTest {
     private val mainDispatcher = StandardTestDispatcher()
 
     /** Answers every [post] with whatever [outcomes] holds, in order — a queue rather than a
-     * single fixed value, since a test may need to see [tapConfirmation]'s own retry re-dispatch.
+     * single fixed value, since a test may need to see [tapBlockAction]'s own retry re-dispatch.
      * [throwOnNextPost], when set, throws instead of returning at all — standing in for the
-     * unlisted throw `tapConfirmation`'s own backstop exists to catch (a malformed `baseUrl`
+     * unlisted throw `tapBlockAction`'s own backstop exists to catch (a malformed `baseUrl`
      * inside `Request.Builder`, an OkHttp internal `JsonHttp.call`'s own `catch` does not list).
      * [blockUntil], when set, suspends before returning — what a test needs to hold a call open
      * long enough to dispatch a second, still-in-flight tap against it. */
@@ -158,7 +158,7 @@ class ChatViewModelConfirmationTapTest {
 
     @Test
     fun `posts message_id and action_id, then commits before the grace window promotes it`() = runTest {
-        vm.tapConfirmation(messageId = 42, actionId = "confirm")
+        vm.tapBlockAction(messageId = 42, actionId = "confirm")
         // runCurrent(), not advanceUntilIdle(): a success schedules its own grace job
         // (startAwaitingGrace), which schedules its own 45s timeout job in turn once it fires —
         // advanceUntilIdle() would run virtual time all the way through both before this ever
@@ -167,28 +167,28 @@ class ChatViewModelConfirmationTapTest {
         runCurrent()
 
         assertEquals(listOf(Triple(42, "confirm", "tok")), actionsApi.requests)
-        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[42])
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[42])
     }
 
     @Test
     fun `the grace window elapsing with nothing else answering promotes to Awaiting`() = runTest {
-        vm.tapConfirmation(messageId = 51, actionId = "confirm")
+        vm.tapBlockAction(messageId = 51, actionId = "confirm")
         runCurrent()
-        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[51])
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[51])
 
         advanceTimeBy(250L)
         runCurrent()
 
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[51])
+        assertEquals(BlockTapState.Awaiting("confirm"), vm.blockTaps.value[51])
     }
 
     @Test
     fun `a second tap during the committed grace window fires no second action`() = runTest {
-        vm.tapConfirmation(messageId = 52, actionId = "confirm")
+        vm.tapBlockAction(messageId = 52, actionId = "confirm")
         runCurrent()
-        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[52])
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[52])
 
-        vm.tapConfirmation(messageId = 52, actionId = "cancel")
+        vm.tapBlockAction(messageId = 52, actionId = "cancel")
         runCurrent()
 
         assertEquals(1, actionsApi.requests.size)
@@ -196,13 +196,13 @@ class ChatViewModelConfirmationTapTest {
 
     @Test
     fun `a second tap once the grace has promoted to Awaiting fires no second action`() = runTest {
-        vm.tapConfirmation(messageId = 54, actionId = "confirm")
+        vm.tapBlockAction(messageId = 54, actionId = "confirm")
         runCurrent()
         advanceTimeBy(250L)
         runCurrent()
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[54])
+        assertEquals(BlockTapState.Awaiting("confirm"), vm.blockTaps.value[54])
 
-        vm.tapConfirmation(messageId = 54, actionId = "cancel")
+        vm.tapBlockAction(messageId = 54, actionId = "cancel")
         runCurrent()
 
         assertEquals(1, actionsApi.requests.size)
@@ -210,24 +210,24 @@ class ChatViewModelConfirmationTapTest {
 
     @Test
     fun `the awaiting timeout still fires 45s after promotion, not 45s after the original tap`() = runTest {
-        vm.tapConfirmation(messageId = 53, actionId = "confirm")
+        vm.tapBlockAction(messageId = 53, actionId = "confirm")
         runCurrent()
         advanceTimeBy(250L)
         runCurrent()
-        assertEquals(ConfirmationTapState.Awaiting("confirm"), vm.confirmationTaps.value[53])
+        assertEquals(BlockTapState.Awaiting("confirm"), vm.blockTaps.value[53])
 
         advanceTimeBy(60_000L)
         runCurrent()
 
-        assertEquals(ConfirmationTapState.TimedOut, vm.confirmationTaps.value[53])
+        assertEquals(BlockTapState.TimedOut, vm.blockTaps.value[53])
     }
 
     @Test
     fun `a second tap on an already-committed block never posts again`() = runTest {
-        vm.tapConfirmation(messageId = 1, actionId = "confirm")
+        vm.tapBlockAction(messageId = 1, actionId = "confirm")
         runCurrent()
 
-        vm.tapConfirmation(messageId = 1, actionId = "confirm")
+        vm.tapBlockAction(messageId = 1, actionId = "confirm")
         runCurrent()
 
         assertEquals(1, actionsApi.requests.size)
@@ -244,10 +244,10 @@ class ChatViewModelConfirmationTapTest {
             ),
         )
 
-        vm.tapConfirmation(messageId = 7, actionId = "confirm")
+        vm.tapBlockAction(messageId = 7, actionId = "confirm")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.ResolvedElsewhere("cancelled"), vm.confirmationTaps.value[7])
+        assertEquals(BlockTapState.ResolvedElsewhere("cancelled"), vm.blockTaps.value[7])
     }
 
     @Test
@@ -265,10 +265,10 @@ class ChatViewModelConfirmationTapTest {
             ),
         )
 
-        vm.tapConfirmation(messageId = 8, actionId = "confirm")
+        vm.tapBlockAction(messageId = 8, actionId = "confirm")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[8])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[8])
     }
 
     @Test
@@ -278,80 +278,80 @@ class ChatViewModelConfirmationTapTest {
             ApiError(code = "validation_error", message = "Unknown action."),
         )
 
-        vm.tapConfirmation(messageId = 7, actionId = "confirm")
+        vm.tapBlockAction(messageId = 7, actionId = "confirm")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[7])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[7])
     }
 
     @Test
     fun `a transport failure lands on Failed, offering a retry — never TimedOut`() = runTest {
         actionsApi.outcomes += NetworkOutcome.Unreachable
 
-        vm.tapConfirmation(messageId = 3, actionId = "cancel")
+        vm.tapBlockAction(messageId = 3, actionId = "cancel")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[3])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[3])
     }
 
     @Test
     fun `an unexpected throw out of the tap path lands on Failed, never a silently-lost null`() = runTest {
-        // Stands in for anything `tapConfirmation`'s own `when` never anticipated — a thrown
+        // Stands in for anything `tapBlockAction`'s own `when` never anticipated — a thrown
         // `IllegalStateException` here, not a `NetworkOutcome` value, is the shape of the bug the
         // backstop exists for: without it, this exception dies inside `viewModelScope.launch`'s
-        // own `SupervisorJob` with no stack trace anywhere, and `confirmationTaps.value[4]` is
+        // own `SupervisorJob` with no stack trace anywhere, and `blockTaps.value[4]` is
         // left `null` forever — worse than `Failed`, since nothing about the render even changes.
         actionsApi.throwOnNextPost = IllegalStateException("boom")
 
-        vm.tapConfirmation(messageId = 4, actionId = "confirm")
+        vm.tapBlockAction(messageId = 4, actionId = "confirm")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[4])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[4])
     }
 
     @Test
     fun `offline never left the device — it renders OfflineRefused, distinct from Failed`() = runTest {
         actionsApi.outcomes += NetworkOutcome.Offline
 
-        vm.tapConfirmation(messageId = 9, actionId = "confirm")
+        vm.tapBlockAction(messageId = 9, actionId = "confirm")
         advanceUntilIdle()
 
-        assertEquals(ConfirmationTapState.OfflineRefused, vm.confirmationTaps.value[9])
+        assertEquals(BlockTapState.OfflineRefused, vm.blockTaps.value[9])
     }
 
     @Test
     fun `retrying a Failed tap re-posts the same action_id`() = runTest {
         actionsApi.outcomes += NetworkOutcome.Unreachable
-        vm.tapConfirmation(messageId = 5, actionId = "confirm")
+        vm.tapBlockAction(messageId = 5, actionId = "confirm")
         advanceUntilIdle()
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[5])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[5])
 
         // runCurrent(), not advanceUntilIdle(): this retry succeeds (the fake's queue is empty by
         // now) and schedules its own grace job — same reasoning as the commit test above.
-        vm.tapConfirmation(messageId = 5, actionId = "confirm")
+        vm.tapBlockAction(messageId = 5, actionId = "confirm")
         runCurrent()
 
         // `Failed` itself no longer names which action it was (nothing replays a stored choice
         // any more), so "the same action_id" is checked against what the fake actually saw on
         // the wire, both times, rather than against the render state.
         assertEquals(listOf("confirm", "confirm"), actionsApi.requests.map { it.second })
-        assertEquals(ConfirmationTapState.Committed("confirm"), vm.confirmationTaps.value[5])
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[5])
     }
 
     @Test
     fun `retrying an OfflineRefused tap re-posts the same action_id once back online`() = runTest {
         actionsApi.outcomes += NetworkOutcome.Offline
-        vm.tapConfirmation(messageId = 6, actionId = "cancel")
+        vm.tapBlockAction(messageId = 6, actionId = "cancel")
         advanceUntilIdle()
-        assertEquals(ConfirmationTapState.OfflineRefused, vm.confirmationTaps.value[6])
+        assertEquals(BlockTapState.OfflineRefused, vm.blockTaps.value[6])
 
-        vm.tapConfirmation(messageId = 6, actionId = "cancel")
+        vm.tapBlockAction(messageId = 6, actionId = "cancel")
         runCurrent()
 
         // Same reasoning as the Failed retry test above — checked against the wire, not the
         // (now action-less) render state.
         assertEquals(listOf("cancel", "cancel"), actionsApi.requests.map { it.second })
-        assertEquals(ConfirmationTapState.Committed("cancel"), vm.confirmationTaps.value[6])
+        assertEquals(BlockTapState.Committed("cancel"), vm.blockTaps.value[6])
     }
 
     // ---- the anti-double-dispatch guard ----
@@ -368,12 +368,12 @@ class ChatViewModelConfirmationTapTest {
         val gate = CompletableDeferred<Unit>()
         actionsApi.blockUntil = gate
 
-        vm.tapConfirmation(messageId = 13, actionId = "confirm")
+        vm.tapBlockAction(messageId = 13, actionId = "confirm")
         runCurrent() // reaches the suspended post() call; nothing has resolved yet
 
         // A stale recomposition or a double-tap landing before the first call's own outcome is
         // known — must not dispatch a second POST for the one still in flight.
-        vm.tapConfirmation(messageId = 13, actionId = "confirm")
+        vm.tapBlockAction(messageId = 13, actionId = "confirm")
         runCurrent()
         assertEquals(1, actionsApi.requests.size)
 
@@ -387,13 +387,13 @@ class ChatViewModelConfirmationTapTest {
     fun `the guard clears even when the tap throws unexpectedly — a later tap still dispatches`() = runTest {
         actionsApi.throwOnNextPost = IllegalStateException("boom")
 
-        vm.tapConfirmation(messageId = 14, actionId = "confirm")
+        vm.tapBlockAction(messageId = 14, actionId = "confirm")
         advanceUntilIdle()
-        assertEquals(ConfirmationTapState.Failed, vm.confirmationTaps.value[14])
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[14])
 
         // If the guard had not cleared after the throw, this would be silently swallowed and the
         // request count would stay at 1.
-        vm.tapConfirmation(messageId = 14, actionId = "confirm")
+        vm.tapBlockAction(messageId = 14, actionId = "confirm")
         runCurrent()
 
         assertEquals(2, actionsApi.requests.size)
