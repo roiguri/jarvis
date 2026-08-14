@@ -195,6 +195,24 @@ retryable (architecture §4).
 change, no second action)"* — today an overstatement, and true once this lands. The code is catching
 up to the doc, which is the sign the design always intended this.
 
+**A commit is never taken back faster than it can be read — found on glass, and not in this slice's
+original shape.** With the retraction accepted in principle, a *fast* failure turned out to be
+unreadable in practice: the only thing that changes between live and committed is the untapped
+control's opacity, so a refusal landing a few frames after the tap dimmed one button and undimmed
+it. One button blinking, which reads as a fault in the app rather than as an answer. So a failure
+arriving inside the grace window cancels the promotion and **waits out the rest of the window**
+before showing the error, giving the commit a legible beat; a failure arriving later settles at
+once, since the dots have already been up. It needs no constant of its own — a commit is shown for
+at least as long as it takes to decide whether to draw the dots. **A resolution is deliberately
+exempt**: that moves the card forward rather than taking anything back, and delaying it would slow
+the only path every tap actually takes.
+
+**This is a second instance of `P17.7`'s family — a state shown for less time than the eye can
+parse — and the first one anybody has fixed.** `P17.7` itself (dots flashing when a resolution lands
+just past the grace) is untouched here and still open, but the shape of the remedy now exists in the
+codebase: a minimum display duration for a transient state. Worth saying so in `blocks.md` at the
+close, so whoever picks up `P17.7` finds a pattern rather than a blank page.
+
 **Files.**
 - `android/app/src/main/java/com/jarvis/app/ui/chat/ChatViewModel.kt` — `Committed` and the grace move
   to the tap; the failure paths cancel both jobs. **`blockTapInFlightFlow` is expected to become

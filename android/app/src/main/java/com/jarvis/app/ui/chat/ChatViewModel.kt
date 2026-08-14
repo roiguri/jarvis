@@ -555,22 +555,24 @@ class ChatViewModel internal constructor(
     //
     // A resolution is terminal and lives in the message row (architecture §5), so the block's own
     // `state` — carried on `CachedMessage.blocks` — is always the truthful render the moment it is
-    // non-null. What lives here is only the gap `POST /v1/actions` leaves: the POST can say no
-    // more than *accepted*, and the answer arrives later, over SSE, once the agent resolves the
-    // block. [blockTapsFlow] is that gap's own state, keyed by the message's serverId — an
-    // unambiguous block address on its own (at most one interactive block per message) — and
-    // never persisted: on restart the only honest render is the hub's `state` — a resolution
-    // missed while this device was not listening is corrected by a later reconciliation on
-    // reconnect, not by anything held here.
+    // non-null. What lives here is only the wait that precedes it, and that wait has two halves the
+    // reader cannot tell apart: the request still in flight, and the agent not yet having decided.
+    // Neither is worth distinguishing on screen — whichever one fails, the failure names itself —
+    // so one state covers both, entered at the tap rather than when the hub answers.
+    // [blockTapsFlow] is that wait's own state, keyed by the message's serverId — an unambiguous
+    // block address on its own (at most one interactive block per message) — and never persisted:
+    // on restart the only honest render is the hub's `state`, and a resolution missed while this
+    // device was not listening is corrected by a later reconciliation on reconnect, not by anything
+    // held here.
 
     private val blockTapsFlow = MutableStateFlow<Map<Int, BlockTapState>>(emptyMap())
     val blockTaps: StateFlow<Map<Int, BlockTapState>> = blockTapsFlow.asStateFlow()
 
-    /** [startAwaitingGrace]'s own per-message job, cancelled the same defensive way
-     * [blockTimeoutJobs] is — nothing in this file re-enters [tapBlockAction] while a
-     * block is [BlockTapState.Committed] or [BlockTapState.Awaiting] (the card draws
-     * no tappable target through either), but a second race over the same map entry is what this
-     * guards against regardless. */
+    /** [startAwaitingGrace]'s own per-message job. Cancelled by [settleBlockTap] on every path that
+     * ends the wait — which matters now that the grace starts at the tap rather than after the hub
+     * has accepted it: a grace left running past a failed tap would promote that failure to
+     * [BlockTapState.Awaiting] a quarter-second later, drawing a wait for an answer that can never
+     * come. */
     private val blockGraceJobs = mutableMapOf<Int, Job>()
 
     /** [startAwaitingTimeout]'s own per-message job, so a second tap (a retry after
@@ -579,55 +581,69 @@ class ChatViewModel internal constructor(
      * same map entry. */
     private val blockTimeoutJobs = mutableMapOf<Int, Job>()
 
-    /** Which messages have a [tapBlockAction] call currently dispatching a `POST /v1/actions`
-     * and not yet resolved. Not [BlockTapState] itself — there is no state for "sent, not
-     * yet answered" until the hub actually accepts it (that is [BlockTapState.Awaiting]) —
-     * and not exposed: nothing renders from this. It exists purely to stop a second
-     * [tapBlockAction] call for the same block landing in the gap before the first one's own
-     * outcome is known — a fast double-tap on the still-live Confirm/Cancel pills, most
-     * concretely. (An earlier version of this also drove a retry control's own spin; that control
-     * is gone — architecture: a strip that owns both a stale `action_id` to replay *and* sits
-     * beside the live buttons that could pick a different one is a §7b trap, not a convenience —
-     * but the double-tap guard it rode in on is independent of that and still holds.) */
-    private val blockTapInFlightFlow = MutableStateFlow<Set<Int>>(emptySet())
+    /** How long a commit must stay on screen before a *failure* may take it back. Runs from the
+     * tap for exactly the grace window, so it needs no constant of its own: a commit is shown for
+     * at least as long as it takes to decide whether to draw the dots.
+     *
+     * **This exists because a retraction faster than the eye can parse reads as a fault in the
+     * app.** The only thing that changes between live and committed is the untapped control's
+     * opacity, so a failure landing a few frames after the tap dims one button and undims it — a
+     * blink, seen on glass. A resolution is not affected and must not be: that moves the card
+     * *forward*, and a fast answer still goes straight to resolved with no dots and no delay. */
+    private val blockCommitFloorJobs = mutableMapOf<Int, Job>()
 
     /**
      * A tap on any interactive block's own control. [messageId] is the block's own address —
      * `{message_id, action_id}` is unambiguous because at most one interactive block may ride one
      * message (architecture §5) — [actionId] is the reserved `"confirm"`/`"cancel"`.
      *
-     * A no-op while this same block already reads [BlockTapState.Committed] or
-     * [BlockTapState.Awaiting], or while a call for it is already in
-     * [blockTapInFlightFlow] — the card draws no tappable button through either of the
-     * former two, but a stale recomposition or a double-tap landing before any of the three does
-     * must still not send a second action for one decision.
+     * **The wait begins here, synchronously, before the request is dispatched.** The alternative —
+     * committing only once the hub answers — left the controls drawn live and still taking touches
+     * for however long the POST ran, dropping every one of them on the floor; a control that
+     * responds to a finger and does nothing is the honesty problem §7b exists to refuse. Writing
+     * [BlockTapState.Committed] first is also what makes the guard below sufficient on its own: the
+     * state it reads is already set by the time any second tap can arrive, so no separate
+     * in-flight set is needed to close that gap.
+     *
+     * The cost, accepted deliberately: a tap that then fails has to *retract* a commit the reader
+     * already saw. It is never silent — the buttons return in the same frame the error strip
+     * explains why — and leaving them gone is not an option, since a failed tap must stay
+     * retryable (architecture §4).
      *
      * **Wrapped end to end, because a tap is the one action in this file with no safety net.**
      * A message send is queued (`Outbox`, WorkManager) — an interrupted coroutine still has a job
      * to resume. A tap has nothing: architecture §4 makes it deliberately not-queued, so a
      * coroutine that dies mid-flight — `session.currentSession()` reading a corrupt store,
      * `actionsApi.post` throwing out of `Request.Builder` or OkHttp's own internals on something
-     * `JsonHttp`'s catch does not list — would otherwise leave [blockTapsFlow] never
-     * written: the card sits on `live` forever, over a tap the user already made, with nothing
-     * to show for it (§7b). [BlockTapState.Failed] already means *"nothing was accepted,
-     * retrying is correct"*, which is exactly true of an unexpected throw here too. A
-     * [CancellationException] is rethrown, never reported as a failed tap — the coroutine dying
-     * because the ViewModel cleared or the user left is not this block's business. The `finally`
-     * clears [blockTapInFlightFlow] on every one of those paths, cancellation included.
+     * `JsonHttp`'s catch does not list — would otherwise strand the card mid-wait over a tap that
+     * never left, with nothing to show for it (§7b). **Every exit from the coroutine below must
+     * therefore reach [settleBlockTap], including the no-session path**, which under the older
+     * timing could return quietly because the card was still drawing `live` anyway.
+     * [BlockTapState.Failed] already means *"nothing was accepted, retrying is correct"*, which is
+     * exactly true of an unexpected throw here too. A [CancellationException] is rethrown, never
+     * reported as a failed tap — the coroutine dying because the ViewModel cleared or the user left
+     * is not this block's business, and the wait it leaves behind dies with the composition.
      */
     fun tapBlockAction(messageId: Int, actionId: String) {
         val current = blockTapsFlow.value[messageId]
         if (current is BlockTapState.Committed || current is BlockTapState.Awaiting) return
-        if (messageId in blockTapInFlightFlow.value) return
-        blockTapInFlightFlow.update { it + messageId }
+        blockTapsFlow.update { it + (messageId to BlockTapState.Committed(actionId)) }
+        blockCommitFloorJobs[messageId]?.cancel()
+        blockCommitFloorJobs[messageId] = viewModelScope.launch { delay(BLOCK_AWAITING_GRACE_MS) }
+        startAwaitingGrace(messageId, actionId)
         viewModelScope.launch {
             try {
-                val active = session.currentSession() ?: return@launch
+                // No session is a dead end for this tap, and it has to say so: the commit above is
+                // already on screen, so returning quietly here would leave the card waiting for an
+                // answer to a request that was never sent.
+                val active = session.currentSession() ?: run {
+                    settleBlockTap(messageId, BlockTapState.Failed)
+                    return@launch
+                }
                 when (val outcome = actionsApi.post(active.connection.baseUrl, active.token, messageId, actionId)) {
-                    is NetworkOutcome.Success -> {
-                        blockTapsFlow.update { it + (messageId to BlockTapState.Committed(actionId)) }
-                        startAwaitingGrace(messageId, actionId)
-                    }
+                    // Already committed at the tap, and the grace is already counting from there —
+                    // an accepted POST is the one outcome with nothing left to change.
+                    is NetworkOutcome.Success -> Unit
                     is NetworkOutcome.HttpFailure -> {
                         // `already_resolved`'s own `detail` carries the state this block actually
                         // settled on (architecture §5, Conventions) — read it and lock to it rather
@@ -643,39 +659,67 @@ class ChatViewModel internal constructor(
                             ?.contentOrNull
                         val next = resolvedState?.let(BlockTapState::ResolvedElsewhere)
                             ?: BlockTapState.Failed
-                        blockTapsFlow.update { it + (messageId to next) }
+                        settleBlockTap(messageId, next)
                     }
                     // The POST itself left the device and came back wrong — nothing is queued
                     // anywhere, unlike a timed-out `awaiting`, so a retry here is exactly correct
                     // (architecture §4).
                     NetworkOutcome.Timeout, NetworkOutcome.Unreachable, NetworkOutcome.UnexpectedBody ->
-                        blockTapsFlow.update { it + (messageId to BlockTapState.Failed) }
+                        settleBlockTap(messageId, BlockTapState.Failed)
                     // The pre-flight refused before the POST ever left the device — the design gives
                     // this its own render (H6), distinct from a request that was attempted and failed.
                     NetworkOutcome.Offline ->
-                        blockTapsFlow.update { it + (messageId to BlockTapState.OfflineRefused) }
+                        settleBlockTap(messageId, BlockTapState.OfflineRefused)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                blockTapsFlow.update { it + (messageId to BlockTapState.Failed) }
-            } finally {
-                blockTapInFlightFlow.update { it - messageId }
+                settleBlockTap(messageId, BlockTapState.Failed)
             }
         }
     }
 
     /**
+     * Ends the wait [tapBlockAction] began, whatever ended it.
+     *
+     * **What the cancellation is and is not for.** It is *not* what keeps a settled tap from being
+     * promoted — [startAwaitingGrace] and [startAwaitingTimeout] each re-read the state before
+     * writing, so a job that fires after a failure finds `Failed` and does nothing regardless. What
+     * it buys is that a dead job stops outliving the wait it belonged to: before this the grace
+     * could not be armed until the hub had already accepted, so a failure had no pending job behind
+     * it at all; now every failure leaves one, and a timeout left running holds a coroutine for its
+     * full 45 seconds to reach a guard that was always going to refuse it. Removing the entries as
+     * well as cancelling keeps the maps from retaining one per block tapped in this ViewModel's
+     * life.
+     *
+     * **Suspends rather than returning, and only ever for a failure**, waiting out
+     * [blockCommitFloorJobs] so a commit is never taken back faster than it can be read. Every
+     * caller is already inside the tap's own coroutine, so the wait costs nothing but the delay it
+     * exists to impose — and it is skipped entirely once the commit has been up for its window.
+     */
+    private suspend fun settleBlockTap(messageId: Int, state: BlockTapState) {
+        // Cancel the promotion first, then wait: the dots must never appear on their way to an
+        // error, and a failure inside the window would otherwise race the grace to the same state.
+        blockGraceJobs.remove(messageId)?.cancel()
+        // Returns at once when the commit has already been up long enough — which is every failure
+        // slow enough to have drawn the dots, so nothing here delays a wait that was real.
+        blockCommitFloorJobs.remove(messageId)?.join()
+        blockTimeoutJobs.remove(messageId)?.cancel()
+        blockTapsFlow.update { it + (messageId to state) }
+    }
+
+    /**
      * [BlockTapState.Committed]'s own patience before drawing [BlockTapState.Awaiting]'s
-     * dots — a below-LLM resolve (B2 answers under the LLM, no agent turn) routinely beats
-     * [BLOCK_AWAITING_GRACE_MS], and the dots have nothing to say about an answer that has
-     * already arrived. A no-op if this block has moved off [BlockTapState.Committed] by the
-     * time it fires — nothing in this file moves it anywhere else on its own, so in practice this
-     * only guards a second [tapBlockAction] call reaching here first, the same defensive shape
-     * [startAwaitingTimeout] itself already has over [BlockTapState.Awaiting]. A resolution
-     * arriving during the grace needs no check of its own: [blockRenderState] already
-     * prefers the block's own `state` unconditionally, so promoting to `Awaiting` on top of one is
-     * moot for the render even though nothing here observes it happening.
+     * dots, counted from the tap — a below-LLM resolve (B2 answers under the LLM, no agent turn)
+     * routinely beats [BLOCK_AWAITING_GRACE_MS] round trip and all, and the dots have nothing to
+     * say about an answer that has already arrived. A no-op if this block has moved off
+     * [BlockTapState.Committed] by the time it fires, which is now a real path rather than a
+     * defensive one: every failure settles through [settleBlockTap], which cancels this job — the
+     * check remains because cancellation and this coroutine's own resumption can race, and a second
+     * [tapBlockAction] reaching here first would trip it too. A resolution arriving during the
+     * grace needs no check of its own: [blockRenderState] already prefers the block's own `state`
+     * unconditionally, so promoting to `Awaiting` on top of one is moot for the render even though
+     * nothing here observes it happening.
      */
     private fun startAwaitingGrace(messageId: Int, actionId: String) {
         blockGraceJobs[messageId]?.cancel()
@@ -690,8 +734,9 @@ class ChatViewModel internal constructor(
 
     /**
      * [BlockTapState.Awaiting]'s own patience for `message_updated` to answer a tap this
-     * device already POSTed, counted from when [startAwaitingGrace] actually draws the dots, not
-     * from the tap itself. Comfortably past the hub's own long-poll to the agent (`GET
+     * device made, counted from when [startAwaitingGrace] actually draws the dots, not from the tap
+     * itself — so the budget is the agent's alone and does not silently shrink by however long the
+     * request itself took. Comfortably past the hub's own long-poll to the agent (`GET
      * /bot/v1/updates?timeout=25`, architecture §5) so an ordinary reply — one long-poll cycle
      * plus the agent's own turn — is never cut off mid-answer; past it,
      * [BlockTapState.TimedOut] says Jarvis has not answered rather than spinning forever.

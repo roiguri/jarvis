@@ -90,13 +90,18 @@ class ChatViewModelBlockTapTest {
     }
 
     private lateinit var actionsApi: FakeActionsApi
+    private lateinit var sessionRepo: FakeSessionRepository
 
+    /** [session] is swappable so a test can reach the no-session path — a tap that commits and then
+     * finds nothing to send it with must still settle, or the card waits forever for a request that
+     * was never dispatched. */
     private class FakeSessionRepository : SessionRepository {
-        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
-        override suspend fun currentSession(): ActiveSession = ActiveSession(
+        var session: ActiveSession? = ActiveSession(
             connection = Connection(baseUrl = "https://jarvis.example.com", userId = "alex", displayName = "Alex", deviceId = "d_1"),
             token = "tok",
         )
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
         override suspend fun signIn(baseUrl: String, username: String, password: String, deviceName: String) = throw NotImplementedError()
         override suspend fun signOut() = throw NotImplementedError()
     }
@@ -136,7 +141,7 @@ class ChatViewModelBlockTapTest {
         val cache = RoomMessageCache(db, cacheDir = { cacheRoot }, ioDispatcher = Dispatchers.Unconfined)
         WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         val workManager = WorkManager.getInstance(context)
-        val session = FakeSessionRepository()
+        val session = FakeSessionRepository().also { sessionRepo = it }
         val history = FakeHistoryApi()
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         val commandsCache = CommandsCache(FakeCommandsApi())
@@ -168,6 +173,86 @@ class ChatViewModelBlockTapTest {
 
         assertEquals(listOf(Triple(42, "confirm", "tok")), actionsApi.requests)
         assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[42])
+    }
+
+    @Test
+    fun `the wait begins at the tap, before the request is even dispatched`() = runTest {
+        // Deliberately no runCurrent(): nothing has been allowed to run yet, so the coroutine has
+        // not started and no request exists. The commit must already be there anyway — that is the
+        // whole of this change, and the reason the controls can never be drawn live-and-tappable
+        // while a tap for them is outstanding.
+        vm.tapBlockAction(messageId = 60, actionId = "confirm")
+
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[60])
+        assertEquals(emptyList<Triple<Int, String, String>>(), actionsApi.requests)
+    }
+
+    @Test
+    fun `a request still in flight past the grace draws the wait, not a live card`() = runTest {
+        // The request is held open, so nothing has been accepted and nothing has failed. The old
+        // timing armed the grace only once the hub answered, so this window drew a live card with
+        // inert buttons; now the wait covers it.
+        actionsApi.blockUntil = CompletableDeferred()
+        vm.tapBlockAction(messageId = 61, actionId = "confirm")
+        runCurrent()
+        assertEquals(listOf(Triple(61, "confirm", "tok")), actionsApi.requests)
+
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(BlockTapState.Awaiting("confirm"), vm.blockTaps.value[61])
+        actionsApi.blockUntil?.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a tap with no session settles instead of waiting on a request that never left`() = runTest {
+        // The commit is already on screen by the time this path is reached, so returning quietly —
+        // which was harmless while the card still drew live — would strand the card mid-wait.
+        sessionRepo.session = null
+
+        vm.tapBlockAction(messageId = 62, actionId = "confirm")
+        advanceUntilIdle()
+
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[62])
+        assertEquals(emptyList<Triple<Int, String, String>>(), actionsApi.requests)
+    }
+
+    @Test
+    fun `a failure inside the grace window holds the commit until the window is up`() = runTest {
+        actionsApi.outcomes += NetworkOutcome.Unreachable
+        vm.tapBlockAction(messageId = 63, actionId = "confirm")
+        runCurrent()
+
+        // The request has already come back refused. Showing the error now would take the commit
+        // back within a few frames of the tap, and since the only thing that changes between live
+        // and committed is the untapped control's opacity, that reads as one button blinking —
+        // observed on glass. The commit is held instead.
+        assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[63])
+        assertEquals(listOf(Triple(63, "confirm", "tok")), actionsApi.requests)
+
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[63])
+    }
+
+    @Test
+    fun `a failure that arrives after the wait is already drawn settles at once`() = runTest {
+        // The mirror of the test above: once the dots have been up for a while the commit has long
+        // since been read, so there is nothing left to hold and the error must not be delayed.
+        actionsApi.blockUntil = CompletableDeferred()
+        actionsApi.outcomes += NetworkOutcome.Unreachable
+        vm.tapBlockAction(messageId = 64, actionId = "confirm")
+        runCurrent()
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(BlockTapState.Awaiting("confirm"), vm.blockTaps.value[64])
+
+        actionsApi.blockUntil?.complete(Unit)
+        runCurrent()
+
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[64])
     }
 
     @Test

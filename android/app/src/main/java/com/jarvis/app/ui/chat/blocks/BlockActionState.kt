@@ -11,20 +11,27 @@ package com.jarvis.app.ui.chat.blocks
  * `POST /v1/actions` handles identically for every kind (architecture §5).
  */
 sealed interface BlockTapState {
-    /** The `POST` landed (`202`) — the block's controls commit right away, but the grace window a
-     * below-LLM resolve routinely beats has not yet elapsed, so this is not yet drawn as
-     * [Awaiting]. Promotes to [Awaiting] only if the grace passes with nothing back
+    /** **The tap happened** — the block's controls commit at once, before the request is even
+     * dispatched, so nothing is ever drawn as live-and-tappable while a tap for it is outstanding.
+     * It claims nothing about the hub having the action yet; that is deliberately not a distinction
+     * this state makes, because the reader cannot act on it. The grace window a below-LLM resolve
+     * routinely beats has not yet elapsed, so this is not yet drawn as [Awaiting]. Promotes to
+     * [Awaiting] only if the grace passes with nothing back
      * ([com.jarvis.app.ui.chat.ChatViewModel]'s own delayed-promotion job). */
     data class Committed(val tappedActionId: String) : BlockTapState
 
-    /** The grace window passed with no answer — waiting for `message_updated` to say what the
-     * agent decided. */
+    /** The grace window passed with nothing back — the request may still be in flight, or the hub
+     * may have it and the agent not yet have decided. One wait covers both, since whichever is true
+     * the reader does the same thing, and whichever fails says so itself. */
     data class Awaiting(val tappedActionId: String) : BlockTapState
 
-    /** [Awaiting] sat unanswered past the timeout. Distinct from [Failed]: the tap already
-     * reached the hub and sits durably in `bot_updates`, so a re-tap here would send a *second*
-     * action once the agent returns — the render must say Jarvis has not answered, never invite
-     * another tap. */
+    /** [Awaiting] sat unanswered past the timeout. Distinct from [Failed], and on an
+     * *uncertainty* rather than a certainty: this device cannot tell whether the action reached
+     * `bot_updates` and sits there durably or never arrived at all — a request outstanding this
+     * long has had every opportunity to be received. A re-tap would therefore risk a *second*
+     * action once the agent returns, which is why the render must say Jarvis has not answered and
+     * never invite another tap. [Failed] is the opposite case, where the request demonstrably came
+     * back and nothing was accepted. */
     data object TimedOut : BlockTapState
 
     /** The `POST` itself left the device and came back wrong — a non-2xx, a timeout on the
