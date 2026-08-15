@@ -598,6 +598,19 @@ with blanks, and unicode.
 
 **Depends on.** after slice 7
 
+**What it turned out to mean — for `blocks.md` at the close.** The mechanism is a `Saver` over a flat
+alternating list, and two of its choices are invariants rather than details. **An emptied box saves
+as empty**, never dropped: clearing a box is a state the user chose, and restoring it as absent
+refills it from the agent's default and silently undoes the clearing. **A malformed list restores as
+`null`**, never salvaged: `null` means *could not restore*, which lands the card on those same
+defaults — where it starts anyway — while pairing off whatever survived would invent a draft nobody
+typed and present it as theirs.
+
+**Verified on glass: rotation, and the row scrolling out of the list and back.** The
+system-killed-process case was **not** exercised — skipped by choice, and covered only by the
+`Saver`'s round trip. It is the case `rememberSaveable` is named for, so anyone reopening this
+should know it rests on the unit test rather than on a device.
+
 ---
 
 ## Slice 9 — Close: the docs that still describe a deferred renderer

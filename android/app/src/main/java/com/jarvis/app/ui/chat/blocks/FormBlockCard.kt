@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +102,39 @@ internal fun formPhase(render: BlockRenderState): FormPhase = when (render) {
  * (architecture §5, the same shape `confirmation` uses for `confirm`/`cancel`).
  */
 private const val SUBMIT_ACTION_ID = "submit"
+
+/**
+ * How a half-filled form is written into saved instance state and read back — a flat list of
+ * alternating `field_id` and text, which is the least a `Bundle` has to understand.
+ *
+ * **This is what makes K0's *"persisted · survives restart"* true, and it covers more than the
+ * restart.** The chat list is keyed, so each row carries its own `SaveableStateProvider`: the same
+ * mechanism that survives a rotation and a system-killed background process also survives the form
+ * scrolling out of the list and back, which is the case that actually happens and the one a plain
+ * `remember` was losing.
+ *
+ * **What it does not cover, deliberately** (architecture §10, `D51`): a swipe from recents, and a
+ * cold start long after. A Room table would buy those two and cost a database version bump that
+ * drops every cached message — an expensive answer to the rarest cases, and to the ones where the
+ * loss costs least, since a form arrives prefilled and a dropped draft is a re-typed digit rather
+ * than lost work.
+ *
+ * An odd-length list restores as `null` rather than by guessing. `null` means *could not restore*,
+ * which sends the card back to the agent's defaults — the same place it starts from anyway, and
+ * honest, where pairing off whatever survived would invent a draft nobody typed.
+ */
+internal val FORM_DRAFT_SAVER: Saver<SnapshotStateMap<String, String>, List<String>> = Saver(
+    save = { draft -> draft.entries.flatMap { listOf(it.key, it.value) } },
+    restore = { flat ->
+        if (flat.size % 2 != 0) {
+            null
+        } else {
+            mutableStateMapOf<String, String>().apply {
+                for (i in flat.indices step 2) put(flat[i], flat[i + 1])
+            }
+        }
+    },
+)
 
 /** What a row shows when nothing is known for it — every slot of an expired card, and any row
  * whose boxes are all empty. Never a blank space: an unfilled row and a row that happens to be
@@ -336,7 +371,15 @@ fun FormBlockCard(
     val phase = formPhase(renderState)
     val expired = phase == FormPhase.EXPIRED
 
-    val texts = remember(block.payload.callbackId) {
+    val texts = rememberSaveable(
+        block.payload.callbackId,
+        // The saved entry's own name. The list already scopes saveable state per row, so a
+        // generated key would be stable enough — this is here because `callback_id` *is* the
+        // form's identity, and a draft named after the thing it belongs to cannot quietly follow
+        // a row whose content changed underneath it.
+        key = block.payload.callbackId,
+        saver = FORM_DRAFT_SAVER,
+    ) {
         mutableStateMapOf<String, String>().apply {
             block.payload.rows.forEach { row -> row.fields.forEach { put(it.fieldId, formFieldText(it)) } }
         }

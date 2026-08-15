@@ -3,6 +3,9 @@ package com.jarvis.app.ui.chat.blocks
 import com.jarvis.app.data.model.FormRow
 import com.jarvis.app.data.model.NumberFormField
 import com.jarvis.app.data.model.TextFormField
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import com.jarvis.app.data.model.protocolJson
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -298,6 +301,58 @@ class FormRenderStateTest {
         )!!
 
         assertEquals("8 reps · 62.5 kg", formRowValue(row, texts))
+    }
+
+    // ---- the draft, written into saved instance state ----
+
+    private fun saveDraft(draft: SnapshotStateMap<String, String>): List<String>? =
+        with(FORM_DRAFT_SAVER) { SaverScope { true }.save(draft) }
+
+    @Test
+    fun `a half-filled form round-trips through saved instance state`() {
+        // What makes K0's "persisted · survives restart" true — and, because the chat list is
+        // keyed, what also survives the row scrolling out of view, which is the case that
+        // actually happens.
+        val draft = mutableStateMapOf("bench_reps" to "8", "bench_weight" to "62.5", "core" to "")
+
+        val restored = FORM_DRAFT_SAVER.restore(saveDraft(draft)!!)
+
+        assertEquals(mapOf("bench_reps" to "8", "bench_weight" to "62.5", "core" to ""), restored)
+    }
+
+    @Test
+    fun `an emptied box survives as empty, not as an absent key`() {
+        // A box the user deliberately cleared is a state they chose. Restoring it as absent would
+        // refill it from the agent's default and quietly undo the clearing.
+        val restored = FORM_DRAFT_SAVER.restore(saveDraft(mutableStateMapOf("weight" to ""))!!)!!
+
+        assertTrue("weight" in restored)
+        assertEquals("", restored.getValue("weight"))
+    }
+
+    @Test
+    fun `an untouched form round-trips as an empty draft rather than as nothing`() {
+        val restored = FORM_DRAFT_SAVER.restore(saveDraft(mutableStateMapOf())!!)
+
+        assertEquals(emptyMap<String, String>(), restored)
+    }
+
+    @Test
+    fun `text a bundle has no trouble with, including unicode, comes back unchanged`() {
+        val draft = mutableStateMapOf("core" to "plank 3×45s", "note" to "run · 5k")
+
+        val restored = FORM_DRAFT_SAVER.restore(saveDraft(draft)!!)!!
+
+        assertEquals("plank 3×45s", restored.getValue("core"))
+        assertEquals("run · 5k", restored.getValue("note"))
+    }
+
+    @Test
+    fun `a malformed saved list restores as null rather than inventing a draft`() {
+        // `null` means *could not restore*, which sends the card back to the agent's defaults —
+        // where it starts from anyway. Pairing off whatever survived would invent a draft nobody
+        // typed and show it as their own.
+        assertEquals(null, FORM_DRAFT_SAVER.restore(listOf("bench_reps", "8", "orphan")))
     }
 
     // ---- the filter that makes a field-level error state unnecessary ----
