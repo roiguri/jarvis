@@ -3,6 +3,7 @@ package com.jarvis.app.messaging
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.UnknownBlock
 
@@ -16,6 +17,7 @@ import com.jarvis.app.data.model.UnknownBlock
 internal data class NotificationContent(val title: String?, val body: String, val markdown: Boolean)
 
 private const val CONFIRMATION_TITLE = "Jarvis needs your confirmation"
+private const val FORM_TITLE = "Jarvis needs your input"
 private const val UNKNOWN_BLOCK_SUMMARY_FALLBACK = "Jarvis sent an update"
 private const val ATTACHMENT_FILENAME_FALLBACK = "Attachment"
 
@@ -55,7 +57,7 @@ internal object NotificationBody {
     }
 
     /**
-     * [ConfirmationBlock] is the one kind this app decodes structurally, so it reads its own
+     * [ConfirmationBlock] and [FormBlock] are decoded structurally, so both read their own
      * structured fields: [CONFIRMATION_TITLE] always as the title, naming what kind of decision
      * this is, and [com.jarvis.app.data.model.ConfirmationPayload.body] — the question itself —
      * as the body, the same field the in-app card renders. Reading the question here is no
@@ -64,20 +66,30 @@ internal object NotificationBody {
      * one behind a fixed line was the exception, not the default. Falls back to `summary` only
      * if `body` itself is ever blank, same shape as the unknown-block fallback below.
      *
-     * Everything else this app has no renderer for — `card`/`buttons`/`form`, and any kind a
-     * future hub adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read:
-     * neither the card, the buttons, nor the form is structurally decoded, so the block's own
-     * type is the one readable title available (`kind` capitalised — "Card", "Buttons", "Form",
-     * or whatever a later kind is named) and its `summary` is the body, falling back to a generic
-     * line only when `summary` itself is blank (the contract requires it, but a block that failed
-     * to decode at all still degrades here with [UnknownBlock.summary] `null` —
-     * [com.jarvis.app.data.model.BlockSerializer]'s own leniency, honoured rather than crashing on).
+     * A [FormBlock] gets [FORM_TITLE] — a form asks for something, so the shade has to say which
+     * kind of asking this is, the same reason a confirmation names itself — over its own `summary`,
+     * which is the one line in the payload written to describe the whole form. `title` is the
+     * fallback rather than a generic sentence: it is required by the contract, so there is always a
+     * real word to use.
+     *
+     * Everything else this app has no renderer for — `card`/`buttons`, and any kind a future hub
+     * adds — decodes to [UnknownBlock], where only `kind` and `summary` exist to read: neither the
+     * card nor the buttons is structurally decoded, so the block's own type is the one readable
+     * title available (`kind` capitalised — "Card", "Buttons", or whatever a later kind is named)
+     * and its `summary` is the body, falling back to a generic line only when `summary` itself is
+     * blank (the contract requires it, but a block that failed to decode at all still degrades here
+     * with [UnknownBlock.summary] `null` — [com.jarvis.app.data.model.BlockSerializer]'s own
+     * leniency, honoured rather than crashing on).
      */
     private fun blockBody(block: Block?): Pair<String?, String>? = when (block) {
         null -> null
         is ConfirmationBlock -> {
             val body = block.payload.body.takeIf { it.isNotBlank() } ?: block.summary
             CONFIRMATION_TITLE to body
+        }
+        is FormBlock -> {
+            val body = block.summary.takeIf { it.isNotBlank() } ?: block.payload.title
+            FORM_TITLE to body
         }
         is UnknownBlock -> {
             val title = block.kind.replaceFirstChar { it.uppercaseChar() }

@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -307,56 +306,33 @@ private fun ConfirmationResolvedFooter(
 
 /**
  * The footer's own icon — a filled circle with a check (confirmed), a filled circle with an X
- * (cancelled), or a hollow ring with a flat dash (expired). Expiry is never the same filled shape
- * in a muted tint: it is structurally a different glyph, which is what the mock's own caption
- * calls out as the thing that keeps it from reading as a dimmed cancellation.
+ * (cancelled), or a hollow ring with a flat dash (expired).
+ *
+ * **Only the X is drawn here.** The check and the ring are shared
+ * ([BlockCheckGlyph]/[BlockExpiredGlyph]) because both say something the block *system* has a word
+ * for — a block settled affirmatively, or nobody settled it — where a cross means specifically
+ * *declined*, which is a decision only a kind offering a negative option can reach. The check
+ * takes this kind's destructive pair, since what was confirmed is the dangerous option.
  */
 @Composable
 private fun ConfirmationOutcomeGlyph(outcome: ConfirmationOutcome, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
-    val destructive = MaterialTheme.colorScheme.error
-    val onDestructive = MaterialTheme.colorScheme.onError
     val onAccent = MaterialTheme.colorScheme.onPrimary
 
-    Canvas(modifier = modifier.size(FOOTER_ICON_SIZE)) {
-        val r = size.minDimension / 2f
-        when (outcome) {
-            ConfirmationOutcome.CONFIRMED -> {
-                drawCircle(color = destructive, radius = r, center = center)
-                val stroke = 1.6.dp.toPx()
-                drawLine(
-                    onDestructive,
-                    Offset(center.x - r * 0.45f, center.y + r * 0.05f),
-                    Offset(center.x - r * 0.1f, center.y + r * 0.4f),
-                    stroke,
-                    cap = StrokeCap.Round,
-                )
-                drawLine(
-                    onDestructive,
-                    Offset(center.x - r * 0.1f, center.y + r * 0.4f),
-                    Offset(center.x + r * 0.5f, center.y - r * 0.4f),
-                    stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-            ConfirmationOutcome.CANCELLED -> {
-                drawCircle(color = colors.textSecondary, radius = r, center = center)
-                val stroke = 1.8.dp.toPx()
-                val d = r * 0.45f
-                drawLine(onAccent, Offset(center.x - d, center.y - d), Offset(center.x + d, center.y + d), stroke, cap = StrokeCap.Round)
-                drawLine(onAccent, Offset(center.x + d, center.y - d), Offset(center.x - d, center.y + d), stroke, cap = StrokeCap.Round)
-            }
-            ConfirmationOutcome.EXPIRED -> {
-                val stroke = 1.6.dp.toPx()
-                drawCircle(color = colors.textTertiary, radius = r - stroke / 2f, center = center, style = Stroke(stroke))
-                drawLine(
-                    colors.textTertiary,
-                    Offset(center.x - r * 0.4f, center.y),
-                    Offset(center.x + r * 0.4f, center.y),
-                    stroke * 1.1f,
-                    cap = StrokeCap.Round,
-                )
-            }
+    when (outcome) {
+        ConfirmationOutcome.CONFIRMED -> BlockCheckGlyph(
+            fill = MaterialTheme.colorScheme.error,
+            check = MaterialTheme.colorScheme.onError,
+            modifier = modifier,
+        )
+        ConfirmationOutcome.CANCELLED -> Canvas(modifier = modifier.size(FOOTER_ICON_SIZE)) {
+            val r = size.minDimension / 2f
+            drawCircle(color = colors.textSecondary, radius = r, center = center)
+            val stroke = 1.8.dp.toPx()
+            val d = r * 0.45f
+            drawLine(onAccent, Offset(center.x - d, center.y - d), Offset(center.x + d, center.y + d), stroke, cap = StrokeCap.Round)
+            drawLine(onAccent, Offset(center.x + d, center.y - d), Offset(center.x - d, center.y + d), stroke, cap = StrokeCap.Round)
         }
+        ConfirmationOutcome.EXPIRED -> BlockExpiredGlyph(modifier = modifier)
     }
 }

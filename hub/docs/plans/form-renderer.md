@@ -362,6 +362,32 @@ landscape intact.
 
 **Depends on.** after slice 2, slice 4
 
+**What it turned out to mean — for `blocks.md` at the close.** The shared chrome held under a second
+kind, but not untouched, and both changes are render-layer invariants rather than incidents:
+`BlockPill` gained `fillWidth` because the drawn stadium and the tap box must be one rectangle in
+*both* directions — a full-width target around a label-width shape is the same defect as a
+label-width target under a full-width shape; and the check and expired glyphs left the confirmation
+card for `BlockFooters.kt`, where **the expired ring takes no colours**, because expiry is the block
+system's own state and has no kind's vocabulary to tint it, while the check takes two because the
+tint says *which kind of affirmative*. The cross stayed private — only a kind that offers a negative
+can reach it. **What a kind still supplies itself** is now proven rather than predicted: its outcome
+vocabulary, its own glyph if it has one the system does not, and its content rows.
+
+**Deliberate divergences from the mock, so nobody later reads them as drift.** The card ships at
+`BlockCard`'s 330 dp / 18 dp rather than the form mock's 344 dp / 16 dp — a second kind sitting a
+hair wider than the first reads as a mistake in the thread. The submit pill keeps `BlockPill`'s
+14.5 sp rather than the mock's 15 sp, for the same reason. Row hairlines use `borderCard`, which
+collapses the mock's `.07` row rule and `.08` footer rule onto one token. An editable row is ~6 dp
+taller than the mock's, because a 48 dp touch target around a 38 dp box cannot be had for less.
+
+**And one honesty gap this slice could not close from the render layer.** K3 draws its row values
+from the block's `payload`, which carries what the agent *proposed* — the hub records a resolution
+as a `state` and never as data, and the submitted `values` live only on the `bot_updates` row, which
+is deleted the moment the agent acks it. So a `logged` card is right only while this device still
+holds the draft in composition; restored from history, or opened on a second device, it draws the
+agent's guesses under the word *logged*. The mock cannot see this — its K3 values happen to equal
+K0's defaults. It is a §7b problem and it is the hub's to fix, not the card's.
+
 ---
 
 ## Slice 7 — Submit: `values` on the wire, K1 · K2 · K6 · K7

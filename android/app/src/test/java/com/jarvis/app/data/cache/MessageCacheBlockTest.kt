@@ -6,6 +6,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.ConfirmationPayload
+import com.jarvis.app.data.model.FormBlock
+import com.jarvis.app.data.model.FormPayload
+import com.jarvis.app.data.model.FormRow
+import com.jarvis.app.data.model.NumberFormField
+import com.jarvis.app.data.model.TextFormField
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.model.UnknownBlock
@@ -102,6 +107,71 @@ class MessageCacheBlockTest {
 
         val row = db.messages().findByServerId(3)
         assertEquals("confirmed", (row?.blocks?.single() as ConfirmationBlock).state)
+    }
+
+    @Test
+    fun `a form block persists through the cache with its rows and both field types intact`() = runTest {
+        // The kind with real structure below the payload — rows of a discriminated field union.
+        // A confirmation's payload is five flat strings, so it could never have proven that the
+        // field discriminator survives being written as a JSON blob and read back.
+        val form = FormBlock(
+            payload = FormPayload(
+                callbackId = "cb_form",
+                title = "Push day",
+                subtitle = "4 exercises",
+                submitLabel = "Log workout",
+                rows = listOf(
+                    FormRow(
+                        "Bench press",
+                        listOf(
+                            NumberFormField("bench_reps", unit = "reps", default = 8.0),
+                            NumberFormField("bench_weight", unit = "kg", default = 60.0),
+                        ),
+                    ),
+                    FormRow("Core finisher", listOf(TextFormField("core", default = "plank 3x45s"))),
+                ),
+            ),
+            summary = "Push day: 4 exercises to log",
+        )
+        cache.merge(listOf(agentMessage(9, "Got it - push day.", listOf(form))))
+
+        val row = db.messages().findByServerId(9)
+
+        assertEquals(listOf(form), row?.blocks)
+    }
+
+    @Test
+    fun `a message_updated resolving a form locks the stored block to logged`() = runTest {
+        val payload = FormPayload(
+            callbackId = "cb_form",
+            title = "Push day",
+            rows = listOf(FormRow("Bench press", listOf(NumberFormField("r", unit = "reps", default = 8.0)))),
+        )
+        cache.merge(listOf(agentMessage(10, "Got it", listOf(FormBlock(payload, summary = "Push day")))))
+
+        cache.applyUpdate(
+            agentMessage(10, "Got it", listOf(FormBlock(payload, summary = "Push day", state = "logged"))),
+        )
+
+        val row = db.messages().findByServerId(10)
+        assertEquals("logged", (row?.blocks?.single() as FormBlock).state)
+    }
+
+    @Test
+    fun `an unresolved form is a reconciliation candidate exactly as a confirmation is`() = runTest {
+        val payload = FormPayload(
+            callbackId = "cb_form",
+            title = "Push day",
+            rows = listOf(FormRow("Bench press", listOf(NumberFormField("r", unit = "reps", default = 8.0)))),
+        )
+        cache.merge(
+            listOf(
+                agentMessage(11, "Got it", listOf(FormBlock(payload, summary = "Push day"))),
+                agentMessage(12, "Done", listOf(FormBlock(payload, summary = "Push day", state = "logged"))),
+            ),
+        )
+
+        assertEquals(listOf(11), cache.unresolvedBlockMessageIds())
     }
 
     @Test

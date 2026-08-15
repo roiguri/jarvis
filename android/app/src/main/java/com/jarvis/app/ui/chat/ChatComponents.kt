@@ -57,6 +57,7 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.UnknownBlock
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -64,6 +65,7 @@ import com.jarvis.app.ui.chat.attachments.AttachmentSlot
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
+import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.chat.blocks.BlockTapState
 import com.jarvis.app.ui.chat.blocks.UnknownBlockChip
 import com.jarvis.app.ui.components.MARK_CANVAS
@@ -234,15 +236,15 @@ private fun DebugBadge() {
  *
  * [blocks] renders after [attachments], each element on its own — never composed into one
  * surface with `text` or the attachments above it, since a block's own payload already carries
- * everything it needs to draw (architecture §5). The only kind this app has a renderer for is a
- * confirmation ([ConfirmationBlock]); every other kind decodes to an opaque [UnknownBlock] and
+ * everything it needs to draw (architecture §5). The kinds this app has renderers for are
+ * [ConfirmationBlock] and [FormBlock]; every other kind decodes to an opaque [UnknownBlock] and
  * draws its own `summary` here as plain text — never through [RichText]'s markdown, since a
  * summary is not markdown — followed by [UnknownBlockChip], the honest stand-in for a block this
  * build cannot draw. [blockTapState]/[onBlockTap] carry the tap state of whichever kind this row
- * draws — today only a confirmation, since it is the only kind with a renderer — through
- * to [ConfirmationBlockCard] — both are already scoped to *this* row's own block by the
- * caller, since at most one interactive block may ride one message (architecture §5), so this
- * row never needs to key either by anything of its own.
+ * draws — today only a confirmation, since a form draws from the hub's own `state` and offers
+ * nothing to tap — through to [ConfirmationBlockCard]; both are already scoped to *this* row's own
+ * block by the caller, since at most one interactive block may ride one message (architecture §5),
+ * so this row never needs to key either by anything of its own.
  */
 @Composable
 fun MessageRow(
@@ -395,6 +397,13 @@ fun MessageRow(
                             localId = localId,
                             tapState = blockTapState,
                             onTap = onBlockTap,
+                            modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
+                        )
+                        hasPrecedingContent = true
+                    }
+                    is FormBlock -> {
+                        FormBlockCard(
+                            block = block,
                             modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
                         )
                         hasPrecedingContent = true

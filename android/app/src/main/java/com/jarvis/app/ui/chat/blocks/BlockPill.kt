@@ -7,6 +7,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -44,6 +45,12 @@ private val BUTTON_PADDING_VERTICAL = 9.dp
  *
  * A null [onClick] makes it inert **without changing its size**, so a row that swaps a live pill
  * for a committed one never moves the card's height.
+ *
+ * [fillWidth] stretches the *drawn* shape to the width the caller gives this pill, rather than
+ * hugging its label. It is a property of the pill and not of the row above it: without it the
+ * outer box would fill and the stadium inside would stay label-sized, leaving a full-width tap
+ * target painted around a small button — the same target/shape mismatch the two boxes exist to
+ * prevent, arriving from the other direction.
  */
 @Composable
 fun BlockPill(
@@ -53,6 +60,7 @@ fun BlockPill(
     fontWeight: FontWeight,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
@@ -74,10 +82,12 @@ fun BlockPill(
     ) {
         Box(
             modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .clip(RoundedCornerShape(percent = 50))
                 .indication(interactionSource, indication)
                 .background(background)
                 .padding(horizontal = BUTTON_PADDING_HORIZONTAL, vertical = BUTTON_PADDING_VERTICAL),
+            contentAlignment = Alignment.Center,
         ) {
             Text(text = text, fontSize = 14.5.sp, fontWeight = fontWeight, color = contentColor)
         }

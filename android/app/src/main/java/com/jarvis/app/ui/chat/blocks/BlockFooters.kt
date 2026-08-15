@@ -146,6 +146,63 @@ fun BlockLabelChip(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
+ * A filled disc with a check — what a kind draws when its block settled *affirmatively*, whatever
+ * that kind calls the outcome. **The two colours are the whole of what varies**, and they are the
+ * caller's because the tint is what says which kind of affirmative this was: a confirmation's
+ * carries its destructive pair, since the thing confirmed was the dangerous option; a form's
+ * carries the accent, since logging a workout is benign. The shape is shared because a check in a
+ * disc means the same thing in both, and two hand-rolled copies would drift.
+ */
+@Composable
+fun BlockCheckGlyph(fill: Color, check: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(FOOTER_ICON_SIZE)) {
+        val r = size.minDimension / 2f
+        drawCircle(color = fill, radius = r, center = center)
+        val stroke = 1.6.dp.toPx()
+        drawLine(
+            check,
+            Offset(center.x - r * 0.45f, center.y + r * 0.05f),
+            Offset(center.x - r * 0.1f, center.y + r * 0.4f),
+            stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            check,
+            Offset(center.x - r * 0.1f, center.y + r * 0.4f),
+            Offset(center.x + r * 0.5f, center.y - r * 0.4f),
+            stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * A hollow ring with a flat dash — nobody decided, and the chance is gone.
+ *
+ * **This one takes no colours at all, and that is the point.** Expiry is the block system's own
+ * state rather than any kind's: it is the *absence* of whatever that kind decides, so there is no
+ * per-kind vocabulary to tint it with. It is never a filled glyph in a muted tone either — the
+ * structural difference from [BlockCheckGlyph] is what stops an outcome nobody chose from reading
+ * as a dimmed version of one somebody did, the same job the dashed rule does on a second axis.
+ */
+@Composable
+fun BlockExpiredGlyph(modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Canvas(modifier = modifier.size(FOOTER_ICON_SIZE)) {
+        val r = size.minDimension / 2f
+        val stroke = 1.6.dp.toPx()
+        drawCircle(color = colors.textTertiary, radius = r - stroke / 2f, center = center, style = Stroke(stroke))
+        drawLine(
+            colors.textTertiary,
+            Offset(center.x - r * 0.4f, center.y),
+            Offset(center.x + r * 0.4f, center.y),
+            stroke * 1.1f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
  * The tap reached the hub and the answer has not arrived. The block's controls are gone, replaced
  * by [tappedLabel] as inert text beside three pulsing dots: there is deliberately no target for a
  * second tap, since the choice already reached the hub and this row can only report it, never
