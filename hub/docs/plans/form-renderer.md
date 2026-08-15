@@ -564,33 +564,37 @@ against it (a contract change is an Android change).
 
 ---
 
-## Slice 8 — Local drafts in Room
+## Slice 8 — Unsubmitted typing survives, in saved instance state
 
-**Goal.** ARCH §4's offline-widget row: *"forms keep local drafts in Room until submitted"* — the half
-that had no form to draft before now. K0 is flagged **persisted · survives restart** in the design;
-typed-but-unsent values must survive process death.
+**Goal.** K0 is flagged **persisted · survives restart** in the design, and today it is not: typing
+into a form and scrolling it out of the chat list loses everything, before process death is even in
+the picture.
 
-The draft table lands here, with the slice that first reads it, not earlier. Room is a cache with
-`fallbackToDestructiveMigration`, so a version bump drops drafts — the same accepted cost
-`ChatDatabase.kt` already names for read state.
+**ARCH §4 named Room and was amended here** — the reasoning is in §4 and in **D51**, which keeps the
+table with a revisit trigger. The short of it: `rememberSaveable` covers a rotation, a system-killed
+background process, *and* the scroll-out case, which is the one that actually happens and which the
+table was never aimed at; the table buys only a swipe-from-recents and a distant cold start, and
+costs a `ChatDatabase` version bump that drops every cached message to add it.
 
-**This is about *unsubmitted* typing and nothing else.** Slice 7a made a resolved form a receipt, so
-a draft no longer stands behind a `logged` card and losing one costs a half-filled form, never a
-record. That destructive-migration cost is exactly why the receipt could not have been built on this
-table — stated here so the two are never conflated again.
+**This is about *unsubmitted* typing and nothing else.** Slice 7a made a resolved form a receipt on
+the hub, so no draft stands behind a `logged` card and losing one costs a half-filled form, never a
+record. That is also why the receipt could not have been built here: the same destructive-migration
+property that makes the table expensive makes it an unreliable home for anything that must not be
+lost.
 
 **Files.**
-- new `android/app/src/main/java/com/jarvis/app/data/cache/FormDraft.kt` — entity keyed by the
-  message's `serverId`, values as a JSON blob
-- `android/app/src/main/java/com/jarvis/app/data/cache/MessageDao.kt` (or a new DAO) and
-  `ChatDatabase.kt` — entity list + version bump
-- `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt`,
-  `android/app/src/main/java/com/jarvis/app/ui/chat/ChatViewModel.kt` — read on compose, write on
-  edit, delete on resolution
-- new `android/app/src/test/java/com/jarvis/app/data/cache/FormDraftTest.kt`
+- `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt` — the draft map becomes
+  `rememberSaveable` with a `Saver`. **The key question is the key**: it is `callback_id` today, and
+  the list's own `SaveableStateProvider` is already scoped per row, so whether an explicit key is
+  still needed is the one thing to settle rather than assume
+- `android/app/src/test/java/com/jarvis/app/ui/chat/blocks/FormRenderStateTest.kt` — the `Saver`'s
+  own round trip, which is the only part of this a unit test can reach
 
-**Done when.** Values typed into K0 survive process death; a resolved or expired block leaves no draft
-row behind; nothing writes a draft for a message that has no `serverId` yet.
+**Done when.** Values typed into K0 survive **rotation**, **scrolling the row out of the list and
+back**, and a **system-killed background process** (`adb shell am kill`, not a swipe — the two are
+different cases and only one is claimed); a resolved or expired card is unaffected; **no
+`ChatDatabase` version bump**, so no cache wipe; and the `Saver` round-trips an empty map, a map
+with blanks, and unicode.
 
 **Depends on.** after slice 7
 
