@@ -439,6 +439,35 @@ deviation from it has to be visible.
 
 **Depends on.** after slice 3, slice 5, slice 6
 
+**What it turned out to mean — for `blocks.md` at the close.**
+- **The shared chrome held with nothing added**, which is what slice 2 claimed and this is the first
+  slice that could test it. K1, K2, K6 and K7 are the shared rows with a form's own collapsed values
+  above them; the only per-kind strings are the two error messages.
+- **`values` must be built as a `JsonObject`, and this is an invariant rather than a style choice.**
+  `protocolJson` sets `explicitNulls = false`. A map of nullable values loses exactly the keys the
+  hub requires — `null` means *seen and left empty*, absence is refused — so the natural modelling
+  turns every partly-filled submission into a `422`. The same object is what keeps `8` from
+  re-encoding as `8.0`, which is the promise the handoff makes to the agent.
+- **Nothing stores a payload to replay.** A failure returns the card to live controls the user may
+  then edit, so the retry is a fresh tap carrying fresh values. Proven on glass: a submit after a
+  failed one carried the corrected numbers, read back off the agent's own log.
+- **A positive outcome proves delivery; an expiry proves nothing.** `logged`/`confirmed`/`cancelled`
+  can only exist because the agent PATCHed them, and it can only have done that after pulling the
+  action update — which carries the values inline, so receipt of the tap *is* receipt of the
+  content. `expired` is ambiguous by construction between *nobody tapped* (the agent's own TTL
+  sweep) and *you tapped and the agent had forgotten the form* (the unknown-handle rule). Both are
+  honestly served by `Expired - nothing logged`, and neither the hub nor the app can tell them
+  apart. **A reader will assume this is symmetric.** It is not.
+- **And what a resolved card does *not* promise.** `logged` is the agent's word. The hub relays and
+  never decides; the app cannot verify the claim and does not try. Slice 7a fixes *which values*
+  are shown — it does not, and cannot, make `logged` mean a record exists somewhere.
+
+**A third dev-loop trap, for the same list as slice 9's other two.** Reaching the offline pre-flight
+on this rig needs **Tailscale off *and* flight mode on**. Either alone leaves a validated link, so
+`isOnline()` truthfully returns true and the tap lands on `Failed` instead: flight mode alone was
+already recorded as a trap, and dropping Tailscale alone additionally kills the `adb reverse` tunnel
+the app talks through, so the hub becomes unreachable while the phone stays online.
+
 ---
 
 ## Slice 7a — The hub records what was submitted, so a resolved form is a receipt

@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
@@ -623,8 +624,14 @@ class ChatViewModel internal constructor(
      * exactly true of an unexpected throw here too. A [CancellationException] is rethrown, never
      * reported as a failed tap — the coroutine dying because the ViewModel cleared or the user left
      * is not this block's business, and the wait it leaves behind dies with the composition.
+     *
+     * [values] is whatever the tapped block collected, and `null` for a kind that collects nothing.
+     * It is passed straight through rather than held: a failed tap retracts to live controls the
+     * user may then edit, so replaying a stored copy would send a payload the card is no longer
+     * showing — the retry is a fresh tap carrying fresh values, which is why nothing here keeps
+     * them (see [BlockTapState.Failed]).
      */
-    fun tapBlockAction(messageId: Int, actionId: String) {
+    fun tapBlockAction(messageId: Int, actionId: String, values: JsonObject? = null) {
         val current = blockTapsFlow.value[messageId]
         if (current is BlockTapState.Committed || current is BlockTapState.Awaiting) return
         blockTapsFlow.update { it + (messageId to BlockTapState.Committed(actionId)) }
@@ -640,7 +647,7 @@ class ChatViewModel internal constructor(
                     settleBlockTap(messageId, BlockTapState.Failed)
                     return@launch
                 }
-                when (val outcome = actionsApi.post(active.connection.baseUrl, active.token, messageId, actionId)) {
+                when (val outcome = actionsApi.post(active.connection.baseUrl, active.token, messageId, actionId, values)) {
                     // Already committed at the tap, and the grace is already counting from there —
                     // an accepted POST is the one outcome with nothing left to change.
                     is NetworkOutcome.Success -> Unit

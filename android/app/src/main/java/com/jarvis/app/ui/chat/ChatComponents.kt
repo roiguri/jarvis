@@ -75,6 +75,7 @@ import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The chat screen's parts, built from the canonical design.
@@ -241,10 +242,11 @@ private fun DebugBadge() {
  * draws its own `summary` here as plain text — never through [RichText]'s markdown, since a
  * summary is not markdown — followed by [UnknownBlockChip], the honest stand-in for a block this
  * build cannot draw. [blockTapState]/[onBlockTap] carry the tap state of whichever kind this row
- * draws — today only a confirmation, since a form draws from the hub's own `state` and offers
- * nothing to tap — through to [ConfirmationBlockCard]; both are already scoped to *this* row's own
- * block by the caller, since at most one interactive block may ride one message (architecture §5),
- * so this row never needs to key either by anything of its own.
+ * draws through to that kind's card; both are already scoped to *this* row's own block by the
+ * caller, since at most one interactive block may ride one message (architecture §5), so this row
+ * never needs to key either by anything of its own. **[onBlockTap]'s `values` is the tapped block's
+ * own collected data**, and only a kind that declares fields ever has any — the hub refuses it on
+ * any other, so a confirmation passes `null` rather than an empty object.
  */
 @Composable
 fun MessageRow(
@@ -271,7 +273,7 @@ fun MessageRow(
     baseUrl: String? = null,
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
     blockTapState: BlockTapState? = null,
-    onBlockTap: ((actionId: String) -> Unit)? = null,
+    onBlockTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -396,7 +398,10 @@ fun MessageRow(
                             block = block,
                             localId = localId,
                             tapState = blockTapState,
-                            onTap = onBlockTap,
+                            // A confirmation collects nothing, so it never has values to send —
+                            // `null` rather than an empty object, which would claim it collects
+                            // nothing *this time* instead of that the question does not arise.
+                            onTap = onBlockTap?.let { tap -> { actionId -> tap(actionId, null) } },
                             modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
                         )
                         hasPrecedingContent = true
@@ -404,6 +409,8 @@ fun MessageRow(
                     is FormBlock -> {
                         FormBlockCard(
                             block = block,
+                            tapState = blockTapState,
+                            onTap = onBlockTap,
                             modifier = Modifier.padding(top = if (hasPrecedingContent) 6.dp else 0.dp),
                         )
                         hasPrecedingContent = true

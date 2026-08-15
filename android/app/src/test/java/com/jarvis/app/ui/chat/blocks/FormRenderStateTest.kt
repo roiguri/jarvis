@@ -3,6 +3,10 @@ package com.jarvis.app.ui.chat.blocks
 import com.jarvis.app.data.model.FormRow
 import com.jarvis.app.data.model.NumberFormField
 import com.jarvis.app.data.model.TextFormField
+import com.jarvis.app.data.model.protocolJson
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,75 +14,115 @@ import org.junit.Test
 
 /**
  * Everything a form's card decides that is not a pixel. There is no Compose test harness in this
- * repo, so the composable itself is verified on glass and these four pure functions — the outcome
- * vocabulary, the subtitle, the row collapse and the number filter — are what can be pinned here.
+ * repo, so the composable itself is verified on glass and the pure functions are what can be
+ * pinned here: the seven render states read as four card shapes, the subtitle, the row collapse,
+ * the number filter, and what a submit actually puts on the wire.
  *
- * The design's own strings are the assertions: `8 × 60 kg`, `4 exercises · tap a field to log` and
- * `Expired - nothing logged` are quoted from the *"Lifecycle — log-a-set block"* mock, never
- * invented, so a render that stops matching it fails here rather than only on a phone.
+ * The design's own strings are the assertions — `4 exercises · tap a field to log`,
+ * `Sent … - waiting for Jarvis`, `Expired - nothing logged` are quoted from the
+ * *"Lifecycle — log-a-set block"* mock, never invented, so a render that stops matching it fails
+ * here rather than only on a phone. **The row collapse is the one deliberate departure**, and it
+ * has its own test saying so.
  */
 class FormRenderStateTest {
 
     private fun number(id: String, unit: String?, default: Double?) =
         NumberFormField(fieldId = id, unit = unit, default = default)
 
-    // ---- the vocabulary this kind owns ----
+    // ---- seven render states, four card shapes ----
 
     @Test
-    fun `the two states a form actually reaches map to their own outcomes`() {
-        assertEquals(FormOutcome.LOGGED, formOutcomeFor("logged"))
-        assertEquals(FormOutcome.EXPIRED, formOutcomeFor("expired"))
+    fun `the two states a form actually reaches map to their own phases`() {
+        assertEquals(FormPhase.LOGGED, formPhase(BlockRenderState.Resolved("logged")))
+        assertEquals(FormPhase.EXPIRED, formPhase(BlockRenderState.Resolved("expired")))
     }
 
     @Test
     fun `a state this build cannot name understates rather than claiming a record exists`() {
         // The pinned trade-off, not an accident: a hub a release ahead could send a fourth value,
         // and the safe lie is the one that does NOT assert a workout was written down.
-        assertEquals(FormOutcome.EXPIRED, formOutcomeFor("amended"))
-        assertEquals(FormOutcome.EXPIRED, formOutcomeFor("cancelled"))
+        assertEquals(FormPhase.EXPIRED, formPhase(BlockRenderState.Resolved("amended")))
+        assertEquals(FormPhase.EXPIRED, formPhase(BlockRenderState.Resolved("cancelled")))
+    }
+
+    @Test
+    fun `live and both pre-resolution failures are one shape - editable, with a live control`() {
+        // Nothing was accepted in any of the three, so the card must stay usable. A failure that
+        // collapsed the rows would strand the user's own typing behind a card that had given up.
+        assertEquals(FormPhase.OPEN, formPhase(BlockRenderState.Live))
+        assertEquals(FormPhase.OPEN, formPhase(BlockRenderState.Failed))
+        assertEquals(FormPhase.OPEN, formPhase(BlockRenderState.OfflineRefused))
+    }
+
+    @Test
+    fun `commit, awaiting and timeout are one shape - collapsed, with no control`() {
+        // The submit is gone rather than dimmed in all three, which is what makes a second submit
+        // impossible rather than merely discouraged.
+        assertEquals(FormPhase.SENT, formPhase(BlockRenderState.Committed("submit")))
+        assertEquals(FormPhase.SENT, formPhase(BlockRenderState.Awaiting("submit")))
+        assertEquals(FormPhase.SENT, formPhase(BlockRenderState.TimedOut))
     }
 
     // ---- the subtitle: the agent's noun, the renderer's state ----
 
     @Test
     fun `an open form appends the invitation to the agent's own noun`() {
-        assertEquals("4 exercises · tap a field to log", formSubtitle("4 exercises", null))
+        assertEquals("4 exercises · tap a field to log", formSubtitle("4 exercises", FormPhase.OPEN))
+    }
+
+    @Test
+    fun `a submitted form says sent while it waits`() {
+        assertEquals("4 exercises · sent", formSubtitle("4 exercises", FormPhase.SENT))
     }
 
     @Test
     fun `a logged form appends nothing at all`() {
         // The footer beside it already says `logged`; a second word for it would be a duplicate,
         // which is why this is the one state with no phrase of its own.
-        assertEquals("4 exercises", formSubtitle("4 exercises", FormOutcome.LOGGED))
+        assertEquals("4 exercises", formSubtitle("4 exercises", FormPhase.LOGGED))
     }
 
     @Test
     fun `an expired form says nothing was logged`() {
-        assertEquals("4 exercises · not logged", formSubtitle("4 exercises", FormOutcome.EXPIRED))
+        assertEquals("4 exercises · not logged", formSubtitle("4 exercises", FormPhase.EXPIRED))
     }
 
     @Test
     fun `a form with no subtitle gets the state phrase alone, never a dangling separator`() {
-        assertEquals("tap a field to log", formSubtitle(null, null))
-        assertEquals("not logged", formSubtitle(null, FormOutcome.EXPIRED))
-        assertEquals("tap a field to log", formSubtitle("   ", null))
+        assertEquals("tap a field to log", formSubtitle(null, FormPhase.OPEN))
+        assertEquals("not logged", formSubtitle(null, FormPhase.EXPIRED))
+        assertEquals("tap a field to log", formSubtitle("   ", FormPhase.OPEN))
     }
 
     @Test
     fun `a logged form with no subtitle draws no line at all`() {
-        assertEquals(null, formSubtitle(null, FormOutcome.LOGGED))
+        assertEquals(null, formSubtitle(null, FormPhase.LOGGED))
     }
 
     // ---- the row collapse ----
 
     @Test
-    fun `two boxes collapse to the design's own line, keeping only the trailing unit`() {
+    fun `two boxes collapse with every unit kept, joined by a separator that claims nothing`() {
+        // Not `8 × 60 kg`, which is what the mock draws: an operator asserts a relationship that
+        // holds for reps and kilos and not for a systolic and a diastolic, and nothing in the
+        // payload tells a renderer which it has. Dropping `reps` would also discard exactly what
+        // the hub's mandatory-unit-per-multi-field-row rule exists to preserve.
         val row = FormRow(
             label = "Bench press",
             fields = listOf(number("reps", "reps", 8.0), number("weight", "kg", 60.0)),
         )
 
-        assertEquals("8 × 60 kg", formRowValue(row, mapOf("reps" to "8", "weight" to "60")))
+        assertEquals("8 reps · 60 kg", formRowValue(row, mapOf("reps" to "8", "weight" to "60")))
+    }
+
+    @Test
+    fun `a row from a domain that has no operator reads correctly, which is the point`() {
+        val row = FormRow(
+            label = "Blood pressure",
+            fields = listOf(number("sys", "sys", 120.0), number("dia", "dia", 80.0)),
+        )
+
+        assertEquals("120 sys · 80 dia", formRowValue(row, mapOf("sys" to "120", "dia" to "80")))
     }
 
     @Test
@@ -96,7 +140,7 @@ class FormRenderStateTest {
     }
 
     @Test
-    fun `an emptied box drops out, and the unit follows the last one still filled`() {
+    fun `an emptied box drops out, taking its own unit with it`() {
         // Not `8 kg`: a unit belonging to a box with nothing in it would name a value that was
         // never entered.
         val row = FormRow(
@@ -141,6 +185,73 @@ class FormRenderStateTest {
     fun `a field opens holding its prepopulation`() {
         assertEquals("60", formFieldText(number("weight", "kg", 60.0)))
         assertEquals("plank 3x45s", formFieldText(TextFormField("core", default = "plank 3x45s")))
+    }
+
+    // ---- what the submit actually puts on the wire ----
+
+    private val workout = listOf(
+        FormRow("Bench press", listOf(number("bench_reps", "reps", 8.0), number("bench_weight", "kg", 60.0))),
+        FormRow("Cable fly", listOf(number("fly_weight", "kg", 22.5))),
+        FormRow("Core finisher", listOf(TextFormField("core", default = "plank 3x45s"))),
+    )
+
+    @Test
+    fun `the submit names every declared field, in the order the form declared them`() {
+        val values = formValues(workout, mapOf("bench_reps" to "8", "bench_weight" to "62.5", "fly_weight" to "22.5", "core" to "plank 3x45s"))
+
+        assertEquals(listOf("bench_reps", "bench_weight", "fly_weight", "core"), values.keys.toList())
+    }
+
+    @Test
+    fun `a whole number goes on the wire whole, and a fraction keeps its point`() {
+        // The hub promises the agent that `8` arrives as `8` and not `8.0`. That only holds if the
+        // literal is built here — a Double handed to a serialiser always re-encodes with the point.
+        val values = formValues(workout, mapOf("bench_reps" to "8", "bench_weight" to "62.5", "fly_weight" to "22.5", "core" to "x"))
+
+        assertEquals("8", values.getValue("bench_reps").toString())
+        assertEquals("62.5", values.getValue("bench_weight").toString())
+    }
+
+    @Test
+    fun `an empty box submits null rather than dropping out`() {
+        // The opposite of what the row collapse does with an empty box, and deliberately so: on
+        // screen an empty box has nothing to show, but on the wire `null` means *seen and left
+        // empty*, and a missing key would be ambiguous between that and something lost in transit.
+        // The hub refuses a partial body for exactly this reason.
+        val values = formValues(workout, mapOf("bench_reps" to "8", "bench_weight" to "", "core" to "x"))
+
+        assertEquals(4, values.size)
+        assertEquals(JsonNull, values.getValue("bench_weight"))
+        assertEquals(JsonNull, values.getValue("fly_weight"))
+    }
+
+    @Test
+    fun `a box holding a keystroke that is not yet a number submits null`() {
+        // `-` and `.` pass the filter because they are legal things to be typing THROUGH. Neither
+        // is a value, so neither is submitted as one.
+        val values = formValues(workout, mapOf("bench_reps" to "-", "bench_weight" to ".", "fly_weight" to "22.5", "core" to "x"))
+
+        assertEquals(JsonNull, values.getValue("bench_reps"))
+        assertEquals(JsonNull, values.getValue("bench_weight"))
+    }
+
+    @Test
+    fun `a text box submits its own string, untouched but trimmed`() {
+        val values = formValues(workout, mapOf("bench_reps" to "8", "bench_weight" to "60", "fly_weight" to "22.5", "core" to "  plank 3x45s  "))
+
+        assertEquals("plank 3x45s", values.getValue("core").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the nulls survive encoding, which is the whole reason this is a JsonObject`() {
+        // `protocolJson` sets explicitNulls = false. A map of nullable values would lose exactly
+        // the keys the hub requires, turning a legal submission into a 422 — this pins that the
+        // JsonObject route does not.
+        val values = formValues(workout, mapOf("bench_reps" to "8", "bench_weight" to "60", "fly_weight" to "", "core" to ""))
+
+        val encoded = protocolJson.encodeToString(JsonObject.serializer(), values)
+
+        assertEquals("""{"bench_reps":8,"bench_weight":60,"fly_weight":null,"core":null}""", encoded)
     }
 
     // ---- the filter that makes a field-level error state unnecessary ----

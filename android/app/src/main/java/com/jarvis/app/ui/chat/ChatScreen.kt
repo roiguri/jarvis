@@ -138,6 +138,7 @@ import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import com.jarvis.app.data.voice.onRecordAudioPermissionResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1641,7 +1642,9 @@ fun ChatScreen(
                                         // still-QUEUED row never has one to tap.
                                         blockTapState = row.message.serverId?.let { blockTaps[it] },
                                         onBlockTap = row.message.serverId?.let { messageId ->
-                                            { actionId: String -> viewModel.tapBlockAction(messageId, actionId) }
+                                            { actionId: String, values: JsonObject? ->
+                                                viewModel.tapBlockAction(messageId, actionId, values)
+                                            }
                                         },
                                     )
                                     AnimatedVisibility(

@@ -43,43 +43,83 @@ import com.jarvis.app.data.model.FormRow
 import com.jarvis.app.data.model.NumberFormField
 import com.jarvis.app.data.model.TextFormField
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.math.abs
 import kotlin.math.floor
 
 /**
- * The two states a form actually reaches, and there is no third. **A form has nothing to decline**,
- * so unlike a confirmation there is no `cancelled` here — the contract narrows `state` to these two
- * for exactly that reason.
+ * What the card is *doing*, as opposed to where the tap got to — the four shapes seven render
+ * states collapse into, because a form draws the same thing whether a tap has committed, is
+ * awaiting or has timed out (rows collapsed, no control), and the same thing again whether it is
+ * live, failed or refused (rows editable, control live). **There is no `CANCELLED`**: a form has
+ * nothing to decline, which is why the contract narrows its `state` to two values and the design
+ * has no K4.
  */
-enum class FormOutcome { LOGGED, EXPIRED }
+enum class FormPhase {
+    /** Editable, with a live control. [BlockRenderState.Live] and both pre-resolution failures —
+     * in none of them was anything accepted, so the card must stay usable (architecture §4). */
+    OPEN,
+
+    /** Collapsed, with no control at all. The submit is gone rather than dimmed, which is what
+     * makes a second submit impossible rather than merely discouraged. */
+    SENT,
+
+    LOGGED,
+    EXPIRED,
+}
 
 /**
- * `null` is handled by [blockRenderState] itself; today's hub only ever sends `logged | expired`.
- * The `else` branch keeps this total against the wider `String?` the client decodes into, which is
- * reachable in one real case: a phone a release behind a hub that has grown the vocabulary.
+ * The render state, read as one of this kind's four shapes.
  *
- * **Folding an unrecognised value into [FormOutcome.EXPIRED] is a pinned trade-off, and a sharper
- * one than the same choice on a confirmation.** Expired here does not merely say "nobody decided" —
- * it replaces every value on the card with a dash and states *nothing logged*, which is a stronger
- * claim than the truth (something happened, this build cannot name it). It is still the safer of
- * the two available lies: [FormOutcome.LOGGED] would show the values under the word "logged",
- * asserting a record exists. Understating is recoverable; claiming a workout was written down when
- * it may not have been is not.
+ * **Folding an unrecognised server state into [FormPhase.EXPIRED] is a pinned trade-off, and a
+ * sharper one than the same choice on a confirmation.** Expired here does not merely say "nobody
+ * decided" — it replaces every value on the card with a dash and states *nothing logged*, which is
+ * a stronger claim than the truth (something happened, this build cannot name it). It is still the
+ * safer of the two available lies: [FormPhase.LOGGED] would show the values under the word
+ * "logged", asserting a record exists. Understating is recoverable; claiming a workout was written
+ * down when it may not have been is not. Reachable in one real case — a phone a release behind a
+ * hub that has grown the vocabulary.
  */
-internal fun formOutcomeFor(state: String): FormOutcome = when (state) {
-    "logged" -> FormOutcome.LOGGED
-    "expired" -> FormOutcome.EXPIRED
-    else -> FormOutcome.EXPIRED
+internal fun formPhase(render: BlockRenderState): FormPhase = when (render) {
+    BlockRenderState.Live, BlockRenderState.Failed, BlockRenderState.OfflineRefused -> FormPhase.OPEN
+    is BlockRenderState.Committed, is BlockRenderState.Awaiting, BlockRenderState.TimedOut -> FormPhase.SENT
+    is BlockRenderState.Resolved -> when (render.serverState) {
+        "logged" -> FormPhase.LOGGED
+        "expired" -> FormPhase.EXPIRED
+        else -> FormPhase.EXPIRED
+    }
 }
+
+/**
+ * The one action a form has, reserved rather than declared — a form's payload names no actions
+ * because it has exactly one, and giving it a declared id would be a second name for one thing
+ * (architecture §5, the same shape `confirmation` uses for `confirm`/`cancel`).
+ */
+private const val SUBMIT_ACTION_ID = "submit"
 
 /** What a row shows when nothing is known for it — every slot of an expired card, and any row
  * whose boxes are all empty. Never a blank space: an unfilled row and a row that happens to be
  * narrow would then look the same. */
 private const val NO_VALUE = "—"
 
-/** How a row's boxes read once collapsed to one line. `8 × 60 kg` — the mock's own glyph, not a
- * lowercase `x`. */
-private const val VALUE_SEPARATOR = " × "
+/**
+ * What joins a row's boxes once collapsed to one line.
+ *
+ * **A separator, never an operator, and that is the whole of it.** The mock draws `8 × 60 kg`, and
+ * the `×` asserts a relationship that holds in one domain and not others — reps and kilos multiply
+ * where a systolic and a diastolic do not, and nothing in the payload tells a renderer which it is
+ * looking at. How a row's values relate is vocabulary only the producer has, so this claims nothing
+ * and lets each box state itself.
+ *
+ * The same glyph the subtitle uses between the agent's noun and the state phrase, which is a
+ * knowing reuse rather than an oversight: one separator meaning *"and also"* in two places on one
+ * card, against an operator that would be wrong outside the gym.
+ */
+private const val VALUE_SEPARATOR = " · "
 
 /**
  * The line under the title: the agent's own [subtitle] with the renderer's state phrase after it.
@@ -91,11 +131,12 @@ private const val VALUE_SEPARATOR = " × "
  * already names the outcome), and a form that sent no subtitle gets the phrase alone rather than a
  * dangling separator.
  */
-internal fun formSubtitle(subtitle: String?, outcome: FormOutcome?): String? {
-    val phrase = when (outcome) {
-        null -> "tap a field to log"
-        FormOutcome.LOGGED -> null
-        FormOutcome.EXPIRED -> "not logged"
+internal fun formSubtitle(subtitle: String?, phase: FormPhase): String? {
+    val phrase = when (phase) {
+        FormPhase.OPEN -> "tap a field to log"
+        FormPhase.SENT -> "sent"
+        FormPhase.LOGGED -> null
+        FormPhase.EXPIRED -> "not logged"
     }
     val parts = listOfNotNull(subtitle?.takeIf { it.isNotBlank() }, phrase)
     return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
@@ -131,21 +172,61 @@ private val NUMBER_INPUT = Regex("""-?\d*\.?\d*""")
 internal fun acceptsFormNumberInput(candidate: String): Boolean = NUMBER_INPUT.matches(candidate)
 
 /**
- * A row, collapsed to the single line a resolved card shows: its filled boxes joined, then the
- * unit of the last one that had something in it.
+ * A row, collapsed to the single line a resolved card shows: **every filled box, each carrying its
+ * own unit**, joined by [VALUE_SEPARATOR] — `8 reps · 60 kg`.
  *
- * **Only the trailing unit survives, and that is what makes the design's own strings fall out
- * rather than be special-cased** — `8` reps and `60` kg collapse to `8 × 60 kg`, where repeating
- * every unit would give `8 reps × 60 kg`. The unit comes from the last *filled* field rather than
- * the last declared one, so emptying the kg box yields `8 reps` and not a bare `8` wearing a unit
- * that belongs to a box with nothing in it.
+ * **Keeping every unit is what makes this rule survive outside the mock's own domain**, and it is
+ * also the only reading consistent with the contract: the hub *requires* a `unit` on every field of
+ * a multi-field row, because two bare boxes are ambiguous to the eye and identical to a screen
+ * reader that has only the row's label to work with. A collapse that kept only the last one would
+ * discard exactly what that rule exists to preserve, and would do it at the moment the boxes are
+ * gone and the text is all that is left.
+ *
+ * An empty box drops out with its unit, so emptying the kg box leaves `8 reps` rather than a bare
+ * `8` or a unit naming a value nobody entered. A row with nothing in it at all is [NO_VALUE].
  */
 internal fun formRowValue(row: FormRow, texts: Map<String, String>): String {
     val filled = row.fields.filter { !texts[it.fieldId].isNullOrBlank() }
     if (filled.isEmpty()) return NO_VALUE
-    val joined = filled.joinToString(VALUE_SEPARATOR) { texts.getValue(it.fieldId).trim() }
-    return filled.last().unit?.let { "$joined $it" } ?: joined
+    return filled.joinToString(VALUE_SEPARATOR) { field ->
+        val text = texts.getValue(field.fieldId).trim()
+        field.unit?.let { "$text $it" } ?: text
+    }
 }
+
+/**
+ * What the submit puts on the wire: **every declared `field_id`, never a subset.**
+ *
+ * The hub refuses a partial body, and the reason is the agent's: `null` means *seen and left
+ * empty*, which is information, where a missing key would be ambiguous between that and something
+ * lost on the way. So a blank box submits `JsonNull` rather than dropping out — the opposite of
+ * what [formRowValue] does when it collapses a row for display, where an empty box has nothing to
+ * show and is simply not shown.
+ *
+ * **A number keeps the shape it was typed in.** `8` submits as `8`, not `8.0`, because the hub
+ * promises the agent a whole number arrives whole — and the only way to keep that promise is to
+ * build the literal here rather than hand a `Double` to a serialiser. Text that survived the
+ * filter but is not yet a number (`-`, `.`, a bare empty string) submits `null`: they are legal
+ * things to be *typing*, and none of them is a value.
+ */
+internal fun formValues(rows: List<FormRow>, texts: Map<String, String>): JsonObject = buildJsonObject {
+    rows.forEach { row ->
+        row.fields.forEach { field ->
+            val text = texts[field.fieldId].orEmpty().trim()
+            val value: JsonPrimitive = when {
+                text.isEmpty() -> JsonNull
+                field is NumberFormField -> text.toDoubleOrNull()?.let(::numberPrimitive) ?: JsonNull
+                else -> JsonPrimitive(text)
+            }
+            put(field.fieldId, value)
+        }
+    }
+}
+
+/** A whole number stays whole on the wire — the same rule [formatFormNumber] applies to what the
+ * box *shows*, applied here to what it *sends*, so the two can never disagree. */
+private fun numberPrimitive(value: Double): JsonPrimitive =
+    if (value == floor(value) && abs(value) < 1e15) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
 
 private val ROW_GAP = 8.dp
 private val UNIT_GAP = 4.dp
@@ -202,9 +283,20 @@ private val TITLE_BLOCK_BOTTOM_PADDING = 12.dp
  * values are right in the common case and the card never claims more than "this is what was
  * asked for", but it is not a receipt and must not be read as one.
  *
- * **Three renders, from the design's own "Lifecycle — log-a-set block"** (`Jarvis Chat -
- * Blocks.dc.html`, projectId `9e8f2146-d1f6-48ed-9511-d23fdf626786`) — K0 (open), K3 (logged) and
- * K5 (expired). The mock draws the card 344 dp wide with 16 dp of padding where [BlockCard] ships
+ * **Seven renders, from the design's own "Lifecycle — log-a-set block"** (`Jarvis Chat -
+ * Blocks.dc.html`, projectId `9e8f2146-d1f6-48ed-9511-d23fdf626786`) — K0 (open), K1 (awaiting),
+ * K2 (timed out), K3 (logged), K5 (expired), K6 (offline) and K7 (send failed). **There is no K4:**
+ * the design's own words are that *"cancelled has no meaning for a form"*. One render past the
+ * mock's own seven, inherited rather than invented: [BlockRenderState.Committed], which draws what
+ * K1 draws — see the branch itself for why a form cannot give commit a render of its own the way a
+ * confirmation can.
+ *
+ * **K7 deliberately carries no `Retry`, against what the mock draws.** `ActionErrorStrip` records
+ * the reversal and the device that found it; a form sharpens it rather than merely repeating it,
+ * because a retry would replay the values captured at the failed tap while the live button sends
+ * whatever is in the boxes now. Two controls, two payloads, nothing on screen telling them apart.
+ *
+ * The mock draws the card 344 dp wide with 16 dp of padding where [BlockCard] ships
  * 330 dp and 18 dp; the shared container wins, because a second block kind that sits a hair wider
  * than the first reads as a mistake in the thread rather than as a distinction.
  *
@@ -218,26 +310,38 @@ private val TITLE_BLOCK_BOTTOM_PADDING = 12.dp
  * (`primary`/`surface`), the unit (`textTertiary`), the submit pill (`primary`/`onPrimary`).
  */
 @Composable
-fun FormBlockCard(block: FormBlock, modifier: Modifier = Modifier) {
+fun FormBlockCard(
+    block: FormBlock,
+    modifier: Modifier = Modifier,
+    tapState: BlockTapState? = null,
+    onTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
+) {
     val colors = LocalJarvisColors.current
-    val outcome = (blockRenderState(block.state) as? BlockRenderState.Resolved)
-        ?.let { formOutcomeFor(it.serverState) }
-    val expired = outcome == FormOutcome.EXPIRED
+    val renderState = blockRenderState(block.state, tapState)
+    val phase = formPhase(renderState)
+    val expired = phase == FormPhase.EXPIRED
 
     val texts = remember(block.payload.callbackId) {
         mutableStateMapOf<String, String>().apply {
             block.payload.rows.forEach { row -> row.fields.forEach { put(it.fieldId, formFieldText(it)) } }
         }
     }
+    val errorStrip = when (renderState) {
+        is BlockRenderState.Failed ->
+            ActionErrorKind.FAILED to "Couldn't send - nothing was logged"
+        is BlockRenderState.OfflineRefused ->
+            ActionErrorKind.OFFLINE to "Can't send while offline - nothing was queued"
+        else -> null
+    }
 
-    BlockCard(modifier = modifier) {
+    BlockCard(modifier = modifier, errorStrip = errorStrip) {
         Text(
             text = block.payload.title,
             fontSize = 16.sp,
             fontWeight = FontWeight.ExtraBold,
             color = if (expired) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
         )
-        val subtitle = formSubtitle(block.payload.subtitle, outcome)
+        val subtitle = formSubtitle(block.payload.subtitle, phase)
         Text(
             text = subtitle.orEmpty(),
             fontSize = 13.sp,
@@ -248,13 +352,12 @@ fun FormBlockCard(block: FormBlock, modifier: Modifier = Modifier) {
             ),
         )
         block.payload.rows.forEachIndexed { index, row ->
-            if (outcome == null) {
+            if (phase == FormPhase.OPEN) {
                 FormEditableRow(
                     row = row,
                     texts = texts,
                     // The open card has no footer rule to close it off, so its last row draws the
-                    // closing hairline itself. A resolved one never needs this: the footer's own
-                    // rule is that line.
+                    // closing hairline itself. Every other phase ends on a row that draws its own.
                     closing = index == block.payload.rows.lastIndex,
                 )
             } else {
@@ -265,17 +368,35 @@ fun FormBlockCard(block: FormBlock, modifier: Modifier = Modifier) {
                 )
             }
         }
-        when (outcome) {
-            null -> BlockPill(
-                text = block.payload.submitLabel,
-                background = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                fontWeight = FontWeight.Bold,
-                onClick = null,
-                fillWidth = true,
-                modifier = Modifier.fillMaxWidth().padding(top = SUBMIT_TOP_PADDING),
-            )
-            else -> FormResolvedFooter(outcome = outcome, subtitle = block.payload.subtitle)
+        when (renderState) {
+            // The live control, and the two failures that keep it: nothing was accepted in either,
+            // so the same button is both the first attempt and the retry (architecture §4). It
+            // sends whatever is in the boxes *now*, which is why no failure state stores a payload
+            // to replay — see this file's own KDoc.
+            is BlockRenderState.Live, is BlockRenderState.Failed, is BlockRenderState.OfflineRefused ->
+                BlockPill(
+                    text = block.payload.submitLabel,
+                    background = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    onClick = onTap?.let { tap ->
+                        { tap(SUBMIT_ACTION_ID, formValues(block.payload.rows, texts)) }
+                    },
+                    fillWidth = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = SUBMIT_TOP_PADDING),
+                )
+            // Committed draws exactly what Awaiting does, where a confirmation draws its own inert
+            // button row. A form has no such row to draw — its control is *removed* on submit, not
+            // dimmed — so the choice is between the dots and a card with nothing under its rows,
+            // and the gap reads as a stutter. What makes this safe is that this row and the
+            // resolved footer below measure the same: a resolve fast enough to beat the grace is a
+            // glyph-and-words swap at constant height, not the jump the confirmation card had to
+            // avoid.
+            is BlockRenderState.Committed, is BlockRenderState.Awaiting ->
+                BlockAwaitingRow(tappedLabel = block.payload.submitLabel)
+            is BlockRenderState.TimedOut -> BlockTimedOutRow()
+            is BlockRenderState.Resolved ->
+                FormResolvedFooter(logged = phase == FormPhase.LOGGED, subtitle = block.payload.subtitle)
         }
     }
 }
@@ -491,30 +612,25 @@ private fun FormCollapsedRow(
  */
 @Composable
 private fun FormResolvedFooter(
-    outcome: FormOutcome,
+    logged: Boolean,
     subtitle: String?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
     BlockResolvedFooter(
-        verb = when (outcome) {
-            FormOutcome.LOGGED -> "logged"
-            FormOutcome.EXPIRED -> "Expired - nothing logged"
-        },
+        verb = if (logged) "logged" else "Expired - nothing logged",
         verbColor = colors.textSecondary,
-        dashed = outcome == FormOutcome.EXPIRED,
-        chipText = when (outcome) {
-            FormOutcome.LOGGED -> subtitle?.takeIf { it.isNotBlank() }
-            FormOutcome.EXPIRED -> null
-        },
+        dashed = !logged,
+        chipText = subtitle?.takeIf { logged && it.isNotBlank() },
         modifier = modifier,
         glyph = {
-            when (outcome) {
-                FormOutcome.LOGGED -> BlockCheckGlyph(
+            if (logged) {
+                BlockCheckGlyph(
                     fill = MaterialTheme.colorScheme.primary,
                     check = MaterialTheme.colorScheme.onPrimary,
                 )
-                FormOutcome.EXPIRED -> BlockExpiredGlyph()
+            } else {
+                BlockExpiredGlyph()
             }
         },
     )

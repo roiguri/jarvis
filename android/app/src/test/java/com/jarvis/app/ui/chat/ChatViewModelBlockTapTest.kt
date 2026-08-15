@@ -49,6 +49,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * [ChatViewModel.tapBlockAction]'s own state machine — what a `POST /v1/actions` outcome does to
@@ -74,15 +77,25 @@ class ChatViewModelBlockTapTest {
      * unlisted throw `tapBlockAction`'s own backstop exists to catch (a malformed `baseUrl`
      * inside `Request.Builder`, an OkHttp internal `JsonHttp.call`'s own `catch` does not list).
      * [blockUntil], when set, suspends before returning — what a test needs to hold a call open
-     * long enough to dispatch a second, still-in-flight tap against it. */
+     * long enough to dispatch a second, still-in-flight tap against it. [requests] records the
+     * `values` each post carried, which is the only place a submitted payload can be observed —
+     * the card builds it and hands it straight through, so nothing else ever holds it. */
+    private data class PostedAction(val messageId: Int, val actionId: String, val token: String, val values: JsonObject?)
+
     private class FakeActionsApi : ActionsApi {
-        val requests = mutableListOf<Triple<Int, String, String>>()
+        val requests = mutableListOf<PostedAction>()
         val outcomes = ArrayDeque<NetworkOutcome<Unit>>()
         var throwOnNextPost: Throwable? = null
         var blockUntil: CompletableDeferred<Unit>? = null
 
-        override suspend fun post(baseUrl: String, token: String, messageId: Int, actionId: String): NetworkOutcome<Unit> {
-            requests += Triple(messageId, actionId, token)
+        override suspend fun post(
+            baseUrl: String,
+            token: String,
+            messageId: Int,
+            actionId: String,
+            values: JsonObject?,
+        ): NetworkOutcome<Unit> {
+            requests += PostedAction(messageId, actionId, token, values)
             throwOnNextPost?.let { throwOnNextPost = null; throw it }
             blockUntil?.await()
             return outcomes.removeFirstOrNull() ?: NetworkOutcome.Success(Unit)
@@ -171,8 +184,53 @@ class ChatViewModelBlockTapTest {
         // `runCurrent()` over a still-running tick loop.
         runCurrent()
 
-        assertEquals(listOf(Triple(42, "confirm", "tok")), actionsApi.requests)
+        assertEquals(listOf(PostedAction(42, "confirm", "tok", values = null)), actionsApi.requests)
         assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[42])
+    }
+
+    @Test
+    fun `a submit carries its values, and a confirmation carries none at all`() = runTest {
+        // The one asymmetry on this endpoint: `values` rides only on a kind that declares fields,
+        // and the hub refuses it outright on any other. `null` rather than an empty object, which
+        // would claim a confirmation collects nothing *this time* rather than that the question
+        // does not arise.
+        val submitted = buildJsonObject {
+            put("bench_reps", JsonPrimitive(8))
+            put("bench_weight", JsonPrimitive(62.5))
+            put("core", JsonNull)
+        }
+
+        vm.tapBlockAction(messageId = 70, actionId = "submit", values = submitted)
+        runCurrent()
+        vm.tapBlockAction(messageId = 71, actionId = "confirm")
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                PostedAction(70, "submit", "tok", values = submitted),
+                PostedAction(71, "confirm", "tok", values = null),
+            ),
+            actionsApi.requests,
+        )
+    }
+
+    @Test
+    fun `a re-submit after a failure carries the values of the second tap, never the first`() = runTest {
+        // Nothing stores a payload to replay, and this is why: a failed tap returns the card to
+        // live controls the user may then edit, so a retry that resent the original values would
+        // submit something the card is no longer showing.
+        val first = buildJsonObject { put("bench_weight", JsonPrimitive(60)) }
+        val corrected = buildJsonObject { put("bench_weight", JsonPrimitive(62.5)) }
+        actionsApi.outcomes += NetworkOutcome.Unreachable
+
+        vm.tapBlockAction(messageId = 72, actionId = "submit", values = first)
+        advanceUntilIdle()
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[72])
+
+        vm.tapBlockAction(messageId = 72, actionId = "submit", values = corrected)
+        runCurrent()
+
+        assertEquals(listOf(first, corrected), actionsApi.requests.map { it.values })
     }
 
     @Test
@@ -184,7 +242,7 @@ class ChatViewModelBlockTapTest {
         vm.tapBlockAction(messageId = 60, actionId = "confirm")
 
         assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[60])
-        assertEquals(emptyList<Triple<Int, String, String>>(), actionsApi.requests)
+        assertEquals(emptyList<PostedAction>(), actionsApi.requests)
     }
 
     @Test
@@ -195,7 +253,7 @@ class ChatViewModelBlockTapTest {
         actionsApi.blockUntil = CompletableDeferred()
         vm.tapBlockAction(messageId = 61, actionId = "confirm")
         runCurrent()
-        assertEquals(listOf(Triple(61, "confirm", "tok")), actionsApi.requests)
+        assertEquals(listOf(PostedAction(61, "confirm", "tok", values = null)), actionsApi.requests)
 
         advanceTimeBy(250L)
         runCurrent()
@@ -229,7 +287,7 @@ class ChatViewModelBlockTapTest {
         // and committed is the untapped control's opacity, that reads as one button blinking —
         // observed on glass. The commit is held instead.
         assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[63])
-        assertEquals(listOf(Triple(63, "confirm", "tok")), actionsApi.requests)
+        assertEquals(listOf(PostedAction(63, "confirm", "tok", values = null)), actionsApi.requests)
 
         advanceTimeBy(250L)
         runCurrent()
@@ -419,7 +477,7 @@ class ChatViewModelBlockTapTest {
         // `Failed` itself no longer names which action it was (nothing replays a stored choice
         // any more), so "the same action_id" is checked against what the fake actually saw on
         // the wire, both times, rather than against the render state.
-        assertEquals(listOf("confirm", "confirm"), actionsApi.requests.map { it.second })
+        assertEquals(listOf("confirm", "confirm"), actionsApi.requests.map { it.actionId })
         assertEquals(BlockTapState.Committed("confirm"), vm.blockTaps.value[5])
     }
 
@@ -435,7 +493,7 @@ class ChatViewModelBlockTapTest {
 
         // Same reasoning as the Failed retry test above — checked against the wire, not the
         // (now action-less) render state.
-        assertEquals(listOf("cancel", "cancel"), actionsApi.requests.map { it.second })
+        assertEquals(listOf("cancel", "cancel"), actionsApi.requests.map { it.actionId })
         assertEquals(BlockTapState.Committed("cancel"), vm.blockTaps.value[6])
     }
 
