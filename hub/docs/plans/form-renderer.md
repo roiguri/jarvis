@@ -413,9 +413,22 @@ shipped card normalised both to a hyphen, and this bin keeps that rather than sp
 style across two rows of one card. The POST carries **every**
 declared `field_id`, `null` for a blank one; timeout draws `Jarvis hasn't answered` and offers no
 retry, values still visible; offline draws `Can't send while offline — nothing was queued` with no
-retry; send-failed draws `Couldn't send — nothing was logged` with `Retry`; **both failures leave the
+retry; send-failed draws `Couldn't send - nothing was logged` **and no `Retry` either** — see below;
+**both failures leave the
 card live with every typed value intact** — the one place this differs from confirmation, because here
 the payload is the user's own work; and a real resolution over SSE beats any local tap state.
+
+**Corrected before the code: K7 gets no `Retry`, against what the mock draws.** This line originally
+said `with Retry`, quoting the mock faithfully; the mock is wrong here and the codebase already knows
+it. `ActionErrorStrip` records the reversal and why — a retry replaying a saved `action_id` beside
+controls that are still live and can pick a *different* one is two affordances that can disagree,
+found on a device when a tap on Cancel sent the stale Confirm. **A form makes that strictly worse
+rather than merely repeating it:** the retry would replay the values captured at the failed tap while
+the live button sends whatever is in the boxes now, so a user who corrects a number after the failure
+has two controls that submit different payloads and no way to tell which is which. The live submit
+button is the retry, exactly as the live pills are for a confirmation. Recorded here rather than
+quietly built the other way, because the mock is the source for every string in this bin and a
+deviation from it has to be visible.
 
 **Depends on.** after slice 3, slice 5, slice 6
 
