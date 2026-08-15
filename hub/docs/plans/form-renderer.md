@@ -742,6 +742,11 @@ agent sends its first `form`. A `form` sent to an older hub is a `422`, not a de
   single field needs no unit.
 - **A row must have at least one field.**
 - **`callback_id` is required**, and must be unique per live form — see §3.
+- **Never send `values` on a form block.** That field records what the *user* submitted and the hub
+  stamps it when their tap arrives; a send carrying it is refused with `client_authored_field`. It
+  exists so a resolved form is evidence of what was typed, and evidence you can write is not
+  evidence — a form arriving pre-stamped with a submission nobody made would render on the phone
+  under the word *logged*.
 - **One interactive block per message.** Two forms means two messages.
 - Unlike `confirmation`, a form's payload carries **no prose**, so put your sentence in the
   message's own `text` or the card opens cold.
@@ -783,6 +788,11 @@ The tap arrives on your existing `GET <hub-base-url>/bot/v1/updates` long-poll, 
   a decimal, a `text` field is a string.
 - **`values` only ever appears on a `form`.** A tap on any other kind that carries it is rejected by
   the hub, so if you see it, the block declared fields.
+- **One block delivers exactly one action, so you need no dedup of your own.** The hub refuses a
+  second tap while an earlier one for that block is still unacked. This changed: before, a phone
+  whose `202` was lost could legitimately retry and you would receive the same decision twice, with
+  nothing distinguishing the copies. If you built anything defensive around that, it is now dead
+  code.
 
 ---
 
@@ -820,6 +830,7 @@ you want untapped forms to lapse, sweep your own store on a TTL.
 
 - [ ] Hub deployed with the `form` contract **before** the agent sends one
 - [ ] Send: `rows` of `fields`, every box with a `default`, units on any multi-field row
+- [ ] **Never** set `values` on a block you send — the hub refuses it
 - [ ] Prose goes in the message's `text` — the form payload has none
 - [ ] Route on `block_kind == "form"`, action is always `"submit"`
 - [ ] Read `values`: every declared `field_id` present, `null` = left empty
