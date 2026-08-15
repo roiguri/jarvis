@@ -266,11 +266,33 @@ class FormBlock(BlockBase):
     """`state` narrows to two values, not three: a form has nothing to decline,
     so there is no `cancelled` to sit beside `logged`. `expired` still applies —
     that is the absence of a decision, which a form can have like any other
-    kind."""
+    kind.
+
+    **`values` is the one field in this contract a *client* writes onto a row
+    the agent authored**, and it is what makes a resolved form a record of what
+    was submitted rather than an echo of what was proposed. Everything else
+    here came from the agent's send; `state` is agent-written too, through
+    `PATCH`, even though a tap is what triggers it. This arrives on
+    `POST /v1/actions`, is validated against the fields `payload` declares, and
+    is stamped by the hub in that same transaction.
+
+    It sits here rather than inside `FormPayload` because the payload is what
+    the agent proposed, and merging the user's own work into it would erase the
+    one distinction the field exists to make.
+
+    **The send route refuses it, and that refusal is load-bearing rather than
+    tidy.** `values` is *evidence of what the user submitted*, and evidence an
+    agent can write is not evidence — without the refusal an agent could send a
+    form pre-stamped with a submission that never happened, and a client would
+    render it under the word `logged`. Declared optional here because a form is
+    sent without it and carries it only after a tap; refused at the door
+    rather than by this type, since Pydantic cannot see which direction a
+    block is travelling."""
 
     kind: Literal["form"] = "form"
     state: Literal["logged", "expired"] | None = None
     payload: FormPayload
+    values: dict[str, str | int | float | None] | None = None
 
 
 class ButtonsBlock(BlockBase):

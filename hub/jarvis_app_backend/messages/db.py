@@ -198,6 +198,35 @@ def update_message_blocks(
         return get_message(conn, message_id)
 
 
+def stamp_block_values(
+    conn: sqlite3.Connection, message_id: int, block: dict, values: dict
+) -> None:
+    """Record on the block what a tap submitted, so a resolved form shows what
+    was *sent* rather than what the agent proposed.
+
+    **Takes the block the caller already read rather than reading it again.**
+    `post_action` validated `values` against the fields that very dict
+    declared; a re-read here could see a different row than the one just
+    checked, which is the same reasoning `enqueue_action_update` gives for
+    stamping `block_kind` and `callback_id` from the caller's row.
+
+    **Opens no transaction of its own**, unlike `update_message_blocks` — the
+    only caller already holds one, and this write has to commit with the
+    enqueue beside it or the agent could receive a tap whose values were never
+    stored (or the reverse).
+
+    `updated_at` bumps because the row's content genuinely changed, the same
+    reason a resolution bumps it. Nothing is published here: no client is
+    waiting on this write, and the one that submitted already has these values
+    on screen — every other reader learns them on the `message_updated` that
+    carries the resolution, which is the first moment they mean anything.
+    """
+    conn.execute(
+        "UPDATE messages SET blocks = ?, updated_at = ? WHERE id = ?",
+        (json.dumps([{**block, "values": values}]), utcnow(), message_id),
+    )
+
+
 def get_message_block(conn: sqlite3.Connection, message_id: int) -> dict | None:
     """The block an assistant message currently carries, as a plain dict —
     or None if there is no such assistant message, or it carries none.

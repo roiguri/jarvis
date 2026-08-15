@@ -546,6 +546,22 @@ against it (a contract change is an Android change).
 
 **Depends on.** after slice 7 — nothing can submit before it, so nothing can verify this
 
+**What it turned out to mean — for `blocks.md` at the close.**
+- **`values` on a block is the contract's first client-written field**, and refusing it on an
+  agent's send is what makes it mean anything: it is evidence of what a user submitted, and
+  evidence the agent can author is not evidence. Refused, never stripped — silently dropping a
+  field the caller set tells them it worked.
+- **One block, one outstanding tap.** The hub refuses a second while the first is unacked
+  (`already_pending`), because only the hub holds the queue — a device cannot tell a lost `202`
+  from a tap that never arrived, and both leave it correctly offering a retry. The client reads
+  the refusal as *waiting*, not as failure.
+- **A settle that lands on `Awaiting` must arm its own timeout.** `settleBlockTap` cancels the
+  timeout job, and every other route into `Awaiting` runs through the grace promotion which arms
+  it in passing. This one does not, and a card waiting with no budget never reaches
+  `Jarvis hasn't answered`.
+- **What a receipt still is not.** `logged` remains the agent's word. This slice fixes *which
+  values* a resolved card shows; it cannot make the word mean that a record exists anywhere.
+
 ---
 
 ## Slice 8 — Local drafts in Room

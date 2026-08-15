@@ -28,7 +28,7 @@ from .. import db
 from ..auth.dependencies import AuthContext, auth_conn, require_device
 from ..bot.db import enqueue_action_update
 from ..errors import ApiException
-from ..messages.db import get_message_block
+from ..messages.db import get_message_block, stamp_block_values
 from ..messages.models import ActionRequest
 
 router = APIRouter()
@@ -74,6 +74,40 @@ def _validate_form_values(block: dict, values: dict | None) -> None:
             f"Missing field(s) for this form: {', '.join(f'`{f}`' for f in missing)}. "
             "A field left empty is sent as `null`, never omitted.",
         )
+
+
+def _has_outstanding_action(conn: sqlite3.Connection, message_id: int) -> bool:
+    """Whether a tap on this block is already queued and not yet acked.
+
+    **The check the client cannot make for itself.** A block resolves once, so
+    one outstanding tap is the most that can ever be meaningful — but the
+    device that sent it cannot tell a hub that never received it from a hub
+    that received it and whose `202` was lost, since a request timeout looks
+    identical from there. Both settle as a failure that correctly returns the
+    card to live controls (architecture §4), so an ordinary retry is enough to
+    send a second tap for one decision. Only the hub can arbitrate it, because
+    only the hub holds the queue.
+
+    **Without this the agent receives one decision twice** — already wrong, and
+    unsurvivable once `values` are stored: whichever write lands last decides
+    what the card displays, so the agent can act on the first submission while
+    the block shows the second under the word `logged`.
+
+    An acked update is deleted (`bot.db`), so presence *is* outstanding-ness
+    and no `acked` column is needed. Matching on the payload's `message_id`
+    rather than a column, for the same reason the queue stores payloads as
+    JSON at all: `bot_updates` is one queue over several update shapes, and
+    only an `action` carries a block to collide on.
+    """
+    row = conn.execute(
+        """
+        SELECT 1 FROM bot_updates
+        WHERE type = 'action' AND json_extract(payload, '$.message_id') = ?
+        LIMIT 1
+        """,
+        (message_id,),
+    ).fetchone()
+    return row is not None
 
 
 def _validate_tap(block: dict, action_id: str, values: dict | None) -> None:
@@ -125,6 +159,12 @@ async def post_action(
             block = get_message_block(conn, body.message_id)
             if block is None:
                 raise ApiException(404, "not_found", "No such message, or it carries no block.")
+            if _has_outstanding_action(conn, body.message_id):
+                raise ApiException(
+                    422,
+                    "already_pending",
+                    "A tap on this block is already awaiting the agent.",
+                )
             if block["state"] is not None:
                 # Carries the resolved state so the client can lock to the
                 # right outcome without a refetch.
@@ -135,6 +175,11 @@ async def post_action(
                     detail={"state": block["state"]},
                 )
             _validate_tap(block, body.action_id, body.values)
+            if body.values is not None:
+                # In the same transaction as the enqueue below, from the dict
+                # just validated — so the agent can never receive a tap whose
+                # values were not stored, nor the reverse.
+                stamp_block_values(conn, body.message_id, block, body.values)
             enqueue_action_update(
                 conn,
                 message_id=body.message_id,

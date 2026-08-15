@@ -6,6 +6,7 @@ import com.jarvis.app.data.model.TextFormField
 import com.jarvis.app.data.model.protocolJson
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -252,6 +253,51 @@ class FormRenderStateTest {
         val encoded = protocolJson.encodeToString(JsonObject.serializer(), values)
 
         assertEquals("""{"bench_reps":8,"bench_weight":60,"fly_weight":null,"core":null}""", encoded)
+    }
+
+    // ---- what the hub recorded, read back ----
+
+    @Test
+    fun `recorded values read back as the text their boxes held`() {
+        val recorded = mapOf(
+            "bench_reps" to JsonPrimitive(8),
+            "bench_weight" to JsonPrimitive(62.5),
+            "core" to JsonPrimitive("plank 3x45s"),
+        )
+
+        assertEquals(
+            mapOf("bench_reps" to "8", "bench_weight" to "62.5", "core" to "plank 3x45s"),
+            formSubmittedTexts(recorded),
+        )
+    }
+
+    @Test
+    fun `a recorded null reads back empty, not as the word null`() {
+        // It was a box seen and left blank, so it must collapse out of a row exactly as an
+        // untouched one does — never render the four letters of its own JSON.
+        val texts = formSubmittedTexts(mapOf("core" to JsonNull))!!
+
+        assertEquals("", texts.getValue("core"))
+        assertEquals("—", formRowValue(FormRow("Core finisher", listOf(TextFormField("core"))), texts))
+    }
+
+    @Test
+    fun `a block with nothing recorded reads back null, so the card falls through to its draft`() {
+        assertEquals(null, formSubmittedTexts(null))
+    }
+
+    @Test
+    fun `a recorded row collapses to what was submitted, not to what was proposed`() {
+        // The whole point of storing it: the payload still says 60, the submission said 62.5.
+        val row = FormRow(
+            label = "Bench press",
+            fields = listOf(number("reps", "reps", 8.0), number("weight", "kg", 60.0)),
+        )
+        val texts = formSubmittedTexts(
+            mapOf("reps" to JsonPrimitive(8), "weight" to JsonPrimitive(62.5)),
+        )!!
+
+        assertEquals("8 reps · 62.5 kg", formRowValue(row, texts))
     }
 
     // ---- the filter that makes a field-level error state unnecessary ----

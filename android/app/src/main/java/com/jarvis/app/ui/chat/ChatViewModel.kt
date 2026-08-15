@@ -664,9 +664,23 @@ class ChatViewModel internal constructor(
                             ?.detail?.get("state")
                             ?.let { it as? JsonPrimitive }
                             ?.contentOrNull
-                        val next = resolvedState?.let(BlockTapState::ResolvedElsewhere)
-                            ?: BlockTapState.Failed
+                        // `already_pending` is not a failure — it is the one thing this device
+                        // could not know for itself. A request timeout looks identical here to a
+                        // hub that never received the tap, so an earlier tap of ours may well be
+                        // outstanding; only the hub holds the queue that can say so. Reporting a
+                        // second failure would invite a third tap for one decision.
+                        val next = when {
+                            resolvedState != null -> BlockTapState.ResolvedElsewhere(resolvedState)
+                            outcome.error?.code == "already_pending" -> BlockTapState.Awaiting(actionId)
+                            else -> BlockTapState.Failed
+                        }
                         settleBlockTap(messageId, next)
+                        // The one settle that must re-arm what it just cancelled. Every other route
+                        // into [BlockTapState.Awaiting] runs through the grace promotion, which
+                        // starts the timeout as it goes; this one arrives straight from a refusal,
+                        // so without this the card would wait on the agent with no budget and never
+                        // reach [BlockTapState.TimedOut].
+                        if (next is BlockTapState.Awaiting) startAwaitingTimeout(messageId)
                     }
                     // The POST itself left the device and came back wrong — nothing is queued
                     // anywhere, unlike a timed-out `awaiting`, so a retry here is exactly correct

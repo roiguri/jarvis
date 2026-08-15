@@ -228,6 +228,21 @@ internal fun formValues(rows: List<FormRow>, texts: Map<String, String>): JsonOb
 private fun numberPrimitive(value: Double): JsonPrimitive =
     if (value == floor(value) && abs(value) < 1e15) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
 
+/**
+ * What the hub recorded, read back as the text each box would have shown — or `null` when there is
+ * nothing recorded, which is every form not yet submitted and every one submitted before the hub
+ * began storing this.
+ *
+ * **`JsonNull` becomes the empty string, not the word "null".** An empty box submits `JsonNull`
+ * because the hub refuses a partial body; read back, that is a box that was seen and left blank,
+ * so it collapses out of a row exactly as an untouched one does.
+ *
+ * Everything else uses the primitive's own literal, so `8` reads back `8` — the number never
+ * passes through a `Double` in either direction.
+ */
+internal fun formSubmittedTexts(values: Map<String, JsonPrimitive>?): Map<String, String>? =
+    values?.mapValues { (_, value) -> if (value is JsonNull) "" else value.content }
+
 private val ROW_GAP = 8.dp
 private val UNIT_GAP = 4.dp
 private val NUMBER_FIELD_WIDTH = 52.dp
@@ -326,6 +341,11 @@ fun FormBlockCard(
             block.payload.rows.forEach { row -> row.fields.forEach { put(it.fieldId, formFieldText(it)) } }
         }
     }
+    // **Server truth first, exactly as `state` is.** What the hub recorded is what was actually
+    // submitted; the draft is only this device's memory of typing it, and the defaults are the
+    // agent's guess. A card restored on another device, or after this process died, has only the
+    // last of those — which is why the hub stores the first.
+    val collapsedTexts = formSubmittedTexts(block.values) ?: texts
     val errorStrip = when (renderState) {
         is BlockRenderState.Failed ->
             ActionErrorKind.FAILED to "Couldn't send - nothing was logged"
@@ -363,7 +383,7 @@ fun FormBlockCard(
             } else {
                 FormCollapsedRow(
                     label = row.label,
-                    value = if (expired) NO_VALUE else formRowValue(row, texts),
+                    value = if (expired) NO_VALUE else formRowValue(row, collapsedTexts),
                     expired = expired,
                 )
             }

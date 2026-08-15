@@ -11,6 +11,7 @@ import com.jarvis.app.data.model.TextFormField
 import com.jarvis.app.data.model.UnknownBlock
 import com.jarvis.app.data.model.protocolJson
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -142,6 +143,46 @@ class BlockDecodeTest {
         // which is what a form drawn from this payload must show on its one control.
         assertEquals("Submit", block.payload.submitLabel)
         assertEquals(null, (block.payload.rows.single().fields.single() as NumberFormField).default)
+    }
+
+    @Test
+    fun `a resolved form carries the values that were submitted, nulls included`() {
+        // What the hub records at the tap. Without it the only values a restored card could draw
+        // are the payload's defaults — the agent's proposal, not the user's submission.
+        val msg = decode(
+            """
+            {"id":45,"role":"assistant","text":"Logged","client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "blocks":[{"kind":"form","summary":"Push day","state":"logged",
+                        "values":{"reps":8,"weight":62.5,"core":null},
+                        "payload":{"callback_id":"cb_form","title":"Push day",
+                                   "rows":[{"label":"Bench press","fields":[
+                                              {"field_id":"reps","type":"number","unit":"reps","default":8}]}]}}]}
+            """.trimIndent(),
+        ).toMessage()
+
+        val values = (msg.blocks.single() as FormBlock).values!!
+        // The literal survives, so a whole number reads back whole rather than through a Double.
+        assertEquals("8", values.getValue("reps").content)
+        assertEquals("62.5", values.getValue("weight").content)
+        // Present and null, never absent — `null` means seen and left empty, which is information.
+        assertEquals(JsonNull, values.getValue("core"))
+    }
+
+    @Test
+    fun `a form with no values decodes them as null, not as an empty map`() {
+        // Every form before its tap, and every one stored before the hub began recording this.
+        val msg = decode(
+            """
+            {"id":46,"role":"assistant","text":"Log it","client_msg_id":null,
+             "created_at":"2026-07-11T12:00:00Z",
+             "blocks":[{"kind":"form","summary":"Log it","state":null,
+                        "payload":{"callback_id":"cb_bare","title":"Log it",
+                                   "rows":[{"label":"Weight","fields":[{"field_id":"w","type":"number"}]}]}}]}
+            """.trimIndent(),
+        ).toMessage()
+
+        assertEquals(null, (msg.blocks.single() as FormBlock).values)
     }
 
     @Test

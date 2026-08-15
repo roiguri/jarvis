@@ -68,6 +68,19 @@ data class FormBlock(
     val payload: FormPayload,
     override val summary: String,
     override val state: String? = null,
+    /**
+     * What was actually submitted, stamped by the hub when the tap was validated — absent until
+     * one is. **This is what makes a resolved form a record rather than an echo:** `payload`
+     * carries the agent's proposed `default`s, and without this a `logged` card could only draw
+     * those, which are right whenever nothing was edited and wrong the rest of the time.
+     *
+     * Carried as [JsonPrimitive] per field rather than a typed number, and that is deliberate: the
+     * hub promises the agent a whole number stays whole, and only the raw literal survives this
+     * app's own re-encode through the cache. A field left empty rides as `JsonNull`, never as a
+     * missing key — the hub refuses a partial body precisely so *seen and left blank* stays
+     * distinguishable from *dropped*.
+     */
+    val values: Map<String, JsonPrimitive>? = null,
     // Same reasoning as [ConfirmationBlock.kind] — written on encode so a cached block comes
     // back as itself rather than as an opaque unknown.
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)

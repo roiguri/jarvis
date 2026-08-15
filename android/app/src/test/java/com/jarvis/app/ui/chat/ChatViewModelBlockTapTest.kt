@@ -394,6 +394,62 @@ class ChatViewModelBlockTapTest {
     }
 
     @Test
+    fun `an already_pending refusal waits rather than reporting a second failure`() = runTest {
+        // The one thing this device cannot know for itself: a request timeout looks identical here
+        // to a hub that never received the tap, so an earlier tap of ours may well be outstanding.
+        // Only the hub holds the queue that can say so — and reporting another failure would
+        // invite a third tap for one decision.
+        actionsApi.outcomes += NetworkOutcome.HttpFailure(
+            422,
+            ApiError(code = "already_pending", message = "A tap on this block is already awaiting the agent."),
+        )
+
+        vm.tapBlockAction(messageId = 9, actionId = "submit")
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(BlockTapState.Awaiting("submit"), vm.blockTaps.value[9])
+    }
+
+    @Test
+    fun `an already_pending wait still times out, because the settle re-arms what it cancelled`() = runTest {
+        // Every other route into Awaiting runs through the grace promotion, which starts the
+        // timeout as it goes. This one arrives straight from a refusal, and `settleBlockTap`
+        // cancels the timeout job on its way past — so without the re-arm the card would wait on
+        // the agent with no budget at all and never say Jarvis had not answered.
+        actionsApi.outcomes += NetworkOutcome.HttpFailure(
+            422,
+            ApiError(code = "already_pending", message = "A tap on this block is already awaiting the agent."),
+        )
+
+        vm.tapBlockAction(messageId = 10, actionId = "submit")
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(BlockTapState.Awaiting("submit"), vm.blockTaps.value[10])
+
+        advanceTimeBy(45_000L)
+        runCurrent()
+
+        assertEquals(BlockTapState.TimedOut, vm.blockTaps.value[10])
+    }
+
+    @Test
+    fun `a refusal code this build does not know still degrades to Failed`() = runTest {
+        // `already_pending` is read by name, so an unrecognised code must not accidentally fall
+        // into the waiting branch — a card claiming to wait on a tap the hub refused for some
+        // reason we cannot name would be the honesty problem pointed the other way.
+        actionsApi.outcomes += NetworkOutcome.HttpFailure(
+            422,
+            ApiError(code = "some_future_refusal", message = "Nope."),
+        )
+
+        vm.tapBlockAction(messageId = 11, actionId = "submit")
+        advanceUntilIdle()
+
+        assertEquals(BlockTapState.Failed, vm.blockTaps.value[11])
+    }
+
+    @Test
     fun `an already_resolved refusal whose detail_state is not a primitive degrades to Failed, not a crash`() = runTest {
         // A malformed `detail.state` — an object where the contract promises a string. Today's
         // hub never sends this (`actions.py` always sends a plain string), but `detail` is read

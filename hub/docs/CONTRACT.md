@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `6fe79bd3ed854a45`
+`contract_version`: `b2dcd9534e07bd23`
 
 ## Endpoints
 
@@ -929,7 +929,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "FormBlock": {
       "additionalProperties": false,
-      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
       "properties": {
         "kind": {
           "const": "form",
@@ -959,6 +959,34 @@ the mounted routes under `backend/jarvis_app_backend`.
         "summary": {
           "title": "Summary",
           "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
         }
       },
       "required": [
@@ -1708,7 +1736,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     }
   },
   "additionalProperties": false,
-  "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+  "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
   "properties": {
     "kind": {
       "const": "form",
@@ -1738,6 +1766,34 @@ the mounted routes under `backend/jarvis_app_backend`.
     "summary": {
       "title": "Summary",
       "type": "string"
+    },
+    "values": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Values"
     }
   },
   "required": [
@@ -2211,7 +2267,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "FormBlock": {
       "additionalProperties": false,
-      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
       "properties": {
         "kind": {
           "const": "form",
@@ -2241,6 +2297,34 @@ the mounted routes under `backend/jarvis_app_backend`.
         "summary": {
           "title": "Summary",
           "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
         }
       },
       "required": [
@@ -2960,7 +3044,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "FormBlock": {
       "additionalProperties": false,
-      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
       "properties": {
         "kind": {
           "const": "form",
@@ -2990,6 +3074,34 @@ the mounted routes under `backend/jarvis_app_backend`.
         "summary": {
           "title": "Summary",
           "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
         }
       },
       "required": [
@@ -3705,7 +3817,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "FormBlock": {
       "additionalProperties": false,
-      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
       "properties": {
         "kind": {
           "const": "form",
@@ -3735,6 +3847,34 @@ the mounted routes under `backend/jarvis_app_backend`.
         "summary": {
           "title": "Summary",
           "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
         }
       },
       "required": [
@@ -4379,7 +4519,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "FormBlock": {
       "additionalProperties": false,
-      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.",
+      "description": "`state` narrows to two values, not three: a form has nothing to decline,\nso there is no `cancelled` to sit beside `logged`. `expired` still applies \u2014\nthat is the absence of a decision, which a form can have like any other\nkind.\n\n**`values` is the one field in this contract a *client* writes onto a row\nthe agent authored**, and it is what makes a resolved form a record of what\nwas submitted rather than an echo of what was proposed. Everything else\nhere came from the agent's send; `state` is agent-written too, through\n`PATCH`, even though a tap is what triggers it. This arrives on\n`POST /v1/actions`, is validated against the fields `payload` declares, and\nis stamped by the hub in that same transaction.\n\nIt sits here rather than inside `FormPayload` because the payload is what\nthe agent proposed, and merging the user's own work into it would erase the\none distinction the field exists to make.\n\n**The send route refuses it, and that refusal is load-bearing rather than\ntidy.** `values` is *evidence of what the user submitted*, and evidence an\nagent can write is not evidence \u2014 without the refusal an agent could send a\nform pre-stamped with a submission that never happened, and a client would\nrender it under the word `logged`. Declared optional here because a form is\nsent without it and carries it only after a tap; refused at the door\nrather than by this type, since Pydantic cannot see which direction a\nblock is travelling.",
       "properties": {
         "kind": {
           "const": "form",
@@ -4409,6 +4549,34 @@ the mounted routes under `backend/jarvis_app_backend`.
         "summary": {
           "title": "Summary",
           "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
         }
       },
       "required": [
