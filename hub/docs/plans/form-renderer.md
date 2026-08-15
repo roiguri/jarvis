@@ -489,10 +489,12 @@ line-wrapped. A letter costs nothing and moves nothing.
   carrying `values`. **This is the new rule and it needs its own error**, not a generic 422: the
   agent is being told the field exists but is not its to write, which is a different mistake from a
   malformed one
-- `backend/jarvis_app_backend/routes/actions.py` — the write, inside `post_action`'s existing
-  transaction and beside `enqueue_action_update`, from the dict `_validate_tap` just checked.
-  **Never a second read**: a re-read could disagree with what was validated, the same reasoning
-  `enqueue_action_update` already documents for `block_kind` and `callback_id`
+- `backend/jarvis_app_backend/routes/actions.py` — **two things.** The write, inside `post_action`'s
+  existing transaction and beside `enqueue_action_update`, from the dict `_validate_tap` just
+  checked — **never a second read**, since a re-read could disagree with what was validated, the
+  same reasoning `enqueue_action_update` already documents for `block_kind` and `callback_id`. And
+  a second refusal beside the existing `already_resolved`: a tap naming a block that already has an
+  **unacked action update queued** is refused `already_pending`. See *the race* below
 - `backend/jarvis_app_backend/messages/db.py` — the block-JSON update this needs; `update_message_blocks`
   today takes a `state` and only a `state`
 - `docs/CONTRACT.md`, `docs/contract_version.txt` — regenerated, never hand-edited
@@ -502,8 +504,27 @@ line-wrapped. A letter costs nothing and moves nothing.
 - `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt` — the precedence the
   card reads its row values through: **server `values` → local draft → `default`**. Server wins
   outright, for the same reason server `state` does
+- `android/app/src/main/java/com/jarvis/app/ui/chat/ChatViewModel.kt` — `already_pending` is read
+  the way `already_resolved` already is, off the `422`'s own `code`, and settles the tap as
+  **`Awaiting`** rather than `Failed`. It is not a failure: it says the earlier tap landed
 - tests: `backend/tests/test_actions.py`, `backend/tests/test_bot.py`,
   `android/.../data/chat/BlockDecodeTest.kt`, `android/.../ui/chat/blocks/FormRenderStateTest.kt`
+
+**The race, found in review and folded in rather than tracked separately.** `post_action` refuses a
+tap on a block already *resolved*; nothing refused one while an earlier tap was still *outstanding*,
+and `bot_updates` has no uniqueness constraint. Two taps both validate, both enqueue, and the agent
+receives one decision twice — **already wrong, and made unsurvivable by this slice**, since whichever
+`values` write commits last decides what the card shows: the agent can act on the first submission
+while the block displays the second under the word `logged`.
+**It needs no adversarial timing.** A request *timeout* is indistinguishable on the device from a hub
+that never received the tap; both settle as `Failed`, which correctly returns the card to live
+controls (§4), so an ordinary retry after a lost `202` is the whole of it. `BlockTapState.Failed`'s
+own doc — *"nothing was ever accepted"* — is true for `Unreachable` and has always overstated
+`Timeout`; **that overstatement is what this closes.** The client cannot close it alone, because it
+genuinely cannot tell the two apart; only the hub can, because only the hub holds the queue.
+**Folded into this slice rather than filed**, because shipping the write without the guard means
+knowingly landing a data-corruption path in the slice whose whole purpose is fixing a §7b failure.
+`confirmation` gets the guard for free and stops double-sending, which it has always been able to do.
 
 **Three things that follow and are worth stating rather than rediscovering.**
 - **No migration.** Blocks ride as JSON, and `values` is optional, so every row already written
@@ -518,8 +539,10 @@ line-wrapped. A letter costs nothing and moves nothing.
 
 **Done when.** A submitted form, resolved `logged`, shows the submitted values after a force-stop
 and on a second device; a whole number comes back whole; an agent sending `values` on a `form` block
-is refused with an error naming why; a block written before this slice still decodes; the contract
-regenerates and the APK is rebuilt against it (a contract change is an Android change).
+is refused with an error naming why; **a second tap on a block with one already outstanding is
+refused `already_pending`, and the card reads that as awaiting rather than as a second failure**; a
+block written before this slice still decodes; the contract regenerates and the APK is rebuilt
+against it (a contract change is an Android change).
 
 **Depends on.** after slice 7 — nothing can submit before it, so nothing can verify this
 
