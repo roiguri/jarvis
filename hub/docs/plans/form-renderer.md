@@ -339,10 +339,17 @@ open, logged, expired. No tapping yet, so this is provable from a fixture alone.
 
 Three renderer rules, each derived from the design's own settled strings rather than added to the
 payload:
-- **A row collapses by joining its field values with ` × `, then appending the last field's `unit` if
-  it has one.** That yields `8 × 60 kg`, `10 × 42.5 kg`, `22.5 kg` and `plank 3×45s` exactly — `reps`
-  drops out because only the trailing unit survives. Expired replaces the whole value with a single
-  `—`, keeping the row name.
+- **A row collapses by writing each filled box as its value and its own `unit`, joined with ` · `.**
+  That yields `8 reps · 60 kg`, `10 reps · 42.5 kg`, `22.5 kg` and `plank 3×45s`. Expired replaces
+  the whole value with a single `—`, keeping the row name.
+  **This deviates from the mock, which draws `8 × 60 kg`, and the deviation is the point.** An
+  operator asserts a relationship between two values that only holds in one domain — reps and kilos
+  multiply where a systolic and a diastolic do not, and no renderer can tell those apart. Keeping
+  only the trailing unit also discarded exactly what the hub's mandatory-`unit`-per-multi-field-row
+  rule exists to preserve, which is the contradiction that surfaced it: the contract calls the units
+  load-bearing and the renderer threw them away. **The `·` collision with the subtitle's own
+  separator is accepted**, not overlooked — one glyph joining two things on one card, against an
+  operator that is wrong outside the gym.
 - **`subtitle` is agent-supplied and carries the domain noun; the renderer appends the state suffix.**
   `"4 exercises"` is vocabulary only the producer can write, so it cannot be composed from
   `rows.size`; ` · tap a field to log`, ` · sent`, `` and ` · not logged` are pure state. The same
