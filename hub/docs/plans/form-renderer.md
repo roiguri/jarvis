@@ -1,6 +1,6 @@
 # P21.3 — the `form` renderer
 
-Ten slices, plus an optional tail. Reasoning lives in ARCH §9 (Stage 21) and `docs/design/blocks.md`;
+Eleven slices, plus an optional tail — ten planned, and `7a` which the renderer turned up. Reasoning lives in ARCH §9 (Stage 21) and `docs/design/blocks.md`;
 this file is the slicing and nothing more, and is deleted when the bin closes.
 
 The design is Claude Design project `9e8f2146-d1f6-48ed-9511-d23fdf626786`, file
@@ -421,6 +421,61 @@ the payload is the user's own work; and a real resolution over SSE beats any loc
 
 ---
 
+## Slice 7a — The hub records what was submitted, so a resolved form is a receipt
+
+**Goal.** Close the gap slice 6 found: `logged` draws the agent's `default`s rather than what was
+typed, everywhere but the device that typed it and only until that process dies. ARCH §9 holds the
+decision and why the two alternatives were refused; this is the how.
+
+**Numbered `7a` rather than renumbered into the sequence.** Twenty-six cross-references in this file
+point at slices by number, and the renumber pass earlier in this bin already missed two that were
+line-wrapped. A letter costs nothing and moves nothing.
+
+**Files.**
+- `backend/jarvis_app_backend/messages/models.py` — `values: dict[str, str | int | float | None] |
+  None = None` on `FormBlock`, beside `state` and **not** inside `FormPayload`. Same union as
+  `ActionRequest.values`, including its documented `bool`→`int` coercion — one vocabulary for the
+  submitted value, declared once
+- `backend/jarvis_app_backend/routes/bot.py` — the send route refuses a `form` block that arrives
+  carrying `values`. **This is the new rule and it needs its own error**, not a generic 422: the
+  agent is being told the field exists but is not its to write, which is a different mistake from a
+  malformed one
+- `backend/jarvis_app_backend/routes/actions.py` — the write, inside `post_action`'s existing
+  transaction and beside `enqueue_action_update`, from the dict `_validate_tap` just checked.
+  **Never a second read**: a re-read could disagree with what was validated, the same reasoning
+  `enqueue_action_update` already documents for `block_kind` and `callback_id`
+- `backend/jarvis_app_backend/messages/db.py` — the block-JSON update this needs; `update_message_blocks`
+  today takes a `state` and only a `state`
+- `docs/CONTRACT.md`, `docs/contract_version.txt` — regenerated, never hand-edited
+- `android/app/src/main/java/com/jarvis/app/data/model/Block.kt` — `values` on `FormBlock`. Carry it
+  as `JsonPrimitive` per field rather than a typed number: the hub promises a whole number stays
+  whole (`8`, not `8.0`), and only the raw literal keeps that promise through a re-encode
+- `android/app/src/main/java/com/jarvis/app/ui/chat/blocks/FormBlockCard.kt` — the precedence the
+  card reads its row values through: **server `values` → local draft → `default`**. Server wins
+  outright, for the same reason server `state` does
+- tests: `backend/tests/test_actions.py`, `backend/tests/test_bot.py`,
+  `android/.../data/chat/BlockDecodeTest.kt`, `android/.../ui/chat/blocks/FormRenderStateTest.kt`
+
+**Three things that follow and are worth stating rather than rediscovering.**
+- **No migration.** Blocks ride as JSON, and `values` is optional, so every row already written
+  decodes unchanged.
+- **No new event.** Nothing publishes at tap time and nothing needs to: the client already holds its
+  own draft, and it learns the stored values on the `message_updated` carrying the resolution —
+  the first moment it has any use for them.
+- **K1 and K2 gain a server-side source too**, not just K3. A card restored mid-wait currently has
+  nothing to collapse its rows from; after this it does.
+- **A tap that later expires still draws dashes**, and that stays right: `expired` means nothing was
+  logged, whatever was submitted on the way there.
+
+**Done when.** A submitted form, resolved `logged`, shows the submitted values after a force-stop
+and on a second device; a whole number comes back whole; an agent sending `values` on a `form` block
+is refused with an error naming why; a block written before this slice still decodes; the contract
+regenerates and the APK is rebuilt against it (a contract change is an Android change).
+
+**Depends on.** after slice 7 — nothing can submit before it, so nothing can verify this
+
+---
+
 ## Slice 8 — Local drafts in Room
 
 **Goal.** ARCH §4's offline-widget row: *"forms keep local drafts in Room until submitted"* — the half
@@ -430,6 +485,11 @@ typed-but-unsent values must survive process death.
 The draft table lands here, with the slice that first reads it, not earlier. Room is a cache with
 `fallbackToDestructiveMigration`, so a version bump drops drafts — the same accepted cost
 `ChatDatabase.kt` already names for read state.
+
+**This is about *unsubmitted* typing and nothing else.** Slice 7a made a resolved form a receipt, so
+a draft no longer stands behind a `logged` card and losing one costs a half-filled form, never a
+record. That destructive-migration cost is exactly why the receipt could not have been built on this
+table — stated here so the two are never conflated again.
 
 **Files.**
 - new `android/app/src/main/java/com/jarvis/app/data/cache/FormDraft.kt` — entity keyed by the
@@ -466,7 +526,10 @@ in this plan, slice by slice; this slice moves it and then the plan is deleted.
   in the doc's own idiom (constraint · why · what breaks): rows rather than a flat field list · `unit`
   mandatory on a multi-field row · no field `label`, no `required`, no `placeholder` · `default` is
   the prepopulation and must agree with its `type` · typed end to end with the phone filtering input ·
-  the reserved `"submit"` · `values` strictness in both directions. **The render-layer section** —
+  the reserved `"submit"` · `values` strictness in both directions · **and `values` on the block as
+  the contract's first hub-owned field** (slice 7a), written at the tap and refused on an agent's
+  send, the invariant being that a resolved form records what was *submitted* rather than echoing
+  what was proposed. **The render-layer section** —
   what a kind gets and what it supplies itself, carried from slice 2, and stated as proven against two
   kinds rather than as a general law. And the **MVP scope** section's last two sentences, now false
 - `docs/JARVIS_APP_ARCHITECTURE.md` — §8's *"MVP renders exactly one block kind"* passage
