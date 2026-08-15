@@ -159,20 +159,25 @@ async def post_action(
             block = get_message_block(conn, body.message_id)
             if block is None:
                 raise ApiException(404, "not_found", "No such message, or it carries no block.")
-            if _has_outstanding_action(conn, body.message_id):
-                raise ApiException(
-                    422,
-                    "already_pending",
-                    "A tap on this block is already awaiting the agent.",
-                )
+            # **Resolved is checked first, and the order is load-bearing.** The two
+            # overlap for real: an agent PATCHes and only acks its update on the
+            # next poll, so a resolved block can still carry an unacked action.
+            # Answering `already_pending` there would report a wait while holding
+            # the actual outcome — and `already_resolved` carries that outcome in
+            # `detail` precisely so the client can lock to it without a refetch.
+            # Terminal truth beats transient truth.
             if block["state"] is not None:
-                # Carries the resolved state so the client can lock to the
-                # right outcome without a refetch.
                 raise ApiException(
                     422,
                     "already_resolved",
                     "This block has already been resolved.",
                     detail={"state": block["state"]},
+                )
+            if _has_outstanding_action(conn, body.message_id):
+                raise ApiException(
+                    422,
+                    "already_pending",
+                    "A tap on this block is already awaiting the agent.",
                 )
             _validate_tap(block, body.action_id, body.values)
             if body.values is not None:

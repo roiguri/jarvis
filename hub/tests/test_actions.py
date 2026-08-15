@@ -690,3 +690,40 @@ async def test_an_agent_may_still_send_an_ordinary_form(client, agent_headers):
     r = await client.post("/bot/v1/messages", json={"blocks": [FORM]}, headers=agent_headers)
     assert r.status_code == 201
     assert r.json()["blocks"][0]["values"] is None
+
+
+async def test_a_resolved_block_answers_already_resolved_even_with_a_tap_still_queued(
+    client, agent_headers, auth_headers
+):
+    """The two refusals overlap, and this pins which one wins.
+
+    An agent PATCHes and only acks its update on the *next* poll, so a resolved
+    block can still carry an unacked action — a real window, not a contrived
+    one. Answering `already_pending` there would report a wait while the hub is
+    holding the actual outcome, and `already_resolved` carries that outcome in
+    `detail` so the client can lock to it without a refetch.
+    """
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    # Resolve WITHOUT acking — the update stays queued, which is the window.
+    patched = await client.patch(
+        f"/bot/v1/messages/{sent['id']}",
+        json={"state": "confirmed"},
+        headers=agent_headers,
+    )
+    assert patched.status_code == 200
+    assert [u for u in await _updates(client, agent_headers) if u["type"] == "action"]
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "already_resolved"
+    assert r.json()["error"]["detail"] == {"state": "confirmed"}
