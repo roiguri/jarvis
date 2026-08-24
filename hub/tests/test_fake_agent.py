@@ -607,7 +607,7 @@ async def test_a_resolved_confirmation_is_never_swept(agent_client, monkeypatch)
     monkeypatch.setattr(fake_agent, "_bot_patch", spy)
 
     confirmations = {"cb-1": {"message_id": 1, "sent_at": 0.0, "state": "confirmed"}}
-    await fake_agent._sweep_confirmations(agent_client, confirmations, ttl_s=0.0)
+    await fake_agent._sweep_pending(agent_client, confirmations, ttl_s=0.0)
 
     assert calls == []  # the sweep never even attempted a PATCH
     assert confirmations["cb-1"]["state"] == "confirmed"
@@ -630,7 +630,7 @@ async def test_a_sweep_that_loses_a_race_to_a_tap_swallows_the_refusal(agent_cli
     callback_id = fake_agent.CONFIRM_BLOCK["payload"]["callback_id"]
     confirmations = {callback_id: {"message_id": sent["id"], "sent_at": 0.0, "state": None}}
 
-    await fake_agent._sweep_confirmations(agent_client, confirmations, ttl_s=0.0)  # must not raise
+    await fake_agent._sweep_pending(agent_client, confirmations, ttl_s=0.0)  # must not raise
 
     assert confirmations[callback_id]["state"] is None  # not clobbered with "expired"
     items = (await device_client.get("/v1/messages")).json()["items"]
@@ -690,4 +690,105 @@ async def test_a_transient_sweep_error_does_not_kill_the_sweep_loop(
         reply = await _wait_for(device_client, _assistant)
         resolved = await _wait_for(device_client, _resolved(reply["id"]), timeout=2.0)
     assert calls["n"] >= 2  # it retried past the first failure
+    assert resolved["blocks"][0]["state"] == "expired"
+
+
+# ---------------------------------------------------------------- the form demo
+
+
+async def test_the_logset_keyword_sends_a_form_block(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "logset please"})
+        reply = await _wait_for(device_client, _assistant)
+    block = reply["blocks"][0]
+    assert block["kind"] == "form"
+    assert block["payload"]["callback_id"]  # fresh per send, not the literal
+    assert block.get("state") is None
+    # Unlike the confirmation demo this one does carry `text`: a form's payload
+    # has rows but no prose, so the message would otherwise open on a bare card.
+    assert reply["text"]
+    assert block["payload"]["title"] == fake_agent.FORM_BLOCK["payload"]["title"]
+    assert block["payload"]["submit_label"] == "Log workout"
+    rows = block["payload"]["rows"]
+    assert [row["label"] for row in rows] == [
+        "Bench press",
+        "Incline press",
+        "Cable fly",
+        "Core finisher",
+    ]
+    # A row of two names both its boxes; a row of one need not, and does not.
+    assert [f["unit"] for f in rows[0]["fields"]] == ["reps", "kg"]
+    assert rows[3]["fields"][0]["unit"] is None
+    # Every box arrives prefilled — a form is corrected, not composed.
+    assert all(f["default"] is not None for row in rows for f in row["fields"])
+
+
+async def test_a_form_submit_reaches_the_agent_and_resolves_as_logged(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "logset please"})
+        reply = await _wait_for(device_client, _assistant)
+        message_id = reply["id"]
+        declared = {
+            f["field_id"]
+            for row in reply["blocks"][0]["payload"]["rows"]
+            for f in row["fields"]
+        }
+        values = {field_id: None for field_id in declared}
+        values["bench_reps"] = 8
+        values["bench_weight"] = 62.5
+        values["core"] = "plank 3x60s"
+
+        r = await device_client.post(
+            "/v1/actions",
+            json={"message_id": message_id, "action_id": "submit", "values": values},
+        )
+        assert r.status_code == 202
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
+    assert resolved["blocks"][0]["state"] == "logged"
+    # The rows are untouched by the resolution — the PATCH carries `state` alone.
+    assert resolved["blocks"][0]["payload"]["submit_label"] == "Log workout"
+
+
+async def test_an_untapped_form_expires_on_the_same_sweep(
+    agent_client, device_client, monkeypatch
+):
+    """One store and one sweep serve both kinds — nothing about expiry was ever
+    specific to a confirmation, so a form left alone locks the same way."""
+    monkeypatch.setattr(fake_agent, "CONFIRM_SWEEP_INTERVAL_S", 0.05)
+    async with _running(agent_client, confirm_ttl_s=0.1):
+        await device_client.post("/v1/messages", json={**USER_MSG, "text": "logset please"})
+        reply = await _wait_for(device_client, _assistant)
+        resolved = await _wait_for(device_client, _resolved(reply["id"]), timeout=2.0)
+    assert resolved["blocks"][0]["state"] == "expired"
+
+
+async def test_a_form_tap_naming_a_callback_id_it_never_issued_locks_as_expired(
+    agent_client, device_client
+):
+    """The unknown-handle rule is the store's, not the confirmation's: a form
+    whose `callback_id` this run never issued is a decision that is gone."""
+    async with _running(agent_client):
+        sent = await agent_client.post(
+            "/bot/v1/messages",
+            json={"blocks": [fake_agent._form_block("never-issued")]},
+        )
+        message_id = sent.json()["id"]
+        declared = {
+            f["field_id"]
+            for row in fake_agent.FORM_BLOCK["payload"]["rows"]
+            for f in row["fields"]
+        }
+        await device_client.post(
+            "/v1/actions",
+            json={
+                "message_id": message_id,
+                "action_id": "submit",
+                "values": {field_id: None for field_id in declared},
+            },
+        )
+        resolved = await _wait_for(device_client, _resolved(message_id))
+
     assert resolved["blocks"][0]["state"] == "expired"

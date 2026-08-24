@@ -610,3 +610,131 @@ async def test_get_messages_pages_backward_with_before_id(client, auth_headers):
     body = r.json()
     assert [m["id"] for m in body["items"]] == ids[:-1]
     assert body["has_more"] is False
+
+
+# ---------------------------------------------------------------- the form taxonomy
+
+FORM_ROWS = [
+    {
+        "label": "Bench press",
+        "fields": [
+            {"field_id": "bench_reps", "type": "number", "unit": "reps", "default": 8},
+            {"field_id": "bench_weight", "type": "number", "unit": "kg", "default": 60},
+        ],
+    },
+    {
+        "label": "Core finisher",
+        "fields": [{"field_id": "core", "type": "text", "default": "plank 3x45s"}],
+    },
+]
+
+
+def _form(**payload_overrides):
+    payload = {
+        "callback_id": "w1",
+        "title": "Push day",
+        "subtitle": "4 exercises",
+        "submit_label": "Log workout",
+        "rows": FORM_ROWS,
+    }
+    payload.update(payload_overrides)
+    return {"kind": "form", "summary": "Push day - 4 exercises to log", "payload": payload}
+
+
+async def test_a_form_with_rows_round_trips(client, auth_headers):
+    r = await _send(client, auth_headers, blocks=[_form()])
+    assert r.status_code == 201
+    block = r.json()["blocks"][0]
+    assert block["kind"] == "form"
+    assert block["state"] is None
+    assert [row["label"] for row in block["payload"]["rows"]] == ["Bench press", "Core finisher"]
+    assert block["payload"]["rows"][0]["fields"][0]["unit"] == "reps"
+
+
+async def test_a_default_disagreeing_with_its_field_type_is_a_422(client, auth_headers):
+    """Not caught by a check — no member of the field union accepts it. The tag
+    picks the model and the model fixes what `default` may hold, so this shape
+    cannot be expressed rather than being noticed."""
+    rows = [{"label": "Bench press", "fields": [{"field_id": "w", "type": "number", "default": "sixty"}]}]
+    r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
+    assert r.status_code == 422
+
+
+async def test_a_text_field_accepts_the_default_a_number_field_refuses(client, auth_headers):
+    """The mirror of the test above, so it pins the union rather than a blanket
+    refusal of strings: the same value is fine once the tag says `text`."""
+    rows = [{"label": "Core finisher", "fields": [{"field_id": "c", "type": "text", "default": "sixty"}]}]
+    r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
+    assert r.status_code == 201
+
+
+async def test_an_unknown_field_type_is_a_422(client, auth_headers):
+    """`select`/`toggle`/`date`/`time` are deliberately not in the vocabulary
+    until something can draw them."""
+    rows = [{"label": "When", "fields": [{"field_id": "d", "type": "date"}]}]
+    r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
+    assert r.status_code == 422
+
+
+async def test_a_multi_field_row_with_a_unit_less_field_is_a_422(client, auth_headers):
+    """Two boxes on one row with nothing to tell them apart — identical on
+    screen, and the row's label names neither of them."""
+    rows = [
+        {
+            "label": "Warmup",
+            "fields": [
+                {"field_id": "a", "type": "number", "unit": "reps"},
+                {"field_id": "b", "type": "number"},
+            ],
+        }
+    ]
+    r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
+    assert r.status_code == 422
+
+
+async def test_a_single_field_row_needs_no_unit(client, auth_headers):
+    """The rule is about siblings, not about fields — one box has nothing to be
+    confused with, and the mock's own free-text row carries no unit."""
+    rows = [{"label": "Core finisher", "fields": [{"field_id": "c", "type": "text"}]}]
+    r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
+    assert r.status_code == 201
+
+
+async def test_a_row_with_no_fields_is_a_422(client, auth_headers):
+    r = await _send(client, auth_headers, blocks=[_form(rows=[{"label": "Nothing", "fields": []}])])
+    assert r.status_code == 422
+
+
+async def test_a_form_state_outside_its_own_vocabulary_is_a_422(client, auth_headers):
+    """A form has nothing to decline, so `cancelled` is not one of its outcomes
+    even though a confirmation's vocabulary has it."""
+    block = _form()
+    block["state"] = "cancelled"
+    r = await _send(client, auth_headers, blocks=[block])
+    assert r.status_code == 422
+
+
+async def test_a_form_may_be_expired_or_logged(client, auth_headers):
+    for state in ("logged", "expired"):
+        block = _form()
+        block["state"] = state
+        r = await _send(client, auth_headers, blocks=[block])
+        assert r.status_code == 201, state
+
+
+async def test_a_form_carrying_the_old_fields_key_is_a_422(client, auth_headers):
+    """`rows` replaced `fields` outright rather than joining it — nothing
+    produced a form, so there was nothing to keep working."""
+    r = await _send(
+        client,
+        auth_headers,
+        blocks=[{"kind": "form", "summary": "s", "payload": {"callback_id": "w", "title": "t", "fields": []}}],
+    )
+    assert r.status_code == 422
+
+
+async def test_a_second_interactive_block_on_one_message_is_a_422(client, auth_headers):
+    """The address for a tap is `{message_id, action_id}`, so two blocks on one
+    message would leave "which block?" unanswerable."""
+    r = await _send(client, auth_headers, blocks=[_form(), _form(callback_id="w2")])
+    assert r.status_code == 422

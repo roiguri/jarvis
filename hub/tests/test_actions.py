@@ -10,6 +10,11 @@ naming an unknown message, a message with no block, or a *user* message is
 a 404 · the surface is client-only · the hub never flips `state` itself —
 only the PATCH the agent later sends does that · acking past an action
 update deletes it and never crashes the poll.
+
+For a `form`: the reserved `submit` is the only action it accepts · `values`
+reaches the agent unchanged, `null`s included · an unknown key, a missing
+declared field, or no `values` at all are each a 422 · and `values` on a kind
+that declares no fields is refused outright.
 """
 
 from __future__ import annotations
@@ -104,6 +109,25 @@ async def _updates(client, agent_headers) -> list[dict]:
     r = await client.get("/bot/v1/updates", params={"timeout": 0}, headers=agent_headers)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+async def _drain(client, agent_headers) -> None:
+    """Ack everything queued, the way the agent does — by polling *past* it.
+
+    `_updates` above deliberately does not ack (offset 0 acks nothing), which
+    is what lets most tests here read the queue repeatedly. A test about the
+    outstanding-tap guard needs the opposite: the guard reads unacked rows, so
+    proving it stops firing means genuinely emptying the queue.
+    """
+    queued = await _updates(client, agent_headers)
+    if not queued:
+        return
+    r = await client.get(
+        "/bot/v1/updates",
+        params={"offset": max(u["update_id"] for u in queued) + 1, "timeout": 0},
+        headers=agent_headers,
+    )
+    assert r.status_code == 200, r.text
 
 
 # --------------------------------------------------------------------- the tap
@@ -247,21 +271,87 @@ async def test_a_tap_on_an_already_resolved_block_is_refused(client, agent_heade
     assert error["detail"] == {"state": "confirmed"}
 
 
-async def test_a_repeat_tap_on_a_live_confirmation_enqueues_a_second_update(
+async def test_a_repeat_tap_while_the_first_is_still_queued_is_refused(
     client, agent_headers, auth_headers
 ):
-    """Two taps on a still-live block are each their own update — the guard
-    above only refuses a tap once the agent has actually resolved it."""
+    """One block, one outstanding tap. **This inverts what used to be pinned
+    here** — two taps on a still-live block each enqueued their own update, so
+    the agent received one decision twice.
+
+    The device cannot prevent it: a request timeout is indistinguishable there
+    from a hub that never received the tap, so both settle as a failure that
+    correctly returns the card to live controls, and an ordinary retry sends a
+    second tap. Only the hub can arbitrate, because only the hub holds the
+    queue.
+    """
     sent = await _send_block(client, agent_headers, CONFIRMATION)
-    for _ in range(2):
-        r = await client.post(
-            "/v1/actions",
-            json={"message_id": sent["id"], "action_id": "confirm"},
-            headers=auth_headers,
-        )
-        assert r.status_code == 202
+    first = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 202
+
+    second = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+
+    assert second.status_code == 422
+    assert second.json()["error"]["code"] == "already_pending"
+    action_updates = [u for u in await _updates(client, agent_headers) if u["type"] == "action"]
+    assert len(action_updates) == 1
+
+
+async def test_a_tap_on_a_different_block_is_unaffected_by_another_block_pending(
+    client, agent_headers, auth_headers
+):
+    """The guard is per block, not per device — two live blocks are two
+    independent decisions, and one waiting on the agent must not silence the
+    other."""
+    first_msg = await _send_block(client, agent_headers, CONFIRMATION)
+    second_msg = await _send_block(client, agent_headers, CONFIRMATION)
+
+    a = await client.post(
+        "/v1/actions",
+        json={"message_id": first_msg["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    b = await client.post(
+        "/v1/actions",
+        json={"message_id": second_msg["id"], "action_id": "cancel"},
+        headers=auth_headers,
+    )
+
+    assert (a.status_code, b.status_code) == (202, 202)
     action_updates = [u for u in await _updates(client, agent_headers) if u["type"] == "action"]
     assert len(action_updates) == 2
+
+
+async def test_a_tap_is_allowed_again_once_the_agent_has_acked_the_first(
+    client, agent_headers, auth_headers
+):
+    """An acked update is deleted, so the guard stops firing — which is what
+    keeps this a guard against *duplicate delivery* rather than a permanent
+    one-tap-per-block rule the block's own `state` is already there to enforce.
+    """
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    # Draining the queue is the ack — `_updates` polls past what it read.
+    await _drain(client, agent_headers)
+
+    again = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+
+    assert again.status_code == 202
 
 
 # --------------------------------------------------------------------- 404s
@@ -322,9 +412,13 @@ async def test_an_agent_token_is_not_a_device_token(client, agent_headers):
     assert r.status_code == 401
 
 
-async def test_values_is_not_on_the_action_payload(client, agent_headers, auth_headers):
-    """`extra="forbid"` makes this structural: `values` belongs to the `form`
-    renderer alone, and nothing reads it before that (architecture §5)."""
+async def test_values_on_a_kind_that_declares_no_fields_is_a_422(client, agent_headers, auth_headers):
+    """`values` belongs to a `form` and to nothing else. This used to be
+    structural — the field did not exist, so `extra="forbid"` refused the key —
+    and is now an explicit check, because the field does exist and the request
+    body cannot tell which kind it names until the block is looked up. An empty
+    dict is refused like any other: the rule is about the key being there at
+    all, not about it carrying anything."""
     sent = await _send_block(client, agent_headers, CONFIRMATION)
     r = await client.post(
         "/v1/actions",
@@ -332,3 +426,304 @@ async def test_values_is_not_on_the_action_payload(client, agent_headers, auth_h
         headers=auth_headers,
     )
     assert r.status_code == 422
+
+
+# ---------------------------------------------------------------- form submits
+
+FORM = {
+    "kind": "form",
+    "summary": "Push day - 3 boxes to fill",
+    "payload": {
+        "callback_id": "w1",
+        "title": "Push day",
+        "subtitle": "2 exercises",
+        "submit_label": "Log workout",
+        "rows": [
+            {
+                "label": "Bench press",
+                "fields": [
+                    {"field_id": "bench_reps", "type": "number", "unit": "reps", "default": 8},
+                    {"field_id": "bench_weight", "type": "number", "unit": "kg", "default": 60},
+                ],
+            },
+            {
+                "label": "Core finisher",
+                "fields": [{"field_id": "core", "type": "text", "default": "plank 3x45s"}],
+            },
+        ],
+    },
+}
+
+ALL_FIELDS = {"bench_reps": 8, "bench_weight": 62.5, "core": "plank 3x60s"}
+
+
+async def test_a_form_submit_reaches_the_agent_with_its_values_unchanged(
+    client, agent_headers, auth_headers
+):
+    sent = await _send_block(client, agent_headers, FORM)
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+    assert r.status_code == 202
+
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["action_id"] == "submit"
+    assert update["block_kind"] == "form"
+    assert update["callback_id"] == "w1"
+    assert update["values"] == ALL_FIELDS
+
+
+async def test_a_whole_number_reaches_the_agent_as_a_whole_number(
+    client, agent_headers, auth_headers
+):
+    """A count must not widen into a decimal on the way. `8 == 8.0` in Python,
+    so the equality check in the test above cannot see this — it needs the
+    types themselves, and it exists because `8.0` reps is not what anybody
+    typed."""
+    sent = await _send_block(client, agent_headers, FORM)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+
+    updates = await _updates(client, agent_headers)
+    values = [u for u in updates if u["type"] == "action"][0]["values"]
+    assert isinstance(values["bench_reps"], int) and not isinstance(values["bench_reps"], bool)
+    assert isinstance(values["bench_weight"], float)
+    assert isinstance(values["core"], str)
+
+
+async def test_a_field_left_empty_travels_as_null_and_is_accepted(
+    client, agent_headers, auth_headers
+):
+    """The distinction the missing-key refusal exists to protect: `null` says
+    the user saw the box and left it, which the agent can act on."""
+    sent = await _send_block(client, agent_headers, FORM)
+    values = {**ALL_FIELDS, "bench_weight": None}
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": values},
+        headers=auth_headers,
+    )
+    assert r.status_code == 202
+
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["values"]["bench_weight"] is None
+
+
+async def test_an_unknown_key_in_values_is_a_422(client, agent_headers, auth_headers):
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": {**ALL_FIELDS, "squat": 100}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_declared_field_missing_from_values_is_a_422(client, agent_headers, auth_headers):
+    """Absence must stay impossible, or `null` stops meaning "left empty" and
+    starts meaning "either left empty or dropped in transit"."""
+    sent = await _send_block(client, agent_headers, FORM)
+    partial = {k: v for k, v in ALL_FIELDS.items() if k != "core"}
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": partial},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_form_submit_with_no_values_at_all_is_a_422(client, agent_headers, auth_headers):
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_form_tap_naming_anything_but_submit_is_a_422(client, agent_headers, auth_headers):
+    """A form declares no actions and has exactly one outcome, so `submit` is
+    reserved the way `confirm`/`cancel` are for a confirmation."""
+    sent = await _send_block(client, agent_headers, FORM)
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "log", "values": ALL_FIELDS},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+async def test_a_confirmation_tap_still_carries_no_values_key_to_the_agent(
+    client, agent_headers, auth_headers
+):
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    updates = await _updates(client, agent_headers)
+    update = [u for u in updates if u["type"] == "action"][0]
+    assert update["values"] is None
+
+
+# ------------------------------------------------------- the submitted values
+
+
+async def _live_form(client, agent_headers) -> dict:
+    return await _send_block(client, agent_headers, FORM)
+
+
+VALUES = {"bench_reps": 8, "bench_weight": 62.5, "core": None}
+
+
+async def test_a_submit_records_its_values_on_the_block(client, agent_headers, auth_headers):
+    """What makes a resolved form a record rather than an echo. The payload
+    carries the agent's `default`s; without this the only values a restored
+    card could draw are those, which are right whenever nothing was edited and
+    wrong the rest of the time."""
+    sent = await _live_form(client, agent_headers)
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": VALUES},
+        headers=auth_headers,
+    )
+    assert r.status_code == 202
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    block = next(m for m in hist["items"] if m["id"] == sent["id"])["blocks"][0]
+    assert block["values"] == VALUES
+    # A whole number stays whole. The agent is promised this on the wire, and
+    # it has to survive the round trip through storage too, or a card reads
+    # back `8.0` where `8` was typed.
+    assert block["values"]["bench_reps"] == 8
+    assert isinstance(block["values"]["bench_reps"], int)
+    # Recording a tap is not resolving one — only the agent's PATCH does that.
+    assert block["state"] is None
+
+
+async def test_a_null_value_is_recorded_as_null_rather_than_dropped(
+    client, agent_headers, auth_headers
+):
+    """`null` means *seen and left empty*, which is information. Storing it as
+    an absent key would collapse it into *never sent*, permanently."""
+    sent = await _live_form(client, agent_headers)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "submit", "values": VALUES},
+        headers=auth_headers,
+    )
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    block = next(m for m in hist["items"] if m["id"] == sent["id"])["blocks"][0]
+    assert "core" in block["values"]
+    assert block["values"]["core"] is None
+
+
+async def test_a_tap_that_carries_no_values_records_none(client, agent_headers, auth_headers):
+    """A confirmation collects nothing, so there is nothing to record — and the
+    field stays absent rather than becoming an empty object, which would claim
+    the block collects fields it never declared."""
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    block = next(m for m in hist["items"] if m["id"] == sent["id"])["blocks"][0]
+    assert "values" not in block
+
+
+async def test_a_refused_tap_records_nothing(client, agent_headers, auth_headers):
+    """The write sits after every check, inside the same transaction — so a tap
+    the hub rejects leaves no trace to be read back later as a submission."""
+    sent = await _live_form(client, agent_headers)
+
+    r = await client.post(
+        "/v1/actions",
+        json={
+            "message_id": sent["id"],
+            "action_id": "submit",
+            "values": {**VALUES, "not_a_field": 1},
+        },
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+    hist = (await client.get("/v1/messages", headers=auth_headers)).json()
+    block = next(m for m in hist["items"] if m["id"] == sent["id"])["blocks"][0]
+    assert block["values"] is None
+
+
+async def test_an_agent_may_not_send_a_form_carrying_values(client, agent_headers):
+    """The refusal that makes the field mean anything. `values` is evidence of
+    what a user submitted, and evidence the agent can author is not evidence —
+    without this an agent could send a form pre-stamped with a submission that
+    never happened, and a client would render it under the word `logged`.
+    """
+    r = await client.post(
+        "/bot/v1/messages",
+        json={"blocks": [{**FORM, "values": {"bench_reps": 8, "bench_weight": 60, "core": None}}]},
+        headers=agent_headers,
+    )
+
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "client_authored_field"
+
+
+async def test_an_agent_may_still_send_an_ordinary_form(client, agent_headers):
+    """The refusal is about the one field, not about forms — the guard must not
+    have made the normal send path stricter."""
+    r = await client.post("/bot/v1/messages", json={"blocks": [FORM]}, headers=agent_headers)
+    assert r.status_code == 201
+    assert r.json()["blocks"][0]["values"] is None
+
+
+async def test_a_resolved_block_answers_already_resolved_even_with_a_tap_still_queued(
+    client, agent_headers, auth_headers
+):
+    """The two refusals overlap, and this pins which one wins.
+
+    An agent PATCHes and only acks its update on the *next* poll, so a resolved
+    block can still carry an unacked action — a real window, not a contrived
+    one. Answering `already_pending` there would report a wait while the hub is
+    holding the actual outcome, and `already_resolved` carries that outcome in
+    `detail` so the client can lock to it without a refetch.
+    """
+    sent = await _send_block(client, agent_headers, CONFIRMATION)
+    await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+    # Resolve WITHOUT acking — the update stays queued, which is the window.
+    patched = await client.patch(
+        f"/bot/v1/messages/{sent['id']}",
+        json={"state": "confirmed"},
+        headers=agent_headers,
+    )
+    assert patched.status_code == 200
+    assert [u for u in await _updates(client, agent_headers) if u["type"] == "action"]
+
+    r = await client.post(
+        "/v1/actions",
+        json={"message_id": sent["id"], "action_id": "confirm"},
+        headers=auth_headers,
+    )
+
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "already_resolved"
+    assert r.json()["error"]["detail"] == {"state": "confirmed"}

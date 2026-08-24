@@ -51,7 +51,14 @@ class MessageUpdate(BaseModel):
 @contract_model
 class ActionUpdate(BaseModel):
     """A tap the hub already validated against the block it names. `callback_id`
-    is `None` when the block that was tapped carries none of its own."""
+    is `None` when the block that was tapped carries none of its own.
+
+    `values` is what was typed into a `form`, relayed unchanged and `None` for
+    every other kind — the hub refuses a tap that carries it on a kind with no
+    fields, so its presence here already means the block declared them. Every
+    declared `field_id` is present; a `null` is a box the user saw and left
+    empty, which is why the agent never has to guess whether a missing key
+    means blank or lost."""
 
     update_id: int
     type: Literal["action"]
@@ -59,6 +66,7 @@ class ActionUpdate(BaseModel):
     action_id: str
     block_kind: str
     callback_id: str | None = None
+    values: dict[str, str | int | float | None] | None = None
 
 
 @contract_model

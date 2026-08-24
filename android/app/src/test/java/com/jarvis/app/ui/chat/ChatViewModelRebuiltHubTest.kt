@@ -47,6 +47,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlinx.serialization.json.JsonObject
 
 /**
  * [ChatViewModel.onReconnectHealthCheck] — what a connect-edge health answer does to the cache,
@@ -119,7 +120,13 @@ class ChatViewModelRebuiltHubTest {
     }
 
     private class FakeActionsApi : ActionsApi {
-        override suspend fun post(baseUrl: String, token: String, messageId: Int, actionId: String): NetworkOutcome<Unit> =
+        override suspend fun post(
+            baseUrl: String,
+            token: String,
+            messageId: Int,
+            actionId: String,
+            values: JsonObject?,
+        ): NetworkOutcome<Unit> =
             throw NotImplementedError("not exercised")
     }
 

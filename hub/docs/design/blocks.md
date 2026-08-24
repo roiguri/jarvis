@@ -74,6 +74,82 @@ read `summary`, which is truthful even for a kind that is not prose at all, wher
 into `text` only ever worked for `confirmation`. Do not reintroduce prose-in-`text` for a
 non-`buttons` kind — `summary` is the general answer to the same need.
 
+## A `form` is rows of typed fields
+
+`FormPayload` is `{callback_id, title, subtitle?, rows, submit_label}`, and a row is
+`{label, fields}`.
+
+**The grouping is carried, never inferred.** A resolved or expired render collapses a whole *row* to
+one line, so the grouping has to exist in the payload rather than be re-derived at draw time.
+*Break it* — flatten to a field list with a `group` key — and the grouping becomes a convention the
+hub cannot check, which is exactly what strictness exists to refuse.
+
+**A field carries no label of its own; `unit` is what names it on screen.** Which is why **a row of
+two or more fields must give every one of them a `unit`**. That constrains a row's fields *against
+each other*, so no type can express it, and it is the payload's single hand-written validator.
+*Break it* and two bare boxes become indistinguishable to the eye — **and the collapsed render loses
+the only thing telling its values apart**, which is why the renderer keeps every unit rather than the
+last (see the render rules below).
+
+**A screen reader does not yet get that name, and the rule above does not rest on it.** Nothing in
+`ui/chat/blocks/` sets any semantics, so TalkBack reads a row's label, each box and each unit as
+separate unlinked nodes rather than composing *"Bench press, kg"* into the box's own spoken name.
+The visual argument alone carries the mandatory-`unit` rule and the every-unit collapse; the spoken
+one would be a second reason, and is not available. Deferred as **`D52`** rather than asserted —
+this doc said it was already true, which is the failure it now records.
+
+**`type` opens at `text` and `number` alone.** A type nothing can draw is a promise the system
+cannot keep, and each of the others needs a design before it needs a schema. *Break it* — take an
+open `str` — and an agent's typo stops being caught at the hub and starts being a blank on the
+phone.
+
+**`default` is the prepopulation, and cannot disagree with its own `type`** — `FormField` is a
+discriminated union on `type`, so `{"type": "number", "default": "sixty"}` is *unrepresentable*
+rather than rejected by a check. *Break it* — one model with an untyped default — and a guarantee
+the type system makes for free becomes code that has to be right. **One value slips the framing and
+is written down rather than closed:** `bool` subclasses `int` in Python, so `true` widens to `1`.
+
+**`required` and `placeholder` are both refused.** Required's only available behaviours are a greyed
+submit naming neither field nor reason, or a hub refusal arriving as *"couldn't send"* beside a
+retry that can never succeed — dishonest either way (§7b). `placeholder` renders only into an empty
+box, a state nothing draws, and prepopulating is what was actually wanted.
+
+**A form declares no actions.** It has exactly one, so its tap carries the reserved `"submit"`, the
+same shape `confirmation` uses for its two fixed outcomes. *Break it* — declare it — and one thing
+has two names.
+
+## `values` — what the tap carries, and what the hub keeps
+
+**`values` rides only on a kind that declares fields**, and is refused outright on one that does not.
+
+**It must name every declared `field_id`, never a subset.** A box left empty travels as an explicit
+`null`, so the agent can tell *seen and left blank* from *never sent* — and that only holds while
+absence is impossible. *Break it* — accept a partial body — and the two collapse into one
+indistinguishable case, permanently.
+
+**Types survive end to end.** A whole number arrives whole (`8`, not `8.0`), which holds only
+because the client builds the literal rather than handing a float to a serialiser, and because the
+hub stores what it validated rather than re-parsing.
+
+**The hub stores the validated `values` on the block, in the same transaction that enqueues the
+tap.** This is what makes a resolved form a record of what was *submitted* rather than an echo of
+what the agent proposed: the payload carries `default`s, the update row is deleted the moment the
+agent acks it, and without this write a `logged` card restored anywhere else could only draw the
+agent's guesses under the word *logged*. *Break it* and the card is right only on the device that
+typed it, only until that process dies.
+
+**`values` is the contract's one client-written field, and an agent sending it is refused.** It is
+*evidence of what the user submitted*, and evidence the agent can author is not evidence. *Break
+it* — accept it on send — and an agent can pre-stamp a form with a submission nobody made, which a
+client will render under *logged*.
+
+**One block, one outstanding tap.** The hub refuses a tap (`already_pending`) while an earlier one
+for that block is still unacked. Only the hub can arbitrate this: a device cannot tell a lost `202`
+from a tap that never arrived — a request timeout looks identical — so both leave it correctly
+offering a retry, and an ordinary retry is all it takes. *Break it* and the agent receives one
+decision twice, with the stored `values` decided by whichever write lands last while the agent may
+have acted on the other. The client reads the refusal as *waiting*, not as failure.
+
 ## Strict hub, lenient client — the asymmetry is deliberate and one-directional
 
 **The hub is strict.** An unrecognised `kind`, and an unrecognised field inside a recognised one, are
@@ -178,28 +254,95 @@ than adding an endpoint. This is an **honesty fix, not a correctness one** — t
 already makes a stale tap *safe*; what was wrong was only that the app kept *drawing* a live button
 that wasn't. The same route covers a missed expiry PATCH.
 
-## The client render — three states, because the POST cannot carry the outcome
+## The client render — the states are the *tap's*, not the kind's
 
-An interactive block draws **live → awaiting → locked**, not two states: the `202` only says
-*accepted*, and the outcome returns later over SSE. The **awaiting state is never persisted** — on
-restart the truthful render is the hub's own `state`, which reconciliation corrects — and a timed-out
-await must not offer a retry, because the tap is durable in `bot_updates` and a re-tap would send a
-second action.
+The `202` only says *accepted*; the outcome returns later over SSE. So a block draws from its own
+`state` plus whatever local tap this device is still holding, and **server `state` wins
+unconditionally the moment it is non-null** — a resolution is terminal, so the local tap stops being
+consulted.
 
-**When to *show* awaiting is a timing question, and it is not fully settled.** A `confirmation`
-resolves fast (the agent answers below the LLM, no turn), so showing "waiting" the instant the tap is
-accepted flashes it for milliseconds. The shipped rule: on tap the buttons **commit immediately**
-(inert, no layout change, no second action), and the waiting indicator appears only if the answer has
-not arrived within a short grace — a fast resolution goes straight to locked, the indicator never
-shown. A resolution landing just *past* the grace still flashes briefly; narrowing that boundary was
-deliberately left open (**P17.7**, architecture §9), with no committed approach — so treat the grace
-as the current answer, not a fixed invariant.
+**The local tap state is never persisted.** On restart the only truthful render is the hub's own
+`state`, which reconnection reconciles. *Break it* — persist a wait or a timeout — and a card can
+claim Jarvis never answered about a block Jarvis resolved an hour ago.
+
+**A timed-out wait must offer no retry**, because the tap is durable in `bot_updates` and a re-tap
+would send a second action. A *failed* or *offline-refused* tap must offer exactly the opposite: the
+controls stay live, since nothing was accepted. **The distinction is a request that came back wrong
+versus one that never came back at all**, and it is the whole of why those two states exist
+separately.
+
+**When to *show* waiting is a timing question, and the answer is a grace, not an instant.** A
+resolution answered below the LLM beats any round trip, so a tap commits its controls immediately —
+inert, no layout change, no second action — and the waiting indicator appears only if nothing has
+come back within a short window. **The wait starts at the tap, not at the `202`**: committing only
+once the hub answered left controls drawn live and taking touches that went nowhere. A failure
+*inside* the window waits the window out before retracting, or the commit and its undo land within a
+few frames and read as a flicker. A resolution is exempt.
+
+### What a kind inherits, and what it must supply
+
+Proven against two kinds — `confirmation` and `form` — rather than asserted as a general law.
+
+**Inherited, and a third kind should not rebuild any of it:** the card container and its single
+height interpolation; the pill primitive, which is the one place the ≥48 dp touch target and the
+ripple-on-the-drawn-shape are paired correctly; the awaiting row, the timed-out row and the resolved
+footer; the two failure strips, which draw *outside* the card because a failed send is not the
+block's content; and the two glyphs the block system as a whole has words for — a check for settled
+affirmatively, and the hollow ring for expiry, which takes no colours at all because expiry is the
+absence of whatever a kind decides and so has no vocabulary to tint.
+
+**Supplied per kind:** its resolved vocabulary and the mapping from the hub's raw `state` string
+onto it; any glyph the system has no word for (a cross means *declined*, which only a kind offering
+a negative can reach); the arrangement of its controls, since two right-aligned pills suit a
+decision and one full-width control suits collecting input, and a row built for either fights the
+other; and its own content rows.
+
+**The seam is tested by the second kind, not by the first.** Both changes the second kind forced
+were real: the pill needed the drawn shape to fill as well as the tap box, or a full-width target
+sits around a label-width button — the same mismatch the two-box structure exists to prevent,
+arriving from the other side; and two glyphs had to leave the first card, since duplicating them was
+the drift the extraction was for. *Break it* — let a kind rebuild what it could inherit — and the
+next one has three copies to keep in step.
+
+### Render rules a `form` adds
+
+**A row collapses by writing each filled box as its value and its own `unit`, joined by a
+separator** — `8 reps · 60 kg`. **Never an operator.** `×` asserts a relationship that holds in one
+domain and not others, and nothing in the payload tells a renderer which it has. Keeping only the
+trailing unit also discards exactly what the mandatory-`unit` rule exists to preserve, at the moment
+the boxes are gone and the text is all that is left. An empty box drops out with its unit; a row
+with nothing in it draws a dash.
+
+**The subtitle is split: the agent's noun, then the renderer's state phrase.** `4 exercises` is
+vocabulary only a producer can write — it cannot be composed from `rows.size` without being wrong
+the moment a form collects something that is not an exercise. The phrase after it is pure state and
+never the agent's.
+
+**A number box filters input rather than validating it.** A keystroke that would make the value
+unparseable is refused, so an unparseable value is never *reached* — which is what lets the card
+ship with **no field-level error state at all**, the honest position while the design draws none.
+*Break it* — validate instead — and the card needs an error surface nothing designed.
+
+**Values shown on a resolved card come from the hub, then the local draft, then the defaults**, in
+that order. Server truth first, exactly as `state` is.
+
+**A half-filled form lives in saved instance state**, which survives a rotation, a system-killed
+background process, and the row scrolling out of the lazy list and back — the last being the one
+that happens constantly. An emptied box is saved as empty rather than dropped, because clearing a
+box is a state the user chose. A swipe from recents and a distant cold start are deliberately not
+covered (architecture §10, `D51`).
 
 ## MVP scope
 
-MVP renders **`confirmation` only** — the one kind a real agent sends, since it routes below the LLM.
-The hub accepts and validates all four kinds, so `card`/`form`/`buttons` round-trip and reach the
-phone, where they render the chip until their renderers land (Stage 21). A `values` field on
-`/v1/actions`, for submitted form data, arrives with the `form` renderer that would read it — not
-before (a field nothing reads is one the taxonomy refuses). None of this is a special case for
-`confirmation`: it is the general mechanism with one kind's renderer built and the rest deferred.
+MVP rendered **`confirmation` only** — the one kind a real agent sends, since it routes below the
+LLM. **`form` joined it post-MVP at `P21.3`**, bringing `values` on `/v1/actions` with it: the field
+was deliberately absent until the renderer that would read it existed, since a field nothing reads
+is one the taxonomy refuses.
+
+`card` and `buttons` are still unrendered. The hub accepts and validates all four kinds, so both
+round-trip and reach the phone, where they render the chip until their renderers land. **Neither has
+a design**, which is the actual blocker — and the taxonomy work `form` needed is the precedent: the
+renderer is what forces the payload's shape, so inventing one first builds a schema for no producer.
+
+None of this is a special case for any kind: it is the general mechanism with two kinds' renderers
+built and two deferred.

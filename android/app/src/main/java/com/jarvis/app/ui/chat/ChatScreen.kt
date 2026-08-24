@@ -138,6 +138,7 @@ import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import com.jarvis.app.data.voice.onRecordAudioPermissionResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -903,9 +904,9 @@ fun ChatScreen(
     val isThinking by viewModel.isThinking.collectAsState()
     val thinkingTier by viewModel.tier.collectAsState()
     val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
-    // Keyed by serverId — the confirmation tap this row's own block is mid-flight on, timed out
-    // on, or failed to send, per `ChatViewModel.tapConfirmation`'s own doc.
-    val confirmationTaps by viewModel.confirmationTaps.collectAsState()
+    // Keyed by serverId — the tap this row's own block is mid-flight on, timed out
+    // on, or failed to send, per `ChatViewModel.tapBlockAction`'s own doc.
+    val blockTaps by viewModel.blockTaps.collectAsState()
 
     // The hub is serving a contract this build was not compiled against, so the app can no longer be
     // sure it parses the hub's replies: the screen blocks sending and tapping rather than throw 422s
@@ -1639,9 +1640,11 @@ fun ChatScreen(
                                         // Both null for an unsynced (serverId-less) row — a block only
                                         // ever arrives on a message the hub has already seen, so a
                                         // still-QUEUED row never has one to tap.
-                                        confirmationTapState = row.message.serverId?.let { confirmationTaps[it] },
-                                        onConfirmationTap = row.message.serverId?.let { messageId ->
-                                            { actionId: String -> viewModel.tapConfirmation(messageId, actionId) }
+                                        blockTapState = row.message.serverId?.let { blockTaps[it] },
+                                        onBlockTap = row.message.serverId?.let { messageId ->
+                                            { actionId: String, values: JsonObject? ->
+                                                viewModel.tapBlockAction(messageId, actionId, values)
+                                            }
                                         },
                                     )
                                     AnimatedVisibility(

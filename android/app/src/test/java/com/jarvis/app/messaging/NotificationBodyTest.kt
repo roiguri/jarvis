@@ -5,6 +5,10 @@ import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.ConfirmationPayload
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.model.FormBlock
+import com.jarvis.app.data.model.FormPayload
+import com.jarvis.app.data.model.FormRow
+import com.jarvis.app.data.model.NumberFormField
 import com.jarvis.app.data.model.UnknownBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -142,9 +146,20 @@ class NotificationBodyTest {
     }
 
     @Test
-    fun `a form block titles itself Form`() {
-        val content = NotificationBody.forMessage(message(blocks = listOf(unknownBlock("form", "Fill this in"))))
-        assertEquals(NotificationContent(title = "Form", body = "Fill this in", markdown = false), content)
+    fun `a form block posts the fixed title and its own summary as the body`() {
+        val content = NotificationBody.forMessage(message(blocks = listOf(formBlock("Push day: 4 exercises to log"))))
+        assertEquals(
+            NotificationContent(title = "Jarvis needs your input", body = "Push day: 4 exercises to log", markdown = false),
+            content,
+        )
+    }
+
+    @Test
+    fun `a form block with a blank summary falls back to its payload title, never a generic line`() {
+        // A form's `title` is required by the contract, so unlike a kind this build cannot decode
+        // there is always a real word here and the generic sentence is unreachable.
+        val content = NotificationBody.forMessage(message(blocks = listOf(formBlock("   "))))
+        assertEquals(NotificationContent(title = "Jarvis needs your input", body = "Push day", markdown = false), content)
     }
 
     @Test
@@ -173,4 +188,13 @@ class NotificationBodyTest {
     }
 
     private fun unknownBlock(kind: String, summary: String) = UnknownBlock(kind = kind, summary = summary)
+
+    private fun formBlock(summary: String) = FormBlock(
+        payload = FormPayload(
+            callbackId = "cb_form",
+            title = "Push day",
+            rows = listOf(FormRow("Bench press", listOf(NumberFormField("reps", unit = "reps", default = 8.0)))),
+        ),
+        summary = summary,
+    )
 }

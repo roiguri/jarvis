@@ -42,6 +42,16 @@ sweeps itself: an entry untapped past `--confirm-ttl` seconds is PATCHed
 store is the only thing that ever writes `expired` and the hub holds no
 clock over a block.
 
+The `/logset` demo sends a `form` and shares every one of those mechanisms —
+one store, one sweep, one unknown-handle rule — because none of them was ever
+about confirmations. What differs is only the vocabulary a resolution uses
+(`logged` where a confirmation says `confirmed`/`cancelled`) and that a tap
+arrives carrying `values`, the boxes as submitted. This fixture prints them
+and resolves; it does not pretend to log a workout, since inventing an
+outcome would prove less than showing the data crossed intact. The tap is
+routed by the update's own `block_kind` — the field the hub stamps so an
+agent can switch on a type rather than sniff a payload.
+
 It is dev tooling, not shipped with the hub, so it needs the backend's dev
 extras (which carry `httpx`): `pip install -e ./backend[dev]`.
 
@@ -73,7 +83,7 @@ POLL_TIMEOUT_S = 25.0
 # does not spin. A module attribute for the same reason as the timeout above.
 POLL_ERROR_BACKOFF_S = 1.0
 
-# How often the sweep re-checks the confirmations store for anything past its
+# How often the sweep re-checks the pending-block store for anything past its
 # TTL. A module attribute for the same reason as the poll settings above — short
 # enough that a live demo's expiry shows up promptly, independent of the TTL
 # itself, which is the CLI's to set.
@@ -114,6 +124,7 @@ GALLERY_MAX = 8
 COMMANDS = [
     {"name": "card", "description": "Show a demo card"},
     {"name": "confirm", "description": "Ask a demo confirmation"},
+    {"name": "logset", "description": "Send a demo workout form to log"},
     {"name": "markdown", "description": "Render the markdown torture test"},
     {"name": "depth", "description": "Render a list nested past the parser's depth guard"},
     {"name": "attach", "description": "Send a demo attachment bundle (image, voice, file)"},
@@ -2639,11 +2650,62 @@ CONFIRM_BLOCK = {
 def _confirm_block(callback_id: str) -> dict:
     """`CONFIRM_BLOCK`, stamped with `callback_id` in place of its literal one.
 
-    Two confirmations outstanding at once must never share a handle — `confirmations`
+    Two confirmations outstanding at once must never share a handle — `pending`
     (and the hub's own PATCH guard) key on `callback_id` alone, so a repeated one
     collapses two live decisions into one entry, and the second tap re-affirms the
     first's outcome instead of deriving its own."""
     return {**CONFIRM_BLOCK, "payload": {**CONFIRM_BLOCK["payload"], "callback_id": callback_id}}
+
+
+# The workout the form design is drawn around, reproduced field for field so a
+# card on the phone can be held against the mock rather than against a
+# paraphrase of it. Every box carries a `default`: a form arrives already
+# filled with the agent's guess, to be corrected or accepted, which is what
+# makes it a log rather than a questionnaire. Rows of two name both their boxes
+# (`reps`/`kg`) because the hub requires it — two bare boxes on one row are
+# indistinguishable, and the row's label names neither.
+FORM_BLOCK = {
+    "kind": "form",
+    "summary": "Push day: 4 exercises to log",
+    "payload": {
+        "callback_id": "demo-logset-1",
+        "title": "Push day",
+        "subtitle": "4 exercises",
+        "submit_label": "Log workout",
+        "rows": [
+            {
+                "label": "Bench press",
+                "fields": [
+                    {"field_id": "bench_reps", "type": "number", "unit": "reps", "default": 8},
+                    {"field_id": "bench_weight", "type": "number", "unit": "kg", "default": 60},
+                ],
+            },
+            {
+                "label": "Incline press",
+                "fields": [
+                    {"field_id": "incline_reps", "type": "number", "unit": "reps", "default": 10},
+                    {"field_id": "incline_weight", "type": "number", "unit": "kg", "default": 42.5},
+                ],
+            },
+            {
+                "label": "Cable fly",
+                "fields": [
+                    {"field_id": "fly_weight", "type": "number", "unit": "kg", "default": 22.5},
+                ],
+            },
+            {
+                "label": "Core finisher",
+                "fields": [{"field_id": "core", "type": "text", "default": "plank 3×45s"}],
+            },
+        ],
+    },
+}
+
+
+def _form_block(callback_id: str) -> dict:
+    """`FORM_BLOCK`, stamped with `callback_id` in place of its literal one —
+    the same reason `_confirm_block` does it, and the same store keys on it."""
+    return {**FORM_BLOCK, "payload": {**FORM_BLOCK["payload"], "callback_id": callback_id}}
 
 
 # ---------------------------------------------------------------- attachment fixtures
@@ -3388,7 +3450,7 @@ async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
     think_delay: float,
-    confirmations: dict[str, dict],
+    pending: dict[str, dict],
     app_state: dict[str, str],
 ) -> None:
     text = update["message"].get("text") or ""
@@ -3461,10 +3523,19 @@ async def _run_turn(
         #
         # A fresh `callback_id` per send, derived from the very update that
         # triggered it — already unique per the hub's own numbering, so two
-        # confirmations sent for two different messages are never the same
-        # `confirmations` entry (see `_confirm_block`).
+        # pending sent for two different messages are never the same
+        # `pending` entry (see `_confirm_block`).
         callback_id = f"demo-confirm-{update['update_id']}"
         body = {"blocks": [_confirm_block(callback_id)]}
+    elif "logset" in lowered:
+        # Unlike the confirmation above this one does carry `text`: a form's
+        # own payload has a title and rows but no prose, so without it the
+        # message would open on a bare card with nothing said around it.
+        callback_id = f"demo-logset-{update['update_id']}"
+        body = {
+            "text": "Got it — push day. Fill in what you hit.",
+            "blocks": [_form_block(callback_id)],
+        }
     elif "markdown" in lowered:
         body = {"text": MARKDOWN_TORTURE}
     elif "depth" in lowered:
@@ -3479,7 +3550,7 @@ async def _run_turn(
         # it. Still race-free against a tap: nothing dequeues and answers the
         # resulting action update until this turn returns, the same one-consumer
         # guarantee the module docstring gives the poll loop.
-        confirmations[callback_id] = {
+        pending[callback_id] = {
             "message_id": sent["id"],
             "sent_at": time.monotonic(),
             "state": None,
@@ -3487,15 +3558,27 @@ async def _run_turn(
 
 
 async def _resolve_action(
-    client: httpx.AsyncClient, update: dict, confirmations: dict[str, dict]
+    client: httpx.AsyncClient, update: dict, pending: dict[str, dict]
 ) -> None:
     """Answer a tap on a live block by PATCHing its `state` alone — the wire
     body carries nothing else, so there is no block content to send back
     even for the one demo shape this fixture ever sends (architecture §5).
 
-    Only `confirmation` resolves here — this fixture never sends any other
-    interactive kind, so there is nothing yet to switch to for `card` or
-    `buttons`. `confirmations` maps a `callback_id` this process itself
+    `confirmation` and `form` resolve here — the two kinds this fixture sends.
+    Which one a tap belongs to is read off the update's own `block_kind`, the
+    field the hub stamps for exactly this purpose, rather than inferred from
+    the shape of anything: a typed switch is what the stamp exists to allow.
+    The vocabularies differ (`confirmed`/`cancelled` against `logged`) and only
+    the outcome derivation knows that; everything around it — the store, the
+    unknown-handle rule, the write-after-PATCH discipline — is the same for
+    both, which is why there is one store and not two. `card` and `buttons`
+    are still absent because this fixture sends neither.
+
+    A form's `values` arrive on the update and are printed rather than
+    interpreted: a fixture that pretended to log a workout would be inventing
+    an outcome, where the point here is to prove the data crossed intact.
+
+    `pending` maps a `callback_id` this process itself
     handed out to an entry carrying `message_id`, `sent_at` (for the sweep —
     unused by a tap, which gets `message_id` off the action update instead),
     and `state`, `None` while still pending. A `callback_id` missing from it
@@ -3516,15 +3599,20 @@ async def _resolve_action(
     than being swallowed here — only the store write is deferred, not the
     error.
     """
-    if update["block_kind"] != "confirmation":
+    kind = update["block_kind"]
+    if kind not in ("confirmation", "form"):
         return
 
     callback_id = update["callback_id"]
-    entry = confirmations.get(callback_id)
+    entry = pending.get(callback_id)
     if entry is None:
         state = "expired"
     elif entry["state"] is not None:
         state = entry["state"]
+    elif kind == "form":
+        values = update.get("values")
+        print(f"fake_agent: form {callback_id} submitted {values}", file=sys.stderr)
+        state = "logged"
     else:
         state = "confirmed" if update["action_id"] == "confirm" else "cancelled"
 
@@ -3593,21 +3681,21 @@ async def _consume_loop(
     client: httpx.AsyncClient,
     queue: asyncio.Queue,
     think_delay: float,
-    confirmations: dict[str, dict],
+    pending: dict[str, dict],
     app_state: dict[str, str],
 ) -> None:
     while True:
         update = await queue.get()
         try:
             if update["type"] == "action":
-                await _resolve_action(client, update, confirmations)
+                await _resolve_action(client, update, pending)
             else:
                 # The beat runs alongside the turn, not inside it — cancelled the moment
                 # `_run_turn` returns or raises, so a turn that finishes (or dies) never
                 # leaves a heartbeat ticking behind it for the next one to inherit.
                 beat = asyncio.create_task(_thinking_beat_loop(client))
                 try:
-                    await _run_turn(client, update, think_delay, confirmations, app_state)
+                    await _run_turn(client, update, think_delay, pending, app_state)
                 finally:
                     beat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -3618,8 +3706,8 @@ async def _consume_loop(
             queue.task_done()
 
 
-async def _sweep_confirmations(
-    client: httpx.AsyncClient, confirmations: dict[str, dict], ttl_s: float
+async def _sweep_pending(
+    client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float
 ) -> None:
     """PATCH every pending entry past `ttl_s` to `expired` — the sweep ARCH §5
     attributes to the agent's own confirmation store, since the hub holds no
@@ -3636,7 +3724,7 @@ async def _sweep_confirmations(
     succeeded.
     """
     now = time.monotonic()
-    for entry in confirmations.values():
+    for entry in pending.values():
         if entry["state"] is not None or now - entry["sent_at"] < ttl_s:
             continue
         try:
@@ -3649,12 +3737,12 @@ async def _sweep_confirmations(
 
 
 async def _sweep_loop(
-    client: httpx.AsyncClient, confirmations: dict[str, dict], ttl_s: float
+    client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float
 ) -> None:
     while True:
         await asyncio.sleep(CONFIRM_SWEEP_INTERVAL_S)
         try:
-            await _sweep_confirmations(client, confirmations, ttl_s)
+            await _sweep_pending(client, pending, ttl_s)
         except Exception as exc:
             # A dropped connection or any other failure mid-sweep must not silently
             # kill this task — every confirmation still in the store would then never
@@ -3687,17 +3775,17 @@ async def run(
     await _declare_apps(client)
     queue: asyncio.Queue = asyncio.Queue()
     app_queue: asyncio.Queue = asyncio.Queue()
-    confirmations: dict[str, dict] = {}
+    pending: dict[str, dict] = {}
     # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
-    # the same reason `confirmations` is: the turn consumer writes it and the query
+    # the same reason `pending` is: the turn consumer writes it and the query
     # consumer reads it, and threading it explicitly avoids a module-level global.
     app_state: dict[str, str] = {"trip": "before", "fitness": "full"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(
-        _consume_loop(client, queue, think_delay, confirmations, app_state)
+        _consume_loop(client, queue, think_delay, pending, app_state)
     )
     app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))
-    sweeper = asyncio.create_task(_sweep_loop(client, confirmations, confirm_ttl_s))
+    sweeper = asyncio.create_task(_sweep_loop(client, pending, confirm_ttl_s))
 
     await stop.wait()
 

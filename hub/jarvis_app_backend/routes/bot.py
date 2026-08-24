@@ -49,7 +49,7 @@ from ..commands import Command
 from ..config import load_config
 from ..errors import ApiException
 from ..messages.db import insert_message, message_from_row, update_message_blocks
-from ..messages.models import Message
+from ..messages.models import Block, FormBlock, Message
 from ..push.notify import notify_new_message
 from .attachments import download_attachment_core, upload_attachment_core
 
@@ -208,6 +208,32 @@ async def get_updates(
         await notifier.wait(seq, remaining)
 
 
+def _refuse_client_authored_fields(blocks: list[Block] | None) -> None:
+    """A `form`'s `values` is the user's submission, and an agent may not write it.
+
+    **Not tidiness — this is what makes the field mean anything.** `values` is
+    evidence of what was typed into a form, and evidence the agent can author
+    is not evidence: without this an agent could send a form already stamped
+    with a submission that never happened, and a client would render those
+    numbers under the word `logged`. The block union validates structurally on
+    the way in and cannot tell which direction a block is travelling, so the
+    refusal has to live on the route that knows.
+
+    **Refused rather than stripped**, for the same reason an unknown
+    `action_id` is refused: silently dropping a field the caller meant to set
+    tells them it worked. Its own code rather than `validation_error`, because
+    the mistake is not a malformed payload — the field exists and is simply not
+    the agent's to write, which is a different thing to explain.
+    """
+    for block in blocks or []:
+        if isinstance(block, FormBlock) and block.values is not None:
+            raise ApiException(
+                422,
+                "client_authored_field",
+                "`values` records what a user submitted and is set by the hub on a tap, never on send.",
+            )
+
+
 @router.post("/messages", response_model=Message, status_code=status.HTTP_201_CREATED)
 async def bot_send(
     body: BotSendRequest,
@@ -222,6 +248,7 @@ async def bot_send(
             "validation_error",
             f"A message may carry at most {cfg.attachment_count_cap} attachments.",
         )
+    _refuse_client_authored_fields(body.blocks)
 
     def _write() -> Message:
         with db.transaction(conn):
