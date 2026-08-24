@@ -109,8 +109,7 @@ class TextField(FormFieldBase):
     arrives with the agent's best guess already in the box, to be corrected or
     accepted rather than composed from nothing. There is no placeholder — that
     renders only into an empty box, which is a state nothing draws — and no
-    per-field label, because `unit` is what names a box on screen and in the
-    name a screen reader composes from the row's label plus it."""
+    per-field label, because `unit` is what names a box."""
 
     type: Literal["text"] = "text"
     default: str | None = None
@@ -167,8 +166,7 @@ class FormRow(BaseModel):
         """The one hand-written check in this payload, and it earns that by
         constraining a row's fields *against each other* — no type can say
         "required only when there is a sibling". Two bare boxes on one row are
-        ambiguous to the eye and identical to a screen reader, which reads the
-        row's label for both; the unit is what tells them apart in each case."""
+        indistinguishable, and the unit is what tells them apart."""
         if len(self.fields) > 1 and any(field.unit is None for field in self.fields):
             raise ValueError("every field in a row of two or more must carry a `unit`")
         return self

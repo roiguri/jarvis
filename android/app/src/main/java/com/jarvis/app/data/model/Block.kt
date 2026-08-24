@@ -114,8 +114,9 @@ data class FormPayload(
 data class FormRow(val label: String, val fields: List<FormField>)
 
 /**
- * One box. **A field carries no label of its own** — [unit] is what names it, on screen and in
- * the spoken name a screen reader composes from the row's label plus it. Which is why the hub
+ * One box. **A field carries no label of its own** — [unit] is what names it on screen. It does
+ * *not* yet name it to a screen reader: nothing in the render layer composes an accessible name,
+ * so a row's boxes are announced anonymously (architecture §10, `D52`). Which is why the hub
  * requires a `unit` on every field of a row that holds more than one; that rule constrains a
  * row's fields against each other, so it is the hub's and there is nothing for this type to say
  * about it.

@@ -84,13 +84,19 @@ one line, so the grouping has to exist in the payload rather than be re-derived 
 *Break it* — flatten to a field list with a `group` key — and the grouping becomes a convention the
 hub cannot check, which is exactly what strictness exists to refuse.
 
-**A field carries no label of its own; `unit` is what names it** — on screen, and in the name a
-screen reader composes from the row's label plus it. Which is why **a row of two or more fields must
-give every one of them a `unit`**. That constrains a row's fields *against each other*, so no type
-can express it, and it is the payload's single hand-written validator. *Break it* and two bare boxes
-become indistinguishable to the eye and identical to TalkBack — **and the collapsed render loses the
-only thing telling its values apart**, which is why the renderer keeps every unit rather than the
+**A field carries no label of its own; `unit` is what names it on screen.** Which is why **a row of
+two or more fields must give every one of them a `unit`**. That constrains a row's fields *against
+each other*, so no type can express it, and it is the payload's single hand-written validator.
+*Break it* and two bare boxes become indistinguishable to the eye — **and the collapsed render loses
+the only thing telling its values apart**, which is why the renderer keeps every unit rather than the
 last (see the render rules below).
+
+**A screen reader does not yet get that name, and the rule above does not rest on it.** Nothing in
+`ui/chat/blocks/` sets any semantics, so TalkBack reads a row's label, each box and each unit as
+separate unlinked nodes rather than composing *"Bench press, kg"* into the box's own spoken name.
+The visual argument alone carries the mandatory-`unit` rule and the every-unit collapse; the spoken
+one would be a second reason, and is not available. Deferred as **`D52`** rather than asserted —
+this doc said it was already true, which is the failure it now records.
 
 **`type` opens at `text` and `number` alone.** A type nothing can draw is a promise the system
 cannot keep, and each of the others needs a design before it needs a schema. *Break it* — take an
