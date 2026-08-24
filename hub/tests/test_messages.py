@@ -677,8 +677,8 @@ async def test_an_unknown_field_type_is_a_422(client, auth_headers):
 
 
 async def test_a_multi_field_row_with_a_unit_less_field_is_a_422(client, auth_headers):
-    """Two boxes on one row with nothing to tell them apart: identical to the
-    eye, and identical to a screen reader, which has only the row's label."""
+    """Two boxes on one row with nothing to tell them apart — identical on
+    screen, and the row's label names neither of them."""
     rows = [
         {
             "label": "Warmup",

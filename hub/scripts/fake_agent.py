@@ -2663,7 +2663,7 @@ def _confirm_block(callback_id: str) -> dict:
 # filled with the agent's guess, to be corrected or accepted, which is what
 # makes it a log rather than a questionnaire. Rows of two name both their boxes
 # (`reps`/`kg`) because the hub requires it — two bare boxes on one row are
-# indistinguishable to a screen reader, which has only the row's label.
+# indistinguishable, and the row's label names neither.
 FORM_BLOCK = {
     "kind": "form",
     "summary": "Push day: 4 exercises to log",
