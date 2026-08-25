@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -181,6 +183,29 @@ internal fun MediaPreviewScreen(
 ) {
     BackHandler(onBack = onRequestDiscard)
     val colors = LocalJarvisColors.current
+
+    // This screen covers the composer without unmounting it, so the draft field underneath keeps
+    // both its focus and the keyboard it raised: the preview opens with a keyboard drawn across it,
+    // and every key pressed lands in a draft the user can no longer see. `clearFocus()` runs before
+    // `hide()` — hiding alone leaves that field focused and the IME reasserts itself, the same order
+    // and the same reason [FullscreenImageViewer] takes.
+    //
+    // Claimed once and SAVED, the mirror of the rule [MediaPreviewState.captionFocusPending]
+    // follows: a rotation rebuilds this composable, and a plain `remember` would re-run this and
+    // pull the keyboard out from under a caption being typed. A preview that merely gains picks —
+    // from the picker, the camera, or a share landing on one already open — never re-enters the
+    // composition at all, so it never reaches here to begin with. What a seeded preview owes its
+    // caption is unaffected: that focus is requested a frame later, after this has run.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var composerFocusReleased by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!composerFocusReleased) {
+            composerFocusReleased = true
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
 
     // Fades in once, the instant this screen first opens — never again on a recomposition
     // triggered by a page change, a caption edit, or a remove, and — `rememberSaveable`, not
@@ -421,7 +446,7 @@ private fun PreviewTopBar(
                 .minimumInteractiveComponentSize()
                 .size(PREVIEW_BACK_BUTTON_VISUAL_SIZE)
                 .clip(CircleShape)
-                .background(colors.imageViewerScrimChromeFill)
+                .background(colors.imageViewerPhotoChromeFill)
                 .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Close preview", onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -560,8 +585,8 @@ private fun PreviewAddTile(
         modifier = modifier
             .size(PREVIEW_THUMBNAIL_SIZE)
             .clip(shape)
-            .background(colors.imageViewerScrimChromeFill)
-            .border(1.dp, colors.imageViewerCloseStroke.copy(alpha = 0.4f), shape)
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, colors.imageViewerCloseStroke, shape)
             .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -672,10 +697,16 @@ private fun PreviewBottomBar(
 }
 
 /**
- * The caption field itself (design: translucent light fill, hairline border, 24dp corners) — both
- * derived from the viewer's own cream stroke token at different alphas rather than a fresh hex,
- * the same "one token, several alphas" pattern [DateDividerSurface]/[SelectionTint] already use
- * elsewhere in the palette.
+ * The caption field itself (design: light hairline border, 24dp corners) on the one fill every
+ * control standing over the photo takes. Not the design's translucent *light* fill: cream text on
+ * a cream pill vanished over a bright picture, and [ChromeEdgeScrim] cannot answer for it — the
+ * bottom stack rides the keyboard inset up and off that band, which is the one state this field is
+ * ever read in.
+ *
+ * The border is the cream stroke at full strength — the same colour and weight as the text inside
+ * it, and as every other control's on this screen. Held down to a hairline alpha it was invisible
+ * over a photo, and the fill alone read as a smudge laid on the picture rather than as a surface
+ * standing over it; the edge is what draws that line.
  *
  * Grows up to [PREVIEW_CAPTION_MAX_LINES], then scrolls internally with a [HiddenContentIndicator]
  * thumb — exactly `ChatInputBar`'s own draft-field treatment, reused rather than a second
@@ -721,8 +752,8 @@ private fun CaptionField(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(light.copy(alpha = 0.10f))
-            .border(1.dp, light.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, light, RoundedCornerShape(24.dp))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
