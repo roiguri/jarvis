@@ -181,7 +181,7 @@ carries no session check on top of this** — `NavigationIntent.NotificationTap`
 otherwise need to guard against a tap surviving into an unauthenticated Chat, a case this makes
 structurally unreachable rather than a case to detect and refuse.
 
-## 12. A notification never writes read state
+## 12. Read state is never *inferred* from the shade — only asked for
 
 Tapping does **not** deep-link to the message that fired (deferred, `D8`) — but it does reach the
 chat, from anywhere: the `PendingIntent`'s `Intent` carries a marker `MainActivity` reads and hands
@@ -189,8 +189,24 @@ to the navigation seam as a `NavigationIntent.NotificationTap`, which routes to 
 what screen the tap actually resumed (the activity is `singleTask`, the same reason `M11.1` fixed
 a share the same way) and forces the landing at the normal open position even over a reader who
 left scrolled up in history — an explicit ask to be shown the message that fired overrides the
-ordinary position-keeping return (architecture §6c). Swiping a notification away marks nothing
-read. Read state is the transcript's alone; the shade is a disposable view of it.
+ordinary position-keeping return (architecture §6c).
+
+**Nothing about the shade's own lifecycle marks a message read.** Not a swipe, not a tap, not the
+batch being dismissed, not the `cancelAll()` that fires when the chat foregrounds (§11). Every one
+of those is a gesture about the *surface*, and a notification having been on screen is not the
+thread having been read — a swipe is how people clear a shade they never looked at.
+
+**A deliberate action button is the one exception, and it is a different act.** A press on
+**Mark read**, or a reply sent from the shade — answering a message is reading it — is a stated
+intent rather than a byproduct of clearing a surface. It writes the thread's own `read_state`
+cursor through the same monotonic `markRead` the transcript uses: one cursor, one write path, a
+stale id still refusing to rewind it. There is no second cursor for the shade and no read state
+derived from what the shade is currently showing.
+
+So the line this invariant draws is **deliberate versus incidental**, not *in-app versus shade*.
+Draw it the other way — let the shade's own clearing mark anything — and a phone cleared in a
+pocket silently marks read a thread nobody opened, which is the failure the absolute version of
+this rule existed to prevent.
 
 ## 13. The body is derived on the client, once, and synthesised when absent
 

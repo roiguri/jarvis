@@ -70,7 +70,12 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P9.5** Adjustable text scaling + font options
 
 ## Stage 10 — Notification polish
-- [ ] **M10** `MessagingStyle` migration · inline reply · confirmation shade action-buttons · mark-read · `confirmations` channel split
+- [ ] **M10** `MessagingStyle` migration · inline reply · confirmation shade action-buttons · mark-read · `confirmations` channel split. Plan: [notification-actions.md](plans/notification-actions.md) — **this pass takes three of the five**; the confirmation shade action-buttons and the `confirmations` channel split stay open after `M10.5`
+  - [ ] **M10.1** `push.md` §12 narrowed from *never writes read state* to *never infers it* — a swipe, a tap and a `cancelAll` still mark nothing; a deliberate action button writes the thread's own cursor. Doc only, ahead of the code
+  - [ ] **M10.2** Mark read from the shade — a `BroadcastReceiver` on `markRead`, clearing the notification and its stale siblings *(after `M10.1`)*
+  - [ ] **M10.3** The notification becomes a conversation — `MessagingStyle` in place of `BigTextStyle`/`BigPictureStyle` *(after `M10.2`)*
+  - [ ] **M10.4** The send path leaves `ChatViewModel` — `stageAndEnqueue` lifted to an app-scoped seam a receiver can hold. A pure move
+  - [ ] **M10.5** Reply from the shade — `RemoteInput` onto `M10.4`'s seam, the same outbox row a composer send gets *(after `M10.3`, `M10.4`)*
 - [ ] **P10.1** Ringtone choice + vibration patterns
 - [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot
 
