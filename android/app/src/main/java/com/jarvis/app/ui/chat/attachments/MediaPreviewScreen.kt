@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -181,6 +183,29 @@ internal fun MediaPreviewScreen(
 ) {
     BackHandler(onBack = onRequestDiscard)
     val colors = LocalJarvisColors.current
+
+    // This screen covers the composer without unmounting it, so the draft field underneath keeps
+    // both its focus and the keyboard it raised: the preview opens with a keyboard drawn across it,
+    // and every key pressed lands in a draft the user can no longer see. `clearFocus()` runs before
+    // `hide()` — hiding alone leaves that field focused and the IME reasserts itself, the same order
+    // and the same reason [FullscreenImageViewer] takes.
+    //
+    // Claimed once and SAVED, the mirror of the rule [MediaPreviewState.captionFocusPending]
+    // follows: a rotation rebuilds this composable, and a plain `remember` would re-run this and
+    // pull the keyboard out from under a caption being typed. A preview that merely gains picks —
+    // from the picker, the camera, or a share landing on one already open — never re-enters the
+    // composition at all, so it never reaches here to begin with. What a seeded preview owes its
+    // caption is unaffected: that focus is requested a frame later, after this has run.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var composerFocusReleased by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!composerFocusReleased) {
+            composerFocusReleased = true
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
 
     // Fades in once, the instant this screen first opens — never again on a recomposition
     // triggered by a page change, a caption edit, or a remove, and — `rememberSaveable`, not
