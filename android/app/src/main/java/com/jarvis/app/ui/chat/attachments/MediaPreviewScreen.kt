@@ -446,7 +446,7 @@ private fun PreviewTopBar(
                 .minimumInteractiveComponentSize()
                 .size(PREVIEW_BACK_BUTTON_VISUAL_SIZE)
                 .clip(CircleShape)
-                .background(colors.imageViewerScrimChromeFill)
+                .background(colors.imageViewerPhotoChromeFill)
                 .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Close preview", onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -585,8 +585,8 @@ private fun PreviewAddTile(
         modifier = modifier
             .size(PREVIEW_THUMBNAIL_SIZE)
             .clip(shape)
-            .background(colors.imageViewerScrimChromeFill)
-            .border(1.dp, colors.imageViewerCloseStroke.copy(alpha = 0.4f), shape)
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, colors.imageViewerCloseStroke, shape)
             .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -697,10 +697,16 @@ private fun PreviewBottomBar(
 }
 
 /**
- * The caption field itself (design: translucent light fill, hairline border, 24dp corners) — both
- * derived from the viewer's own cream stroke token at different alphas rather than a fresh hex,
- * the same "one token, several alphas" pattern [DateDividerSurface]/[SelectionTint] already use
- * elsewhere in the palette.
+ * The caption field itself (design: light hairline border, 24dp corners) on the one fill every
+ * control standing over the photo takes. Not the design's translucent *light* fill: cream text on
+ * a cream pill vanished over a bright picture, and [ChromeEdgeScrim] cannot answer for it — the
+ * bottom stack rides the keyboard inset up and off that band, which is the one state this field is
+ * ever read in.
+ *
+ * The border is the cream stroke at full strength — the same colour and weight as the text inside
+ * it, and as every other control's on this screen. Held down to a hairline alpha it was invisible
+ * over a photo, and the fill alone read as a smudge laid on the picture rather than as a surface
+ * standing over it; the edge is what draws that line.
  *
  * Grows up to [PREVIEW_CAPTION_MAX_LINES], then scrolls internally with a [HiddenContentIndicator]
  * thumb — exactly `ChatInputBar`'s own draft-field treatment, reused rather than a second
@@ -746,8 +752,8 @@ private fun CaptionField(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(light.copy(alpha = 0.10f))
-            .border(1.dp, light.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, light, RoundedCornerShape(24.dp))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

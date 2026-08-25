@@ -201,22 +201,18 @@ val ImageViewerScrim = Color(0xFF141210)
 val ImageViewerEdgeScrim = Color(0xB8141210)
 
 /**
- * Round chrome sitting on the viewer's own SCRIM rather than over a photo — the send preview's
- * back button, whose top bar is a band of [ImageViewerScrim] (design: `rgba(255,255,255,.12)`).
- * A light tint belongs here and only here: the ground behind it is known and near-black, so a
- * lighter circle reads against it, and [ImageViewerPhotoChromeFill] would sink into it.
- */
-val ImageViewerScrimChromeFill = Color(0x1FFFFFFF)
-
-/**
- * Round chrome sitting over the PHOTO — the fullscreen viewer's close-X and Save, and both
- * screens' prev/next arrows (design: `rgba(0,0,0,.5)`). Dark, because the ground behind it is
- * whatever the picture happens to be, so it must read over a bright one as well as a dark one.
+ * Chrome standing over a PHOTO, which on these two screens is every control there is: the
+ * fullscreen viewer's close-X and Save, both screens' prev/next arrows, and the send preview's
+ * back button, add-another tiles and caption field (design: `rgba(0,0,0,.5)`). Dark, because the
+ * ground behind it is whatever the picture happens to be, so it must read over a bright one as
+ * well as a dark one.
  *
- * **The two fills are split by what is behind them, not by which control they are** — the arrows
- * were dark and the close-X and Save were a light tint, which read as a per-control choice and
- * was really this distinction going unnamed: all three sit over the photo, and only the ones
- * given the light tint disappeared over a bright one.
+ * **There is one fill because there is one ground.** A second, light tint stood beside this for
+ * chrome said to sit on the viewer's own near-black scrim instead — and no control ever really
+ * did: that scrim is a gradient, faded to almost nothing by the height the chrome sits at, and
+ * the send preview's bottom stack rides the keyboard inset up and off it altogether. Every
+ * control given the light tint disappeared over a bright photo in the end, which is the whole of
+ * why it is gone.
  */
 val ImageViewerPhotoChromeFill = Color(0x80000000)
 
