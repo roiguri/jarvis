@@ -125,17 +125,30 @@ content** to display. A data tickle with no `notification` key is what keeps thi
 message the transcript hasn't reconciled. A dropped tickle is a late notification, never a missing
 message — the next sync (a later tickle, or the chat opening) still reconciles it.
 
-## 10. A message notifies at most once — a persisted, monotonic cursor
+## 10. A tickle alerts at most once — a persisted, monotonic cursor
 
-`NotifiedCursorStore` holds the id of the newest assistant message already posted, and
-`messagesToNotify` filters `syncOnce()`'s merge to `role == assistant && id > lastNotifiedId`.
+There is one conversation card (§14), not one notification per message, so `NotifiedCursorStore`
+no longer names *what has a shade entry* — it narrows to **the alert gate**: has anything arrived
+since the last time this app buzzed the phone. `messagesToNotify` still filters `syncOnce()`'s
+merge to `role == assistant && id > lastNotifiedId`; when it comes back non-empty,
+`JarvisMessagingService` triggers **one** `Notifier.notifyConversation()` rebuild for the whole
+tickle batch — never a per-message loop, since there is only one card to update — and advances the
+cursor **once**, to the batch's own newest id. An empty result reposts nothing: a tickle that
+merged nothing new must not re-buzz a card that hasn't changed.
+
 **Persisted** (DataStore), because a process restart between two tickles is exactly when a closed
 app is woken, and an in-memory cursor would re-notify everything the sync re-merges. **Monotonic
 within a world, reset across worlds.** `markNotified` never rewinds — protection against a *stale
 tickle callback* landing after a newer one already advanced the cursor mid-world — and that guard
 stays untouched by the reset below; they are two different operations, not one weakened into the
-other. The cursor advances whether or not the post itself succeeded — a failed `notify` is logged,
-never retried into a loop.
+other. The cursor advances whether or not the rebuild's own post succeeded — a failed `notify` is
+logged, never retried into a loop.
+
+**Reposting the same notification id re-alerts (sound/vibration) unless the build explicitly says
+otherwise.** A tickle-triggered rebuild is always a genuinely new message, so it always wants that
+— no suppressing flag is set on this path. A repost that is not a new arrival (a shade action
+echoing its own effect back) is a different path with a different answer, stated wherever that
+path is built.
 
 **The rule is not a list of call sites — it is that the cursor resets wherever the thread
 resets.** Enumerating sites is exactly how this cursor was first missed: `read_state` and
@@ -164,10 +177,15 @@ applied against a batch from a world it does not describe.
 A notification is never posted while the chat is foregrounded (`EventStream.foreground` is the one
 source of truth), and foregrounding the chat `cancelAll()`s what is already in the shade — SSE has
 the message live, so buzzing the screen you are reading is noise. The foreground check runs
-**twice** in `Notifier.notify`: once after the body is decided (a suppressed post costs nothing
-past that), and again immediately before `manager.notify`, because the best-effort image fetch can
-await up to five seconds and the chat can foreground during it — only the second check catches a
-`cancelAll()` that fired mid-fetch.
+**twice** in `Notifier.notifyConversation`: once on entry, so a suppressed post costs nothing
+beyond that one read, and again immediately before `manager.notify`.
+
+**The second check is not belt-and-braces — it is what makes the gap safe, and the gap moved.** It
+was written for a five-second image fetch that no longer runs here (§15); the awaits it now brackets
+are the card's own Room reads, which are shorter and no less real. A `cancelAll()` firing between
+the first check and the post would otherwise leave a card standing that the foreground entry had
+already cleared. **The invariant is "re-check after every await before posting", not "re-check after
+the fetch"** — whatever the awaits happen to be that day.
 
 **Sign-out is the shade's other clearing edge, and it is not optional.** A notification already
 posted survives foregrounding the chat only until `cancelAll()` runs there — but it survives
@@ -216,18 +234,73 @@ reduction was tried and does not render on-device (`D49`). When `text` is absent
 synthesised from what the message *does* carry (`📷 Photo`, `🎤 Voice message`, a `confirmation`'s
 own question); these are plain labels, not markdown, so nothing reduces them a second time.
 
-## 14. One channel, grouped by the OS, permission asked once
+`Notification.MessagingStyle` ignores `setContentTitle` outright, so a block's own title (a
+confirmation naming itself, a form asking for input) has nowhere left to render as a title the way
+it did under `BigTextStyle`. `NotificationBody.lineFor` folds it into the line itself instead —
+`"$title: $body"`, plain text like every other synthesised label here, no `Spanned` bolding for the
+same reason emphasis itself isn't bolded. Text and attachment lines carry no title to fold, so
+they degrade to the plain body unchanged.
 
-One `messages` channel (a channel's behaviour is the user's own in system settings, so the app
-builds no UI for it). Notifications share one **group key** and the OS bundles them on its own
-(`minSdk` 35) — **no explicit summary notification**, since its `contentTitle` does not surface at
-this API level. `POST_NOTIFICATIONS` (Android 13+) is requested **once per install**, the first
-time a signed-in user reaches Chat — asking before anything can notify would be a dead affordance.
+## 14. One conversation card, one shortcut, one channel, permission asked once
 
-## 15. The image is best-effort and never fails the notification
+Every Jarvis message becomes lines on **one conversation notification** —
+`Notification.MessagingStyle`, posted at a constant `CONVERSATION_NOTIFICATION_ID`, never
+`message.id`, since there is one shade entry to keep current rather than N to post.
+`Notifier.notifyConversation()` rebuilds it from Room on every tickle with something new (§10): it
+reads the unread rows fresh, never `extractMessagingStyleFromNotification`, which exists precisely
+to avoid owning a transcript — this app already owns one in Room, and a shade-sourced card can
+drift from it and dies with a swipe.
 
-An image message decodes a `BigPictureStyle` picture (and a collapsed `setLargeIcon` thumbnail)
-via the app's existing Coil loader, bounded by a five-second timeout and wrapped so no thrown
-fetch escapes. Anything short of a decoded bitmap — no session, a slow or failed fetch — falls
-back to the plain body line and still posts. A bad fetch for one message must not cost that
-message its notification, let alone the rest of a tickle's batch.
+**The card shows at most 8 lines, and states the true unread count when there are more.** The
+query behind it fetches a wider window (32 rows) before dropping content-less ones, so an ordinary
+run of skippable messages does not starve the display below 8. **It is a margin, not a guarantee** —
+25 content-less rows among the newest 32 would still leave fewer than 8 lines while older
+content-bearing unread sit outside the window. That is 25 consecutive genuinely-empty assistant
+messages, which nothing in the contract produces today, and the honest fix if it ever happens is a
+wider window rather than a claim that the window is enough.
+`Notification.MessagingStyle.MAXIMUM_RETAINED_MESSAGES` (25) and the platform's own truncation were
+always going to cap the card before this app's own number mattered — 8 exists only so a rebuild
+does not map a long backlog (and, from the point images rejoin the card, fetch that many) for a
+card that draws a handful. The overflow figure — a `setSubText` reading `"N unread"`, present only
+past 8 — is **the same query behind `unreadCountFlow` and the jump-FAB badge**, never a second,
+narrower definition of "unread": the shade and the in-app badge must always agree on how many
+messages are waiting.
+
+**A conversation notification needs a shortcut, and it stays.** `MessagingStyle` alone renders the
+bubble-shaped card; the conversation *section*, bubbles, and conversation-specific system
+affordances need a valid long-lived shortcut wired via `setShortcutId()` —
+`ShortcutManager.pushDynamicShortcut`, idempotent and cheap enough to push alongside the channel on
+every post. It adds a permanent "Jarvis" entry to the launcher's long-press menu on every device
+this app now runs on — the accepted, intended cost of doing conversation notifications the Android
+way, not a risk to design around.
+
+Two fixed `Person`s back every line: the reader's own (a bare name — nothing in this app names the
+signed-in user beyond that) as `MessagingStyle`'s own constructor argument, and a second, fixed
+"Jarvis" `Person` (icon from the app's own notification icon) every Jarvis-authored line's
+`setPerson()` carries — both built once and reused across rebuilds, not minted fresh each time.
+
+One `messages` channel still (a channel's behaviour is the user's own in system settings, so the
+app builds no UI for it), and one group key, shared by the one card that ever posts under it —
+invisible for a party of one (the OS bundles a lone group member exactly like an ungrouped
+notification) but the mechanism a future per-block card will need to bundle under the conversation
+card the day one exists; removing it now only to re-add it later would be churn on a zero-cost
+line. `POST_NOTIFICATIONS` (Android 13+) is still requested **once per install**, the first time a
+signed-in user reaches Chat — asking before anything can notify would be a dead affordance.
+
+## 15. The card carries no picture today — an image message is a line of text
+
+An image message renders as its `"📷 Photo"` line (§13), the same as any other attachment. The
+picture itself is **not** on the card: a notification has exactly one style, and that style is now
+`MessagingStyle` (§14), so the `BigPictureStyle` picture and its collapsed `setLargeIcon` thumbnail
+could not survive the move and were removed with the fetch that fed them.
+
+**The picture comes back through `MessagingStyle.Message.setData(mime, uri)`** — the documented
+path for media in a conversation notification, taking a content URI rather than a decoded bitmap,
+which is why it needs the fetched image written behind the app's existing `FileProvider` first.
+Nothing about it is built yet.
+
+**The rule that governed the old picture still governs the new one**, and it is the reason this
+section exists rather than being folded into §13: whatever the card shows for an image is
+best-effort and must never cost that message its line, nor the rest of the batch its card. A fetch
+that is slow, unauthenticated, failed, or unwritable falls back to the text line and still posts.
+That was true of the bitmap and must be true of the URI.

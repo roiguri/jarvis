@@ -599,6 +599,55 @@ class MessageCacheTest {
         assertEquals(0, cache.lastReadId())
     }
 
+    // ------------------------------------------------------------------ notification card
+
+    @Test
+    fun `unreadForNotification returns unread rows newest first`() = runTest {
+        cache.merge(listOf(serverMessage("a", id = 1), serverMessage("b", id = 2), serverMessage("c", id = 3)))
+        cache.markRead(1)
+
+        assertEquals(listOf("c", "b"), cache.unreadForNotification().map { it.text })
+    }
+
+    @Test
+    fun `unreadForNotification excludes the user's own messages, the same definition unreadCount uses`() = runTest {
+        cache.merge(
+            listOf(
+                serverMessage("my own sent message", Role.USER, id = 1),
+                serverMessage("a reply", Role.ASSISTANT, id = 2),
+            ),
+        )
+
+        assertEquals(listOf("a reply"), cache.unreadForNotification().map { it.text })
+    }
+
+    @Test
+    fun `unreadForNotification never includes an unsent row`() = runTest {
+        cache.merge(listOf(serverMessage("history", id = 1)))
+        cache.stageOutgoing("req-1", "not yet sent")
+
+        assertEquals(listOf("history"), cache.unreadForNotification().map { it.text })
+    }
+
+    @Test
+    fun `unreadForNotification's rows carry their own server id, not the row's localId`() = runTest {
+        cache.merge(listOf(serverMessage("a", id = 7)))
+
+        assertEquals(7, cache.unreadForNotification().single().id)
+    }
+
+    @Test
+    fun `unreadForNotification is capped at 32 rows, keeping the newest`() = runTest {
+        cache.merge((1..40).map { serverMessage("m$it", id = it) })
+
+        val rows = cache.unreadForNotification()
+
+        assertEquals(32, rows.size)
+        assertEquals("m40", rows.first().text) // newest first
+        // ids 1..8 fall outside the 32-row window (40 rows total, newest 32 kept).
+        assertEquals("m9", rows.last().text)
+    }
+
     @Test
     fun `an inbound image's attachment fields survive a Room round-trip`() = runTest {
         val attachment = Attachment(

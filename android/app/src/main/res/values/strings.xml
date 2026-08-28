@@ -64,5 +64,6 @@
 
     <string name="notification_channel_messages_name">Messages</string>
     <string name="notification_channel_messages_description">New messages from Jarvis</string>
+    <string name="notification_shortcut_label">Jarvis</string>
 
 </resources>

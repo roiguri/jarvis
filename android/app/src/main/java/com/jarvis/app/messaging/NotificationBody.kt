@@ -6,6 +6,7 @@ import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.UnknownBlock
+import com.jarvis.app.ui.richtext.markdownToPlainText
 
 /**
  * One notification's title/body, before either becomes the [android.app.Notification.Builder]
@@ -36,6 +37,21 @@ internal object NotificationBody {
             return NotificationContent(title = title, body = body, markdown = false)
         }
         return null
+    }
+
+    /**
+     * One conversation-card line for [message] — `null` on the same nothing-to-say messages
+     * [forMessage] already skips. `Notification.MessagingStyle` ignores `setContentTitle`
+     * outright, so a block's own title has nowhere left to render as a title; folded into the
+     * line itself instead (`"$title: $body"`), plain text like the rest of this file's synthesised
+     * labels. Text and attachment lines carry no title to fold ([forMessage] already returns
+     * `null` for those), so they degrade to the plain body, markdown-reduced the same way
+     * [Notifier] used to reduce it per message.
+     */
+    fun lineFor(message: Message): CharSequence? {
+        val content = forMessage(message) ?: return null
+        val body = if (content.markdown) markdownToPlainText(content.body) else content.body
+        return content.title?.let { "$it: $body" } ?: body
     }
 
     /**

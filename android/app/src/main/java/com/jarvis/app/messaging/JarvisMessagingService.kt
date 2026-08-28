@@ -39,6 +39,14 @@ class JarvisMessagingService : FirebaseMessagingService() {
      * A tickle exists only to make a closed app sync sooner — the transcript is reconstructed
      * by cursor sync regardless (`docs/design/push.md` invariant 1) — so a failure anywhere in
      * this chain is logged and swallowed, never left to crash the process the tickle just woke.
+     *
+     * [NotifiedCursorStore] narrows to the alert gate: has anything arrived since the last
+     * buzz. A non-empty [messagesToNotify] triggers **one** [Notifier.notifyConversation]
+     * rebuild for the whole batch — never a per-message loop, since there is only one card to
+     * update — and the cursor advances **once**, to the batch's own newest id (`merged` reads
+     * oldest-first, and [messagesToNotify] preserves that order, so the last entry is the
+     * newest). An empty result reposts nothing: a tickle that merged nothing new must not
+     * re-buzz a card that hasn't changed.
      */
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
@@ -51,21 +59,17 @@ class JarvisMessagingService : FirebaseMessagingService() {
                 val lastNotifiedId = cursor.lastNotifiedId()
 
                 val merged = container.eventStream.syncOnce()
-                messagesToNotify(merged, lastNotifiedId)
-                    .forEach { newMessage -> notifyOnce(container.notifier, cursor, newMessage) }
+                val newMessages = messagesToNotify(merged, lastNotifiedId)
+                if (newMessages.isEmpty()) return@runCatching
+
+                // The rebuild's own failure must not stop the cursor from advancing — the
+                // message itself is already durable in Room, so a missed post costs a beat,
+                // not the message (push is an accelerator, never the source of truth).
+                runCatching { container.notifier.notifyConversation() }
+                    .onFailure { Log.w(TAG, "notification post failed", it) }
+                cursor.markNotified(newMessages.last().id)
             }.onFailure { Log.w(TAG, "push sync failed", it) }
         }
-    }
-
-    /** One message's own attempt, isolated from its siblings — a bad icon decode or a
-     * `NotificationManager` refusal on one message must not stop the rest of the batch from
-     * posting. The cursor advances regardless of whether [Notifier.notify] actually succeeded:
-     * a message whose post failed is not retried on a later tickle. That is safe only because
-     * push is an accelerator, never the source of truth — the message itself is already
-     * durable in Room, so a missed notification costs a beat, not the message. */
-    private suspend fun notifyOnce(notifier: Notifier, cursor: NotifiedCursorStore, newMessage: Message) {
-        runCatching { notifier.notify(newMessage) }.onFailure { Log.w(TAG, "notification post failed", it) }
-        cursor.markNotified(newMessage.id)
     }
 }
 

@@ -4,19 +4,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
-import android.util.Log
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
+import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.model.Message
-import com.jarvis.app.ui.chat.attachments.attachmentUrl
-import com.jarvis.app.ui.richtext.markdownToPlainText
-import kotlinx.coroutines.withTimeoutOrNull
-
-private const val TAG = "Notifier"
+import com.jarvis.app.ui.chat.parseInstant
 
 /** The one channel every push notification posts to: Jarvis is a single sender, so there is
  * exactly one channel and no per-conversation split — a channel's importance, sound and
@@ -24,119 +22,149 @@ private const val TAG = "Notifier"
  * `internal` so [NotifierTest] can read the same id back rather than a copy of it. */
 internal const val MESSAGES_CHANNEL_ID = "messages"
 
-/** The one group key every child notification carries, so the shade collapses every Jarvis
- * message under one conversation card instead of stacking one per message. `minSdk` 29 bundles a
- * shared group on its own — no explicit summary notification is posted, and none is needed at
- * this API level — see [MESSAGES_CHANNEL_ID]'s own doc for why there is only one. */
+/** The one group key every notification this app posts carries — one member today, since there
+ * is exactly one card ([CONVERSATION_NOTIFICATION_ID]), invisible for a party of one: the OS
+ * bundles a lone group member the same as an ungrouped notification. It stays wired in because
+ * it is exactly the mechanism a future per-block card (`push.md` §14) will need to bundle under
+ * the conversation card the day one exists — removing it now only to re-add it later would be
+ * churn on a zero-cost, zero-visible-effect line. */
 internal const val MESSAGES_GROUP_KEY = "messages"
 
 /** Marks a notification's own `contentIntent` as a tap on THIS app's notification, rather than an
  * ordinary launch — what `MainActivity` reads to route to Chat and force its landing at the
  * normal open position (`navigation.md`, ARCH §6c) instead of resuming whatever screen the tap
  * actually restored. Package-qualified so nothing else launching `MainActivity` (a launcher icon
- * tap, a pairing link) could collide with it by accident. */
+ * tap, a pairing link) could collide with it by accident. Also carried by the conversation
+ * shortcut's own intent, so a launcher long-press tap routes the same way a shade tap does. */
 internal const val EXTRA_NOTIFICATION_TAP = "com.jarvis.app.NOTIFICATION_TAP"
 
-/** How long [Notifier.fetchBigPicture] waits on the image before giving up and falling back to
- * the plain body line — a bound, not a real budget: the fetch already runs off the caller's
- * main thread (it has none — [com.jarvis.app.messaging.JarvisMessagingService] calls this from
- * a background scope), so this exists only to keep one slow/dead hub from stalling the rest of
- * a tickle's own batch of messages. */
-private const val BIG_PICTURE_FETCH_TIMEOUT_MS = 5_000L
+/** The one id the conversation card ever posts under (`push.md` §14) — a constant, not
+ * `message.id`, since there is only ever one card to rebuild rather than N to post. Also the
+ * [PendingIntent] request code for the card's own tap: there is only ever one tap target now. */
+internal const val CONVERSATION_NOTIFICATION_ID = 1
+
+/** The one long-lived shortcut this app ever pushes. `MessagingStyle` alone renders the
+ * bubble-shaped card; the conversation section, bubbles, and conversation-specific system
+ * affordances need a valid shortcut wired via `setShortcutId` (`push.md` §14). `internal` so
+ * [NotifierTest] can read the same id back rather than a copy of it. */
+internal const val CONVERSATION_SHORTCUT_ID = "conversation"
+
+/** How many lines the card ever shows at once (`push.md` §14) — the framework itself may still
+ * draw fewer; this exists so a rebuild does not map a long backlog and (from M10.5) fetch images
+ * for a card that only ever draws a handful. [com.jarvis.app.data.cache.MessageDao.unreadForNotification]'s
+ * own wider fetch is what keeps a run of content-less rows from starving this cap. */
+private const val DISPLAY_LIMIT = 8
 
 /**
- * One notification for one synced assistant message — [NotificationBody.forMessage] decides
- * what it says, this decides how it looks and posts it. A message with nothing to show (blank
- * text, no attachment, no block) is skipped, same as ever. The body renders under
- * [Notification.BigTextStyle] by default, [Notification.BigPictureStyle] when the message
- * carries an image ([fetchBigPicture]); tapping routes to Chat's own normal open position,
- * wherever the tap actually resumed ([EXTRA_NOTIFICATION_TAP]) — deep-linking straight to the
- * message that fired is deferred (`ARCH` D8).
+ * The conversation card: one [Notification.MessagingStyle] notification at
+ * [CONVERSATION_NOTIFICATION_ID], rebuilt from Room on every tickle with something new
+ * (`push.md` §10, §14) — never from the shade, never from the tickle's own payload. Tapping
+ * routes to Chat's own normal open position, wherever the tap actually resumed
+ * ([EXTRA_NOTIFICATION_TAP]) — deep-linking straight to the message that fired is deferred
+ * (`ARCH` D8).
  */
 class Notifier(
     private val context: Context,
-    private val imageFetcher: AttachmentImageFetcher,
-    private val baseUrlProvider: suspend () -> String?,
+    private val messageCache: MessageCache,
     private val chatForeground: () -> Boolean,
 ) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    /** Creating an already-existing channel is a no-op on every API level this app supports;
-     * the existence check only skips re-reading the channel's strings on every call. */
-    fun ensureChannel() {
-        if (manager.getNotificationChannel(MESSAGES_CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            MESSAGES_CHANNEL_ID,
-            context.getString(R.string.notification_channel_messages_name),
-            // Default, not HIGH — a chat message never heads-up over whatever the user is doing.
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply {
-            description = context.getString(R.string.notification_channel_messages_description)
+    /** The reader's own [Person] — [Notification.MessagingStyle]'s own constructor argument. A
+     * bare name is enough: nothing in this app names the signed-in user beyond that. Built once,
+     * reused across rebuilds, the same as [jarvisPerson]. */
+    private val readerPerson = Person.Builder().setName("You").build()
+
+    /** Every Jarvis-authored line's sender. Built once, reused across rebuilds — a second
+     * `Person` per rebuild would be a fresh identity for the same sender every time the card
+     * reposts. */
+    private val jarvisPerson = Person.Builder()
+        .setName("Jarvis")
+        .setIcon(Icon.createWithResource(context, R.drawable.ic_notification))
+        .build()
+
+    /**
+     * Creating an already-existing channel is a no-op on every API level this app supports; the
+     * existence check only skips re-reading the channel's strings on every call. The
+     * conversation's shortcut rides the same call site: pushing it is cheap and idempotent by
+     * design — `ShortcutManager.pushDynamicShortcut` exists precisely to be called on every
+     * post, refreshing the shortcut's own ranking along with it — so there is no existence check
+     * to skip there.
+     */
+    private fun ensureChannelAndShortcut() {
+        if (manager.getNotificationChannel(MESSAGES_CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                MESSAGES_CHANNEL_ID,
+                context.getString(R.string.notification_channel_messages_name),
+                // Default, not HIGH — a chat message never heads-up over whatever the user is doing.
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.notification_channel_messages_description)
+            }
+            manager.createNotificationChannel(channel)
         }
-        manager.createNotificationChannel(channel)
+
+        val shortcutManager = context.getSystemService(ShortcutManager::class.java)
+        val shortcut = ShortcutInfo.Builder(context, CONVERSATION_SHORTCUT_ID)
+            .setLongLived(true)
+            .setShortLabel(context.getString(R.string.notification_shortcut_label))
+            .setIcon(Icon.createWithResource(context, R.drawable.ic_notification))
+            .setPerson(jarvisPerson)
+            .setIntent(shortcutIntent())
+            .build()
+        shortcutManager.pushDynamicShortcut(shortcut)
     }
 
     /**
-     * Suspends only for [fetchBigPicture]'s own best-effort image fetch — everything else here
-     * is synchronous. [chatForeground] is checked twice, not once: first read after
-     * [NotificationBody.forMessage] rather than before it, so a suppressed post still costs
-     * nothing beyond that one precedence check — no channel forced into existence, no fetch
-     * started, for a message the shade will never show; then re-read immediately before the
-     * final [manager]`.notify` call, since the chat can foreground during the fetch's own await
-     * and only the second check catches that.
+     * Rebuilds the conversation card from Room and posts it — replaces one notification per
+     * message with one card that accumulates lines, since a message's own hub id no longer
+     * names a shade entry to post under (`push.md` §14). [chatForeground] is checked before the
+     * Room reads (a suppressed rebuild costs nothing beyond that — no channel or shortcut
+     * forced into existence, no query run) and again immediately before the final
+     * [manager]`.notify` — a Room read is a suspend hop, and the chat can foreground during it,
+     * so only the second check catches a `cancelAll()` that fires mid-rebuild.
      */
-    suspend fun notify(message: Message) {
-        val content = NotificationBody.forMessage(message) ?: return
+    suspend fun notifyConversation() {
         if (!shouldPostNotification(chatForeground())) return
-        ensureChannel()
 
-        val body = if (content.markdown) markdownToPlainText(content.body) else content.body
-        val bitmap = fetchBigPicture(message)
+        val unread = messageCache.unreadForNotification()
+        val displayed = unread.mapNotNull { message -> NotificationBody.lineFor(message)?.let { message to it } }
+            .take(DISPLAY_LIMIT)
+            // Oldest-first: MessagingStyle renders messages in the order they were added, and
+            // [unread] itself reads newest-first (the direction its own display cap needs).
+            .asReversed()
+        if (displayed.isEmpty()) return
 
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            message.id,
-            Intent(context, MainActivity::class.java)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(EXTRA_NOTIFICATION_TAP, true),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        ensureChannelAndShortcut()
 
-        val style = if (bitmap != null) {
-            // The large icon set below is what shows collapsed; clearing it here (rather than
-            // repeating it) keeps the expanded view to just the one enlarged picture, not the
-            // same thumbnail twice.
-            Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body).bigLargeIcon(null as Icon?)
-        } else {
-            Notification.BigTextStyle().bigText(body)
+        val style = Notification.MessagingStyle(readerPerson)
+        displayed.forEach { (message, line) ->
+            style.addMessage(Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson))
         }
+
+        // The same query behind unreadCountFlow and the jump-FAB badge — never a second,
+        // narrower definition of "unread" that the shade and the in-app badge could disagree
+        // about (`push.md` §14).
+        val totalUnread = messageCache.unreadCount()
 
         val builder = Notification.Builder(context, MESSAGES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(context.getColor(R.color.notification_accent))
-            .setContentText(body)
             .setStyle(style)
-            .setContentIntent(contentIntent)
+            .setContentIntent(contentIntent())
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setGroup(MESSAGES_GROUP_KEY)
-        // Only when there is a bitmap: the launcher icon already sits in every notification's own
-        // header, so a large icon repeating it here would be the same redundant mark 3A dropped —
-        // an image is the one case with something besides that mark worth showing collapsed.
-        if (bitmap != null) builder.setLargeIcon(bitmap)
-        content.title?.let { builder.setContentTitle(it) }
+            .setShortcutId(CONVERSATION_SHORTCUT_ID)
+        if (totalUnread > displayed.size) {
+            builder.setSubText("$totalUnread unread")
+        }
 
-        // Re-checked here, not just at the top: [fetchBigPicture] can await up to
-        // [BIG_PICTURE_FETCH_TIMEOUT_MS], and the chat can foreground during that wait. If it
-        // does, its own cancelAll() has already fired by the time this line runs — checking only
-        // once, before the fetch, would let this post land afterward and outlive the clear it was
-        // supposed to lose to.
+        // Re-checked here, not just at the top — see this method's own doc for why.
         if (!shouldPostNotification(chatForeground())) return
 
-        // The message's own hub id, so a repost of the same message updates the same shade
-        // entry instead of doubling it — the same identity [MessageCache] itself dedupes on.
-        manager.notify(message.id, builder.build())
+        manager.notify(CONVERSATION_NOTIFICATION_ID, builder.build())
     }
 
     /**
@@ -149,20 +177,22 @@ class Notifier(
         manager.cancelAll()
     }
 
-    /**
-     * `null` on anything short of a decoded bitmap — no image attachment, no session to fetch
-     * under, a slow or failed fetch — so [notify] always has a style to fall back to. Bounded by
-     * [BIG_PICTURE_FETCH_TIMEOUT_MS] and never lets a thrown exception escape: a bad icon fetch
-     * for one message must not cost that message its notification, let alone the rest of a
-     * tickle's own batch.
-     */
-    private suspend fun fetchBigPicture(message: Message): Bitmap? {
-        val imageAttachment = message.attachments.firstOrNull { it.kind == "image" } ?: return null
-        return runCatching {
-            val baseUrl = baseUrlProvider() ?: return null
-            withTimeoutOrNull(BIG_PICTURE_FETCH_TIMEOUT_MS) {
-                imageFetcher.fetch(attachmentUrl(baseUrl, imageAttachment.id))
-            }
-        }.onFailure { Log.w(TAG, "BigPictureStyle fetch failed", it) }.getOrNull()
-    }
+    private fun contentIntent(): PendingIntent = PendingIntent.getActivity(
+        context,
+        CONVERSATION_NOTIFICATION_ID,
+        Intent(context, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_NOTIFICATION_TAP, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** A shortcut's own intent needs a real action, unlike a `PendingIntent`'s — `ACTION_VIEW`
+     * is otherwise inert here since [MainActivity] is targeted directly by component. */
+    private fun shortcutIntent(): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_NOTIFICATION_TAP, true)
+
+    private fun Message.timestampMillis(): Long = parseInstant(createdAt)?.toEpochMilli() ?: 0L
 }

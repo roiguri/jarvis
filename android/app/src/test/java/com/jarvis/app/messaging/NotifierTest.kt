@@ -2,19 +2,25 @@ package com.jarvis.app.messaging
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.Person
 import android.content.Context
-import android.graphics.Bitmap
-import android.text.Spanned
+import android.content.pm.ShortcutManager
+import android.os.Parcelable
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.cache.ChatDatabase
+import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,14 +28,13 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * [Notifier] — the notification a synced assistant message becomes: [MESSAGES_CHANNEL_ID],
- * created idempotently; [NotificationBody.forMessage]'s title/body wired through
- * [android.app.Notification.Builder]; [MESSAGES_GROUP_KEY] grouping via a shared group key the OS
- * bundles on its own (`minSdk` 29, no explicit summary); suppressed entirely while the chat is
- * foreground. The synth/plain-
- * text content itself is [NotificationBody]'s and
- * [com.jarvis.app.ui.richtext.markdownToPlainText]'s own job — pinned here only enough to
- * confirm [Notifier] actually wires them in.
+ * [Notifier] — the conversation card a rebuild becomes: [MESSAGES_CHANNEL_ID] and
+ * [CONVERSATION_SHORTCUT_ID], both ensured idempotently; [NotificationBody.lineFor]'s lines
+ * wired through [Notification.MessagingStyle]; [MESSAGES_GROUP_KEY] carried by the one card
+ * that ever posts; suppressed entirely while the chat is foreground. Backed by a real,
+ * in-memory Room database via [RoomMessageCache] rather than a fake — the query is [Notifier]'s
+ * own material now (`push.md` §14), and [com.jarvis.app.data.cache.MessageCacheTest] already
+ * proves the DAO on its own; this file only has to prove [Notifier] reads it correctly.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -37,29 +42,56 @@ class NotifierTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private lateinit var db: ChatDatabase
+    private lateinit var cache: MessageCache
 
-    private fun notifier(
-        imageFetcher: AttachmentImageFetcher = AttachmentImageFetcher { null },
-        baseUrl: String? = "https://hub.example",
-        chatForeground: Boolean = false,
-    ) = Notifier(
-        context = context,
-        imageFetcher = imageFetcher,
-        baseUrlProvider = { baseUrl },
-        chatForeground = { chatForeground },
-    )
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java).allowMainThreadQueries().build()
+        cache = RoomMessageCache(db, cacheDir = { context.cacheDir })
+    }
 
-    private fun assistantMessage(
-        id: Int = 1,
-        text: String = "",
-        attachments: List<Attachment> = emptyList(),
-    ) = Message(id = id, role = Role.ASSISTANT, createdAt = "2026-07-11T12:00:00Z", text = text, attachments = attachments)
+    @After
+    fun tearDown() {
+        db.close()
+    }
 
-    // --- The channel + the basic post ---
+    private fun notifier(chatForeground: Boolean = false) =
+        Notifier(context = context, messageCache = cache, chatForeground = { chatForeground })
+
+    private var nextId = 1
+
+    /** Merges one unread assistant message straight into [cache] — every row [Notifier] itself
+     * reads is a synced, unread one, the same shape a real tickle's sync leaves behind. */
+    private suspend fun assistantMessage(text: String = "", attachments: List<Attachment> = emptyList()): Message {
+        val message = Message(
+            id = nextId++,
+            role = Role.ASSISTANT,
+            createdAt = "2026-07-11T12:00:00Z",
+            text = text,
+            attachments = attachments,
+        )
+        cache.merge(listOf(message))
+        return message
+    }
+
+    private fun Notification.messagingLines(): List<CharSequence> {
+        val array = extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(array).map { it.text }
+    }
+
+    private fun Notification.messagingSenderNames(): List<String?> {
+        val array = extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(array).map { it.senderPerson?.name?.toString() }
+    }
+
+    // --- The channel + the shortcut + the basic post ---
 
     @Test
-    fun `posting a message creates the messages channel at default importance`() = runTest {
-        notifier().notify(assistantMessage(text = "hello"))
+    fun `posting creates the messages channel at default importance`() = runTest {
+        assistantMessage(text = "hello")
+
+        notifier().notifyConversation()
 
         val channel = manager.getNotificationChannel(MESSAGES_CHANNEL_ID)
         assertNotNull(channel)
@@ -67,150 +99,162 @@ class NotifierTest {
     }
 
     @Test
-    fun `a text message posts with no title, and its markdown syntax is gone from the shown text`() = runTest {
-        notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
+    fun `posting pushes the conversation's shortcut, short-labelled Jarvis`() = runTest {
+        assistantMessage(text = "hello")
 
-        val notification = shadowOf(manager).getNotification(42)
-        assertNotNull(notification)
-        assertNull(notification.extras.getCharSequence(Notification.EXTRA_TITLE))
-        assertEquals("bold plan", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        notifier().notifyConversation()
+
+        val shortcutManager = context.getSystemService(ShortcutManager::class.java)
+        val shortcut = shortcutManager.dynamicShortcuts.single { it.id == CONVERSATION_SHORTCUT_ID }
+        assertEquals("Jarvis", shortcut.shortLabel.toString())
     }
 
     @Test
-    fun `a text message's markdown emphasis is stripped to plain text in both the collapsed and expanded body`() = runTest {
-        notifier().notify(assistantMessage(id = 42, text = "**bold** plan"))
+    fun `the card carries the conversation shortcut id`() = runTest {
+        assistantMessage(text = "hello")
 
-        val extras = shadowOf(manager).getNotification(42).extras
-        val collapsed = extras.getCharSequence(Notification.EXTRA_TEXT)
-        val expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-        assertEquals("bold plan", collapsed.toString())
-        assertEquals("bold plan", expanded.toString())
-        assertFalse("collapsed body must not carry a span — the target device does not render one", collapsed is Spanned)
-        assertFalse("expanded body must not carry a span — the target device does not render one", expanded is Spanned)
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(CONVERSATION_SHORTCUT_ID, notification.shortcutId)
     }
 
     @Test
-    fun `a blank-text message with no attachment or block is skipped — nothing posted, no channel forced`() = runTest {
-        notifier().notify(assistantMessage(id = 7, text = "   "))
+    fun `a text message posts as one line, its markdown syntax reduced to plain text`() = runTest {
+        assistantMessage(text = "**bold** plan")
 
-        assertNull(shadowOf(manager).getNotification(7))
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("bold plan"), notification.messagingLines())
+    }
+
+    @Test
+    fun `nothing unread posts nothing, no channel or shortcut forced into existence`() = runTest {
+        notifier().notifyConversation()
+
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
         assertNull(manager.getNotificationChannel(MESSAGES_CHANNEL_ID))
     }
 
     @Test
-    fun `a text-less image message posts the synthesised Photo body`() = runTest {
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        notifier().notify(assistantMessage(id = 9, attachments = listOf(image)))
+    fun `unread rows that are all content-less post nothing`() = runTest {
+        assistantMessage(text = "   ")
 
-        val notification = shadowOf(manager).getNotification(9)
-        assertEquals("📷 Photo", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        notifier().notifyConversation()
+
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
     }
 
     @Test
-    fun `each message posts under its own hub id, so two messages never collide`() = runTest {
+    fun `a text-less image message posts the synthesised Photo line`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        assistantMessage(attachments = listOf(image))
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("📷 Photo"), notification.messagingLines())
+    }
+
+    // --- One card, rebuilt, never stacked ---
+
+    @Test
+    fun `several unread messages become lines on the one card, oldest first`() = runTest {
+        assistantMessage(text = "first")
+        assistantMessage(text = "second")
+        assistantMessage(text = "third")
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("first", "second", "third"), notification.messagingLines())
+    }
+
+    @Test
+    fun `a message with nothing to say contributes no line, the rest of the batch still shows`() = runTest {
+        assistantMessage(text = "first")
+        assistantMessage(text = "   ")
+        assistantMessage(text = "third")
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("first", "third"), notification.messagingLines())
+    }
+
+    @Test
+    fun `a later rebuild replaces the same card's lines instead of stacking a new one`() = runTest {
+        assistantMessage(text = "first")
         val notifier = notifier()
-        notifier.notify(assistantMessage(id = 1, text = "first"))
-        notifier.notify(assistantMessage(id = 2, text = "second"))
+        notifier.notifyConversation()
 
-        assertNotNull(shadowOf(manager).getNotification(1))
-        assertNotNull(shadowOf(manager).getNotification(2))
+        assistantMessage(text = "second")
+        notifier.notifyConversation()
+
+        assertEquals(1, shadowOf(manager).allNotifications.size)
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("first", "second"), notification.messagingLines())
     }
 
-    // --- BigPictureStyle ---
+    // --- The display cap and its stated overflow ---
 
     @Test
-    fun `an image message whose bitmap fetch succeeds attaches a BigPictureStyle picture`() = runTest {
-        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        notifier(imageFetcher = AttachmentImageFetcher { bitmap }).notify(assistantMessage(id = 11, attachments = listOf(image)))
+    fun `a run past 8 unread shows exactly 8 lines, newest, plus the true unread count`() = runTest {
+        repeat(10) { assistantMessage(text = "m${it + 1}") }
 
-        val notification = shadowOf(manager).getNotification(11)
-        assertNotNull(notification.extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java))
-    }
+        notifier().notifyConversation()
 
-    @Test
-    fun `an image message whose bitmap fetch returns nothing falls back to the plain body, still posts`() = runTest {
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        notifier(imageFetcher = AttachmentImageFetcher { null }).notify(assistantMessage(id = 12, attachments = listOf(image)))
-
-        val notification = shadowOf(manager).getNotification(12)
-        assertNull(notification.extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java))
-        assertEquals("📷 Photo", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals((3..10).map { "m$it" }, notification.messagingLines())
+        assertEquals("10 unread", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
     }
 
     @Test
-    fun `an image message with no active session never attempts a fetch, still posts the plain body`() = runTest {
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        var fetchCalled = false
-        notifier(imageFetcher = AttachmentImageFetcher { fetchCalled = true; null }, baseUrl = null)
-            .notify(assistantMessage(id = 13, attachments = listOf(image)))
+    fun `8 or fewer unread carries no subtext`() = runTest {
+        repeat(8) { assistantMessage(text = "m${it + 1}") }
 
-        assertFalse(fetchCalled)
-        assertNotNull(shadowOf(manager).getNotification(13))
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertNull(notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
-    // --- Large icon (collapsed indicator for a captioned/plain image) ---
+    // --- Persons ---
 
     @Test
-    fun `an image message whose bitmap fetch succeeds sets the large icon to that same bitmap`() = runTest {
-        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        notifier(imageFetcher = AttachmentImageFetcher { bitmap })
-            .notify(assistantMessage(id = 14, text = "**caption**", attachments = listOf(image)))
+    fun `every line is sent by a fixed Jarvis Person, and the style's own user is the reader`() = runTest {
+        assistantMessage(text = "hello")
 
-        val notification = shadowOf(manager).getNotification(14)
-        assertNotNull(notification.getLargeIcon())
-    }
+        notifier().notifyConversation()
 
-    @Test
-    fun `an image message whose bitmap fetch fails posts with no large icon, same as today`() = runTest {
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
-        notifier(imageFetcher = AttachmentImageFetcher { null })
-            .notify(assistantMessage(id = 15, attachments = listOf(image)))
-
-        val notification = shadowOf(manager).getNotification(15)
-        assertNull(notification.getLargeIcon())
-    }
-
-    @Test
-    fun `a plain text message never gets a large icon — no image, no redundant robot mark`() = runTest {
-        notifier().notify(assistantMessage(id = 16, text = "hello"))
-
-        val notification = shadowOf(manager).getNotification(16)
-        assertNull(notification.getLargeIcon())
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("Jarvis"), notification.messagingSenderNames())
+        val reader = notification.extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON, Person::class.java)
+        assertEquals("You", reader?.name)
     }
 
     // --- Grouping ---
 
     @Test
-    fun `every child notification shares the same group key`() = runTest {
-        notifier().notify(assistantMessage(id = 1, text = "first"))
+    fun `the card carries the shared group key`() = runTest {
+        assistantMessage(text = "hello")
 
-        val notification = shadowOf(manager).getNotification(1)
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
         assertEquals(MESSAGES_GROUP_KEY, notification.group)
-    }
-
-    @Test
-    fun `no explicit group summary is posted — the shared group key bundles on its own`() = runTest {
-        val notifier = notifier()
-        notifier.notify(assistantMessage(id = 1, text = "one"))
-        notifier.notify(assistantMessage(id = 2, text = "two"))
-        notifier.notify(assistantMessage(id = 3, text = "three"))
-
-        // Only the three children; nothing carries FLAG_GROUP_SUMMARY. On `minSdk` 29 the OS
-        // collapses a shared group with no summary node of our own — one would be dead weight.
-        val posted = shadowOf(manager).allNotifications
-        assertEquals(3, posted.size)
-        assertTrue(posted.none { (it.flags and Notification.FLAG_GROUP_SUMMARY) != 0 })
     }
 
     // --- The tap payload ---
 
     @Test
-    fun `the content intent carries the notification-tap extra, so a tap routes to Chat rather than resuming whatever was on top`() = runTest {
-        notifier().notify(assistantMessage(id = 40, text = "hello"))
+    fun `the content intent carries the notification-tap extra, so a tap routes to Chat`() = runTest {
+        assistantMessage(text = "hello")
 
-        val notification = shadowOf(manager).getNotification(40)
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
         val savedIntent = shadowOf(notification.contentIntent).savedIntent
         assertTrue(savedIntent.getBooleanExtra(EXTRA_NOTIFICATION_TAP, false))
     }
@@ -218,43 +262,38 @@ class NotifierTest {
     // --- Suppression ---
 
     @Test
-    fun `nothing posts while the chat is foreground, no channel forced into existence`() = runTest {
-        notifier(chatForeground = true).notify(assistantMessage(id = 20, text = "hello"))
+    fun `nothing posts while the chat is foreground, no channel or shortcut forced`() = runTest {
+        assistantMessage(text = "hello")
 
-        assertNull(shadowOf(manager).getNotification(20))
+        notifier(chatForeground = true).notifyConversation()
+
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
         assertNull(manager.getNotificationChannel(MESSAGES_CHANNEL_ID))
     }
 
     @Test
-    fun `the chat foregrounding during the image fetch drops the post instead of letting it land after`() = runTest {
-        // The chat is background when notify() starts (the early check passes), but foregrounds
-        // partway through fetchBigPicture's own await — the same window a real cancelAll() can
-        // fire in. Flipping chatForeground from inside the fetch call stands in for that race.
-        var foreground = false
-        val notifier = Notifier(
-            context = context,
-            imageFetcher = AttachmentImageFetcher {
-                foreground = true
-                null
-            },
-            baseUrlProvider = { "https://hub.example" },
-            chatForeground = { foreground },
-        )
-        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+    fun `the chat foregrounding between the two checks drops the post instead of letting it land after`() = runTest {
+        // The first check (before the Room reads) passes; the second (right before manager.notify)
+        // catches a cancelAll() that fired in between — the same race the old per-message post's
+        // own image-fetch await used to open, now opened by the Room read itself.
+        assistantMessage(text = "hello")
+        var calls = 0
+        val notifier = Notifier(context = context, messageCache = cache, chatForeground = { calls++ > 0 })
 
-        notifier.notify(assistantMessage(id = 30, attachments = listOf(image)))
+        notifier.notifyConversation()
 
-        assertNull(shadowOf(manager).getNotification(30))
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
     }
 
     @Test
-    fun `cancelAll clears every posted notification`() = runTest {
+    fun `cancelAll clears the posted card`() = runTest {
+        assistantMessage(text = "hello")
         val notifier = notifier()
-        notifier.notify(assistantMessage(id = 1, text = "one"))
-        assertNotNull(shadowOf(manager).getNotification(1))
+        notifier.notifyConversation()
+        assertNotNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
 
         notifier.cancelAll()
 
-        assertNull(shadowOf(manager).getNotification(1))
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
     }
 }
