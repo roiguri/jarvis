@@ -5,10 +5,6 @@
          flashes. -->
     <style name="Theme.JarvisApp" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/warm_cream</item>
-        <!-- Ignored from API 35 on, where edge-to-edge is enforced and the bars
-             are always transparent. Kept for API 29-34, which we still support. -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <!-- The launch theme. Deliberately does NOT set windowSplashScreenAnimatedIcon:

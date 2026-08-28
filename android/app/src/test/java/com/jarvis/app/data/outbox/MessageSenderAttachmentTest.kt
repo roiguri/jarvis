@@ -43,7 +43,7 @@ import java.io.InputStream
  * two-part cases proving the loop itself has no single-attachment shortcut baked into it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class MessageSenderAttachmentTest {
 
     private lateinit var db: ChatDatabase

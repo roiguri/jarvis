@@ -50,7 +50,7 @@ import java.io.File
  * (`ChatScreen`'s `LocalContext.current`) is always an Activity context already.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class ShareActionTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

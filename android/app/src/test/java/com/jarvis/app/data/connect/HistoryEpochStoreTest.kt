@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
  * and the latest served value always wins.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class HistoryEpochStoreTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

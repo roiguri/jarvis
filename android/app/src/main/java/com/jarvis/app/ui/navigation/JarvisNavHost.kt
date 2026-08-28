@@ -2,7 +2,6 @@ package com.jarvis.app.ui.navigation
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.DrawerValue
@@ -30,7 +29,6 @@ import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
-import com.jarvis.app.messaging.shouldAskNotificationPermission
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
@@ -320,11 +318,11 @@ fun JarvisNavHost(
                 coroutineScope.launch { container.notificationPermissionStore.markAsked() }
             }
             LaunchedEffect(Unit) {
-                val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                val granted =
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                         PackageManager.PERMISSION_GRANTED
                 val alreadyAsked = container.notificationPermissionStore.wasAsked()
-                if (shouldAskNotificationPermission(Build.VERSION.SDK_INT, granted, alreadyAsked)) {
+                if (!granted && !alreadyAsked) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }

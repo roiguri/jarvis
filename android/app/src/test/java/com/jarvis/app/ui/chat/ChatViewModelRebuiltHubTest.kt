@@ -59,7 +59,7 @@ import kotlinx.serialization.json.JsonObject
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class ChatViewModelRebuiltHubTest {
 
     private lateinit var db: ChatDatabase

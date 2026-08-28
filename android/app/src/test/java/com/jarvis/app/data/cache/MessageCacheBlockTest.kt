@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * whole fixture) can never prove.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class MessageCacheBlockTest {
 
     private lateinit var db: ChatDatabase

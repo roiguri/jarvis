@@ -20,7 +20,7 @@ import java.io.ByteArrayInputStream
  * missing-dimensions degrade for a pick whose bytes never decode.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class PendingAttachmentFactoryTest {
 
     // The same 8x6 real PNG `AttachmentBlurTest` decodes — real, decodable bytes rather than

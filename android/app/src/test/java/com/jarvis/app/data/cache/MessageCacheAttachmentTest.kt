@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * everything about the cache that predates them; this file is only the new surface.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class MessageCacheAttachmentTest {
 
     private lateinit var db: ChatDatabase

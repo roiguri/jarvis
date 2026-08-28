@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * double, and a delivery update advances ✓ → ✓✓.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class ChatEventHandlerTest {
 
     private lateinit var db: ChatDatabase

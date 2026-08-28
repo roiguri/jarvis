@@ -1,6 +1,5 @@
 package com.jarvis.app.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
@@ -192,7 +191,7 @@ fun JarvisTheme(
 ) {
     val context = LocalContext.current
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        dynamicColor -> {
             val wallpaper =
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             // Take ONLY the accent from the wallpaper. Material You's own

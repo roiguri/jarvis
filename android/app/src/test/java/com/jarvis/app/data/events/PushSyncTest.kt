@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
  * [syncOnce] runs from a background scope with no ViewModel to trust for that already.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class PushSyncTest {
 
     private lateinit var db: ChatDatabase

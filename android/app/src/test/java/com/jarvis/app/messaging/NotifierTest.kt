@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
  * confirm [Notifier] actually wires them in.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class NotifierTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

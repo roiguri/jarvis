@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * function of its delegate.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class GuardedUriHandlerTest {
 
     private class RecordingUriHandler(private val failWith: RuntimeException? = null) : UriHandler {

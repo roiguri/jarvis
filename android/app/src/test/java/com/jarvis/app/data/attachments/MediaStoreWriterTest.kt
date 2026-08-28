@@ -25,7 +25,7 @@ import java.io.File
  * the routing actually reaches the right one.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class MediaStoreWriterTest {
 
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()

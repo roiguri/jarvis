@@ -20,7 +20,7 @@ import java.io.FileNotFoundException
  * `MessageCacheTest` for why the SDK is pinned to 34.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class AttachmentBlurEncoderTest {
 
     private val tinyPngBase64 =

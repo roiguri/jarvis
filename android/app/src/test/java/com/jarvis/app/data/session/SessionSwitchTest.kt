@@ -39,7 +39,7 @@ import org.robolectric.annotation.Config
  * to 34 to match MessageCacheTest - see that file for why.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class SessionSwitchTest {
 
     private lateinit var db: ChatDatabase

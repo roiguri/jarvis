@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * [EventStream.catchUp]: no socket, `internal` visibility.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class EventStreamReconcileTest {
 
     private lateinit var db: ChatDatabase

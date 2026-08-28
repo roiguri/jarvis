@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * order-dependent on whatever ran earlier in the same test process.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class NotificationPermissionStoreTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
