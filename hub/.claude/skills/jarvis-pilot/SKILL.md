@@ -20,7 +20,7 @@ Steer; delegate the work. `CLAUDE.md` holds the rules and stop-and-ask triggers 
 2. **Triage — large if ANY:** touches the contract · spans multiple slices/files · needs on-glass across several states · risky or hard to reverse. Else **small**.
 3. **Build + verify locally.** Small → invoke `jarvis-build` yourself, run tests, verify in the **local dev loop** (`jarvis-dev-loop` + `jarvis-dev-device`), walk the user through it, commit on approval. Large → cut a branch, `jarvis-plan` (stop for approval), then per slice `jarvis-build` → `jarvis-verify` → local verify → walk the user → commit; `jarvis-verify` (branch mode) before merge.
 4. **Prove on staging** (`jarvis-deploy-stage`) **when correctness depends on the real agent, a migration, or the contract** — i.e. what `fake_agent`/local can't prove. A purely local-provable client tweak may skip straight to merge. Staging runs before the merge.
-5. **Ship** — merge to `main`, then `jarvis-deploy-promote`. Contract change → the gate + agent handoff run inside those deploy skills.
+5. **Ship** — merge to `main` **through a green PR** (`main` is protected and strict; `jarvis-deploy-stage` step 7 owns the how), then `jarvis-deploy-promote`. Contract change → the gate + agent handoff run inside those deploy skills.
 6. **Close** — on a large task, delete its `docs/plans/<name>.md`. After a merge, if a decision or footgun recurred that no skill/doc covers, **ask the user whether to update a skill or doc** — if yes, its own commit before the next task.
 
 ## Rules
