@@ -7,47 +7,21 @@ split — decision 2 below requires the design not preclude either arriving late
 
 Hub-side: **nothing**. Client-side: **no new dependency either — for a type-hierarchy reason, not
 a dependency-count one.** `NotificationCompat.MessagingStyle` pairs only with
-`NotificationCompat.Builder`, a different class hierarchy than the framework `Notification
-.Builder` this file already posts through — adopting it would mean converting the whole of
-`Notifier` onto `NotificationCompat.Builder`, a rewrite riding inside what is already this plan's
-biggest slice (M10.2), for zero gain: framework `Notification.MessagingStyle` is the one this pass
-uses, it slots directly into the builder already in use, and every method this pass calls on it —
-the `Person` constructor, `addMessage(CharSequence, Long, Person)`, `Message.setData`,
-`setGroupConversation` — is `since="28"` or earlier per the SDK's own `api-versions.xml`
-(`android-sdk/platforms/android-37.0/data/api-versions.xml`, checked directly rather than assumed),
-below the `minSdk` 29 floor. `android.app.Person` itself is `since="28"`, `Notification.Builder
-.setShortcutId` is `since="26"`. Compat would only be bridging a version gap that does not exist
-here.
+`NotificationCompat.Builder`, a different class hierarchy than the framework `Notification.Builder`
+this file already posts through, so adopting it would mean converting the whole of `Notifier` — a
+rewrite riding inside what is already this plan's biggest slice (M10.2), for zero gain. Framework
+`Notification.MessagingStyle` slots straight into the builder in use. `ShortcutManagerCompat` has
+nothing to bridge either: `ShortcutManager.pushDynamicShortcut` is `since="30"`, well under the
+floor, so the documented push-one-shortcut call is simply available.
 
-The shortcut-publishing call needed the same check, and lands at the same conclusion (no new
-dependency) by a different route. `ShortcutManager.pushDynamicShortcut(ShortcutInfo)`, the
-framework call, is `since="30"` — **above** the `minSdk` 29 floor, confirmed against
-`api-versions.xml` rather than assumed. But `ShortcutManagerCompat`'s reason to exist is bridging
-exactly that gap for apps that *push* shortcuts one at a time with auto-eviction once a
-device-defined limit is hit — and this app publishes exactly **one** shortcut, ever.
-`ShortcutManager.addDynamicShortcuts(List)` has no `since` attribute in the SDK metadata, meaning
-available from the class's own floor, API 25. **`addDynamicShortcuts`, not `setDynamicShortcuts`**
-(also API 25, and briefly the plan's own draft before this correction) — `add` inserts or updates
-by shortcut id, idempotent for a repeat publish of the same one shortcut; `set` **replaces the
-app's entire dynamic shortcut set**, harmless today (there is nothing else in it) but would
-silently delete any shortcut a later, unrelated feature adds to this app, the day one does. `add`
-is the one that only ever touches its own id and leaves the rest of the set alone — state this so
-the choice isn't re-litigated as arbitrary. So the framework path covers both the builder and the
-shortcut, at every API level this pass touches, confirmed rather than asserted; `ShortcutManagerCompat`
-was examined on its own merits and does not earn its place here — there is no open question to
-raise back to the owner.
-
-**Every API level cited in this plan — `Person`/`Person.Builder` (28), `ShortcutInfo.Builder
-.setLongLived`/`.setLocusId`/`.setPerson` (29), `.setShortLabel`/`.setIcon`/`.setIntent` (25),
-`Notification.Builder.setShortcutId` (26)/`.setLocusId` (29)/`.setOnlyAlertOnce` (11)/
-`.setSubText` (16), `Notification.MessagingStyle(Person)` (28), `MessagingStyle.Message
-(CharSequence, long, Person)` (28), `MessagingStyle.Message.setData(String, Uri)` (24) — has been
-checked against `api-versions.xml` (`android-sdk/platforms/android-37.0/data/api-versions.xml`),
-not recalled from memory; all sit at or below the `minSdk` 29 floor.** This file produced one wrong
-level from memory before that check was applied consistently (`pushDynamicShortcut`, first stated
-as 25, corrected to its real 30). **Any further API level this plan or its builder depends on gets
-the same treatment before use — `api-versions.xml` is one `grep` away and settles it outright,
-never restated from recollection.**
+**`minSdk` is 35, and that is why this section is now four lines instead of three paragraphs.** An
+earlier draft argued at length for `addDynamicShortcuts` over `pushDynamicShortcut`, because the
+latter sat one level above a floor of 29 — reasoning that existed only to work around the floor and
+died with it. Every API this pass touches is now far below the floor, which does not retire the
+habit that found the problem: **any API level this plan or its builder depends on is confirmed
+against `api-versions.xml` before use, never restated from recollection.** This file produced one
+wrong level from memory (`pushDynamicShortcut` as 25; it is 30) back when one level could still
+decide a design.
 
 ## Why this plan was rewritten
 
@@ -85,24 +59,20 @@ from `notificationIdsToCancel`'s per-id sweep to a single `manager.cancel
 request codes existed) and becomes a fixed constant, `CONVERSATION_NOTIFICATION_ID`. Every
 consequence below follows from this one change.
 
-**2. Conversation notifications need a shortcut (Android 11+) — and it stays. Owner's decision.**
+**2. Conversation notifications need a shortcut — and it stays. Owner's decision.**
 `MessagingStyle` alone renders the bubble-shaped card; the conversation *section*, bubbles, and
 conversation-specific system affordances need a valid long-lived shortcut wired via
 `setShortcutId()`/`setShortcutInfo()`. One thread ⇒ one shortcut, published via
-`ShortcutManager.addDynamicShortcuts(listOf(shortcut))` (framework, `since` API 25 — not
-`pushDynamicShortcut`, which needs API 30, above the floor; and not `setDynamicShortcuts`, which
-would also clear this app's floor at API 25 but replaces the *entire* dynamic set rather than
-adding-or-updating by id — harmless with nothing else in that set today, but it would silently
-evict any shortcut a later, unrelated feature adds; see the header note), idempotent — a repeat
-publish of the same shortcut id updates it rather than duplicating — alongside `ensureChannel()`.
-**On `minSdk` 29 (Android 10) the shortcut buys nothing** — no
-conversation section, no bubbles, the card still renders as an ordinary multi-line
-`MessagingStyle` notification — but the call still succeeds there and still does the one thing it
-does on every API level: **it adds a permanent "Jarvis" entry to the launcher's long-press menu.**
-That is not a risk to design around or an alternative to weigh (cached vs. dynamic shortcuts is
-not this plan's call to make) — it is the accepted, intended cost of doing conversation
-notifications the Android way, on every supported API level. It stays on the glass-check list as
-something to **look at** once built, not something to reconsider.
+`ShortcutManager.pushDynamicShortcut` — the documented call, and available outright at `minSdk`
+35 — idempotent, alongside `ensureChannel()`. **Every device this app now runs on gets the full
+conversation treatment**, so there is no degraded tier to design for; the floor raise is what
+removed it.
+
+The shortcut does one thing besides that, on every device: **it adds a permanent "Jarvis" entry to
+the launcher's long-press menu.** That is not a risk to design around or an alternative to weigh
+(cached vs. dynamic shortcuts is not this plan's call to make) — it is the accepted, intended cost
+of doing conversation notifications the Android way. It stays on the glass-check list as something
+to **look at** once built, not something to reconsider.
 
 **3. The card is rebuilt from Room, not from the shade — capped at 8, and the cap is a build-cost
 control, not a display decision.** Every rebuild queries `read_state` and `messages` fresh — never
@@ -272,8 +242,9 @@ mapper alongside it) ·
 third message accumulate as additional lines on the *same* card rather than stacking new ones; a
 run past 8 unread still shows exactly 8 lines plus a stated true count (decision 4); an image
 message still shows its `"📷 Photo"` line (picture itself lands in M10.5); the launcher's
-long-press menu carries a "Jarvis" entry on both API 29 and 30+ glass, with the conversation
-section appearing only on 30+; existing `NotifierTest`/`NotificationSuppressionTest`/
+long-press menu carries a "Jarvis" entry and the card lands in the shade's conversation section —
+one case now, not two, since `minSdk` 35 leaves no device without it; existing
+`NotifierTest`/`NotificationSuppressionTest`/
 `MessagesToNotifyTest` assertions still hold in their rewritten form; foreground suppression and
 sign-out clear both still fire on glass.
 
