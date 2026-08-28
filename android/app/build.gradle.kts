@@ -29,7 +29,7 @@ android {
 
     defaultConfig {
         applicationId = "com.jarvis.app"
-        minSdk = 29
+        minSdk = 35
         // Minor SDK levels never carry behaviour changes, so targetSdk has no
         // minor component — only the major release is addressable.
         targetSdk {

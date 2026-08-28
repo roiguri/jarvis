@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * `MessageCacheTest` for why the SDK is pinned to 34 rather than left to default.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class AttachmentBlurTest {
 
     // ---------------------------------------------------------------- boxBlur (pure)

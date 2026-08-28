@@ -27,7 +27,7 @@ import java.io.File
  * observe directly — whether that lands on the right thread at runtime is not.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class AttachmentFileCacheTest {
 
     /** See `CameraCaptureTest.resetFileProviderCache`'s own KDoc — this suite's real-`FileProvider`

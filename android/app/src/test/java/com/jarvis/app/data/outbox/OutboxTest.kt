@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
  * which is the point: it sits enqueued, exactly as an offline send does on the device.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class OutboxTest {
 
     private lateinit var workManager: WorkManager

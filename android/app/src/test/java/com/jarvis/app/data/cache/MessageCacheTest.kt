@@ -33,14 +33,16 @@ import java.nio.file.Files
  * nothing about any of them.
  */
 @RunWith(RobolectricTestRunner::class)
-// The SDK is pinned rather than defaulted, because two toolchain facts collide: the app
-// targets 37, and Robolectric ships sandboxes only to 36 ("targetSdkVersion=37 >
-// maxSdkVersion=36"), whose SDK-36 sandbox then demands Java 21 while this project's build
-// JDK is 17. SDK 34 is the newest that runs on Java 17. So these tests run against an older
-// Android SQLite than the app ships on — a real gap, accepted deliberately: what is under
-// test is SQLite and the SQL Room generates, neither of which has much SDK-specific
-// behaviour. Raise this to 36 when the build JDK moves to 21; do not weaken an assertion.
-@Config(sdk = [34])
+// The SDK is pinned rather than defaulted, and the pin is required, not chosen: Robolectric
+// defaults to the app's targetSdk (37) and ships sandboxes only to 36, so an unpinned run
+// fails outright. 35 is then the ceiling, because Robolectric's SDK-36 sandbox demands Java
+// 21 and this project's build JDK is 17. It is also the floor — Robolectric refuses to
+// simulate below the app's own minSdk — so at minSdk 35 this number is the one value that
+// works, not a preference. So these tests run against an older Android than the device does
+// (35 against 37) — a real gap, accepted deliberately: what is under test is SQLite and the
+// SQL Room generates, neither of which has much SDK-specific behaviour. It closes when the
+// build JDK moves to 21 and this can follow the floor up; do not weaken an assertion.
+@Config(sdk = [35])
 class MessageCacheTest {
 
     private lateinit var db: ChatDatabase

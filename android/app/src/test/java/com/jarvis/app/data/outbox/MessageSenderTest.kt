@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * (still QUEUED) when there was no clean answer.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class MessageSenderTest {
 
     private lateinit var db: ChatDatabase

@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * suite order-dependent on whatever ran earlier in the same test process.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class NotifiedCursorStoreTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

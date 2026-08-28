@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
  * itself under test, and driven against a real cache so success/failure land on the row.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class SendWorkerTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

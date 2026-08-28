@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * denied-permission branch's own signal.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class CameraCaptureTest {
 
     /**

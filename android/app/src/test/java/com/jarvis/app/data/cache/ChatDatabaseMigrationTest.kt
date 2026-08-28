@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * path where Room's migration machinery gets involved at all.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class ChatDatabaseMigrationTest {
 
     @Test

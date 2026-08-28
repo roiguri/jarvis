@@ -204,7 +204,7 @@ own question); these are plain labels, not markdown, so nothing reduces them a s
 
 One `messages` channel (a channel's behaviour is the user's own in system settings, so the app
 builds no UI for it). Notifications share one **group key** and the OS bundles them on its own
-(`minSdk` 29) — **no explicit summary notification**, since its `contentTitle` does not surface at
+(`minSdk` 35) — **no explicit summary notification**, since its `contentTitle` does not surface at
 this API level. `POST_NOTIFICATIONS` (Android 13+) is requested **once per install**, the first
 time a signed-in user reaches Chat — asking before anything can notify would be a dead affordance.
 

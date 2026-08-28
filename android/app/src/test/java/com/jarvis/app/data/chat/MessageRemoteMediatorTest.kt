@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
  * the cache* — a fake cache would let a wrong merge or a wrong wipe pass unseen.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 @OptIn(ExperimentalPagingApi::class)
 class MessageRemoteMediatorTest {
 

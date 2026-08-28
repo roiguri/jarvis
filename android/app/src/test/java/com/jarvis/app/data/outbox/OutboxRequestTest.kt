@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * than standing up a WorkManager, so the assertion is on the request itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class OutboxRequestTest {
 
     @Test
