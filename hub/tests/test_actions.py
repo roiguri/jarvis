@@ -412,7 +412,9 @@ async def test_an_agent_token_is_not_a_device_token(client, agent_headers):
     assert r.status_code == 401
 
 
-async def test_values_on_a_kind_that_declares_no_fields_is_a_422(client, agent_headers, auth_headers):
+async def test_values_on_a_kind_that_declares_no_fields_is_a_422(
+    client, agent_headers, auth_headers
+):
     """`values` belongs to a `form` and to nothing else. This used to be
     structural — the field did not exist, so `extra="forbid"` refused the key —
     and is now an explicit check, because the field does exist and the request
@@ -522,7 +524,11 @@ async def test_an_unknown_key_in_values_is_a_422(client, agent_headers, auth_hea
     sent = await _send_block(client, agent_headers, FORM)
     r = await client.post(
         "/v1/actions",
-        json={"message_id": sent["id"], "action_id": "submit", "values": {**ALL_FIELDS, "squat": 100}},
+        json={
+            "message_id": sent["id"],
+            "action_id": "submit",
+            "values": {**ALL_FIELDS, "squat": 100},
+        },
         headers=auth_headers,
     )
     assert r.status_code == 422

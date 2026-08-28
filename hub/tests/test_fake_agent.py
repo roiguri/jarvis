@@ -723,17 +723,13 @@ async def test_the_logset_keyword_sends_a_form_block(agent_client, device_client
     assert all(f["default"] is not None for row in rows for f in row["fields"])
 
 
-async def test_a_form_submit_reaches_the_agent_and_resolves_as_logged(
-    agent_client, device_client
-):
+async def test_a_form_submit_reaches_the_agent_and_resolves_as_logged(agent_client, device_client):
     async with _running(agent_client):
         await device_client.post("/v1/messages", json={**USER_MSG, "text": "logset please"})
         reply = await _wait_for(device_client, _assistant)
         message_id = reply["id"]
         declared = {
-            f["field_id"]
-            for row in reply["blocks"][0]["payload"]["rows"]
-            for f in row["fields"]
+            f["field_id"] for row in reply["blocks"][0]["payload"]["rows"] for f in row["fields"]
         }
         values = {field_id: None for field_id in declared}
         values["bench_reps"] = 8
@@ -752,9 +748,7 @@ async def test_a_form_submit_reaches_the_agent_and_resolves_as_logged(
     assert resolved["blocks"][0]["payload"]["submit_label"] == "Log workout"
 
 
-async def test_an_untapped_form_expires_on_the_same_sweep(
-    agent_client, device_client, monkeypatch
-):
+async def test_an_untapped_form_expires_on_the_same_sweep(agent_client, device_client, monkeypatch):
     """One store and one sweep serve both kinds — nothing about expiry was ever
     specific to a confirmation, so a form left alone locks the same way."""
     monkeypatch.setattr(fake_agent, "CONFIRM_SWEEP_INTERVAL_S", 0.05)
@@ -777,9 +771,7 @@ async def test_a_form_tap_naming_a_callback_id_it_never_issued_locks_as_expired(
         )
         message_id = sent.json()["id"]
         declared = {
-            f["field_id"]
-            for row in fake_agent.FORM_BLOCK["payload"]["rows"]
-            for f in row["fields"]
+            f["field_id"] for row in fake_agent.FORM_BLOCK["payload"]["rows"] for f in row["fields"]
         }
         await device_client.post(
             "/v1/actions",

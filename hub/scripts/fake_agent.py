@@ -3706,9 +3706,7 @@ async def _consume_loop(
             queue.task_done()
 
 
-async def _sweep_pending(
-    client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float
-) -> None:
+async def _sweep_pending(client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float) -> None:
     """PATCH every pending entry past `ttl_s` to `expired` — the sweep ARCH §5
     attributes to the agent's own confirmation store, since the hub holds no
     clock over a block and nothing else ever writes `expired` short of a
@@ -3736,9 +3734,7 @@ async def _sweep_pending(
         entry["state"] = "expired"
 
 
-async def _sweep_loop(
-    client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float
-) -> None:
+async def _sweep_loop(client: httpx.AsyncClient, pending: dict[str, dict], ttl_s: float) -> None:
     while True:
         await asyncio.sleep(CONFIRM_SWEEP_INTERVAL_S)
         try:
@@ -3781,9 +3777,7 @@ async def run(
     # consumer reads it, and threading it explicitly avoids a module-level global.
     app_state: dict[str, str] = {"trip": "before", "fitness": "full"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
-    consumer = asyncio.create_task(
-        _consume_loop(client, queue, think_delay, pending, app_state)
-    )
+    consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, pending, app_state))
     app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))
     sweeper = asyncio.create_task(_sweep_loop(client, pending, confirm_ttl_s))
 

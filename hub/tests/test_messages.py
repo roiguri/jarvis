@@ -655,7 +655,12 @@ async def test_a_default_disagreeing_with_its_field_type_is_a_422(client, auth_h
     """Not caught by a check — no member of the field union accepts it. The tag
     picks the model and the model fixes what `default` may hold, so this shape
     cannot be expressed rather than being noticed."""
-    rows = [{"label": "Bench press", "fields": [{"field_id": "w", "type": "number", "default": "sixty"}]}]
+    rows = [
+        {
+            "label": "Bench press",
+            "fields": [{"field_id": "w", "type": "number", "default": "sixty"}],
+        }
+    ]
     r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
     assert r.status_code == 422
 
@@ -663,7 +668,12 @@ async def test_a_default_disagreeing_with_its_field_type_is_a_422(client, auth_h
 async def test_a_text_field_accepts_the_default_a_number_field_refuses(client, auth_headers):
     """The mirror of the test above, so it pins the union rather than a blanket
     refusal of strings: the same value is fine once the tag says `text`."""
-    rows = [{"label": "Core finisher", "fields": [{"field_id": "c", "type": "text", "default": "sixty"}]}]
+    rows = [
+        {
+            "label": "Core finisher",
+            "fields": [{"field_id": "c", "type": "text", "default": "sixty"}],
+        }
+    ]
     r = await _send(client, auth_headers, blocks=[_form(rows=rows)])
     assert r.status_code == 201
 
@@ -728,7 +738,13 @@ async def test_a_form_carrying_the_old_fields_key_is_a_422(client, auth_headers)
     r = await _send(
         client,
         auth_headers,
-        blocks=[{"kind": "form", "summary": "s", "payload": {"callback_id": "w", "title": "t", "fields": []}}],
+        blocks=[
+            {
+                "kind": "form",
+                "summary": "s",
+                "payload": {"callback_id": "w", "title": "t", "fields": []},
+            }
+        ],
     )
     assert r.status_code == 422
 
