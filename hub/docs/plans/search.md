@@ -41,9 +41,10 @@ was the *shape*, and these four rules are what that cost bought:
    thing that reads it — see `S7`.
 
 **Two splits here are horizontal, deliberately, and they are the only two.** `S1`|`S2` and
-`S4`|`S5` each cut along a layer rather than a feature. `S1` is isolated because the `0002`
-backfill is this bin's one irreversible act (§7c is forward-only) and it deserves a verdict that is
-not entangled with a route. `S4` is isolated because debounce-and-cancel is a race that unit tests
+`S4`|`S5` each cut along a layer rather than a feature. `S1` is isolated because `0002` is the one
+step no checkout undoes — **forward-only on prod** (§7c has no down-migration; a mistake is fixed by
+`0003`, never by reverting), even though staging's data is disposable — and it deserves a verdict
+that is not entangled with a route. `S4` is isolated because debounce-and-cancel is a race that unit tests
 catch and glass does not. Every other slice is vertical. If either exception looks unearned, collapse
 it — `S1`+`S2` and `S4`+`S5` each merge back into one slice without disturbing the rest.
 
@@ -227,10 +228,26 @@ act on now and expensive to act on after the branch closes.
 **V2 — `jarvis-verify`, branch mode.** The pre-merge gate over `main...search`, distinct from the
 per-slice passes.
 
-**V3 — staging (`jarvis-deploy-stage`) · not optional.** The migration backfills an index over
-real-shaped history and is this bin's one irreversible act, and staging is where §4's chronic case —
-an FTS5 query over a long history on the single worker — stops being an argument.
+**V3 — staging (`jarvis-deploy-stage`) · not optional.** Staging is where the backfill meets
+real-shaped history, and where §4's chronic case — an FTS5 query over a long history on the single
+worker — stops being an argument.
+
+**Seed before you migrate, or the run proves nothing.** `deploy.md` §7 makes staging's data
+disposable, so a bad `0002` is undone there by deleting the database and restarting — the runner
+replays the baseline and every migration. But a rebuilt database has an **empty `messages` table**,
+so the backfill inserts nothing and a correct implementation is indistinguishable from the
+`VALUES('rebuild')` mistake ARCH §9 warns about. The order is therefore:
+
+1. staging at **pre-`0002`** code,
+2. `backend/.dev-hub/seed_dev_thread.py <staging-db> --days 500`,
+3. **then** deploy `0002` and let the restart migrate it.
+
+Each wipe-and-retry re-seeds at step 2. A wipe also re-runs `0001` and mints a **new
+`history_epoch`**, so the phone resets its cache on next connect — expected on staging, not a bug.
+
+**Report the backfill's duration**, since `_apply` holds it inside one transaction at boot and prod
+gets no wipe.
 
 **V4 — merge to `main`, and stop.** Do **not** promote here. `D31` bumps the contract again; both
-bins promote together, once. Rollback is not a checkout: `0002` is forward-only and §7c has no
-down-migration.
+bins promote together, once. On prod, rollback is not a checkout: `0002` is forward-only and §7c has
+no down-migration, so a mistake that reaches prod is fixed by a further migration.
