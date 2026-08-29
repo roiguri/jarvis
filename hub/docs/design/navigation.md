@@ -177,22 +177,24 @@ predictive-back handler while open. A second handler would only race it.
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
 
-## An app pushes the thread out; search overlays a thread that does not move
+## An app pushes the thread out; search slides over a thread that does not move
 
-Two boundaries out of the chat, two motions, and the difference is what the arriving screen *is*.
-An app is somewhere else — going there reads as travel, so `Chat` and `AppScreen` push against
-each other. Search is a lens over the thread you are already in, so `Search` drops in with a short
-fade (the mock's own motion) while `Chat` declares **`ExitTransition.None`** and holds still
-beneath it. Both were tried the other way on glass first: the framework's default cross-fade put
-two top bars and two bodies at half opacity over each other, and giving search the apps' push made
-the thread slide away under a surface that is supposed to sit on top of it.
+Two boundaries out of the chat, and the difference is what the arriving screen *is*. An app is
+somewhere else — going there reads as travel, so `Chat` and `AppScreen` push against each other,
+the thread easing back a fraction as the app covers it. Search is a lens over the thread you are
+already in: the surface takes the same slide in, but `Chat` declares **`ExitTransition.None`** and
+holds completely still beneath it — a card over a frozen page, not travel and not a dissolve.
 
-Three rules earned there, each by a shipped mistake. **Declare both sides of every pair** — a push
-on one side with the default on the other is half a transition, the thread dissolving under the
-arriving screen. **`None` and `null` are different answers** — `null` falls back to the `NavHost`
-default fade, so a screen that must hold still has to say `None` explicitly. **An overlay
-destination paints its own background** — the covered screen is still composed beneath it for the
-length of the entrance, and a transparent root shows the messages through the results.
+Three motions were tried on glass before this one held, and each failure is a rule. The default
+cross-fade put two top bars and two bodies at half opacity over each other — and so did a
+fade-in overlay, for the length of its entrance, which is why the overlay *slides*: an opaque
+surface covers what it passes and the bars never overlap translucently. Giving search the apps'
+full push moved the thread under a surface that is supposed to sit on top of it. And **`None` and
+`null` are different answers** — `null` falls back to the `NavHost` default fade, so a screen that
+must hold still has to say `None` explicitly; half a declared pair is half a transition.
+
+**An overlay destination paints its own background** — the covered screen stays composed beneath
+it while it arrives, and a transparent root shows the messages through the results.
 
 Everything else keeps the fade, and two of those are deliberate rather than merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
 steps. **Movement inside an app keeps it too** — a memory file opening over its listing is the same

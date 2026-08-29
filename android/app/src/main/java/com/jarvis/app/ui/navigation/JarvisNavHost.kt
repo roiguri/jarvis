@@ -421,11 +421,12 @@ fun JarvisNavHost(
             }
         }
         composable<Search>(
-            // An overlay, not a push: the surface drops in over a thread that holds still —
-            // the mock's own motion — and leaves the same way, revealing the thread exactly
-            // where it stood.
-            enterTransition = { if (initialState.isChat()) overlayEnter(reducedMotion) else null },
-            popExitTransition = { if (targetState.isChat()) overlayExit(reducedMotion) else null },
+            // An overlay that SLIDES: the surface arrives with the apps' own push — opaque
+            // the whole way, covering what it passes, so the two top bars never overlap at
+            // half opacity the way a fade put them — while the thread beneath declares None
+            // and does not move. A card over a frozen page, not travel and not a dissolve.
+            enterTransition = { if (initialState.isChat()) pushEnter(reducedMotion) else null },
+            popExitTransition = { if (targetState.isChat()) popPushExit(reducedMotion) else null },
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val vm: SearchViewModel = viewModel(
