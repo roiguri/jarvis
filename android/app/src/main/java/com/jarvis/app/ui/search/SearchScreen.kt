@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -108,7 +113,20 @@ fun SearchScreen(
             )
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                // The bar above consumes its own insets; the body has to do the same or it
+                // runs under the landscape cutout — the same reasoning, nearly verbatim, as
+                // the thread's own body. Bottom rides along because safeDrawing folds the IME
+                // in, and this screen opens with the keyboard up: without it the loading
+                // footer and the last row sit behind the keyboard.
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
+                ),
+        ) {
             when (val current = state) {
                 // Nothing drawn, and nothing claimed. An empty-state illustration here would
                 // be furniture for a search that has not been asked for.
