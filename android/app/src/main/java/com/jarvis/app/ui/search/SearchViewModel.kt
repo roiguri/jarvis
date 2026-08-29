@@ -28,7 +28,17 @@ sealed interface SearchUiState {
 
     data object InFlight : SearchUiState
 
-    data class Results(val messages: List<Message>, val hasMore: Boolean) : SearchUiState
+    /**
+     * [loadingMore] and [pageError] describe the *next* page, never this one. A page that
+     * fails leaves [messages] exactly as they were — losing results already read because the
+     * page after them did not arrive would punish the reader for the network's problem.
+     */
+    data class Results(
+        val messages: List<Message>,
+        val hasMore: Boolean,
+        val loadingMore: Boolean = false,
+        val pageError: String? = null,
+    ) : SearchUiState
 
     /** The hub answered, and nothing matched. [term] is carried so the screen can name it. */
     data class NoMatch(val term: String) : SearchUiState
@@ -83,6 +93,51 @@ class SearchViewModel(
         }
     }
 
+    /**
+     * Fetches the page after the results on screen.
+     *
+     * Offset is the count already held rather than a cursor, which is what `GET /v1/search`
+     * offers — and it is why appending dedupes by id: a message sent between two page
+     * requests shifts every row one place, and the same id would otherwise arrive twice.
+     * The row that slides off the boundary in that shift is lost to this page, which is
+     * inherent to offset paging over a growing thread and not worth a cursor the hub does
+     * not have.
+     *
+     * A no-op unless there is a page to fetch and nothing already fetching it, so a scroll
+     * that keeps reporting the end does not queue a request per frame.
+     */
+    fun loadMore() {
+        val current = _state.value
+        if (current !is SearchUiState.Results) return
+        if (!current.hasMore || current.loadingMore) return
+        val term = _term.value
+
+        _state.value = current.copy(loadingMore = true, pageError = null)
+        inFlight = viewModelScope.launch {
+            val next = fetch(term, offset = current.messages.size)
+            // Read again rather than closing over `current`: a term change during the fetch
+            // cancels this job, but nothing else may assume the state stood still.
+            val standing = _state.value
+            if (standing !is SearchUiState.Results) return@launch
+            _state.value = when (next) {
+                is SearchUiState.Results -> {
+                    val seen = standing.messages.mapTo(mutableSetOf()) { it.id }
+                    standing.copy(
+                        messages = standing.messages + next.messages.filterNot { it.id in seen },
+                        hasMore = next.hasMore,
+                        loadingMore = false,
+                    )
+                }
+                // An empty page is the end, not an error: NoMatch only means "nothing at all"
+                // on the first page, and here it means there was nothing after what we hold.
+                is SearchUiState.NoMatch -> standing.copy(hasMore = false, loadingMore = false)
+                is SearchUiState.Unreachable ->
+                    standing.copy(loadingMore = false, pageError = next.message)
+                SearchUiState.Idle, SearchUiState.InFlight -> standing.copy(loadingMore = false)
+            }
+        }
+    }
+
     /** Re-runs the current term — the retry an [SearchUiState.Unreachable] screen offers. */
     fun retry() {
         val term = _term.value
@@ -92,7 +147,7 @@ class SearchViewModel(
         inFlight = viewModelScope.launch { _state.value = fetch(term) }
     }
 
-    private suspend fun fetch(term: String): SearchUiState {
+    private suspend fun fetch(term: String, offset: Int = 0): SearchUiState {
         val session = sessionRepository.currentSession()
             ?: return SearchUiState.Unreachable("You are not signed in.")
 
@@ -100,6 +155,7 @@ class SearchViewModel(
             baseUrl = session.connection.baseUrl,
             token = session.token,
             term = term,
+            offset = offset,
         )
         return when (outcome) {
             is NetworkOutcome.Success ->

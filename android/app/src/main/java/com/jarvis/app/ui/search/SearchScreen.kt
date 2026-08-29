@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,8 +21,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,7 +95,7 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center).padding(bottom = NOTICE_LIFT),
                 )
 
-                is SearchUiState.Results -> ResultList(current, term)
+                is SearchUiState.Results -> ResultList(current, term, viewModel::loadMore)
 
                 is SearchUiState.NoMatch -> ScreenNotice(
                     title = "No matches",
@@ -114,12 +119,28 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ResultList(results: SearchUiState.Results, term: String) {
+private fun ResultList(results: SearchUiState.Results, term: String, onLoadMore: () -> Unit) {
     val colors = LocalJarvisColors.current
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
+    val listState = rememberLazyListState()
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    // Arms on the last row coming into view rather than on the list's pixel extent, so it
+    // fires the same way whatever a result's height turns out to be. `loadMore` is a no-op
+    // while a page is already arriving, which is what keeps a slow scroll from asking twice.
+    val atFoot by remember {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            last >= listState.layoutInfo.totalItemsCount - 1 - PREFETCH_ROWS
+        }
+    }
+    LaunchedEffect(atFoot, results.hasMore, results.pageError) {
+        // Not after a failed page: retrying is the reader's to ask for, or scrolling into the
+        // foot of a dead connection would retry on every frame.
+        if (atFoot && results.hasMore && results.pageError == null) onLoadMore()
+    }
+
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         item {
             Text(
                 // No number while more pages remain. `has_more` means *at least* one more, so
@@ -134,6 +155,28 @@ private fun ResultList(results: SearchUiState.Results, term: String) {
         }
         items(results.messages, key = { it.id }) { message ->
             ResultRow(message = message, term = term, today = today, zone = zone)
+        }
+        if (results.loadingMore || results.pageError != null) {
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (results.pageError != null) {
+                        // The results above stay put. Only the page that failed is reported,
+                        // and only the reader restarts it.
+                        TextButton(onClick = onLoadMore) {
+                            Text(
+                                text = "Couldn't load more — try again",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    } else {
+                        WaitingGlyph()
+                    }
+                }
+            }
         }
     }
 }
@@ -205,6 +248,9 @@ private fun highlighted(text: String, term: String, tint: Color) =
     }
 
 private fun countLabel(count: Int) = if (count == 1) "1 result" else "$count results"
+
+/** How near the foot arms the next page — enough that it lands before the reader does. */
+private const val PREFETCH_ROWS = 3
 
 private val AVATAR = 30.dp
 private val TOUCH_TARGET = 48.dp
