@@ -261,8 +261,9 @@ lives in message 1; `morning` has 501 hits).
 - [ ] Inject an agent message while landed far back (`curl` in `jarvis-dev-loop` §3): the
       thread must **not** yank you to the top of your window; FAB badge bumps instead
 - [ ] Unread state and read cursor look untouched after the round trip
-- [ ] **The verdict this pass exists for: does the walk read as a jump or as a hang?**
-      (decides the in-flight indicator `S7` deliberately did not build)
+- [x] **The verdict this pass exists for: the walk reads as a jump.** No in-flight indicator
+      is built — the flag stays unbuilt with its reader. One caveat rides to `V3`: the local
+      hub's round trips are near-instant, so staging's real latency re-asks this once, cheaply.
 - [ ] From the landing, fast-fling down through history — watch for the APPEND↔REFRESH
       flicker `chat.md` records
 - [ ] Search again from an anchored thread; land again — second landing behaves like the first
