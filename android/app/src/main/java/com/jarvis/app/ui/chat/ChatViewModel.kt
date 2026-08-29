@@ -32,6 +32,7 @@ import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.network.NetworkOutcome
+import com.jarvis.app.data.outbox.MessageSubmitter
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.push.NotifiedCursorStore
 import com.jarvis.app.data.session.SessionRepository
@@ -134,6 +135,10 @@ class ChatViewModel internal constructor(
         )
     },
     private val voiceIoDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Defaults to a submitter built from this same cache/outbox pair, so a test that constructs
+    // this class directly (never through [factory]) still shares them, exactly as
+    // [stageAndEnqueue] did before this was pulled out.
+    private val submitter: MessageSubmitter = MessageSubmitter(cache, outbox),
 ) : ViewModel() {
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
@@ -872,12 +877,7 @@ class ChatViewModel internal constructor(
      * composer's own staged documents ([send]). [MessageSender] only ever needs "one row,
      * however many parts", never a kind-specific fork. */
     private fun stageAndEnqueue(text: String, pendingAttachments: List<PendingAttachment> = emptyList()) {
-        val clientMsgId = UUID.randomUUID().toString()
-        viewModelScope.launch {
-            val row = cache.stageOutgoing(clientMsgId, text, pendingAttachments)
-            // The staged row's createdAt is the compose time — the client_ts sent to the hub.
-            outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = text)
-        }
+        viewModelScope.launch { submitter.stageAndEnqueue(text, pendingAttachments) }
     }
 
     /**
@@ -1497,11 +1497,13 @@ class ChatViewModel internal constructor(
             healthApi: HealthApi,
             historyEpochStore: HistoryEpochStore,
             notifiedCursorStore: NotifiedCursorStore,
+            submitter: MessageSubmitter,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
                     healthApi, historyEpochStore, notifiedCursorStore,
+                    submitter = submitter,
                 )
             }
         }

@@ -35,6 +35,7 @@ import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
+import com.jarvis.app.data.outbox.MessageSubmitter
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
@@ -166,6 +167,11 @@ class AppContainer(context: Context) {
     /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
     val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
     val outbox: Outbox by lazy { Outbox(WorkManager.getInstance(appContext)) }
+
+    /** The one send path — see its own KDoc. Lives here, not inside
+     * [com.jarvis.app.ui.chat.ChatViewModel], so a caller with no `ViewModel` to hold can still
+     * reach it. */
+    val messageSubmitter: MessageSubmitter by lazy { MessageSubmitter(messageCache, outbox) }
 
     val eventStream: EventStream by lazy {
         EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
