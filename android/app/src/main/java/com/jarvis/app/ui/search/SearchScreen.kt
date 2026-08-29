@@ -53,6 +53,7 @@ import com.jarvis.app.data.model.Role
 import com.jarvis.app.ui.chat.dayLabel
 import com.jarvis.app.ui.chat.messageDay
 import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.richtext.markdownToPlainText
 import com.jarvis.app.ui.components.SearchField
 import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.WaitingGlyph
@@ -288,9 +289,17 @@ private fun ResultRow(
             // summary, the one field the contract requires on every kind and the index reads.
             // The row draws that same string, so a hit always shows the words that made it
             // one; a blank row here would be a result with no visible reason for existing.
-            val shown = message.text.ifBlank {
-                message.blocks.firstNotNullOfOrNull { it.summary }.orEmpty()
-            }
+            // Reduced the same way a notification body is: a one-line row is a reader of
+            // plain words, and raw markdown here would show the asterisks the thread renders
+            // away. The highlight is computed over the SAME reduced string, so the tint always
+            // lands on text that is actually drawn — a term matched only inside a link's URL
+            // therefore tints nothing, which is honest: the words that made the hit are not on
+            // this row to point at.
+            val shown = markdownToPlainText(
+                message.text.ifBlank {
+                    message.blocks.firstNotNullOfOrNull { it.summary }.orEmpty()
+                },
+            )
             Text(
                 text = highlighted(shown, term, colors.selectionTint),
                 fontSize = 15.sp,
