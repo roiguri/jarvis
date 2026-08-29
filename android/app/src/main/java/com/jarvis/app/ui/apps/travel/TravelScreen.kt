@@ -201,6 +201,15 @@ fun TravelApp(args: AppScreenArgs) {
             // back under you.
             var lens by rememberSaveable { mutableStateOf(TravelLens.ITINERARY) }
 
+            // The pinned toggle chip's own drawn height, kept here rather than inside Itinerary so
+            // it survives the lens swap: the overview draws the same control and must match the
+            // size the day strip measured, not fall back to its own seed the moment that strip is
+            // gone. Not saved across process death, same reasoning as before — a restored figure
+            // from a different font scale or density would be worse than none; until it is
+            // measured again both this and the overview's copy fall back to the same seed, so
+            // neither ever disagrees with the other.
+            var chipDrawnHeightPx by remember { mutableIntStateOf(0) }
+
             // Until a tile has arrived once, waiting and failing both take everything below
             // the header — there is no card yet to keep on screen around the notice, the
             // same reasoning MemoryListScreen applies to its own pinned row and folder
@@ -247,6 +256,7 @@ fun TravelApp(args: AppScreenArgs) {
                                             lens = TravelLens.ITINERARY
                                         },
                                         onExit = { lens = TravelLens.ITINERARY },
+                                        chipDrawnHeightPx = chipDrawnHeightPx,
                                     )
                                 } else {
                                     Itinerary(
@@ -255,6 +265,8 @@ fun TravelApp(args: AppScreenArgs) {
                                         onSelectDay = { selectedDay = it },
                                         lodging = loaded.tile.lodging,
                                         onOpenOverview = { lens = TravelLens.OVERVIEW },
+                                        chipDrawnHeightPx = chipDrawnHeightPx,
+                                        onChipDrawnHeightChanged = { chipDrawnHeightPx = it },
                                     )
                                 }
                             TravelTab.WISHLIST -> TravelWishlist(
@@ -282,6 +294,8 @@ private fun Itinerary(
     lodging: List<TravelItemDto>,
     onSelectDay: (Int) -> Unit,
     onOpenOverview: () -> Unit,
+    chipDrawnHeightPx: Int,
+    onChipDrawnHeightChanged: (Int) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     val day = days.getOrNull(selectedDay) ?: return
@@ -290,11 +304,6 @@ private fun Itinerary(
     // just left rather than re-labelling it under the new one.
     var untimedOpen by rememberSaveable(day.date) { mutableStateOf(false) }
 
-    // The pinned control is square, and the side it wants is whatever a day chip turned out to be.
-    // Not saved across process death on purpose: it is a measurement of the current layout, and a
-    // restored one taken at a different font scale or density would be worse than none.
-    var chipDrawnHeightPx by remember { mutableIntStateOf(0) }
-
     Column(modifier = Modifier.fillMaxSize()) {
         TravelChipStrip(
             items = days,
@@ -302,7 +311,7 @@ private fun Itinerary(
             modifier = Modifier.padding(top = 6.dp),
             contentPadding = STRIP_PADDING,
             leading = {
-                OverviewChip(onClick = onOpenOverview, drawnHeightPx = chipDrawnHeightPx)
+                OverviewToggleChip(inOverview = false, onClick = onOpenOverview, drawnHeightPx = chipDrawnHeightPx)
             },
         ) { chipDay, index, selected ->
             DayChip(
@@ -312,7 +321,7 @@ private fun Itinerary(
                 onDrawnHeight = { height ->
                     // Every visible chip reports the same figure; taking it only when it changes
                     // keeps a scroll from recomposing the control on each one.
-                    if (height > 0 && height != chipDrawnHeightPx) chipDrawnHeightPx = height
+                    if (height > 0 && height != chipDrawnHeightPx) onChipDrawnHeightChanged(height)
                 },
             )
         }
@@ -487,21 +496,25 @@ private fun DayChip(
 }
 
 /**
- * The way into the overview, pinned at the head of the day strip.
+ * The way into the overview and back out of it, pinned at the head of the day strip in either
+ * direction — the same control, the same spot, so there is never a second place to look for the
+ * exit that isn't the one that opened it.
  *
  * **It sits where the question comes up.** You reach for the whole trip while sliding along the
  * days looking for one, so the control cannot be something that scrolls off the left edge with
  * them — it costs its width for the life of the strip, and that is what it buys.
  *
- * **The mark carries it alone.** A word under the mark stacked taller than the day chip beside it
- * and spent strip width the days want back; the description is what says the same thing to anyone
- * not reading the shape. It is square, so the width it costs is the height the strip already has.
+ * **The mark carries it alone**, and names which way it goes: a calendar grid where tapping opens
+ * the overview, a single day where tapping leaves it. A word under the mark stacked taller than
+ * the day chip beside it and spent strip width the days want back; the description is what says
+ * the same thing to anyone not reading the shape. It is square, so the width it costs is the
+ * height the strip already has.
  *
  * The drawn chip is under the touch floor, so the target is an unpainted box around it and the
  * ripple is put back on the clipped shape by hand.
  */
 @Composable
-private fun OverviewChip(onClick: () -> Unit, drawnHeightPx: Int) {
+internal fun OverviewToggleChip(inOverview: Boolean, onClick: () -> Unit, drawnHeightPx: Int) {
     val colors = LocalJarvisColors.current
     val interactions = remember { MutableInteractionSource() }
     val seed = chipHeightSeed()
@@ -530,8 +543,10 @@ private fun OverviewChip(onClick: () -> Unit, drawnHeightPx: Int) {
                 .indication(interactions, ripple()),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_travel_calendar),
-                contentDescription = "Trip overview",
+                painter = painterResource(
+                    if (inOverview) R.drawable.ic_travel_day_view else R.drawable.ic_travel_calendar,
+                ),
+                contentDescription = overviewToggleDescription(inOverview),
                 tint = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.size(19.dp),
             )

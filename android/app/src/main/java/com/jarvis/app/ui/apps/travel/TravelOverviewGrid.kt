@@ -87,6 +87,9 @@ fun TravelOverview(
     lodging: List<TravelItemDto>,
     onOpenDay: (Int) -> Unit,
     onExit: () -> Unit,
+    // The day strip's own measurement of the toggle chip, carried across the lens swap so both
+    // draw it at the same size — see where TravelScreen.kt remembers it.
+    chipDrawnHeightPx: Int,
     modifier: Modifier = Modifier,
 ) {
     // Only the grid's own back: with a day's sheet up, back closes that first. Dismissing the sheet
@@ -124,6 +127,8 @@ fun TravelOverview(
                 canGoForward = current < pages.lastIndex,
                 onBack = { page = current - 1 },
                 onForward = { page = current + 1 },
+                onExit = onExit,
+                chipDrawnHeightPx = chipDrawnHeightPx,
             )
 
             Row(
@@ -196,7 +201,10 @@ fun TravelOverview(
     }
 }
 
-/** The span on screen, and the only way to reach the weeks that are not. */
+/**
+ * The span on screen, the only way to reach the weeks that are not, and — at its head, where the
+ * day strip pins the same control — the way back to a single day.
+ */
 @Composable
 private fun OverviewHeading(
     title: String,
@@ -205,11 +213,14 @@ private fun OverviewHeading(
     canGoForward: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
+    onExit: () -> Unit,
+    chipDrawnHeightPx: Int,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
     ) {
+        OverviewToggleChip(inOverview = true, onClick = onExit, drawnHeightPx = chipDrawnHeightPx)
         Text(
             text = title,
             fontSize = 19.sp,
@@ -218,7 +229,7 @@ private fun OverviewHeading(
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(start = 10.dp),
         )
         if (paged) {
             NavButton(R.drawable.ic_chevron_up, rotation = -90f, enabled = canGoBack, onClick = onBack, label = "Earlier weeks")
