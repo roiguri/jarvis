@@ -310,33 +310,72 @@ all still go through the one path.
 
 ## M10.5 — The picture rejoins the card · `after M10.2`, independent of M10.3/M10.4/M10.6
 
-**Goal.** §15's image message upgrades from its `"📷 Photo"` text fallback (shipped in M10.2) to
-an inline picture via `MessagingStyle.Message.setData("image/*", uri)`. The fetched bitmap is
-written to the **existing** `attachment_files` cache folder (`attachmentCacheFolder`/
-`attachmentCacheFile`, already declared in `file_paths.xml` — no new `FileProvider` root needed)
-and handed in as its `attachmentFileProviderUri`, reusing the app's one `FileProvider` rather than
-forking a second path. §15's fallback rule is unchanged and still the whole point: anything short
-of a decoded bitmap — no session, a slow or failed fetch, a failed disk write — falls back to the
-plain `"📷 Photo"` line for that message and the rest of the card still posts.
+**Goal.** §15's image message upgrades from the `"📷 Photo"` text line M10.2 shipped to an inline
+picture via `MessagingStyle.Message.setData("image/*", uri)` — the documented path for media in a
+conversation notification, which takes a **content URI, not a decoded bitmap**. §15's fallback rule
+is unchanged and is still the whole point: anything short of a written, readable file — no session,
+a slow or failed fetch, a failed write — falls back to that message's `"📷 Photo"` line while every
+other line on the card still posts. One bad image must never cost the card.
 
-**Decision this slice settles.** Confirms option (a) from the prior plan draft (write-then-
-`setData`) over forking a per-message style — moot now anyway, since decision 1 already forced
-one style for the whole card.
+**This section was rewritten after M10.2 landed, because M10.2 deleted what it described.** The
+original text said this slice would adapt `AttachmentImageFetcher.fetch`, which "currently returns
+an in-memory `Bitmap`", bounded by `BIG_PICTURE_FETCH_TIMEOUT_MS`. **Neither exists.** `MessagingStyle`
+replaced `BigPictureStyle`, nothing read the fetcher any more, and CLAUDE.md forbids carrying what
+nothing reads — so it and the timeout constant went with the picture machinery. This slice writes
+that path fresh rather than adapting one, and the disk write is part of it from the start rather
+than bolted onto a bitmap-returning API.
 
-**Named risk.** `AttachmentImageFetcher.fetch` currently returns an in-memory `Bitmap`, not a
-file; this slice adds the disk-write step, so it is the one place in this pass touching disk from
-`JarvisMessagingService`'s background scope — bound by the existing `BIG_PICTURE_FETCH_TIMEOUT_MS`
-and wrapped the same way the current fetch already is, so one bad write can't cost the rest of the
-card.
+**What already exists and must be reused rather than rebuilt:**
 
-**Files.** `android/.../messaging/Notifier.kt` · `android/.../messaging/AttachmentImageFetcher.kt`
-(or a thin wrapper around it) · `android/.../test/.../messaging/NotifierTest.kt` ·
-`docs/design/push.md` (§15 brought into line with what ships).
+- `attachmentImageLoader` (`AppContainer`) — the app's one Coil loader. Fetching through it is what
+  populates Coil's own disk cache.
+- `materializeAttachmentImage(destination, coilCache, imageUrl)` (`ui/chat/attachments/AttachmentFileCache.kt`)
+  — copies bytes already in Coil's disk cache to a destination file. **Deliberately disk-to-disk: a
+  cache miss returns `false` and never fetches** (Share's own never-fetches rule). So it cannot be
+  the whole answer here — a message that arrived while the app was closed has never been rendered,
+  so its image is not in Coil's cache and the fetch has to happen first. That ordering is the reason
+  this slice is more than one line, and it is worth stating rather than rediscovering.
+- `attachmentCacheFile` / `attachmentCacheFolder` and `attachmentFileProviderUri` — the existing
+  cache layout and the app's one `FileProvider`, whose root is already declared in `file_paths.xml`.
+  **No new provider, no second cache directory** — a second layout that could disagree with the
+  in-app one is exactly what these helpers exist to prevent.
 
-**Done when.** An image message shows its picture inline on the conversation card, expandable the
-same way `BigPictureStyle` used to render it; a forced fetch failure still posts the card with
-that message's line reading `"📷 Photo"` and every other line on the card intact; the existing
-`BIG_PICTURE_FETCH_TIMEOUT_MS` bound still holds.
+**The shape, then:** fetch through the Coil loader (populating its disk cache) → `materializeAttachmentImage`
+into the attachment cache file → `attachmentFileProviderUri` → `setData`. Every step but the
+orchestration already exists.
+
+**Decisions this slice settles.**
+
+- **The bound comes back, and where from.** `BIG_PICTURE_FETCH_TIMEOUT_MS` was deleted with the old
+  fetcher, so this slice re-establishes a bound rather than inheriting one. It exists for the same
+  reason it did before — not as a real budget, but so one slow or dead hub cannot stall the rest of
+  a tickle's own card — and it now has to cover the write as well as the fetch.
+- **What `Notifier` takes.** M10.2 narrowed its constructor to `(context, messageCache, chatForeground)`
+  when the fetch left. The image needs a loader and a base URL back; decide whether they arrive as
+  constructor parameters (matching the pre-M10.2 shape) or behind one collaborator that owns
+  fetch-then-materialise as a unit, and say why. Prefer whichever leaves `Notifier` with fewer
+  reasons to know about Coil.
+- **How many images a rebuild may fetch.** The card draws up to `DISPLAY_LIMIT` (8) lines, so a
+  naive implementation fetches up to 8 images per rebuild, on every tickle. Decide the rule and
+  state it — this is the cost `push.md` §14 already names as the reason the display cap exists at
+  all, and it stops being hypothetical here.
+
+**Named risk.** This is the first disk write on `JarvisMessagingService`'s background scope, and it
+runs while the process may be killed at any moment. Bound it, wrap it so one failure cannot escape
+into the rest of the card, and do not let a partially-written file be handed to `setData` — a
+half-written image is worse than the text line, because it looks like a bug rather than a fallback.
+
+**Files.** `android/.../messaging/Notifier.kt` · a fetch-and-materialise seam under
+`android/.../messaging/` *(new — the deleted `AttachmentImageFetcher` is not restored verbatim; it
+returned a bitmap and this needs a file)* · `android/.../AppContainer.kt` (wiring) ·
+`android/.../test/.../messaging/NotifierTest.kt` · `docs/design/push.md` (§15 brought into line
+with what ships — it currently states the card carries no picture, which is true today and stops
+being true here).
+
+**Done when.** An image message shows its picture inline on the conversation card; a forced fetch
+failure still posts the card with that message's line reading `"📷 Photo"` and every other line
+intact; a forced write failure does the same; the bound holds; no second `FileProvider` root and no
+second cache layout is introduced.
 
 ---
 
