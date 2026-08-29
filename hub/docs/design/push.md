@@ -226,18 +226,22 @@ Draw it the other way — let the shade's own clearing mark anything — and a p
 pocket silently marks read a thread nobody opened, which is the failure the absolute version of
 this rule existed to prevent.
 
-**Mark read advances to the true newest unread, not the newest displayed line — and that can
-destroy the unread divider, which is accepted.** The card shows at most 8 lines (§14); Mark read
-means *all* of it, matching what `markRead` already means everywhere else in this app (the
-composer's own advance-on-read is never capped to what's on screen). With a backlog past 8, the
-cursor advances past messages the reader never actually scrolled past — the next chat open then
-has no divider to draw on that run, and lands at the bottom as if it had all been seen. This is
-the first mechanism in the app that advances the cursor over unseen content: every other
-advance-on-read path (`chat.md`, `ReadSession.advance`) earns each step by actually scrolling it
-past. Deliberate, not an oversight — it's what a mark-read button means in every messaging app.
-The rejected alternative — mark read only up to the newest *displayed* line — was considered and
-dropped: the card would immediately repost the remainder on the next tickle-triggered rebuild,
-reading as a button that undoes itself.
+**Mark read, and a reply sent from the shade, both advance to the true newest unread — not the
+newest displayed line — and that can destroy the unread divider, which is accepted.** The card
+shows at most 8 lines (§14); either action means *all* of it, matching what `markRead` already
+means everywhere else in this app (the composer's own advance-on-read is never capped to what's
+on screen). A reply's own newest-unread id is read from the exact same snapshot its captured
+display lines come from (§14's reply exception), not a second query — a content-less newest
+message that never earned a line is still unread, and would be stranded permanently unread if
+either action derived its id from what was drawn instead of what the query actually returned.
+With a backlog past 8, the cursor advances past messages the reader never actually scrolled
+past — the next chat open then has no divider to draw on that run, and lands at the bottom as if
+it had all been seen. This is the first mechanism in the app that advances the cursor over unseen
+content: every other advance-on-read path (`chat.md`, `ReadSession.advance`) earns each step by
+actually scrolling it past. Deliberate, not an oversight — it's what a mark-read button (and
+answering a message) means in every messaging app. The rejected alternative — advancing only up
+to the newest *displayed* line — was considered and dropped: the card would immediately repost
+the remainder on the next tickle-triggered rebuild, reading as a button that undoes itself.
 
 **Read and handled are different facts.** Mark read cancels the *conversation* card only
 (`Notifier.cancelConversation`), never `cancelAll()`. A future per-block card (a dedicated
@@ -271,6 +275,21 @@ Every Jarvis message becomes lines on **one conversation notification** —
 reads the unread rows fresh, never `extractMessagingStyleFromNotification`, which exists precisely
 to avoid owning a transcript — this app already owns one in Room, and a shade-sourced card can
 drift from it and dies with a swipe.
+
+**A reply sent from the shade is the one deliberate exception to "rebuilt from Room."**
+`Notifier.repostAfterReply` does not re-query Room for the card it posts — by the time it runs,
+`NotificationActionReceiver` has already marked the thread read to the same true-newest id §12's
+Mark read uses, so a fresh unread query would come back empty and the card would go blank. It
+reposts the exact lines an atomic pre-write read already captured (`Notifier.captureUnread`, one
+`unreadForNotification` call read into both the display lines and the true-newest id, never two
+reads with a `markRead` write between them — a message arriving in that gap would otherwise be
+marked read by the second read's cursor while never having appeared on the card), with the reply
+appended as the reader's own line and `setOnlyAlertOnce(true)` so the user's own reply landing
+back on the card doesn't re-buzz them (§10's re-alerting rule — a repost that echoes the user's
+own action back, not a new arrival). Never cancelled, per Google's own guidance: a cancel here
+would cost the user a second reply from the same card. The next tickle-triggered rebuild (§10)
+reverts the card to a true view of unread on its own — this is a deliberate, self-healing
+departure from "the card is a view of unread," not a second, competing definition of it.
 
 **The card shows at most 8 lines, and states the true unread count when there are more.** The
 query behind it fetches a wider window (32 rows) before dropping content-less ones, so an ordinary

@@ -80,9 +80,10 @@
             </intent-filter>
         </service>
 
-        <!-- The shade's own Mark-read button (Notifier.markReadAction) — unexported and
-             targeted only by component, so nothing else on device can trigger a read-cursor
-             advance by broadcasting the same action string. -->
+        <!-- The shade's own Mark-read and Reply buttons (Notifier.markReadAction,
+             Notifier.replyAction) — unexported and targeted only by component, so nothing else
+             on device can trigger a read-cursor advance or a message send by broadcasting the
+             same action string. -->
         <receiver
             android:name=".messaging.NotificationActionReceiver"
             android:exported="false" />

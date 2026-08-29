@@ -17,6 +17,7 @@ import com.jarvis.app.data.model.Role
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,8 +32,9 @@ import org.robolectric.annotation.Config
  * [Notifier] — the conversation card a rebuild becomes: [MESSAGES_CHANNEL_ID] and
  * [CONVERSATION_SHORTCUT_ID], both ensured idempotently; [NotificationBody.lineFor]'s lines
  * wired through [Notification.MessagingStyle]; [MESSAGES_GROUP_KEY] carried by the one card
- * that ever posts; suppressed entirely while the chat is foreground. Backed by a real,
- * in-memory Room database via [RoomMessageCache] rather than a fake — the query is [Notifier]'s
+ * that ever posts; suppressed entirely while the chat is foreground; [Notifier.captureUnread]'s
+ * own atomic snapshot and [Notifier.repostAfterReply]'s repost built from it, never a fresh
+ * Room read. Backed by a real, in-memory Room database via [RoomMessageCache] rather than a fake — the query is [Notifier]'s
  * own material now (`push.md` §14), and [com.jarvis.app.data.cache.MessageCacheTest] already
  * proves the DAO on its own; this file only has to prove [Notifier] reads it correctly.
  */
@@ -229,8 +231,7 @@ class NotifierTest {
         notifier().notifyConversation()
 
         val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
-        val action = notification.actions.single()
-        assertEquals("Mark read", action.title)
+        val action = notification.actions.first { it.title == "Mark read" }
         val savedIntent = shadowOf(action.actionIntent).savedIntent
         assertEquals(10, savedIntent.getIntExtra(EXTRA_MESSAGE_ID, -1))
     }
@@ -247,8 +248,120 @@ class NotifierTest {
 
         val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
         assertEquals(listOf("m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"), notification.messagingLines())
-        val savedIntent = shadowOf(notification.actions.single().actionIntent).savedIntent
+        val action = notification.actions.first { it.title == "Mark read" }
+        val savedIntent = shadowOf(action.actionIntent).savedIntent
         assertEquals(9, savedIntent.getIntExtra(EXTRA_MESSAGE_ID, -1))
+    }
+
+    // --- The Reply action ---
+
+    @Test
+    fun `the card also carries a Reply action wired to a RemoteInput`() = runTest {
+        assistantMessage(text = "hello")
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        val action = notification.actions.first { it.title == "Reply" }
+        assertEquals(1, action.remoteInputs?.size)
+        assertEquals(KEY_REPLY_TEXT, action.remoteInputs!!.single().resultKey)
+    }
+
+    @Test
+    fun `the Reply action's PendingIntent is mutable so RemoteInput can fill it in, unlike Mark-read's`() = runTest {
+        assistantMessage(text = "hello")
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertFalse(shadowOf(notification.actions.first { it.title == "Reply" }.actionIntent).isImmutable)
+        assertTrue(shadowOf(notification.actions.first { it.title == "Mark read" }.actionIntent).isImmutable)
+    }
+
+    // --- captureUnread — the atomic snapshot behind both a rebuild and a shade reply ---
+
+    @Test
+    fun `captureUnread returns no newest id when nothing is unread`() = runTest {
+        val snapshot = notifier().captureUnread()
+
+        assertEquals(emptyList<Pair<Message, CharSequence>>(), snapshot.displayed)
+        assertNull(snapshot.newestUnreadId)
+    }
+
+    @Test
+    fun `captureUnread's newest id survives a content-less newest message even with nothing to display`() = runTest {
+        val message = assistantMessage(text = "")
+
+        val snapshot = notifier().captureUnread()
+
+        assertEquals(emptyList<Pair<Message, CharSequence>>(), snapshot.displayed)
+        assertEquals(message.id, snapshot.newestUnreadId)
+    }
+
+    // --- repostAfterReply — the shade reply's own repost, never a fresh Room read ---
+
+    @Test
+    fun `a reply repost is suppressed once the chat is foreground`() = runTest {
+        assistantMessage(text = "hello")
+        // Captured while the chat was still away — the send and the cursor write both suspend
+        // after this, and the chat foregrounding during them has already cleared the shade.
+        val captured = notifier(chatForeground = false).captureUnread()
+
+        notifier(chatForeground = true).repostAfterReply(captured, "sure")
+
+        assertNull(shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun `a reply repost is never cancelled and appends the reply as the reader's own line`() = runTest {
+        assistantMessage(text = "hello")
+        val notifier = notifier()
+        val captured = notifier.captureUnread()
+
+        notifier.repostAfterReply(captured, "sure, go ahead")
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertNotNull(notification)
+        assertEquals(listOf("hello", "sure, go ahead"), notification.messagingLines())
+        assertEquals(listOf("Jarvis", "You"), notification.messagingSenderNames())
+    }
+
+    @Test
+    fun `a reply repost sets onlyAlertOnce so the user's own reply doesn't re-buzz them`() = runTest {
+        assistantMessage(text = "hello")
+        val notifier = notifier()
+        val captured = notifier.captureUnread()
+
+        notifier.repostAfterReply(captured, "sure")
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertTrue((notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
+    }
+
+    @Test
+    fun `a reply repost offers no Mark-read action, since answering already read the thread`() = runTest {
+        assistantMessage(text = "hello")
+        val notifier = notifier()
+        val captured = notifier.captureUnread()
+
+        notifier.repostAfterReply(captured, "sure")
+
+        // Reply still works from the reposted card; Mark read would claim something is unread
+        // when the reply just read it, and would carry an already-applied id besides.
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("Reply"), notification.actions.map { it.title.toString() })
+    }
+
+    @Test
+    fun `a reply repost with nothing captured still posts just the reply, with no Mark-read action`() = runTest {
+        val notifier = notifier()
+        val captured = notifier.captureUnread()
+
+        notifier.repostAfterReply(captured, "hi")
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("hi"), notification.messagingLines())
+        assertTrue(notification.actions.none { it.title == "Mark read" })
     }
 
     // --- Persons ---

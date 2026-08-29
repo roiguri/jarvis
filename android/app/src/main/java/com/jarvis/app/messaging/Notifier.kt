@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -54,6 +55,25 @@ internal const val CONVERSATION_SHORTCUT_ID = "conversation"
  * for a card that only ever draws a handful. [com.jarvis.app.data.cache.MessageDao.unreadForNotification]'s
  * own wider fetch is what keeps a run of content-less rows from starving this cap. */
 private const val DISPLAY_LIMIT = 8
+
+/** [markReadAction]'s own `PendingIntent` request code, distinct from [replyAction]'s so the two
+ * never share a system-level `PendingIntent` identity despite both targeting
+ * [NotificationActionReceiver] — the two intents already differ by `action` string, which alone
+ * would keep them apart, but a request code per action keeps that apartness legible rather than
+ * relying on the two `Intent`s never accidentally converging. */
+private const val REPLY_REQUEST_CODE = 2
+
+/**
+ * The one atomic Room read behind both an ordinary rebuild ([notifyConversation]) and a shade
+ * reply ([NotificationActionReceiver]) — [displayed] and [newestUnreadId] must come from the
+ * same [MessageCache.unreadForNotification] call, never two separate reads with a write between
+ * them, or a message arriving in that gap could be marked read by the second read's cursor while
+ * never having been part of what the first read captured for display (`push.md` §14).
+ */
+internal data class UnreadSnapshot(
+    val displayed: List<Pair<Message, CharSequence>>,
+    val newestUnreadId: Int?,
+)
 
 /**
  * The conversation card: one [Notification.MessagingStyle] notification at
@@ -128,25 +148,17 @@ class Notifier(
     suspend fun notifyConversation() {
         if (!shouldPostNotification(chatForeground())) return
 
-        val unread = messageCache.unreadForNotification()
-        val displayed = unread.mapNotNull { message -> NotificationBody.lineFor(message)?.let { message to it } }
-            .take(DISPLAY_LIMIT)
-            // Oldest-first: MessagingStyle renders messages in the order they were added, and
-            // [unread] itself reads newest-first (the direction its own display cap needs).
-            .asReversed()
-        if (displayed.isEmpty()) return
-
-        // The true newest unread, not the newest DISPLAYED line (`push.md` §12) — a backlog past
-        // DISPLAY_LIMIT, or a content-less newest row that never earned a line, must not be
-        // silently excluded from what Mark read advances past. [unread] is the same 32-row
-        // unfiltered window [displayed] was built from, so this is a plain max over rows already
-        // in hand, never a second query.
-        val newestUnreadId = unread.maxOf { it.id }
+        val captured = captureUnread()
+        if (captured.displayed.isEmpty()) return
+        // Guaranteed non-null: displayed is a filtered, capped subset of the same unread window
+        // newestUnreadId is derived from, so a non-empty displayed means that window was
+        // non-empty too.
+        val newestUnreadId = captured.newestUnreadId!!
 
         ensureChannelAndShortcut()
 
         val style = Notification.MessagingStyle(readerPerson)
-        displayed.forEach { (message, line) ->
+        captured.displayed.forEach { (message, line) ->
             style.addMessage(Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson))
         }
 
@@ -155,17 +167,8 @@ class Notifier(
         // about (`push.md` §14).
         val totalUnread = messageCache.unreadCount()
 
-        val builder = Notification.Builder(context, MESSAGES_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(context.getColor(R.color.notification_accent))
-            .setStyle(style)
-            .setContentIntent(contentIntent())
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setGroup(MESSAGES_GROUP_KEY)
-            .setShortcutId(CONVERSATION_SHORTCUT_ID)
-            .addAction(markReadAction(newestUnreadId))
-        if (totalUnread > displayed.size) {
+        val builder = baseBuilder(style).addAction(markReadAction(newestUnreadId))
+        if (totalUnread > captured.displayed.size) {
             builder.setSubText("$totalUnread unread")
         }
 
@@ -174,6 +177,76 @@ class Notifier(
 
         manager.notify(CONVERSATION_NOTIFICATION_ID, builder.build())
     }
+
+    /**
+     * [messageCache.unreadForNotification]'s one call, read into both the capped, mapped display
+     * lines and the true-newest-unread id in the same pass — see [UnreadSnapshot]'s own doc for
+     * why that has to be one read. `internal` so [NotificationActionReceiver] can take the same
+     * snapshot before writing anything, rather than this class doing that write itself.
+     */
+    internal suspend fun captureUnread(): UnreadSnapshot {
+        val unread = messageCache.unreadForNotification()
+        val displayed = unread.mapNotNull { message -> NotificationBody.lineFor(message)?.let { message to it } }
+            .take(DISPLAY_LIMIT)
+            // Oldest-first: MessagingStyle renders messages in the order they were added, and
+            // [unread] itself reads newest-first (the direction its own display cap needs).
+            .asReversed()
+        return UnreadSnapshot(displayed, unread.maxOfOrNull { it.id })
+    }
+
+    /**
+     * The shade reply's own repost (`push.md` §14) — never [notifyConversation]'s own
+     * Room re-read, because by the time this runs [NotificationActionReceiver] has already
+     * marked the thread read to [captured]'s own newest-unread id, and a fresh unread query
+     * would come back empty. Reposts [captured]'s lines exactly as first read, plus [replyText]
+     * appended as the reader's own line — never cancelled (Google's guidance: a cancel here
+     * would cost the user a second reply from the same card) — with `setOnlyAlertOnce(true)` so
+     * the user's own reply landing back on the card doesn't re-buzz them. The next
+     * tickle-triggered rebuild reverts the card to a true view of unread on its own.
+     */
+    internal suspend fun repostAfterReply(captured: UnreadSnapshot, replyText: String) {
+        // §11 holds here too, and this is the one path that could break it: the send and the
+        // cursor write both suspend before this runs, and the chat can foreground during them —
+        // its cancelAll() would already have cleared the shade, and posting afterwards would
+        // resurrect a card over the thread the reader is now looking at. Skipping only costs the
+        // echo: the reply is already sent and already read, and an open chat shows it in the
+        // transcript, which is the better place for it anyway.
+        if (!shouldPostNotification(chatForeground())) return
+        ensureChannelAndShortcut()
+
+        val style = Notification.MessagingStyle(readerPerson)
+        captured.displayed.forEach { (message, line) ->
+            style.addMessage(Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson))
+        }
+        style.addMessage(Notification.MessagingStyle.Message(replyText, System.currentTimeMillis(), readerPerson))
+
+        // No Mark-read action here, and "it would be a harmless no-op" is not the reason to keep
+        // one. Answering a message reads it, so by the time this posts there is nothing left to
+        // mark — a button offering to do it anyway claims the thread still holds something unread,
+        // which is the kind of quiet untruth §7b forbids. It is a no-op in the race case too: a
+        // message arriving between the capture and the write is correctly left unread, but this
+        // action would carry the captured id, already applied. The next ordinary rebuild restores
+        // the action with an id that means something.
+        val builder = baseBuilder(style).setOnlyAlertOnce(true)
+
+        manager.notify(CONVERSATION_NOTIFICATION_ID, builder.build())
+    }
+
+    /** The structure every posted card shares, whether built from a fresh Room read
+     * ([notifyConversation]) or from an already-captured snapshot ([repostAfterReply]) — the
+     * reply action rides every post, not only a repost, so the very first card can be replied to
+     * without pressing Mark read first. */
+    private fun baseBuilder(style: Notification.MessagingStyle): Notification.Builder =
+        Notification.Builder(context, MESSAGES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(R.color.notification_accent))
+            .setStyle(style)
+            .setContentIntent(contentIntent())
+            .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setGroup(MESSAGES_GROUP_KEY)
+            .setShortcutId(CONVERSATION_SHORTCUT_ID)
+            .addAction(replyAction())
 
     /**
      * Every notification this app has ever posted, gone — [MESSAGES_CHANNEL_ID]'s own doc is
@@ -211,6 +284,32 @@ class Notifier(
             context.getString(R.string.notification_action_mark_read),
             pendingIntent,
         ).build()
+    }
+
+    /** The card's own **Reply** button — carries no id extra, unlike [markReadAction]: the
+     * receiver takes its own atomic Room snapshot at the moment the reply arrives
+     * ([captureUnread]), rather than trusting an id baked in whenever this card was last posted,
+     * which could be stale by the time the user actually types a reply. `RemoteInput` requires
+     * its `PendingIntent` to be **mutable** — the system fills the typed text into a clone of
+     * this `Intent` before delivering it, which `FLAG_IMMUTABLE` would refuse — unlike
+     * [markReadAction]'s `PendingIntent`, which carries no such input and is correctly immutable. */
+    private fun replyAction(): Notification.Action {
+        val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
+            .setLabel(context.getString(R.string.notification_reply_hint))
+            .build()
+        val intent = Intent(context, NotificationActionReceiver::class.java)
+            .setAction(ACTION_REPLY)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REPLY_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        return Notification.Action.Builder(
+            Icon.createWithResource(context, R.drawable.ic_notification),
+            context.getString(R.string.notification_action_reply),
+            pendingIntent,
+        ).addRemoteInput(remoteInput).build()
     }
 
     private fun contentIntent(): PendingIntent = PendingIntent.getActivity(
