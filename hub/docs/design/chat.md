@@ -344,12 +344,28 @@ of reach is final: the thread stays where it is and reports it, because retrying
 the answer. A network failure keeps whatever the earlier pages already merged, so a retry
 resumes from where it stopped rather than starting the walk again.
 
+**Caching the row is necessary and not sufficient: the pager has to be re-anchored on it.**
+This is the part that was got wrong once, on glass, with every test green. Placeholders are
+off (*The cache is newest-first*), so the loaded snapshot is a floating window with relative
+indices, rebuilt around wherever the reader last was — the bottom. Merging two thousand rows
+into Room does not put an old one into that window, because Paging only loads pages a reader
+approaches. A landing that searches the snapshot for the target therefore finds nothing, and
+finds nothing *forever*: waiting for the snapshot to grow waits on a load nobody will ask for.
+
+So the walk is followed by a **re-anchor**: the target's absolute row offset is counted in the
+same order the paged read uses, and the pager is rebuilt from that offset. **The count query
+and `pagingSource`'s `ORDER BY` are one fact in two places** — the same trap as *Two orders,
+tied both ways*, and off by one row here lands you on the wrong message rather than failing
+loudly.
+
 **The request is raised by the thread and cleared by the screen, and that split is deliberate.**
-Only the screen knows whether the scroll actually happened — the walk merges into Room and
-Paging delivers the rows a frame or more later, so the row is not in the snapshot at the
-instant the walk returns. Clearing it in the ViewModel would drop a landing that never
-occurred; leaving it uncleared would re-land on every recomposition and fight the reader from
-the moment they scrolled.
+Only the screen knows whether the scroll actually happened — the re-anchored pager still
+delivers its first page a frame or more later. Clearing it in the ViewModel would drop a
+landing that never occurred; leaving it uncleared would re-land on every recomposition and
+fight the reader from the moment they scrolled.
+
+**The anchor is released once the reader moves.** It exists to open the window in one place,
+not to hold it there — left standing, the thread could never be scrolled back to the present.
 
 **The trip moves nothing else.** Not the read cursor, not the sync anchor, not the unread
 divider, not the jump-FAB — it only makes rows present that were already the reader's history.

@@ -195,6 +195,13 @@ is cached. One round trip per page is the price.
 **Files.** `ui/chat/ChatScreen.kt` · `ui/chat/ChatViewModel.kt` · `data/cache/MessageCache.kt` ·
 `ui/navigation/JarvisNavHost.kt` · **`docs/design/chat.md`** · tests
 
+**Caching the target is not landing on it.** Placeholders are off, so Paging's snapshot is a
+floating window rebuilt around the reader's position; merging the row into Room does not put it
+in that window and never will on its own. The walk must therefore be followed by a **re-anchor**
+of the pager at the target's absolute offset, counted in the *same order* `pagingSource` reads.
+*(This slice shipped once without it: the walk made all forty trips correctly and the thread did
+not move, with every test green — the screen is the part no test here covers.)*
+
 **Done when.** Tapping a hit far above the cached tail lands on it, marked on arrival. **The walk
 has one stop condition — the back cursor must move**: a page that merged nothing older than where
 it started cannot get closer, whether it came back empty or held only rows already cached. The read
