@@ -358,11 +358,28 @@ and `pagingSource`'s `ORDER BY` are one fact in two places** — the same trap a
 tied both ways*, and off by one row here lands you on the wrong message rather than failing
 loudly.
 
+**The landing scrolls in row coordinates, and it waits for the row rather than being re-run.**
+Two separate mistakes shipped from one effect, and each is a rule now. The list draws
+`ThreadRow`s — messages *interleaved with day dividers* — so an index into the paged snapshot
+lands days short, one divider of drift per day between the target and the window's edge; the
+scroll must index `reversedRows`, the same list the unread-divider landing indexes. And the
+re-anchored pager *replaces* the snapshot with one that can hold exactly as many rows as the
+old, so an effect keyed on the snapshot's size never fires again — the landing observes the
+rows (`snapshotFlow`) until the target is present instead of hoping a key changes.
+
 **The request is raised by the thread and cleared by the screen, and that split is deliberate.**
 Only the screen knows whether the scroll actually happened — the re-anchored pager still
 delivers its first page a frame or more later. Clearing it in the ViewModel would drop a
 landing that never occurred; leaving it uncleared would re-land on every recomposition and
 fight the reader from the moment they scrolled.
+
+**The landed message is picked out until the first press anywhere.** The landing is an answer
+to a tap, and after a five-hundred-day jump nothing else on screen says which row is the
+answer. It borrows the selection tint rather than inventing a second highlight language, and
+the clearing press is observed at the Initial pass and never consumed — clearing is a side
+effect of whatever the press was for, never a tap the reader loses. A rotation drops it
+deliberately: the reader is already looking at the thread, and re-painting the highlight would
+re-answer a question they stopped asking.
 
 **The anchor is released once the reader moves.** It exists to open the window in one place,
 not to hold it there — left standing, the thread could never be scrolled back to the present.

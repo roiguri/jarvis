@@ -934,6 +934,11 @@ fun ChatScreen(
     }
     val focus by viewModel.focus.collectAsState()
     val isAnchored by viewModel.isAnchored.collectAsState()
+    // The searched message stays picked out after the landing, so the eye finds what the tap
+    // asked for. Deliberately NOT rememberSaveable: after a rotation the reader is looking at
+    // the thread already; re-painting the highlight would re-answer a question they stopped
+    // asking. Cleared by the first press anywhere (the effect on the thread box below).
+    var highlightedServerId by remember { mutableStateOf<Int?>(null) }
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
@@ -1251,22 +1256,29 @@ fun ChatScreen(
         derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
     }
 
-    // The landing for a tapped search hit. Keyed on the request ALONE, and it waits for the
-    // row rather than hoping to be re-run: the re-anchored pager REPLACES the snapshot, and
-    // the new window can hold exactly as many rows as the old — so a size key never fires
-    // again and the scroll silently never happens (that shipped once: the thread stopped at
-    // the anchor's own offset, rows short of the target). `snapshotFlow` re-evaluates on
-    // every change to the snapshot's contents, size included, until the row is present.
+    // The landing for a tapped search hit. Two mistakes already shipped from this effect, and
+    // both rules below come from them. **It waits rather than hoping to be re-run**: the
+    // re-anchored pager REPLACES the snapshot, and the new window can hold exactly as many
+    // rows as the old, so a size key never fires again — `snapshotFlow` re-evaluates on every
+    // change to the rows until the target is present. **And it scrolls in ROW coordinates**:
+    // the list draws `reversedRows` — messages interleaved with day dividers — so an index
+    // into the paged snapshot lands days short, one divider of drift per day between the
+    // target and the window's edge.
     LaunchedEffect(focus) {
         val request = focus
         if (request !is FocusRequest.At) return@LaunchedEffect
         val index = snapshotFlow {
-            lazyPagingItems.itemSnapshotList.items.indexOfFirst { it.serverId == request.id }
+            liveReversedRows.value.indexOfFirst {
+                it is ThreadRow.Message && it.message.serverId == request.id
+            }
         }.first { it >= 0 }
         // Not at the bottom any more, so the follow-scroll must not yank us back to it — the
         // same guard the unread-divider landing takes for the same reason.
         setFollowBottom(false)
         listState.scrollToItem(index)
+        // Picked out until the reader presses anywhere — the landing is an answer to a tap,
+        // and this is the answer pointing at itself.
+        highlightedServerId = request.id
         // Cleared here rather than in the ViewModel: this is the only place that knows the
         // scroll actually happened (`docs/design/chat.md`).
         viewModel.clearFocus()
@@ -1586,7 +1598,19 @@ fun ChatScreen(
                         .fillMaxSize()
                         // The unread band bleeds past this inset to the screen edges; they share
                         // one constant so the bleed undoes exactly the inset applied here.
-                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET),
+                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET)
+                        // Clears the search-landing highlight on the first press anywhere in
+                        // the thread — a scroll included, since a scroll begins with one.
+                        // Observed at the Initial pass and never consumed, so the press still
+                        // does whatever it was for; keyed on the highlight so this observer
+                        // exists only while there is something to clear.
+                        .pointerInput(highlightedServerId != null) {
+                            if (highlightedServerId == null) return@pointerInput
+                            awaitPointerEventScope {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                highlightedServerId = null
+                            }
+                        },
                     // **The list is built from the bottom up, and that is what fixes the launch.**
                     //
                     // A normal LazyColumn starts at the top, so opening the chat meant scrolling
@@ -1683,7 +1707,9 @@ fun ChatScreen(
                                         sendState = row.message.uiSendState(),
                                         onRetry = { viewModel.retry(row.message) },
                                         onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
-                                        isSelected = row.message.localId in selectedIds,
+                                        isSelected = row.message.localId in selectedIds ||
+                                            (highlightedServerId != null &&
+                                                row.message.serverId == highlightedServerId),
                                         selectionActive = selectedIds.isNotEmpty(),
                                         mergeAbove = runEdges?.mergeAbove ?: false,
                                         mergeBelow = runEdges?.mergeBelow ?: false,
