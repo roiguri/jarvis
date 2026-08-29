@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.PagingState
+import androidx.paging.PagingSource
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
@@ -252,7 +254,13 @@ class ChatViewModel internal constructor(
         // message arrives with context above and below it rather than pinned to an edge.
         initialKey = initialKey?.let { (it - LANDING_CONTEXT_ROWS).coerceAtLeast(0) },
         remoteMediator = MessageRemoteMediator(cache, history, session),
-        pagingSourceFactory = { cache.pagingSource() },
+        // Anchored, the source's own refresh key cannot be trusted — see the wrapper's doc.
+        pagingSourceFactory =
+            if (initialKey == null) {
+                { cache.pagingSource() }
+            } else {
+                { DeepAnchoredPagingSource(cache.pagingSource()) }
+            },
     ).flow
 
     private var streamJob: Job? = null

@@ -381,6 +381,15 @@ effect of whatever the press was for, never a tap the reader loses. A rotation d
 deliberately: the reader is already looking at the thread, and re-painting the highlight would
 re-answer a question they stopped asking.
 
+**An anchored window answers invalidation in absolute coordinates, or the first arriving
+message un-lands the reader.** Room's own refresh key is `anchorPosition - initialLoadSize/2`,
+and with placeholders off `anchorPosition` is the reader's index *inside the window*. At the
+bottom the two coordinate systems coincide, so the default is right; anchored deep they differ
+by the window's own start, so the first Room write after a landing reloaded the window at the
+newest end and dumped the reader rows above the present. The anchored pager alone wraps its
+source and answers from the page's `itemsBefore` — the bottom pager keeps the default its
+fast-fling mitigation is tuned around.
+
 **The anchor is released once the reader moves.** It exists to open the window in one place,
 not to hold it there — left standing, the thread could never be scrolled back to the present.
 
