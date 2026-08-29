@@ -205,7 +205,7 @@ Widget resolution = agent PATCHes the message with the new `state` alone → `me
 - `POST /v1/attachments` (multipart; voice = OGG/Opus + `duration_ms`) · `GET /v1/attachments/{id}`
 - `POST /v1/actions {message_id, action_id, values?}` — `action_id` names one of the block's declared affordances, or, for the kinds that declare none because their outcomes are structurally fixed, a reserved value: `"confirm"` / `"cancel"` for `confirmation`, `"submit"` for `form`. **`values` carries what was typed into a `form`, and only a `form`** — a tap on a kind that declares no fields may not carry it at all. Every declared `field_id` must be present, with `null` for a box left empty, so an agent can tell *seen and left blank* from *never sent*; that only holds while absence stays impossible, which is why a partial body is refused rather than filled in
 - `GET /v1/events` — SSE (catalog below)
-- `GET /v1/search?q=&limit&offset` — FTS5, paginated (hit = message id + snippet + ts; match-stepping UX is pure client work over this response)
+- `GET /v1/search?q=&limit&offset` — FTS5, paginated. **A hit is a full `Message` envelope** — the same page shape history serves — so a result renders with no second fetch, and the match is highlighted client-side (the term is already known there, and FTS5's offsets index the derived body, not the drawn string). *(This line replaces an earlier sketch of a thinner hit — id + snippet + ts — that was never built.)*
 - `GET /v1/commands` — slash menu
 - `POST /v1/push/register {platform, token_or_topic}`
 - `GET /v1/apps`, `GET /v1/apps/{id}/query` (later)

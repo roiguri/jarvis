@@ -61,13 +61,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Search over the whole thread — a destination, not a layer over the chat.
+ * Search over the whole thread — architecturally a destination, visually an overlay.
  *
- * **A destination rather than an overlay, and the reason is the thread's own machinery.** The
+ * **A destination in the graph, and the reason is the thread's own machinery.** The
  * chat derives its scroll anchoring, its day dividers, the read cursor and the jump-FAB from
  * its list indices (`docs/design/chat.md`); a result list shares none of those and has no
  * opinion about any of them. Drawn over the thread, every one of those derivations would be
- * running against a list nobody is looking at.
+ * running against a list nobody is looking at. What makes it *read* as an overlay is only the
+ * transition: this surface slides over a thread that declares None and holds still, so the two
+ * words describe two layers of the same choice, not a disagreement.
  *
  * **A tapped result hands its id back and leaves.** The landing itself belongs to the thread,
  * which is the only thing that knows how far back it is cached and how to get there.

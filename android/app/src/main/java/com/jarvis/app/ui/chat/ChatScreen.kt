@@ -1880,13 +1880,13 @@ fun ChatScreen(
                         fabArmedForNewest = true
                     } else {
                         jumpScope.launch {
-                        // Index 0 only means the newest message while the pager is at the
-                        // newest end, so a landing has to be released before scrolling there
-                        // — otherwise this jumps to whatever sits at the top of a window
-                        // opened five hundred days back.
-                        viewModel.releaseAnchor()
-                        listState.animateScrollToItem(0)
-                    }
+                            // Index 0 only means the newest message while the pager is at the
+                            // newest end, so a landing has to be released before scrolling
+                            // there — otherwise this jumps to whatever sits at the top of a
+                            // window opened five hundred days back.
+                            viewModel.releaseAnchor()
+                            listState.animateScrollToItem(0)
+                        }
                         setFollowBottom(true)
                         fabArmedForNewest = false
                     }

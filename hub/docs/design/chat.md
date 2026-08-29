@@ -390,8 +390,12 @@ newest end and dumped the reader rows above the present. The anchored pager alon
 source and answers from the page's `itemsBefore` — the bottom pager keeps the default its
 fast-fling mitigation is tuned around.
 
-**The anchor is released once the reader moves.** It exists to open the window in one place,
-not to hold it there — left standing, the thread could never be scrolled back to the present.
+**The anchor is released by an explicit ask for the present — the jump-FAB, or a forced
+re-landing — never by scrolling.** It exists to open the window in one place, not to hold it
+there; but a manual scroll does not release it, deliberately, because scroll position cannot
+say *"I want the present"* the way a FAB tap does. The one cost: a reader who hand-scrolls
+five hundred days back to the newest message keeps the follow-scroll suppressed until they
+tap the FAB or leave and return. Accepted — that reader had a one-tap route the whole way.
 
 **The trip moves nothing else.** Not the read cursor, not the sync anchor, not the unread
 divider, not the jump-FAB — it only makes rows present that were already the reader's history.
