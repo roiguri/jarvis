@@ -20,6 +20,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -937,8 +939,25 @@ fun ChatScreen(
     // The searched message stays picked out after the landing, so the eye finds what the tap
     // asked for. Deliberately NOT rememberSaveable: after a rotation the reader is looking at
     // the thread already; re-painting the highlight would re-answer a question they stopped
-    // asking. Cleared by the first press anywhere (the effect on the thread box below).
+    // asking. The first press anywhere starts its EXIT rather than clearing it — a tint that
+    // vanishes in one frame reads as a glitch, not a dismissal — and the id is only dropped
+    // once the fade has finished, so the row keeps drawing until there is nothing to draw.
     var highlightedServerId by remember { mutableStateOf<Int?>(null) }
+    var highlightLeaving by remember { mutableStateOf(false) }
+    val highlightReducedMotion = rememberReducedMotion()
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (highlightLeaving) 0f else 1f,
+        // Reduced motion snaps rather than merely speeding up — the same contract every other
+        // animation in this file honours.
+        animationSpec = if (highlightReducedMotion) snap() else tween(HIGHLIGHT_FADE_MILLIS),
+        finishedListener = { settled ->
+            if (settled == 0f) {
+                highlightedServerId = null
+                highlightLeaving = false
+            }
+        },
+        label = "searchHighlightFade",
+    )
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
@@ -1277,7 +1296,9 @@ fun ChatScreen(
         setFollowBottom(false)
         listState.scrollToItem(index)
         // Picked out until the reader presses anywhere — the landing is an answer to a tap,
-        // and this is the answer pointing at itself.
+        // and this is the answer pointing at itself. `leaving` is reset too: a new landing
+        // during a previous highlight's fade must arrive at full strength, not mid-exit.
+        highlightLeaving = false
         highlightedServerId = request.id
         // Cleared here rather than in the ViewModel: this is the only place that knows the
         // scroll actually happened (`docs/design/chat.md`).
@@ -1604,11 +1625,11 @@ fun ChatScreen(
                         // Observed at the Initial pass and never consumed, so the press still
                         // does whatever it was for; keyed on the highlight so this observer
                         // exists only while there is something to clear.
-                        .pointerInput(highlightedServerId != null) {
-                            if (highlightedServerId == null) return@pointerInput
+                        .pointerInput(highlightedServerId != null && !highlightLeaving) {
+                            if (highlightedServerId == null || highlightLeaving) return@pointerInput
                             awaitPointerEventScope {
                                 awaitPointerEvent(PointerEventPass.Initial)
-                                highlightedServerId = null
+                                highlightLeaving = true
                             }
                         },
                     // **The list is built from the bottom up, and that is what fixes the launch.**
@@ -1707,9 +1728,15 @@ fun ChatScreen(
                                         sendState = row.message.uiSendState(),
                                         onRetry = { viewModel.retry(row.message) },
                                         onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
-                                        isSelected = row.message.localId in selectedIds ||
-                                            (highlightedServerId != null &&
-                                                row.message.serverId == highlightedServerId),
+                                        isSelected = row.message.localId in selectedIds,
+                                        highlightAlpha =
+                                            if (highlightedServerId != null &&
+                                                row.message.serverId == highlightedServerId
+                                            ) {
+                                                highlightAlpha
+                                            } else {
+                                                0f
+                                            },
                                         selectionActive = selectedIds.isNotEmpty(),
                                         mergeAbove = runEdges?.mergeAbove ?: false,
                                         mergeBelow = runEdges?.mergeBelow ?: false,
@@ -2139,3 +2166,7 @@ private fun Modifier.blockedWhileStale(): Modifier =
     }
 
 private const val STALE_COMPOSER_ALPHA = 0.5f
+
+/** The search highlight's exit. Slow enough to read as a dismissal, quick enough not to lag
+ * the press that asked for it. */
+private const val HIGHLIGHT_FADE_MILLIS = 350

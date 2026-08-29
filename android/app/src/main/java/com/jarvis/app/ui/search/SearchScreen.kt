@@ -31,7 +31,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jarvis.app.R
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.ui.chat.dayLabel
@@ -73,6 +76,13 @@ fun SearchScreen(
     val term by viewModel.term.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
+    // The screen exists to be typed into, so it opens with the field focused and the keyboard
+    // up — the tap that opened it was already the intent to type. On every entry, rotation
+    // included: unlike the thread's highlight, the keyboard is the screen's working state, not
+    // an answer to a question the reader stopped asking.
+    val fieldFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { fieldFocus.requestFocus() }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopBar(backgroundColor = MaterialTheme.colorScheme.background) {
             IconButton(onClick = onBack, modifier = Modifier.size(TOUCH_TARGET)) {
@@ -87,6 +97,7 @@ fun SearchScreen(
                 onValueChange = viewModel::onTermChanged,
                 placeholder = "Search your messages",
                 modifier = Modifier.padding(start = 4.dp, end = 4.dp),
+                focusRequester = fieldFocus,
             )
         }
 
@@ -225,12 +236,24 @@ private fun ResultRow(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = if (message.role == Role.USER) "You" else "J",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textSecondary,
-            )
+            if (message.role == Role.USER) {
+                Text(
+                    text = "You",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textSecondary,
+                )
+            } else {
+                // The notification mark, not the launcher art: it is the one Jarvis glyph
+                // already drawn as an alpha mask, so it tints with the row like any icon. The
+                // painter is cached per composition — this costs what the letter did.
+                Icon(
+                    painter = painterResource(R.drawable.ic_notification),
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(AVATAR_GLYPH),
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -278,6 +301,7 @@ private fun countLabel(count: Int) = if (count == 1) "1 result" else "$count res
 private const val PREFETCH_ROWS = 3
 
 private val AVATAR = 30.dp
+private val AVATAR_GLYPH = 17.dp
 private val TOUCH_TARGET = 48.dp
 
 /**

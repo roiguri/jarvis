@@ -275,6 +275,13 @@ fun MessageRow(
     onRetry: (() -> Unit)? = null,
     onDiscardRequest: (() -> Unit)? = null,
     isSelected: Boolean = false,
+    /**
+     * A landed search hit's pick-out, 0..1 so its exit can *animate* — a tint that vanishes in
+     * one frame reads as a glitch, not a dismissal. Drawn with the selection's own tint so the
+     * thread keeps one highlight language; [isSelected] stays a plain Boolean because selection
+     * has never animated and this must not change that.
+     */
+    highlightAlpha: Float = 0f,
     selectionActive: Boolean = false,
     mergeAbove: Boolean = false,
     mergeBelow: Boolean = false,
@@ -311,7 +318,17 @@ fun MessageRow(
             // size of the node at its own position in the chain, so placed here the tint spans
             // only the bubble-and-footer content, not the trailing gap to the next message —
             // and the gesture region matches it, rather than reaching into that dead space too.
-            .selectedTint(isSelected, colors.selectionTint, mergeAbove, mergeBelow, trailingGap)
+            .selectedTint(
+                isSelected || highlightAlpha > 0f,
+                if (isSelected) {
+                    colors.selectionTint
+                } else {
+                    colors.selectionTint.copy(alpha = colors.selectionTint.alpha * highlightAlpha)
+                },
+                mergeAbove,
+                mergeBelow,
+                trailingGap,
+            )
             // Two distinct shapes, not one detector with a conditionally-null onTap: an inactive
             // tap must reach RichText's own link handling untouched (see the KDoc above), which
             // only holds if `onTap` is never even PRESENT in that state, not merely unused. Keyed
