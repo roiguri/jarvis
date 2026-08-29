@@ -1251,15 +1251,18 @@ fun ChatScreen(
         derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
     }
 
-    // The landing for a tapped search hit. Keyed on the snapshot's size as well as the request
-    // because the walk merges pages into Room and Paging delivers them a frame or more later —
-    // the row is not in `messages` at the instant the walk returns, so this re-runs as the
-    // snapshot grows until it finds it.
-    LaunchedEffect(focus, messages.size) {
+    // The landing for a tapped search hit. Keyed on the request ALONE, and it waits for the
+    // row rather than hoping to be re-run: the re-anchored pager REPLACES the snapshot, and
+    // the new window can hold exactly as many rows as the old — so a size key never fires
+    // again and the scroll silently never happens (that shipped once: the thread stopped at
+    // the anchor's own offset, rows short of the target). `snapshotFlow` re-evaluates on
+    // every change to the snapshot's contents, size included, until the row is present.
+    LaunchedEffect(focus) {
         val request = focus
         if (request !is FocusRequest.At) return@LaunchedEffect
-        val index = messages.indexOfFirst { it.serverId == request.id }
-        if (index < 0) return@LaunchedEffect
+        val index = snapshotFlow {
+            lazyPagingItems.itemSnapshotList.items.indexOfFirst { it.serverId == request.id }
+        }.first { it >= 0 }
         // Not at the bottom any more, so the follow-scroll must not yank us back to it — the
         // same guard the unread-divider landing takes for the same reason.
         setFollowBottom(false)
