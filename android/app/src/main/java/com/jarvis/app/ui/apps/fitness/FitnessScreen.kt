@@ -50,11 +50,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.ui.apps.AppHeader
-import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
-import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.SearchField
 import com.jarvis.app.ui.components.SegmentedSwitch
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp)
@@ -125,10 +125,10 @@ fun FitnessApp(args: AppScreenArgs) {
                     // A reload after a successful one keeps the screen it is refreshing; only a
                     // first load has nothing to show behind the spinner.
                     FitnessUiState.Loading -> if (!everLoaded) {
-                        AppSpinner(modifier = Modifier.fillMaxSize())
+                        WaitingGlyph(modifier = Modifier.fillMaxSize())
                     }
 
-                    FitnessUiState.TimedOut -> AppNotice(
+                    FitnessUiState.TimedOut -> ScreenNotice(
                         // Never "you have logged nothing": silence from the agent is not an
                         // empty training history, and reading it as one invents a fact.
                         title = "Jarvis didn't answer",
@@ -137,7 +137,7 @@ fun FitnessApp(args: AppScreenArgs) {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    is FitnessUiState.Failed -> AppNotice(
+                    is FitnessUiState.Failed -> ScreenNotice(
                         title = "Couldn't open fitness",
                         body = current.message,
                         onRetry = vm::retry,
@@ -301,7 +301,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.historySection(
     when {
         history.loading -> item(key = "hist-loading") {
             Spacer(Modifier.height(14.dp))
-            AppSpinner()
+            WaitingGlyph()
         }
 
         history.error != null -> item(key = "hist-error") {
@@ -348,7 +348,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.exercisesSection(
     when {
         state.loading -> item(key = "ex-loading") {
             Spacer(Modifier.height(20.dp))
-            AppSpinner()
+            WaitingGlyph()
         }
 
         state.error != null -> item(key = "ex-error") {
@@ -432,7 +432,7 @@ private fun EndOfList(text: String) {
 }
 
 /** A failure inside a section that already has a header above it — so it does not take the
- * whole screen the way [AppNotice] does. */
+ * whole screen the way [ScreenNotice] does. */
 @Composable
 private fun InlineRetry(message: String, onRetry: () -> Unit) {
     Column(

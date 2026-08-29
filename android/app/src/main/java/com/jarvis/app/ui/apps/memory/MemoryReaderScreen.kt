@@ -33,10 +33,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppHeader
-import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
-import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -105,16 +105,16 @@ fun MemoryReaderScreen(args: AppScreenArgs) {
                 ),
         ) {
             when (val current = state) {
-                MemoryFileUiState.Loading -> AppSpinner(modifier = Modifier.fillMaxSize())
+                MemoryFileUiState.Loading -> WaitingGlyph(modifier = Modifier.fillMaxSize())
 
-                MemoryFileUiState.TimedOut -> AppNotice(
+                MemoryFileUiState.TimedOut -> ScreenNotice(
                     title = "Jarvis didn't answer",
                     body = "It may be busy or offline. The file is still there.",
                     onRetry = vm::retry,
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                is MemoryFileUiState.Failed -> AppNotice(
+                is MemoryFileUiState.Failed -> ScreenNotice(
                     title = "Couldn't open this file",
                     body = current.message,
                     onRetry = vm::retry,
