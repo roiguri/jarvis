@@ -35,6 +35,7 @@ import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
+import com.jarvis.app.data.outbox.MessageSubmitter
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.outbox.SendWorkerFactory
 import com.jarvis.app.data.outbox.SentFileCache
@@ -64,10 +65,12 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
-import com.jarvis.app.messaging.CoilAttachmentImageFetcher
+import com.jarvis.app.messaging.NotificationImageMaterializer
 import com.jarvis.app.messaging.Notifier
+import com.jarvis.app.messaging.coilImageFetch
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
+import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -168,6 +171,11 @@ class AppContainer(context: Context) {
     val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
     val outbox: Outbox by lazy { Outbox(WorkManager.getInstance(appContext)) }
 
+    /** The one send path — see its own KDoc. Lives here, not inside
+     * [com.jarvis.app.ui.chat.ChatViewModel], so a caller with no `ViewModel` to hold can still
+     * reach it. */
+    val messageSubmitter: MessageSubmitter by lazy { MessageSubmitter(messageCache, outbox) }
+
     val eventStream: EventStream by lazy {
         EventStream(messageCache, historyApi, sessionRepository, ChatEventHandler(messageCache))
     }
@@ -186,16 +194,30 @@ class AppContainer(context: Context) {
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
 
+    /** [Notifier]'s own fetch-then-materialise collaborator for an image message's card picture
+     * (`push.md` §15) — [attachmentImageLoader] and [sessionRepository]'s own base URL are Coil
+     * and the hub's own concerns respectively, kept out of [Notifier] itself. [coilCacheReader]
+     * over [attachmentImageLoader]'s own disk cache is the exact reader Share already reads
+     * inline images through ([com.jarvis.app.ui.chat.ChatScreen]'s `coilCache`) — never a second
+     * one that could disagree with it about what's cached. */
+    private val notificationImageMaterializer by lazy {
+        NotificationImageMaterializer(
+            context = appContext,
+            cacheDir = { appContext.cacheDir },
+            baseUrl = { sessionRepository.currentSession()?.connection?.baseUrl },
+            fetch = coilImageFetch(appContext, attachmentImageLoader),
+            coilCache = coilCacheReader { attachmentImageLoader.diskCache },
+        )
+    }
+
     /** [Notifier.chatForeground] reads [eventStream]'s own flag rather than a second signal —
-     * [EventStream.foreground]'s own doc has the reasoning. [Notifier.baseUrlProvider] reads
-     * [sessionRepository] fresh on every call, never cached, so a sign-out mid-fetch degrades to
-     * "no session" rather than fetching under a token that no longer applies. */
+     * [EventStream.foreground]'s own doc has the reasoning. */
     val notifier: Notifier by lazy {
         Notifier(
             context = appContext,
-            imageFetcher = CoilAttachmentImageFetcher(appContext, attachmentImageLoader),
-            baseUrlProvider = { sessionRepository.currentSession()?.connection?.baseUrl },
+            messageCache = messageCache,
             chatForeground = { eventStream.foreground.value },
+            imageResolver = notificationImageMaterializer,
         )
     }
 
@@ -210,8 +232,11 @@ class AppContainer(context: Context) {
 
     /** Outlives any one screen on purpose — a `ViewModel`'s own scope dies with it, and a voice
      * note must keep playing (or fetching) across whatever composable started it leaving. Never
-     * cancelled: the process ending is this app's only "shut everything down." */
-    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+     * cancelled: the process ending is this app's only "shut everything down." Non-private so
+     * [com.jarvis.app.messaging.NotificationActionReceiver] can reach it via
+     * [com.jarvis.app.JarvisApplication] — the one scope in this app already built to outlive
+     * the caller that launched work on it, rather than a fresh `GlobalScope`. */
+    val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
 
     val audioPlaybackController by lazy {
         AudioPlaybackController(

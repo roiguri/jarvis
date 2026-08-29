@@ -183,4 +183,21 @@ interface MessageDao {
     /** Reset the cursor to nothing-read. A wipe costs `last_read_id` (§7c); both wipes call it. */
     @Query("DELETE FROM read_state")
     suspend fun clearReadState()
+
+    /**
+     * Unread rows for the conversation notification card, newest first — the exact same
+     * "unread" [unreadCount] counts (`role != 'user'`, above the read cursor), so the card and
+     * the jump-FAB badge can never disagree about how many messages are waiting. Capped wider
+     * than [com.jarvis.app.messaging.Notifier] ever displays (`push.md` §14), so an ordinary run
+     * of content-less rows does not starve the display. **The window is a margin, not a
+     * guarantee** — enough content-less rows among the newest 32 still leaves fewer lines than
+     * there are content-bearing unread, and widening the window is the fix if that ever stops
+     * being hypothetical.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
+            "serverId > COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0) " +
+            "ORDER BY serverId DESC LIMIT 32",
+    )
+    suspend fun unreadForNotification(): List<CachedMessage>
 }

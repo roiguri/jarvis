@@ -70,9 +70,18 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P9.5** Adjustable text scaling + font options
 
 ## Stage 10 — Notification polish
-- [ ] **M10** `MessagingStyle` migration · inline reply · confirmation shade action-buttons · mark-read · `confirmations` channel split
+- [x] **M10** One conversation notification you can act on — `MessagingStyle` at a constant id rebuilt from Room's unread, mark-read and inline reply from the shade, and the picture on the card. **`M10.1`–`M10.6` shipped; the plan file is deleted and the commits are the record.** Invariants live in [push.md](design/push.md) §10–§15. **Two pieces of the original `M10` line stay open**, now `P10.3` and `P10.4`: the confirmation shade action-buttons and the `confirmations` channel split
+  - [x] **M10.1** `push.md` §12 narrowed from *never writes read state* to *never infers it* — a swipe, a tap and a `cancelAll` still mark nothing; a deliberate action button writes the thread's own cursor. Doc only, ahead of the code — tick lands with `M10.2`'s commit
+  - [x] **M10.2** The notification becomes one conversation — constant id, `MessagingStyle`, a shortcut, rebuilt from Room's unread capped at 8 lines *(after `M10.1`)*
+  - [x] **M10.3** Mark read from the shade — a `BroadcastReceiver`, cancelling the one conversation notification *(after `M10.2`)*
+  - [x] **M10.4** The send path leaves `ChatViewModel` — `stageAndEnqueue` lifted to an app-scoped seam a receiver can hold. A pure move
+  - [x] **M10.5** The picture rejoins the card — `MessagingStyle.Message.setData` replaces the `"📷 Photo"` fallback *(after `M10.2`)*
+  - [x] **M10.6** Reply from the shade — `RemoteInput` onto `M10.4`'s seam, the card survives and the thread marks read *(after `M10.3`, `M10.4`)*
 - [ ] **P10.1** Ringtone choice + vibration patterns
 - [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot
+- [ ] **P10.3** Confirmation shade action-buttons — answer a confirmation from its own card, without opening the app. **`M10` settled the rule it needs**: read and handled are different facts, so a mark-read on the conversation card must leave a pending block card standing (`push.md` §12). The card also has to carry which block it answers, which is what makes it a second card rather than a second action on the conversation one
+- [ ] **P10.4** The `confirmations` channel split — a separate channel so a decision can alert differently from a chat message. Costs the one-channel simplicity `push.md` §14 currently rests on
+- [ ] **P10.5** A captioned image draws its picture *and* its caption — today it draws neither, only the marked line (`📷 the caption`), because one `MessagingStyle.Message` renders its image **instead of** its text (`push.md` §15, found on glass). Splitting one hub message into two entries — caption line, picture line — would show both. **What it costs, and why it was not folded into `M10.5`:** the card's 8-line budget stops being 8 messages, the one-line-per-message mapping four slices already reason against is broken, and every captioned image starts fetching. **Unproven:** that two entries render as expected — establish that cheaply before planning around it
 
 ## Stage 11 — OS integrations
 - [x] **M11** Share target — a share of text, images or files lands in the composer, built on a `ComposerRequest` seam the three existing pickers were moved onto first, so the door is one caller among five rather than a path of its own. Reasoning in ARCH §9, Stage 11. **The Quick Settings tile split out as `P11.2`**: it is the stage's other half, not this one's

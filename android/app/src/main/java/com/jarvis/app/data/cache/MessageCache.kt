@@ -129,6 +129,10 @@ interface MessageCache {
 
     /** The unread count as a live stream — re-emits as messages arrive and as the cursor advances. */
     fun unreadCountFlow(): Flow<Int>
+
+    /** Unread rows for the conversation notification card — [MessageDao.unreadForNotification]'s
+     * own doc has the cap and why it matches [unreadCount]'s definition of unread. */
+    suspend fun unreadForNotification(): List<Message>
 }
 
 /**
@@ -369,6 +373,11 @@ class RoomMessageCache(
 
     override fun unreadCountFlow(): Flow<Int> = dao.unreadCountFlow()
 
+    // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
+    // readers.
+    override suspend fun unreadForNotification(): List<Message> =
+        dao.unreadForNotification().mapNotNull { it.toMessage() }
+
     // ------------------------------------------------------------------ internals
 
     private suspend fun adoptLocked(message: Message) {
@@ -405,6 +414,23 @@ class RoomMessageCache(
         }
 
         dao.insert(message.toRow())
+    }
+
+    // The reverse of [toRow] — a synced row read back out as the domain [Message] the
+    // notification layer builds its card from. [MessageDao.unreadForNotification]'s own WHERE
+    // guarantees a non-null serverId and a non-"user" role, but this reads honestly against the
+    // row's actual nullable/string types rather than asserting past them, the same restraint
+    // [unresolvedBlockMessageIds] already takes.
+    private fun CachedMessage.toMessage(): Message? {
+        val id = serverId ?: return null
+        return Message(
+            id = id,
+            role = if (role == "user") Role.USER else Role.ASSISTANT,
+            createdAt = createdAt,
+            text = text,
+            attachments = attachments,
+            blocks = blocks,
+        )
     }
 
     private fun Message.toRow() = CachedMessage(

@@ -298,6 +298,7 @@ fun JarvisNavHost(
                     container.healthApi,
                     container.historyEpochStore,
                     container.notifiedCursorStore,
+                    container.messageSubmitter,
                 ),
             )
 
