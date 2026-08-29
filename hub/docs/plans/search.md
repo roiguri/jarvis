@@ -11,9 +11,9 @@ so `D31` opens with this bin's walk already on `main` and is forbidden a second 
 
 **One contract bump lands here, and it is lockstep.** `contract.py` hashes models *plus every
 mounted endpoint*, so `/v1/search` moves the hash; `ContractGuard` bakes it into the APK and blocks
-sending on mismatch. A bump is therefore a hub deploy **and** a release APK, not a warning. `D31`
-moves it again — so **both bins merge to `main` before one `jarvis-deploy-promote`**, and the owner
-pays one release.
+sending on mismatch. A bump is therefore a hub deploy **and** a release APK, not a warning.
+*(The shared-promote scheme with `D31` was dropped when `D31` left the focus set — this bin
+promotes alone.)*
 
 ## What this bin changes, in full
 
@@ -306,6 +306,8 @@ Each wipe-and-retry re-seeds at step 2. A wipe also re-runs `0001` and mints a *
 **Report the backfill's duration**, since `_apply` holds it inside one transaction at boot and prod
 gets no wipe.
 
-**V4 — merge to `main`, and stop.** Do **not** promote here. `D31` bumps the contract again; both
-bins promote together, once. On prod, rollback is not a checkout: `0002` is forward-only and §7c has
-no down-migration, so a mistake that reaches prod is fixed by a further migration.
+**V4 — merge to `main` via a green PR, then `jarvis-deploy-promote`, alone.** The shared promote
+with `D31` died with `D31`'s place in the focus set — holding `main` unpromoted for a bin that is
+no longer next would leave prod without search indefinitely. On prod, rollback is not a checkout:
+`0002` is forward-only and §7c has no down-migration, so a mistake that reaches prod is fixed by a
+further migration.
