@@ -71,8 +71,14 @@ Backfilled by an explicit `INSERT INTO messages_fts(rowid, body) SELECT …`, **
 **DELETE**, with the UPDATE **scoped to the columns the derived body reads** — `UPDATE OF text,
 blocks` — so a `delivered_at` stamp does not rewrite an index row. `db.search_messages()` returns
 newest-first with an honest `has_more`, and takes `limit`/`offset`. A word in a sent message finds it; a word in a block's
-`summary` finds its message; a message edited through the existing block-update path is findable by
-its new words and **not** its old; a deleted message leaves no index row. Punctuation and FTS
+`summary` finds its message; a row whose `text` or whose block's `summary` changes is findable by its
+new words and **not** its old; a deleted message leaves no index row.
+
+**No shipped write path edits a searchable word, and the test says so rather than pretending
+otherwise.** `update_message_blocks` moves `state`, `stamp_block_values` adds `values`, and
+`stamp_delivered` touches `delivered_at` — none of them rewrites `text` or a `summary`. So the
+re-index is proved against the column write itself, and the block path is covered separately by
+asserting a resolved block stays findable. Punctuation and FTS
 operators in the term return results or nothing — **never** an exception. A test stands up a
 **pre-`0002` database with rows in it**, runs the migration, and finds those rows.
 
