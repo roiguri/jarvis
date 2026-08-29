@@ -12,16 +12,21 @@ Progress + ordering only. Reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](JARV
 
 Pulled forward from the bins below — the current shortlist. **These are references, not a new
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
-into the sections further down.
+into the sections further down. **The order is the priority**, top to bottom.
 
 - **Finding things** — `M6` search by word · `D31` step to a date *(promoted from Deferred)*
+- **Apps** — `P25.10` a sentence from an app into the composer, **on travel only** · `P25.16` set
+  a time in chat, the one button that ships with it *(the other four travel buttons and fitness's
+  `P25.29` stay in the bin)*
+- **Pinning** — `P8.2` pin a message *(new)*
+- **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
+- **Video** — `M12` fuller video support, end to end
+- **Appearance** — `M9` settings screen + dark theme *(bumped)* · `P9.3` a visible "this is the
+  staging build" indicator
+- **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
+  bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Cards** — `B4` + `P21.1` fitness / workout card *(the Track B producer + the card renderer)*
-- **OS integrations** — `P11.2` Quick Settings tile *(`M11`'s share target shipped)*
-- **Video** — `M12` fuller video support, end to end
-- **Appearance** — `P9.3` a visible "this is the staging build" indicator *(new)*
-- **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
 
 ---
 
@@ -58,6 +63,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 ## Stage 8 — Finding things
 - [ ] **M6** Search by word — the FTS index, the endpoint and the overlay
 - [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
+- [ ] **P8.2** Pin a message — a few held at the top of the thread; does not close `P8.1` *(new)*
 - [ ] **D31** Step to a date *(promoted from Deferred)*
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
