@@ -230,7 +230,44 @@ CLAUDE.md forbids. If glass says yes, it lands as its own slice with its reader.
 commit's diff and this slice's *Done when* — never the builder's reasoning. A slice does not count
 as landed until it has a verdict.
 
-**V1 — glass, the owner's · immediately after `S7`, not at the end of the branch.** `jarvis-dev-loop`
+**V1 — the manual list.** Each line is something no test in this branch can prove — rendering,
+feel, or a race only a hand can produce. Judged on the seeded 2004-message thread (`carries`
+lives in message 1; `morning` has 501 hits).
+
+*The way in*
+- [ ] Search icon sits beside the menu, ripple stays on the icon (not a 48 dp rectangle)
+- [ ] Opens as a pushed screen; back returns to the thread **where you left it**
+- [ ] Landscape: bar, field and results all survive
+
+*The five states*
+- [ ] Before typing: empty surface — no furniture, no claim
+- [ ] Typing `lisb`-style prefixes finds the full word mid-typing; matched run is tinted
+- [ ] Typing feels debounced — no request-per-keystroke jank
+- [ ] `zzzz`: "No matches" **names the term**
+- [ ] Airplane mode → search: **"Couldn't search" + retry — never "no matches"**; retry
+      recovers after the network returns
+- [ ] Rotate with results up: query and results survive
+
+*Paging (`morning`, 501 hits)*
+- [ ] Scroll to the foot: next page appends, no duplicate rows, stops at the end
+- [ ] Header says "Results" until the last page, then "N results"
+- [ ] Airplane mode mid-scroll: shown results stay, "try again" appears, works after
+
+*The landing (`carries` → tap)*
+- [ ] Lands **on** the message, tinted, with context both sides
+- [ ] First press anywhere clears the tint — and the press still does its own job
+- [ ] You can scroll both directions from the landing
+- [ ] **Jump-FAB returns to today** (the anchor release)
+- [ ] Inject an agent message while landed far back (`curl` in `jarvis-dev-loop` §3): the
+      thread must **not** yank you to the top of your window; FAB badge bumps instead
+- [ ] Unread state and read cursor look untouched after the round trip
+- [ ] **The verdict this pass exists for: does the walk read as a jump or as a hang?**
+      (decides the in-flight indicator `S7` deliberately did not build)
+- [ ] From the landing, fast-fling down through history — watch for the APPEND↔REFRESH
+      flicker `chat.md` records
+- [ ] Search again from an anchored thread; land again — second landing behaves like the first
+
+**V1 runs immediately after `S7`, not at the end of the branch.** `jarvis-dev-loop`
 + `jarvis-dev-device`; the pilot installs and hands over. Needs a thread long enough to be real:
 `backend/.dev-hub/seed_dev_thread.py` takes `--days`, and ~500 gives ~2000 messages, so a hit at the
 top is ~40 round trips of 50. Judges the icon's placement (`S5`), the five states, paging (`S6`), and
