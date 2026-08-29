@@ -282,8 +282,15 @@ private fun ResultRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // A block-only message has no text, but it was still FOUND — through its block's
+            // summary, the one field the contract requires on every kind and the index reads.
+            // The row draws that same string, so a hit always shows the words that made it
+            // one; a blank row here would be a result with no visible reason for existing.
+            val shown = message.text.ifBlank {
+                message.blocks.firstNotNullOfOrNull { it.summary }.orEmpty()
+            }
             Text(
-                text = highlighted(message.text, term, colors.selectionTint),
+                text = highlighted(shown, term, colors.selectionTint),
                 fontSize = 15.sp,
                 lineHeight = 21.sp,
                 color = MaterialTheme.colorScheme.onBackground,
