@@ -75,7 +75,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [x] **M10.2** The notification becomes one conversation — constant id, `MessagingStyle`, a shortcut, rebuilt from Room's unread capped at 8 lines *(after `M10.1`)*
   - [x] **M10.3** Mark read from the shade — a `BroadcastReceiver`, cancelling the one conversation notification *(after `M10.2`)*
   - [x] **M10.4** The send path leaves `ChatViewModel` — `stageAndEnqueue` lifted to an app-scoped seam a receiver can hold. A pure move
-  - [ ] **M10.5** The picture rejoins the card — `MessagingStyle.Message.setData` replaces the `"📷 Photo"` fallback *(after `M10.2`)*
+  - [x] **M10.5** The picture rejoins the card — `MessagingStyle.Message.setData` replaces the `"📷 Photo"` fallback *(after `M10.2`)*
   - [x] **M10.6** Reply from the shade — `RemoteInput` onto `M10.4`'s seam, the card survives and the thread marks read *(after `M10.3`, `M10.4`)*
 - [ ] **P10.1** Ringtone choice + vibration patterns
 - [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot

@@ -65,9 +65,12 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.messaging.NotificationImageMaterializer
 import com.jarvis.app.messaging.Notifier
+import com.jarvis.app.messaging.coilImageFetch
 import com.jarvis.app.ui.chat.attachments.AttachmentBlurEncoder
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
+import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -191,6 +194,22 @@ class AppContainer(context: Context) {
 
     val attachmentFileDownloader by lazy { AttachmentFileDownloader(attachmentHttpClient) }
 
+    /** [Notifier]'s own fetch-then-materialise collaborator for an image message's card picture
+     * (`push.md` §15) — [attachmentImageLoader] and [sessionRepository]'s own base URL are Coil
+     * and the hub's own concerns respectively, kept out of [Notifier] itself. [coilCacheReader]
+     * over [attachmentImageLoader]'s own disk cache is the exact reader Share already reads
+     * inline images through ([com.jarvis.app.ui.chat.ChatScreen]'s `coilCache`) — never a second
+     * one that could disagree with it about what's cached. */
+    private val notificationImageMaterializer by lazy {
+        NotificationImageMaterializer(
+            context = appContext,
+            cacheDir = { appContext.cacheDir },
+            baseUrl = { sessionRepository.currentSession()?.connection?.baseUrl },
+            fetch = coilImageFetch(appContext, attachmentImageLoader),
+            coilCache = coilCacheReader { attachmentImageLoader.diskCache },
+        )
+    }
+
     /** [Notifier.chatForeground] reads [eventStream]'s own flag rather than a second signal —
      * [EventStream.foreground]'s own doc has the reasoning. */
     val notifier: Notifier by lazy {
@@ -198,6 +217,7 @@ class AppContainer(context: Context) {
             context = appContext,
             messageCache = messageCache,
             chatForeground = { eventStream.foreground.value },
+            imageResolver = notificationImageMaterializer,
         )
     }
 

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.Person
 import android.content.Context
 import android.content.pm.ShortcutManager
+import android.net.Uri
 import android.os.Parcelable
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -58,8 +59,8 @@ class NotifierTest {
         db.close()
     }
 
-    private fun notifier(chatForeground: Boolean = false) =
-        Notifier(context = context, messageCache = cache, chatForeground = { chatForeground })
+    private fun notifier(chatForeground: Boolean = false, imageResolver: ConversationImageResolver = ConversationImageResolver { null }) =
+        Notifier(context = context, messageCache = cache, chatForeground = { chatForeground }, imageResolver = imageResolver)
 
     private var nextId = 1
 
@@ -157,6 +158,73 @@ class NotifierTest {
 
         val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
         assertEquals(listOf("📷 Photo"), notification.messagingLines())
+    }
+
+    // --- The card's own inline picture ---
+
+    private fun Notification.messagingDataUris(): List<Uri?> {
+        val array = extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java) ?: return emptyList()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(array).map { it.dataUri }
+    }
+
+    @Test
+    fun `an image message resolved to a uri carries it on the line as its picture`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        assistantMessage(attachments = listOf(image))
+        val resolvedUri = Uri.parse("content://com.jarvis.app.fileprovider/attachment_files/i1/photo.jpg")
+
+        notifier(imageResolver = ConversationImageResolver { resolvedUri }).notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        // Both are set on the Message: the platform draws the picture in place of the text where
+        // the URI resolves (observed on device), so the line is what this same message renders as
+        // when there is no picture — which is why the text must still be right here.
+        assertEquals(listOf("📷 Photo"), notification.messagingLines())
+        assertEquals(listOf(resolvedUri), notification.messagingDataUris())
+    }
+
+    @Test
+    fun `an image whose resolver comes back empty still posts its Photo line, and the rest of the card`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        assistantMessage(attachments = listOf(image))
+        assistantMessage(text = "and a second line")
+
+        // A null resolver stands in for every fallback path (no session, a slow or failed fetch,
+        // a failed write) — Notifier reacts to all of them the same way, so one fake covers them.
+        notifier(imageResolver = ConversationImageResolver { null }).notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("📷 Photo", "and a second line"), notification.messagingLines())
+        assertEquals(listOf<Uri?>(null, null), notification.messagingDataUris())
+    }
+
+    @Test
+    fun `a message with 2 or more images asks the resolver nothing, since that line already folds to a summary`() = runTest {
+        val images = listOf(
+            Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1),
+            Attachment(id = "i2", kind = "image", mimeType = "image/jpeg", size = 1),
+        )
+        assistantMessage(attachments = images)
+
+        val notifier = notifier(imageResolver = ConversationImageResolver { error("must not be asked for a multi-image line") })
+        notifier.notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("📷 2 photos"), notification.messagingLines())
+    }
+
+    @Test
+    fun `a captioned image asks the resolver nothing, since text already wins the line`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        assistantMessage(text = "look at this", attachments = listOf(image))
+
+        val notifier = notifier(imageResolver = ConversationImageResolver { error("must not be asked when text already owns the line") })
+        notifier.notifyConversation()
+
+        // Marked, not pictured: the caption keeps the line, and the mark is what stops the card
+        // reading as though no photo had arrived at all.
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("📷 look at this"), notification.messagingLines())
     }
 
     // --- One card, rebuilt, never stacked ---
@@ -339,6 +407,23 @@ class NotifierTest {
     }
 
     @Test
+    fun `a reply repost keeps a picture the card was already showing`() = runTest {
+        val image = Attachment(id = "i1", kind = "image", mimeType = "image/jpeg", size = 1)
+        assistantMessage(attachments = listOf(image))
+        val resolvedUri = Uri.parse("content://com.jarvis.app.fileprovider/attachment_files/i1/photo.jpg")
+        val notifier = notifier(imageResolver = ConversationImageResolver { resolvedUri })
+        val captured = notifier.captureUnread()
+
+        notifier.repostAfterReply(captured, "nice one")
+
+        // Answering a message must not change how it renders — a photo that drew before the reply
+        // still draws after it, rather than falling back to its text line.
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("📷 Photo", "nice one"), notification.messagingLines())
+        assertEquals(listOf(resolvedUri, null), notification.messagingDataUris())
+    }
+
+    @Test
     fun `a reply repost offers no Mark-read action, since answering already read the thread`() = runTest {
         assistantMessage(text = "hello")
         val notifier = notifier()
@@ -422,7 +507,12 @@ class NotifierTest {
         // own image-fetch await used to open, now opened by the Room read itself.
         assistantMessage(text = "hello")
         var calls = 0
-        val notifier = Notifier(context = context, messageCache = cache, chatForeground = { calls++ > 0 })
+        val notifier = Notifier(
+            context = context,
+            messageCache = cache,
+            chatForeground = { calls++ > 0 },
+            imageResolver = ConversationImageResolver { null },
+        )
 
         notifier.notifyConversation()
 

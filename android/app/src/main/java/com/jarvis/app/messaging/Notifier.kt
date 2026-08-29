@@ -51,8 +51,8 @@ internal const val CONVERSATION_NOTIFICATION_ID = 1
 internal const val CONVERSATION_SHORTCUT_ID = "conversation"
 
 /** How many lines the card ever shows at once (`push.md` §14) — the framework itself may still
- * draw fewer; this exists so a rebuild does not map a long backlog and (from M10.5) fetch images
- * for a card that only ever draws a handful. [com.jarvis.app.data.cache.MessageDao.unreadForNotification]'s
+ * draw fewer; this exists so a rebuild does not map a long backlog, nor fetch a picture for each
+ * one, for a card that only ever draws a handful. [com.jarvis.app.data.cache.MessageDao.unreadForNotification]'s
  * own wider fetch is what keeps a run of content-less rows from starving this cap. */
 private const val DISPLAY_LIMIT = 8
 
@@ -87,6 +87,7 @@ class Notifier(
     private val context: Context,
     private val messageCache: MessageCache,
     private val chatForeground: () -> Boolean,
+    private val imageResolver: ConversationImageResolver,
 ) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -159,7 +160,7 @@ class Notifier(
 
         val style = Notification.MessagingStyle(readerPerson)
         captured.displayed.forEach { (message, line) ->
-            style.addMessage(Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson))
+            style.addMessage(messagingStyleMessage(message, line))
         }
 
         // The same query behind unreadCountFlow and the jump-FAB badge — never a second,
@@ -195,6 +196,21 @@ class Notifier(
     }
 
     /**
+     * [line] as a [Notification.MessagingStyle.Message], with [message]'s own picture attached
+     * when it has one (`push.md` §15): [NotificationBody.imageAttachmentFor] names the one
+     * attachment a bare "📷 Photo" line is standing in for, and [imageResolver] turns that into a
+     * content [android.net.Uri] or `null`. `null` — no image attachment, no session, a slow or
+     * failed fetch, a failed write — leaves [line] exactly as it already reads, the same fallback
+     * every other message on the card gets by not having a picture to begin with.
+     */
+    private suspend fun messagingStyleMessage(message: Message, line: CharSequence): Notification.MessagingStyle.Message {
+        val styleMessage = Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson)
+        val imageAttachment = NotificationBody.imageAttachmentFor(message) ?: return styleMessage
+        val uri = imageResolver.uriFor(imageAttachment) ?: return styleMessage
+        return styleMessage.setData(imageAttachment.mimeType, uri)
+    }
+
+    /**
      * The shade reply's own repost (`push.md` §14) — never [notifyConversation]'s own
      * Room re-read, because by the time this runs [NotificationActionReceiver] has already
      * marked the thread read to [captured]'s own newest-unread id, and a fresh unread query
@@ -215,8 +231,15 @@ class Notifier(
         ensureChannelAndShortcut()
 
         val style = Notification.MessagingStyle(readerPerson)
+        // The same picture-aware line an ordinary rebuild draws, not a plainer one: a message that
+        // showed its photo before the reply would otherwise fall back to its text line after it,
+        // rendering the same message two ways depending on whether it had been answered. Only
+        // cheap on the happy path, where the original post already materialised the file this
+        // reads straight off disk — if that fetch failed (or never ran, or was evicted since), this
+        // attempts the same 5s-bounded fetch again, now inside NotificationActionReceiver's own
+        // goAsync() window, and falls back to the text line exactly as an ordinary rebuild does.
         captured.displayed.forEach { (message, line) ->
-            style.addMessage(Notification.MessagingStyle.Message(line, message.timestampMillis(), jarvisPerson))
+            style.addMessage(messagingStyleMessage(message, line))
         }
         style.addMessage(Notification.MessagingStyle.Message(replyText, System.currentTimeMillis(), readerPerson))
 

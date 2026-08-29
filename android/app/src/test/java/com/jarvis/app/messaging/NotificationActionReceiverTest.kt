@@ -59,7 +59,12 @@ class NotificationActionReceiverTest {
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java).allowMainThreadQueries().build()
         cache = RoomMessageCache(db, cacheDir = { context.cacheDir })
-        notifier = Notifier(context = context, messageCache = cache, chatForeground = { false })
+        notifier = Notifier(
+            context = context,
+            messageCache = cache,
+            chatForeground = { false },
+            imageResolver = ConversationImageResolver { null },
+        )
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),

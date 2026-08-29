@@ -202,6 +202,29 @@ class NotificationBodyTest {
     }
 
     @Test
+    fun `lineFor marks a captioned photo, so the line does not hide what arrived`() {
+        val line = NotificationBody.lineFor(message(text = "here is the chart", attachments = listOf(image("i1"))))
+        // The caption still wins the line — the agent's own words beat a synthesised label — but
+        // without the mark this read exactly like a message that carried no photo at all.
+        assertEquals("📷 here is the chart", line)
+    }
+
+    @Test
+    fun `lineFor marks a captioned voice note and a captioned file by their own kinds`() {
+        val voice = NotificationBody.lineFor(message(text = "listen to this", attachments = listOf(audio())))
+        val doc = NotificationBody.lineFor(message(text = "the contract", attachments = listOf(file("f1", "deal.pdf"))))
+        assertEquals("🎤 listen to this", voice)
+        assertEquals("📎 the contract", doc)
+    }
+
+    @Test
+    fun `lineFor leaves an uncaptioned attachment line unmarked, since it is already its own label`() {
+        // "📷 📷 Photo" would be the mark applied twice — the label already says what it is.
+        assertEquals("📷 Photo", NotificationBody.lineFor(message(attachments = listOf(image("i1")))))
+        assertEquals("🎤 Voice message", NotificationBody.lineFor(message(attachments = listOf(audio()))))
+    }
+
+    @Test
     fun `lineFor a confirmation block folds its fixed title into the line`() {
         val block = ConfirmationBlock(
             payload = ConfirmationPayload(callbackId = "cb1", body = "Delete the file?", title = "Delete Severance?"),

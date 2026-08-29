@@ -259,6 +259,15 @@ reduction was tried and does not render on-device (`D49`). When `text` is absent
 synthesised from what the message *does* carry (`📷 Photo`, `🎤 Voice message`, a `confirmation`'s
 own question); these are plain labels, not markdown, so nothing reduces them a second time.
 
+**Text wins the line, but a message carrying both words and an attachment marks itself** —
+`📷 here is the chart`, `🎤 listen to this`, `📎 the contract`, the same symbols and the same kind
+precedence the synthesised labels use, so `📷` means one thing wherever it appears. The words still
+win, and should: the agent's own sentence beats a label this file made up. But without the mark a
+captioned photo read *exactly* like a message that carried no photo at all — the shade said less
+than had arrived, which is §7b's problem in miniature and was found on glass, not in review. A line
+the attachment already won needs no mark: it is the attachment's own label, and marking it would
+only say `📷` twice.
+
 `Notification.MessagingStyle` ignores `setContentTitle` outright, so a block's own title (a
 confirmation naming itself, a form asking for input) has nowhere left to render as a title the way
 it did under `BigTextStyle`. `NotificationBody.lineFor` folds it into the line itself instead —
@@ -327,20 +336,54 @@ card the day one exists; removing it now only to re-add it later would be churn 
 line. `POST_NOTIFICATIONS` (Android 13+) is still requested **once per install**, the first time a
 signed-in user reaches Chat — asking before anything can notify would be a dead affordance.
 
-## 15. The card carries no picture today — an image message is a line of text
+## 15. A single, caption-less image message carries its picture; every other line is text
 
-An image message renders as its `"📷 Photo"` line (§13), the same as any other attachment. The
-picture itself is **not** on the card: a notification has exactly one style, and that style is now
-`MessagingStyle` (§14), so the `BigPictureStyle` picture and its collapsed `setLargeIcon` thumbnail
-could not survive the move and were removed with the fetch that fed them.
+An image message's line is built as `"📷 Photo"` (§13) and then given a picture through
+`MessagingStyle.Message.setData(mimeType, uri)` — the documented path for media in a conversation
+notification, taking a content URI rather than a decoded bitmap.
 
-**The picture comes back through `MessagingStyle.Message.setData(mime, uri)`** — the documented
-path for media in a conversation notification, taking a content URI rather than a decoded bitmap,
-which is why it needs the fetched image written behind the app's existing `FileProvider` first.
-Nothing about it is built yet.
+**The message carries both, and the platform draws one.** Observed on device: where the data URI
+resolves, the shade renders the picture *in place of* that message's text — expanded shows the
+image alone, collapsed a thumbnail beside the card. So the `"📷 Photo"` text is not a caption
+shown alongside; it is what the same message falls back to when there is no picture to draw. That
+is why the fallback below is a real fallback and not a belt-and-braces nicety: it is the only
+thing that line ever renders as, in every case where the image does not arrive. **An earlier
+version of this section claimed the picture was "additive, never a replacement" and that both
+would show. That was wrong, and only glass could say so** — the tests assert the `Message` object's
+text and data, which are both genuinely set, and cannot see which one System UI picks.
+
+Only the one message shape whose line already reads as a bare `"📷 Photo"` is eligible: text still wins the line over an attachment (§13's own precedence), and two or more
+images fold into one summary line (`"📷 N photos"`) rather than either drawing a picture — a
+captioned image or a multi-image message never gets one.
+
+**`NotificationImageMaterializer` is the one collaborator that owns fetch, then write, as a
+unit** — `Notifier` itself asks it for a `Uri` and knows nothing else about Coil or the hub's base
+URL. It fetches the image through the app's one Coil loader (the same request shape, and so the
+same disk-cache key, every inline surface in the thread already fetches through — populating
+Coil's own disk cache as a side effect), then copies those bytes out to the app's existing
+attachment cache file (`materializeAttachmentImage`, the same helper Share and the fullscreen
+saver already read through) and resolves a `content://` URI for it through the app's one
+`FileProvider`. No second cache layout, no second provider.
 
 **The rule that governed the old picture still governs the new one**, and it is the reason this
 section exists rather than being folded into §13: whatever the card shows for an image is
 best-effort and must never cost that message its line, nor the rest of the batch its card. A fetch
-that is slow, unauthenticated, failed, or unwritable falls back to the text line and still posts.
-That was true of the bitmap and must be true of the URI.
+that is slow, unauthenticated, failed, or unwritable falls back to the text line and still posts —
+a bound (5s, covering the fetch **and** the write) exists only so one slow or dead hub cannot stall
+the rest of a tickle's own card, never as a real budget. That was true of the bitmap and must be
+true of the URI.
+
+**A partially-written file is never handed to `setData`, and that takes a deliberate step —
+`materializeAttachmentImage`'s own copy is not atomic.** It streams straight into its destination,
+so a write interrupted by an `IOException`, or by the process dying mid-copy (a real possibility:
+this runs on `JarvisMessagingService`'s own background scope, which the OS may kill at any moment,
+the exact case this bound exists for), can leave a truncated file at the path the next rebuild's
+own cache check would read as complete. `NotificationImageMaterializer` closes that gap itself:
+it materialises into a same-directory temp file and renames it into place, one filesystem
+operation, so the real cache file is only ever fully absent or fully written — never partial,
+whatever kills the process in between.
+
+**At most one fetch per eligible message, and the display cap (§14) already bounds how many of
+those a rebuild ever attempts** — a message contributes at most one line, so at most one image, and
+only §14's 8 displayed lines are ever candidates; there is no second, image-specific cap to keep in
+step with it.
