@@ -204,6 +204,29 @@ def test_a_term_with_no_words_finds_nothing(conn, term):
     assert messages_db.search_messages(conn, term) == ([], False)
 
 
+def test_the_word_being_typed_matches_as_a_prefix(conn):
+    """The screen searches as you type, so every intermediate keystroke is a
+    real query. Whole-word-only would answer "no matches" for all of them
+    until a word happened to end."""
+    message_id = _insert(conn, text="book the lisbon flights")
+    for partial in ["l", "lis", "lisb", "lisbo", "lisbon"]:
+        assert _found(conn, partial) == [message_id], partial
+
+
+def test_only_the_last_word_is_a_prefix(conn):
+    """An earlier token is a word the typist finished. Widening it would match
+    `catastrophe` for someone who typed `cat` and meant it."""
+    _insert(conn, text="catastrophe strikes")
+    assert _found(conn, "cat") != []  # still being typed
+    assert _found(conn, "cat strikes") == []  # finished, and not that word
+
+
+def test_a_prefix_still_matches_the_whole_word(conn):
+    message_id = _insert(conn, text="book the lisbon flights")
+    assert _found(conn, "lisbon") == [message_id]
+    assert _found(conn, "lisbon flights") == [message_id]
+
+
 def test_matching_is_case_insensitive(conn):
     message_id = _insert(conn, text="book the Lisbon flights")
     assert _found(conn, "LISBON") == [message_id]

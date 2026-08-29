@@ -348,7 +348,15 @@ def _match_expression(term: str) -> str | None:
     tokens = term.replace("\0", " ").split()
     if not tokens:
         return None
-    return " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+    quoted = ['"' + token.replace('"', '""') + '"' for token in tokens]
+    # The last token is the one still being typed, so it matches as a prefix.
+    # Without this a search that runs as you type answers "no matches" for
+    # every keystroke until a word happens to end — which reads as broken
+    # rather than as unfinished. Only the last: the earlier tokens are words
+    # the typist finished, and widening those would match `catastrophe` for
+    # someone who typed `cat` and meant it.
+    quoted[-1] += "*"
+    return " AND ".join(quoted)
 
 
 def search_messages(

@@ -184,6 +184,13 @@ async def test_a_term_that_cannot_search_answers_rather_than_500s(client, auth_h
     assert r.json()["has_more"] is False
 
 
+async def test_a_half_typed_word_still_finds_its_message(client, auth_headers):
+    ids = await _seed(client, auth_headers, ["book the lisbon flights"])
+    for partial in ["l", "lis", "lisb"]:
+        r = await client.get("/v1/search", params={"q": partial}, headers=auth_headers)
+        assert [m["id"] for m in r.json()["items"]] == [ids[0]], partial
+
+
 async def test_the_term_matches_a_block_summary_too(client, auth_headers, db_path):
     """A message whose words live in its block rather than its text."""
     conn = db.connect(db_path)
