@@ -14,7 +14,7 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down. **The order is the priority**, top to bottom.
 
-- **Finding things** — `M6` search by word · `D31` step to a date *(promoted from Deferred)*
+- **Finding things** — `M6` search by word
 - **Apps** — `P25.10` a sentence from an app into the composer, **on travel only** · `P25.16` set
   a time in chat, the one button that ships with it *(the other four travel buttons and fitness's
   `P25.29` stay in the bin)*
@@ -64,7 +64,8 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **M6** Search by word — the FTS index, the endpoint and the overlay
 - [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
 - [ ] **P8.2** Pin a message — a few held at the top of the thread; does not close `P8.1` *(new)*
-- [ ] **D31** Step to a date *(promoted from Deferred)*
+- [ ] **D31** Step to a date *(promoted from Deferred, then dropped from the focus set — stays here)*
+- [ ] **P8.3** A richer search row for block messages — today the row falls back to the block's `summary` alone; consider pairing it with representative payload text *(new)*
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance

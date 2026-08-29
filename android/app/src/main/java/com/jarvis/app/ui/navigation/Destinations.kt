@@ -57,6 +57,16 @@ data class AppScreen(
 data object Chat : Destination
 
 /**
+ * Search over the whole thread, opened from the chat's top bar.
+ *
+ * A destination rather than state inside Chat — unlike the apps drawer, which is a panel over
+ * the thread and stays out of the graph (`docs/design/navigation.md`). This one replaces the
+ * thread rather than covering it, and it has its own back.
+ */
+@Serializable
+data object Search : Destination
+
+/**
  * Where the app opens, decided from persisted state alone before the first frame.
  *
  * A known connection with no token (post sign-out, or a pairing interrupted before

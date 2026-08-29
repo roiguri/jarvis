@@ -26,6 +26,8 @@ import com.jarvis.app.data.chat.CommandsApiImpl
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryApiImpl
+import com.jarvis.app.data.chat.SearchApi
+import com.jarvis.app.data.chat.SearchApiImpl
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
 import com.jarvis.app.data.composer.ComposerRequests
@@ -104,6 +106,8 @@ class AppContainer(context: Context) {
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
     val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase, cacheDir = { appContext.cacheDir }) }
     val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
+
+    val searchApi: SearchApi by lazy { SearchApiImpl(jsonHttp) }
     private val messagesApi: MessagesApi by lazy { MessagesApiImpl(jsonHttp) }
     private val commandsApi: CommandsApi by lazy { CommandsApiImpl(jsonHttp) }
     val commandsCache: CommandsCache by lazy { CommandsCache(commandsApi) }

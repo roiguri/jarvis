@@ -205,7 +205,7 @@ Widget resolution = agent PATCHes the message with the new `state` alone → `me
 - `POST /v1/attachments` (multipart; voice = OGG/Opus + `duration_ms`) · `GET /v1/attachments/{id}`
 - `POST /v1/actions {message_id, action_id, values?}` — `action_id` names one of the block's declared affordances, or, for the kinds that declare none because their outcomes are structurally fixed, a reserved value: `"confirm"` / `"cancel"` for `confirmation`, `"submit"` for `form`. **`values` carries what was typed into a `form`, and only a `form`** — a tap on a kind that declares no fields may not carry it at all. Every declared `field_id` must be present, with `null` for a box left empty, so an agent can tell *seen and left blank* from *never sent*; that only holds while absence stays impossible, which is why a partial body is refused rather than filled in
 - `GET /v1/events` — SSE (catalog below)
-- `GET /v1/search?q=&limit&offset` — FTS5, paginated (hit = message id + snippet + ts; match-stepping UX is pure client work over this response)
+- `GET /v1/search?q=&limit&offset` — FTS5, paginated. **A hit is a full `Message` envelope** — the same page shape history serves — so a result renders with no second fetch, and the match is highlighted client-side (the term is already known there, and FTS5's offsets index the derived body, not the drawn string). *(This line replaces an earlier sketch of a thinner hit — id + snippet + ts — that was never built.)*
 - `GET /v1/commands` — slash menu
 - `POST /v1/push/register {platform, token_or_topic}`
 - `GET /v1/apps`, `GET /v1/apps/{id}/query` (later)
@@ -385,6 +385,14 @@ The reasoning for every item lives here; the checklist carries the code, the box
   **`D31` — stepping to a date, which is navigation rather than search.** No words are involved: you want the thread on 14 March. It is binned with `M6` because the two **share a landing and nothing else** — a search hit and a chosen date both resolve to a message id, and everything after that point is one mechanism. Built apart, that mechanism gets built twice and the second one differs from the first in some small way that only shows up on glass.
 
   **The lookup is its own endpoint: `GET /v1/messages/at?ts=` → `{"id": …}` or `{"id": null}`.** A parameter on `GET /v1/messages` would save a round trip and cost more than it saves — two cursor spaces on one route needing mutual-exclusion validation, and a date landing by a different path than a hit, which is the duplication this bin exists to avoid. Reducing both entry points to an id is what makes the landing one code path by construction rather than by discipline. **A day is a local-calendar idea and the wire is UTC** (§5), so the *client* resolves local midnight to an instant, in the same zone the thread's day dividers already bucket on; bucketing on the raw UTC date is wrong for three hours out of every twenty-four and invisible to anyone testing during the working day.
+
+  **`P8.3` — what a block message shows in a search result, beyond its summary.** The index reads
+  `summary` alone, deliberately (payload shapes vary per kind; `summary` is the contract's own
+  one-line description, required on every kind). The result row therefore falls back to the same
+  string when a message has no text — honest, but terse: a hit on a form or card shows one line
+  where its bubble in the thread shows much more. A richer representation — the summary paired
+  with representative payload text, chosen per kind — is a renderer decision, not an index one:
+  nothing here changes what is *searchable*, only what a hit *shows*.
 
   **An empty day lands on the nearest following message, and the surface says which day it landed on.** A calendar that refuses to move is one you can only probe — you learn a day is empty by trying it — and §7b is satisfied by naming the day you arrived at rather than by refusing to arrive. Greying out empty days in the picker was considered and declined: it needs a second endpoint answering *which days have messages*, which is a second contract addition for a nicety.
 

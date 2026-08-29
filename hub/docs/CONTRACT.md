@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `509c222e84e2c915`
+`contract_version`: `e01a7aeea6356d72`
 
 ## Endpoints
 
@@ -19,6 +19,7 @@ the mounted routes under `backend/jarvis_app_backend`.
 - `GET /v1/events` — Events
 - `GET /v1/health` — Health
 - `GET /v1/messages` — Get Messages
+- `GET /v1/search` — Search
 - `PATCH /bot/v1/messages/{message_id}` — Bot Patch
 - `POST /bot/v1/apps` — Declare Apps
 - `POST /bot/v1/apps/{query_id}/results` — Post App Query Results

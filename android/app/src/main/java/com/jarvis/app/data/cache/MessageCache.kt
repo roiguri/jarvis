@@ -35,6 +35,12 @@ interface MessageCache {
     suspend fun backCursor(): Int?
 
     /**
+     * The absolute index of [serverId] in the paged read's order, or null if it is not cached.
+     * What a pager is re-anchored on to open on a message far back — see `chat.md`.
+     */
+    suspend fun indexOf(serverId: Int): Int?
+
+    /**
      * Server ids of cached messages whose one interactive block (at most one per message,
      * architecture §5) is still `state: null`. A resolution PATCHes only `state` and bumps
      * `updated_at`, never `id` — so `since_id` catch-up can never surface it again once the row
@@ -191,6 +197,12 @@ class RoomMessageCache(
     override suspend fun syncAnchor(): Int? = dao.newestSynced()?.serverId
 
     override suspend fun backCursor(): Int? = dao.oldestSynced()?.serverId
+
+    override suspend fun indexOf(serverId: Int): Int? =
+        // Absent rather than 0: nothing sorting ahead of a row that is not there is a true
+        // count and a false answer, and re-anchoring on it would open the thread at the newest
+        // message as though the landing had worked.
+        if (dao.messageByServerId(serverId) == null) null else dao.rowsAhead(serverId)
 
     // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
     // readers. `mapNotNull` rather than `map { it.serverId!! }`: the DAO's own WHERE already

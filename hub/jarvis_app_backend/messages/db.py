@@ -313,6 +313,95 @@ def get_page(
     return rows, has_more
 
 
+def _match_expression(term: str) -> str | None:
+    """`term` as an FTS5 MATCH expression, or None when it holds no words.
+
+    **The raw term can never reach MATCH.** FTS5 parses its right-hand side as
+    a query language, so ordinary things a person types into a search box are
+    syntax errors rather than searches: a lone `-`, an unclosed `(`, a bare
+    `*`, a trailing `AND`, a single `"`. Passing the term through would turn a
+    half-typed word into a 500.
+
+    So every whitespace-separated token is wrapped as a quoted string, which
+    makes it a literal phrase and strips the operators of their meaning —
+    `AND` becomes the word "and", `-foo` becomes the word "foo". Inside such a
+    string a `"` is escaped by doubling it. The tokens are then joined with an
+    explicit `AND`, so several words mean "a message containing all of them"
+    rather than "a message containing this exact phrase" — the latter is what
+    quoting the whole term would give, and it would fail to find a message that
+    holds both words apart.
+
+    A token made only of punctuation tokenizes to nothing and is harmless, but
+    a term with *no* tokens at all yields an empty expression, and an empty
+    MATCH is itself a syntax error — hence None rather than "".
+
+    **A NUL is the one character quoting cannot contain, so it is separated
+    out first.** FTS5 reads the bound value as a NUL-terminated C string
+    whatever the driver passed it, so a NUL truncates the term mid-token and
+    leaves the opening quote unclosed — `unterminated string`, the exception
+    this whole function exists to prevent. It is turned into a separator
+    rather than deleted: splitting `a\0b` into two words is what the same
+    input spelled with a space would do, where deleting would invent the
+    single word `ab` that nobody typed. NUL is the only character that does
+    this; every other C0 control byte, and DEL, already tokenize harmlessly.
+    """
+    tokens = term.replace("\0", " ").split()
+    if not tokens:
+        return None
+    quoted = ['"' + token.replace('"', '""') + '"' for token in tokens]
+    # The last token is the one still being typed, so it matches as a prefix.
+    # Without this a search that runs as you type answers "no matches" for
+    # every keystroke until a word happens to end — which reads as broken
+    # rather than as unfinished. Only the last: the earlier tokens are words
+    # the typist finished, and widening those would match `catastrophe` for
+    # someone who typed `cat` and meant it.
+    quoted[-1] += "*"
+    return " AND ".join(quoted)
+
+
+def search_messages(
+    conn: sqlite3.Connection,
+    term: str,
+    *,
+    limit: int = DEFAULT_PAGE_LIMIT,
+    offset: int = 0,
+) -> tuple[list[sqlite3.Row], bool]:
+    """Messages whose text or block summary matches `term`, newest-first, plus
+    whether more exist beyond this page.
+
+    Ordered by `id` rather than by FTS5's relevance rank: `id` is the
+    server-monotonic sort key (architecture §3), and a thread is read by when a
+    thing was said. Ranking would also make `offset` paging unstable, since a
+    later page's rank is computed against the same query but a different
+    window.
+
+    `has_more` is answered by fetching one row more than will be returned, the
+    same trick `get_page` uses — a second `COUNT(*)` over an FTS match costs a
+    whole extra traversal to say a number nothing displays.
+
+    A term with no words returns nothing rather than raising, because the
+    alternative is an exception thrown by a keystroke.
+    """
+    match = _match_expression(term)
+    if match is None:
+        return [], False
+
+    limit = max(1, min(limit, MAX_PAGE_LIMIT))
+    offset = max(0, offset)
+    probe = limit + 1
+
+    # `messages_fts` is spelled out rather than aliased: FTS5 resolves `MATCH`
+    # against the table name itself, and an alias makes it an unknown column.
+    rows = conn.execute(
+        "SELECT messages.* FROM messages_fts "
+        "JOIN messages ON messages.id = messages_fts.rowid "
+        "WHERE messages_fts MATCH ? ORDER BY messages.id DESC LIMIT ? OFFSET ?",
+        (match, probe, offset),
+    ).fetchall()
+    has_more = len(rows) == probe
+    return rows[:limit], has_more
+
+
 def _build_message(row: sqlite3.Row, attachment_rows: list[sqlite3.Row]) -> Message:
     """Assemble the wire envelope from a message row and its (already
     fetched) attachment rows. Blocks decode against the strict `Block` union,

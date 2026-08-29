@@ -177,17 +177,26 @@ predictive-back handler while open. A second handler would only race it.
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
 
-## Crossing to an app pushes; everything else fades
+## An app pushes the thread out; search slides over a thread that does not move
 
-The framework default is a cross-fade, and it is right for most of this graph and wrong for exactly
-one boundary. Chat and an app screen are both opaque and both wear a bar in the same place, so
-mid-fade there are two top bars, and two bodies, at half opacity on top of each other — a dissolve
-rather than going somewhere. A slide never overlaps translucently: the arriving screen is opaque
-the whole way and covers what it passes.
+Two boundaries out of the chat, and the difference is what the arriving screen *is*. An app is
+somewhere else — going there reads as travel, so `Chat` and `AppScreen` push against each other,
+the thread easing back a fraction as the app covers it. Search is a lens over the thread you are
+already in: the surface takes the same slide in, but `Chat` declares **`ExitTransition.None`** and
+holds completely still beneath it — a card over a frozen page, not travel and not a dissolve.
 
-So `Chat` and `AppScreen` declare a push **against each other only**, per-destination rather than
-on the `NavHost`. Everything else keeps the fade, and two of those are deliberate rather than
-merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
+Three motions were tried on glass before this one held, and each failure is a rule. The default
+cross-fade put two top bars and two bodies at half opacity over each other — and so did a
+fade-in overlay, for the length of its entrance, which is why the overlay *slides*: an opaque
+surface covers what it passes and the bars never overlap translucently. Giving search the apps'
+full push moved the thread under a surface that is supposed to sit on top of it. And **`None` and
+`null` are different answers** — `null` falls back to the `NavHost` default fade, so a screen that
+must hold still has to say `None` explicitly; half a declared pair is half a transition.
+
+**An overlay destination paints its own background** — the covered screen stays composed beneath
+it while it arrives, and a transparent root shows the messages through the results.
+
+Everything else keeps the fade, and two of those are deliberate rather than merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
 steps. **Movement inside an app keeps it too** — a memory file opening over its listing is the same
 app going deeper, and pushing it makes a file read as far away as a whole app.
 

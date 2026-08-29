@@ -1,0 +1,286 @@
+package com.jarvis.app.ui.chat
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.jarvis.app.data.actions.ActionsApi
+import com.jarvis.app.data.cache.ChatDatabase
+import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.chat.CommandDto
+import com.jarvis.app.data.chat.CommandsApi
+import com.jarvis.app.data.chat.CommandsCache
+import com.jarvis.app.data.chat.HistoryApi
+import com.jarvis.app.data.chat.HistoryPage
+import com.jarvis.app.data.connect.ConnectResult
+import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.connect.HistoryEpochStore
+import com.jarvis.app.data.events.ChatEventHandler
+import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.Role
+import com.jarvis.app.data.network.NetworkOutcome
+import com.jarvis.app.data.outbox.Outbox
+import com.jarvis.app.data.push.NotifiedCursorStore
+import com.jarvis.app.data.session.ActiveSession
+import com.jarvis.app.data.session.Connection
+import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.data.session.StartupState
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * [ChatViewModel.focusMessage] — the orchestration that ties the walk, the index and the
+ * anchor together. Each collaborator is tested on its own; what is pinned here is the glue,
+ * because the glue is where this feature's shipped bugs actually lived and none of those
+ * collaborators' suites could see them.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ChatViewModelFocusTest {
+
+    private val mainDispatcher = StandardTestDispatcher()
+    private lateinit var db: ChatDatabase
+    private lateinit var cache: MessageCache
+    private lateinit var vm: ChatViewModel
+    private val cacheRoot = File("build/tmp/focus-test-cache").apply { mkdirs() }
+
+    @Before fun setUp() = Dispatchers.setMain(mainDispatcher)
+
+    @After
+    fun tearDown() {
+        db.close()
+        Dispatchers.resetMain()
+        cacheRoot.deleteRecursively()
+    }
+
+    private fun message(id: Int) =
+        Message(id = id, role = Role.USER, createdAt = "2026-08-06T10:00:00+00:00", text = "m$id")
+
+    private fun buildVm(history: HistoryApi, session: SessionRepository = FakeSession(SESSION)) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, ChatDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
+        cache = RoomMessageCache(db, cacheDir = { cacheRoot }, ioDispatcher = Dispatchers.Unconfined)
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context, Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
+        vm = ChatViewModel(
+            cache, history, session, Outbox(WorkManager.getInstance(context)),
+            EventStream(cache, history, session, ChatEventHandler(cache)),
+            CommandsCache(InertCommandsApi()), InertActionsApi(),
+            healthApi = InertHealthApi(),
+            historyEpochStore = InertEpochStore(),
+            notifiedCursorStore = InertCursorStore(),
+        )
+    }
+
+    // ── the outcomes ─────────────────────────────────────────────────────
+
+    @Test
+    fun `a cached target anchors and publishes the request, in that order's effect`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(45)
+        advanceUntilIdle()
+
+        // Anchored — the screen must never look for the row in a window that was not
+        // rebuilt to hold it — and the request names the target.
+        assertTrue(vm.isAnchored.value)
+        assertEquals(FocusRequest.At(45), vm.focus.value)
+    }
+
+    @Test
+    fun `a walk that cannot reach reports so and does not anchor`() = runTest {
+        buildVm(ScriptedHistory(page()))
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(5)
+        advanceUntilIdle()
+
+        assertTrue(vm.focus.value is FocusRequest.Unavailable)
+        assertFalse(vm.isAnchored.value)
+    }
+
+    @Test
+    fun `a failed walk carries the failure's own message`() = runTest {
+        buildVm(ScriptedHistory(NetworkOutcome.Timeout))
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(5)
+        advanceUntilIdle()
+
+        val focus = vm.focus.value
+        assertTrue(focus is FocusRequest.Unavailable)
+        assertTrue((focus as FocusRequest.Unavailable).message.isNotBlank())
+        assertFalse(vm.isAnchored.value)
+    }
+
+    @Test
+    fun `no session is unavailable without a walk`() = runTest {
+        val history = NeverCalledHistory()
+        buildVm(history, session = FakeSession(null))
+
+        vm.focusMessage(5)
+        advanceUntilIdle()
+
+        assertTrue(vm.focus.value is FocusRequest.Unavailable)
+        assertFalse(history.called)
+    }
+
+    @Test
+    fun `clearFocus drops the request but keeps the anchor for the release rule`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        vm.focusMessage(45)
+        advanceUntilIdle()
+
+        vm.clearFocus()
+
+        // The request is the screen's to clear once it has scrolled; the anchor stays until
+        // something asks for the present, or a reply would re-window the landed reader.
+        assertEquals(null, vm.focus.value)
+        assertTrue(vm.isAnchored.value)
+    }
+
+    @Test
+    fun `releaseAnchor returns the pager to the present`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        vm.focusMessage(45)
+        advanceUntilIdle()
+
+        vm.releaseAnchor()
+        advanceUntilIdle()
+
+        assertFalse(vm.isAnchored.value)
+    }
+
+    // ── the race the verify flagged ──────────────────────────────────────
+
+    @Test
+    fun `a second tap cancels a slow first walk, so the slower answer cannot land last`() = runTest {
+        // First target needs a slow page; the second is already cached and resolves at once.
+        // Without the cancel, the first walk finishes AFTER and overwrites both the anchor
+        // and the focus with the abandoned target's.
+        buildVm(SlowThenNeverHistory(delayMs = 5_000))
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(5)   // needs the slow walk
+        advanceTimeBy(10)
+        vm.focusMessage(45)  // cached — resolves immediately
+        advanceUntilIdle()
+
+        assertEquals(FocusRequest.At(45), vm.focus.value)
+    }
+
+    // ── fakes ────────────────────────────────────────────────────────────
+
+    private fun page(vararg ids: Int) =
+        NetworkOutcome.Success(HistoryPage(ids.map(::message), hasMore = ids.isNotEmpty()))
+
+    private class NeverCalledHistory : HistoryApi {
+        var called = false
+        override suspend fun page(
+            baseUrl: String, token: String, sinceId: Int?, beforeId: Int?, limit: Int,
+        ): NetworkOutcome<HistoryPage> {
+            called = true
+            return NetworkOutcome.Success(HistoryPage(emptyList(), hasMore = false))
+        }
+    }
+
+    private inner class ScriptedHistory(private vararg val outcomes: Any) : HistoryApi {
+        private var index = 0
+        override suspend fun page(
+            baseUrl: String, token: String, sinceId: Int?, beforeId: Int?, limit: Int,
+        ): NetworkOutcome<HistoryPage> {
+            @Suppress("UNCHECKED_CAST")
+            return outcomes[minOf(index++, outcomes.lastIndex)] as NetworkOutcome<HistoryPage>
+        }
+    }
+
+    private inner class SlowThenNeverHistory(private val delayMs: Long) : HistoryApi {
+        override suspend fun page(
+            baseUrl: String, token: String, sinceId: Int?, beforeId: Int?, limit: Int,
+        ): NetworkOutcome<HistoryPage> {
+            delay(delayMs)
+            return NetworkOutcome.Success(HistoryPage(emptyList(), hasMore = false))
+        }
+    }
+
+    private class FakeSession(private val session: ActiveSession?) : SessionRepository {
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
+        override suspend fun signIn(
+            baseUrl: String, username: String, password: String, deviceName: String,
+        ) = throw NotImplementedError()
+
+        override suspend fun signOut() = throw NotImplementedError()
+    }
+
+    private class InertCommandsApi : CommandsApi {
+        override suspend fun list(baseUrl: String, token: String): NetworkOutcome<List<CommandDto>> =
+            throw NotImplementedError("not exercised")
+    }
+
+    private class InertActionsApi : ActionsApi {
+        override suspend fun post(
+            baseUrl: String, token: String, messageId: Int, actionId: String,
+            values: kotlinx.serialization.json.JsonObject?,
+        ): NetworkOutcome<Unit> = throw NotImplementedError("not exercised")
+    }
+
+    private class InertHealthApi : HealthApi {
+        override suspend fun check(baseUrl: String): ConnectResult =
+            throw NotImplementedError("not exercised")
+    }
+
+    private class InertEpochStore : HistoryEpochStore {
+        override suspend fun epoch(): String? = null
+        override suspend fun store(epoch: String) = Unit
+    }
+
+    private class InertCursorStore : NotifiedCursorStore {
+        override suspend fun lastNotifiedId(): Int = 0
+        override suspend fun markNotified(id: Int) = Unit
+        override suspend fun reset() = Unit
+    }
+
+    private companion object {
+        val SESSION = ActiveSession(
+            connection = Connection(
+                baseUrl = "https://jarvis.example.com",
+                userId = "alex",
+                displayName = "Alex",
+                deviceId = "d_1",
+            ),
+            token = "tok",
+        )
+    }
+}

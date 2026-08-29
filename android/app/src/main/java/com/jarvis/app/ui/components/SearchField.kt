@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +63,13 @@ fun SearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    /**
+     * Applied to the inner text field, not the container — the container is not focusable, so
+     * a requester hung on [modifier] would have nothing to land on. Null for a caller whose
+     * field is one control among many (the fitness filter); a screen that exists to be typed
+     * into passes one and requests it on entry.
+     */
+    focusRequester: FocusRequester? = null,
 ) {
     val colors = LocalJarvisColors.current
     val scheme = MaterialTheme.colorScheme
@@ -89,7 +98,9 @@ fun SearchField(
             cursorBrush = SolidColor(scheme.primary),
             textStyle = LocalTextStyle.current.copy(color = scheme.onSurface, fontSize = 15.sp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(text = placeholder, color = colors.textTertiary, fontSize = 15.sp)

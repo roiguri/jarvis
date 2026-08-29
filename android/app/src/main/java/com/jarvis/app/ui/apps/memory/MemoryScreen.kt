@@ -49,10 +49,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppGlyphIcon
 import com.jarvis.app.ui.apps.AppHeader
-import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
-import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -260,9 +260,9 @@ private fun MemoryStateNotice(
     modifier: Modifier = Modifier,
 ) {
     when (state) {
-        MemoryUiState.Loading -> AppSpinner(modifier = modifier)
+        MemoryUiState.Loading -> WaitingGlyph(modifier = modifier)
 
-        MemoryUiState.TimedOut -> AppNotice(
+        MemoryUiState.TimedOut -> ScreenNotice(
             // Never "nothing here": the agent's silence is not an empty folder, and reading
             // it as one invents a fact about the memory store.
             title = "Jarvis didn't answer",
@@ -271,7 +271,7 @@ private fun MemoryStateNotice(
             modifier = modifier,
         )
 
-        is MemoryUiState.Failed -> AppNotice(
+        is MemoryUiState.Failed -> ScreenNotice(
             title = "Couldn't open memory",
             body = state.message,
             onRetry = onRetry,
@@ -282,7 +282,7 @@ private fun MemoryStateNotice(
         // instead. Guarded rather than assumed, so a new caller cannot land rows on a
         // notice that says the folder is empty.
         is MemoryUiState.Loaded -> if (state.isEmpty) {
-            AppNotice(
+            ScreenNotice(
                 title = "Nothing in here",
                 body = "This folder is empty.",
                 onRetry = null,

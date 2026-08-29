@@ -319,6 +319,87 @@ snapshot and its result reversed back for the list — two O(1) views. The alter
 backward natively, was the higher-risk change (two independent reviews said so); the view bridge
 keeps the tested oldest-first walk untouched. So the day-divider logic did not change.
 
+## Landing on a message far back walks the cache to it; it never windows around it
+
+A search hit names a message id, and the thread has to be showing it. It gets there by
+repeating the ordinary `before_id` backfill until the cache holds it — **not** by fetching a
+page centred on the target.
+
+**The reason is contiguity, and it is load-bearing for four other things.** The cache is one
+unbroken newest-first range (*The cache is newest-first*), which is exactly what lets the back
+cursor alone answer *"do we hold this yet"*. A window fetched around the target would leave the
+tail, a gap, and an island — and the APPEND cursor, the day dividers, the unread divider and
+the read cursor all assume adjacency. Every one of them would then be deriving from a list with
+a hole in it. One round trip per page is the price of not having that hole.
+
+**The walk has exactly one stop condition: the back cursor must move.** Not *"the page came
+back empty"* — that is only one of the ways a trip can fail to get closer, and the rule built
+on it loops forever on the others. A page holding nothing older than where it started leaves
+the cursor exactly where it was, whether it came back empty, held only rows already cached, or
+did something no one has thought of yet. Testing the cursor asks the only question that
+matters — *did this trip get us closer* — so it covers all three without enumerating them.
+
+**A target the walk cannot reach is said out loud, and it is not the same as a failure.** Out
+of reach is final: the thread stays where it is and reports it, because retrying cannot change
+the answer. A network failure keeps whatever the earlier pages already merged, so a retry
+resumes from where it stopped rather than starting the walk again.
+
+**Caching the row is necessary and not sufficient: the pager has to be re-anchored on it.**
+This is the part that was got wrong once, on glass, with every test green. Placeholders are
+off (*The cache is newest-first*), so the loaded snapshot is a floating window with relative
+indices, rebuilt around wherever the reader last was — the bottom. Merging two thousand rows
+into Room does not put an old one into that window, because Paging only loads pages a reader
+approaches. A landing that searches the snapshot for the target therefore finds nothing, and
+finds nothing *forever*: waiting for the snapshot to grow waits on a load nobody will ask for.
+
+So the walk is followed by a **re-anchor**: the target's absolute row offset is counted in the
+same order the paged read uses, and the pager is rebuilt from that offset. **The count query
+and `pagingSource`'s `ORDER BY` are one fact in two places** — the same trap as *Two orders,
+tied both ways*, and off by one row here lands you on the wrong message rather than failing
+loudly.
+
+**The landing scrolls in row coordinates, and it waits for the row rather than being re-run.**
+Two separate mistakes shipped from one effect, and each is a rule now. The list draws
+`ThreadRow`s — messages *interleaved with day dividers* — so an index into the paged snapshot
+lands days short, one divider of drift per day between the target and the window's edge; the
+scroll must index `reversedRows`, the same list the unread-divider landing indexes. And the
+re-anchored pager *replaces* the snapshot with one that can hold exactly as many rows as the
+old, so an effect keyed on the snapshot's size never fires again — the landing observes the
+rows (`snapshotFlow`) until the target is present instead of hoping a key changes.
+
+**The request is raised by the thread and cleared by the screen, and that split is deliberate.**
+Only the screen knows whether the scroll actually happened — the re-anchored pager still
+delivers its first page a frame or more later. Clearing it in the ViewModel would drop a
+landing that never occurred; leaving it uncleared would re-land on every recomposition and
+fight the reader from the moment they scrolled.
+
+**The landed message is picked out until the first press anywhere.** The landing is an answer
+to a tap, and after a five-hundred-day jump nothing else on screen says which row is the
+answer. It borrows the selection tint rather than inventing a second highlight language, and
+the clearing press is observed at the Initial pass and never consumed — clearing is a side
+effect of whatever the press was for, never a tap the reader loses. A rotation drops it
+deliberately: the reader is already looking at the thread, and re-painting the highlight would
+re-answer a question they stopped asking.
+
+**An anchored window answers invalidation in absolute coordinates, or the first arriving
+message un-lands the reader.** Room's own refresh key is `anchorPosition - initialLoadSize/2`,
+and with placeholders off `anchorPosition` is the reader's index *inside the window*. At the
+bottom the two coordinate systems coincide, so the default is right; anchored deep they differ
+by the window's own start, so the first Room write after a landing reloaded the window at the
+newest end and dumped the reader rows above the present. The anchored pager alone wraps its
+source and answers from the page's `itemsBefore` — the bottom pager keeps the default its
+fast-fling mitigation is tuned around.
+
+**The anchor is released by an explicit ask for the present — the jump-FAB, or a forced
+re-landing — never by scrolling.** It exists to open the window in one place, not to hold it
+there; but a manual scroll does not release it, deliberately, because scroll position cannot
+say *"I want the present"* the way a FAB tap does. The one cost: a reader who hand-scrolls
+five hundred days back to the newest message keeps the follow-scroll suppressed until they
+tap the FAB or leave and return. Accepted — that reader had a one-tap route the whole way.
+
+**The trip moves nothing else.** Not the read cursor, not the sync anchor, not the unread
+divider, not the jump-FAB — it only makes rows present that were already the reader's history.
+
 ## The list follows the newest message down, keyed on identity
 
 At the bottom, a new message (a send, or an SSE reply) scrolls into view; scrolled up, it must

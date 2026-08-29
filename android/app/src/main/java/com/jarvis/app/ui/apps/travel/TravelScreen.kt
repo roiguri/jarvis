@@ -72,11 +72,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.TravelTripDto
 import com.jarvis.app.ui.apps.AppHeader
-import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
-import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.SegmentedSwitch
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_RADIUS = 20.dp
@@ -653,9 +653,9 @@ private fun TravelStateNotice(
     modifier: Modifier = Modifier,
 ) {
     when (state) {
-        TravelUiState.Loading -> AppSpinner(modifier = modifier)
+        TravelUiState.Loading -> WaitingGlyph(modifier = modifier)
 
-        TravelUiState.TimedOut -> AppNotice(
+        TravelUiState.TimedOut -> ScreenNotice(
             // Never "you have no trip": the agent's silence is not an empty itinerary, and
             // reading it as one invents a fact about the trip.
             title = "Jarvis didn't answer",
@@ -664,7 +664,7 @@ private fun TravelStateNotice(
             modifier = modifier,
         )
 
-        is TravelUiState.Failed -> AppNotice(
+        is TravelUiState.Failed -> ScreenNotice(
             title = "Couldn't open travel",
             body = state.message,
             onRetry = onRetry,

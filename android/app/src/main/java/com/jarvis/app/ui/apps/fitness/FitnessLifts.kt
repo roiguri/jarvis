@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.FitnessExerciseDto
 import com.jarvis.app.data.apps.FitnessLogEntryDto
-import com.jarvis.app.ui.apps.AppSpinner
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
@@ -131,7 +131,7 @@ fun FitnessExerciseCard(
         if (open) {
             HorizontalDivider(color = colors.borderHairline)
             when {
-                log.loading -> AppSpinner(
+                log.loading -> WaitingGlyph(
                     modifier = Modifier.padding(vertical = 22.dp),
                 )
 

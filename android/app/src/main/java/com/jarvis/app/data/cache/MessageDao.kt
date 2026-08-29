@@ -52,6 +52,23 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC")
     fun pagingSource(): PagingSource<Int, CachedMessage>
 
+    /**
+     * How many rows sort ahead of [serverId] — its absolute index in [pagingSource]'s order,
+     * which is what a pager has to be re-anchored on to open on a message far back.
+     *
+     * **This predicate and [pagingSource]'s `ORDER BY` are one fact written twice**, the same
+     * hazard this file's own header records for the two thread orders. `serverId IS NULL DESC`
+     * puts every unsent row first, so they all count; `serverId DESC` puts the higher ids next,
+     * so those count too. Disagree with that by one row and the thread opens on the message
+     * beside the one asked for, quietly.
+     */
+    @Query("SELECT COUNT(*) FROM messages WHERE serverId IS NULL OR serverId > :serverId")
+    suspend fun rowsAhead(serverId: Int): Int
+
+    /** The cached row for a hub id, if it is held at all. */
+    @Query("SELECT * FROM messages WHERE serverId = :serverId LIMIT 1")
+    suspend fun messageByServerId(serverId: Int): CachedMessage?
+
     // ------------------------------------------------------------------ cursors
     //
     // Both cursors come from rows that have a serverId, and that is not a detail: a

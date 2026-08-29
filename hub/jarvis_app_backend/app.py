@@ -37,6 +37,7 @@ from .routes import (
     health,
     messages,
     push,
+    search,
 )
 
 _log = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/v1", tags=["health"])
     app.include_router(auth.router, prefix="/v1", tags=["auth"])
     app.include_router(messages.router, prefix="/v1", tags=["messages"])
+    app.include_router(search.router, prefix="/v1", tags=["search"])
     app.include_router(attachments.router, prefix="/v1", tags=["attachments"])
     app.include_router(actions.router, prefix="/v1", tags=["actions"])
     app.include_router(events.router, prefix="/v1", tags=["events"])

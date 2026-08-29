@@ -20,6 +20,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -112,6 +114,7 @@ import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -306,6 +309,7 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
@@ -842,7 +846,15 @@ fun ChatScreen(
                 snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
                     .distinctUntilChanged()
                     .collect { newestLocalId ->
-                        if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+                        // Never while anchored: index 0 is not the newest message there, so
+                        // following it would yank a reader five hundred days back to the top
+                        // of their own window on every reply.
+                        // Read from the flow rather than a collected value: this collector is
+                        // launched once and must see the CURRENT anchor, not the one standing
+                        // when it started.
+                        if (newestLocalId != null && followBottom && !viewModel.isAnchored.value) {
+                            listState.animateScrollToItem(0)
+                        }
                     }
             }
         }
@@ -912,6 +924,40 @@ fun ChatScreen(
     // sure it parses the hub's replies: the screen blocks sending and tapping rather than throw 422s
     // the user cannot act on (architecture §7c's tripwire).
     val updateRequired by viewModel.updateRequired.collectAsState()
+
+    // A tapped search hit, claimed once. `consume` — not a read — so a rotation cannot replay
+    // a landing the first pass already made.
+    LaunchedEffect(Unit) {
+        val intent = navigationIntents.pending.value
+        if (intent is NavigationIntent.ShowMessage) {
+            navigationIntents.consume()
+            viewModel.focusMessage(intent.id)
+        }
+    }
+    val focus by viewModel.focus.collectAsState()
+    val isAnchored by viewModel.isAnchored.collectAsState()
+    // The searched message stays picked out after the landing, so the eye finds what the tap
+    // asked for. Deliberately NOT rememberSaveable: after a rotation the reader is looking at
+    // the thread already; re-painting the highlight would re-answer a question they stopped
+    // asking. The first press anywhere starts its EXIT rather than clearing it — a tint that
+    // vanishes in one frame reads as a glitch, not a dismissal — and the id is only dropped
+    // once the fade has finished, so the row keeps drawing until there is nothing to draw.
+    var highlightedServerId by remember { mutableStateOf<Int?>(null) }
+    var highlightLeaving by remember { mutableStateOf(false) }
+    val highlightReducedMotion = rememberReducedMotion()
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (highlightLeaving) 0f else 1f,
+        // Reduced motion snaps rather than merely speeding up — the same contract every other
+        // animation in this file honours.
+        animationSpec = if (highlightReducedMotion) snap() else tween(HIGHLIGHT_FADE_MILLIS),
+        finishedListener = { settled ->
+            if (settled == 0f) {
+                highlightedServerId = null
+                highlightLeaving = false
+            }
+        },
+        label = "searchHighlightFade",
+    )
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
@@ -1229,6 +1275,36 @@ fun ChatScreen(
         derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
     }
 
+    // The landing for a tapped search hit. Two mistakes already shipped from this effect, and
+    // both rules below come from them. **It waits rather than hoping to be re-run**: the
+    // re-anchored pager REPLACES the snapshot, and the new window can hold exactly as many
+    // rows as the old, so a size key never fires again — `snapshotFlow` re-evaluates on every
+    // change to the rows until the target is present. **And it scrolls in ROW coordinates**:
+    // the list draws `reversedRows` — messages interleaved with day dividers — so an index
+    // into the paged snapshot lands days short, one divider of drift per day between the
+    // target and the window's edge.
+    LaunchedEffect(focus) {
+        val request = focus
+        if (request !is FocusRequest.At) return@LaunchedEffect
+        val index = snapshotFlow {
+            liveReversedRows.value.indexOfFirst {
+                it is ThreadRow.Message && it.message.serverId == request.id
+            }
+        }.first { it >= 0 }
+        // Not at the bottom any more, so the follow-scroll must not yank us back to it — the
+        // same guard the unread-divider landing takes for the same reason.
+        setFollowBottom(false)
+        listState.scrollToItem(index)
+        // Picked out until the reader presses anywhere — the landing is an answer to a tap,
+        // and this is the answer pointing at itself. `leaving` is reset too: a new landing
+        // during a previous highlight's fade must arrive at full strength, not mid-exit.
+        highlightLeaving = false
+        highlightedServerId = request.id
+        // Cleared here rather than in the ViewModel: this is the only place that knows the
+        // scroll actually happened (`docs/design/chat.md`).
+        viewModel.clearFocus()
+    }
+
     // The FAB's first-tap target: the LIVE oldest-unread message, not the frozen divider above.
     // Read through `rememberUpdatedState` for the same reason `liveReversedRows` is — this
     // `derivedStateOf` is built once, with no key, so it must keep seeing the CURRENT cursor as
@@ -1359,6 +1435,9 @@ fun ChatScreen(
                 // is overriding was left somewhere else entirely, not merely un-scrolled.
                 if (verdict.forced) {
                     setFollowBottom(true)
+                    // Same reason as the jump-FAB's: this means "the present", and index 0 is
+                    // only the present at the newest end.
+                    viewModel.releaseAnchor()
                     listState.scrollToItem(0)
                 }
                 viewModel.land()
@@ -1444,7 +1523,7 @@ fun ChatScreen(
                         saving = savingSelection,
                     )
                 } else {
-                    ChatTopBar(onOpenDrawer = onOpenDrawer)
+                    ChatTopBar(onOpenDrawer = onOpenDrawer, onOpenSearch = onOpenSearch)
                 }
             }
         },
@@ -1495,6 +1574,19 @@ fun ChatScreen(
 
             val bannerReducedMotion = rememberReducedMotion()
             val bannerAnimationMillis = if (bannerReducedMotion) 0 else BANNER_ANIMATION_MILLIS
+            // The thread could not land on a tapped hit. It stays where it is and says why,
+            // rather than moving somewhere arbitrary or silently doing nothing (§7b).
+            (focus as? FocusRequest.Unavailable)?.let { unavailable ->
+                InlineBanner(
+                    message = unavailable.message,
+                    tone = BannerTone.Warning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { viewModel.clearFocus() },
+                )
+            }
+
             AnimatedVisibility(
                 visible = lazyPagingItems.loadState.refresh is LoadState.Error,
                 enter = fadeIn(tween(bannerAnimationMillis)) + expandVertically(tween(bannerAnimationMillis)),
@@ -1527,7 +1619,19 @@ fun ChatScreen(
                         .fillMaxSize()
                         // The unread band bleeds past this inset to the screen edges; they share
                         // one constant so the bleed undoes exactly the inset applied here.
-                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET),
+                        .padding(horizontal = CHAT_LIST_HORIZONTAL_INSET)
+                        // Clears the search-landing highlight on the first press anywhere in
+                        // the thread — a scroll included, since a scroll begins with one.
+                        // Observed at the Initial pass and never consumed, so the press still
+                        // does whatever it was for; keyed on the highlight so this observer
+                        // exists only while there is something to clear.
+                        .pointerInput(highlightedServerId != null && !highlightLeaving) {
+                            if (highlightedServerId == null || highlightLeaving) return@pointerInput
+                            awaitPointerEventScope {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                highlightLeaving = true
+                            }
+                        },
                     // **The list is built from the bottom up, and that is what fixes the launch.**
                     //
                     // A normal LazyColumn starts at the top, so opening the chat meant scrolling
@@ -1625,6 +1729,14 @@ fun ChatScreen(
                                         onRetry = { viewModel.retry(row.message) },
                                         onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
                                         isSelected = row.message.localId in selectedIds,
+                                        highlightAlpha =
+                                            if (highlightedServerId != null &&
+                                                row.message.serverId == highlightedServerId
+                                            ) {
+                                                highlightAlpha
+                                            } else {
+                                                0f
+                                            },
                                         selectionActive = selectedIds.isNotEmpty(),
                                         mergeAbove = runEdges?.mergeAbove ?: false,
                                         mergeBelow = runEdges?.mergeBelow ?: false,
@@ -1767,7 +1879,14 @@ fun ChatScreen(
                         setFollowBottom(false)
                         fabArmedForNewest = true
                     } else {
-                        jumpScope.launch { listState.animateScrollToItem(0) }
+                        jumpScope.launch {
+                            // Index 0 only means the newest message while the pager is at the
+                            // newest end, so a landing has to be released before scrolling
+                            // there — otherwise this jumps to whatever sits at the top of a
+                            // window opened five hundred days back.
+                            viewModel.releaseAnchor()
+                            listState.animateScrollToItem(0)
+                        }
                         setFollowBottom(true)
                         fabArmedForNewest = false
                     }
@@ -2047,3 +2166,7 @@ private fun Modifier.blockedWhileStale(): Modifier =
     }
 
 private const val STALE_COMPOSER_ALPHA = 0.5f
+
+/** The search highlight's exit. Slow enough to read as a dismissal, quick enough not to lag
+ * the press that asked for it. */
+private const val HIGHLIGHT_FADE_MILLIS = 350

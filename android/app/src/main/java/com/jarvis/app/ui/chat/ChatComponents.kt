@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -113,7 +114,7 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
  * the mark is sized to sit inside it.
  */
 @Composable
-fun ChatTopBar(onOpenDrawer: () -> Unit) {
+fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
     val colors = LocalJarvisColors.current
     TopBar(
         // The page's own colour, painted rather than left transparent. Visually identical — the
@@ -121,20 +122,32 @@ fun ChatTopBar(onOpenDrawer: () -> Unit) {
         // transparent shape shows through the bar that cast it.
         backgroundColor = MaterialTheme.colorScheme.background,
     ) {
-        // No search icon. Search is a later phase, with server-side FTS — a box that can
-        // only see the cached tail of your history invites the one question it is
-        // guaranteed to answer badly.
-        IconButton(
-            onClick = onOpenDrawer,
-            // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
-            // the tappable box grows.
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Menu,
-                contentDescription = "Menu",
-                tint = colors.textSecondary,
-            )
+        // Both controls in one child, so the bar's SpaceBetween still has two things to
+        // push apart rather than three to spread evenly.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onOpenDrawer,
+                // 48dp: the app's touch-target floor. The icon glyph itself stays small; only
+                // the tappable box grows.
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Menu,
+                    contentDescription = "Menu",
+                    tint = colors.textSecondary,
+                )
+            }
+            // Beside the menu rather than beside the wordmark. The design board draws this
+            // bar mirrored — identity leading, controls trailing — but it puts search next to
+            // the menu in both places it appears, and that relationship is what survives the
+            // mirroring this bar already applied for the drawer's sake.
+            IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = "Search",
+                    tint = colors.textSecondary,
+                )
+            }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,6 +275,13 @@ fun MessageRow(
     onRetry: (() -> Unit)? = null,
     onDiscardRequest: (() -> Unit)? = null,
     isSelected: Boolean = false,
+    /**
+     * A landed search hit's pick-out, 0..1 so its exit can *animate* — a tint that vanishes in
+     * one frame reads as a glitch, not a dismissal. Drawn with the selection's own tint so the
+     * thread keeps one highlight language; [isSelected] stays a plain Boolean because selection
+     * has never animated and this must not change that.
+     */
+    highlightAlpha: Float = 0f,
     selectionActive: Boolean = false,
     mergeAbove: Boolean = false,
     mergeBelow: Boolean = false,
@@ -298,7 +318,17 @@ fun MessageRow(
             // size of the node at its own position in the chain, so placed here the tint spans
             // only the bubble-and-footer content, not the trailing gap to the next message —
             // and the gesture region matches it, rather than reaching into that dead space too.
-            .selectedTint(isSelected, colors.selectionTint, mergeAbove, mergeBelow, trailingGap)
+            .selectedTint(
+                isSelected || highlightAlpha > 0f,
+                if (isSelected) {
+                    colors.selectionTint
+                } else {
+                    colors.selectionTint.copy(alpha = colors.selectionTint.alpha * highlightAlpha)
+                },
+                mergeAbove,
+                mergeBelow,
+                trailingGap,
+            )
             // Two distinct shapes, not one detector with a conditionally-null onTap: an inactive
             // tap must reach RichText's own link handling untouched (see the KDoc above), which
             // only holds if `onTap` is never even PRESENT in that state, not merely unused. Keyed

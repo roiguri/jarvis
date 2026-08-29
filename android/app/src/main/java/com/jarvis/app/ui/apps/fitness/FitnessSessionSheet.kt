@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.FitnessCardioDto
 import com.jarvis.app.data.apps.FitnessExerciseSetDto
 import com.jarvis.app.data.apps.FitnessSessionDetailDto
-import com.jarvis.app.ui.apps.AppSpinner
 import com.jarvis.app.ui.components.BottomDrawer
+import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val BLOCK_SHAPE = RoundedCornerShape(16.dp)
@@ -90,7 +90,7 @@ fun FitnessSessionSheet(
         onDismiss = onDismiss,
     ) {
         when {
-            state.loading -> AppSpinner(modifier = Modifier.padding(vertical = 40.dp))
+            state.loading -> WaitingGlyph(modifier = Modifier.padding(vertical = 40.dp))
 
             state.error != null -> Column(
                 modifier = Modifier
