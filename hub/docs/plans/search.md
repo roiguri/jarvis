@@ -230,43 +230,50 @@ CLAUDE.md forbids. If glass says yes, it lands as its own slice with its reader.
 commit's diff and this slice's *Done when* — never the builder's reasoning. A slice does not count
 as landed until it has a verdict.
 
+**V1 — complete, 2026-08-29, all rows green.** Five findings came out of it, each fixed and
+committed during the pass: a landing that never scrolled (size-keyed effect), a landing in the
+wrong coordinate space (message indices vs. thread rows), an arriving message un-landing an
+anchored reader (window-relative refresh key), a half-declared transition pair (and then the
+right motion: a slide over a thread that declares None), and a body that ran under the landscape
+cutout. The walk verdict: a jump — no in-flight indicator, re-asked once on staging.
+
 **V1 — the manual list.** Each line is something no test in this branch can prove — rendering,
 feel, or a race only a hand can produce. Judged on the seeded 2004-message thread (`carries`
 lives in message 1; `morning` has 501 hits).
 
 *The way in*
-- [ ] Search icon sits beside the menu, ripple stays on the icon (not a 48 dp rectangle)
-- [ ] Opens as a pushed screen; back returns to the thread **where you left it**
-- [ ] Landscape: bar, field and results all survive
+- [x] Search icon sits beside the menu, ripple stays on the icon (not a 48 dp rectangle)
+- [x] Opens as a pushed screen; back returns to the thread **where you left it**
+- [x] Landscape: bar, field and results all survive
 
 *The five states*
-- [ ] Before typing: empty surface — no furniture, no claim
-- [ ] Typing `lisb`-style prefixes finds the full word mid-typing; matched run is tinted
-- [ ] Typing feels debounced — no request-per-keystroke jank
-- [ ] `zzzz`: "No matches" **names the term**
-- [ ] Airplane mode → search: **"Couldn't search" + retry — never "no matches"**; retry
+- [x] Before typing: empty surface — no furniture, no claim
+- [x] Typing `lisb`-style prefixes finds the full word mid-typing; matched run is tinted
+- [x] Typing feels debounced — no request-per-keystroke jank
+- [x] `zzzz`: "No matches" **names the term**
+- [x] Airplane mode → search: **"Couldn't search" + retry — never "no matches"**; retry
       recovers after the network returns
-- [ ] Rotate with results up: query and results survive
+- [x] Rotate with results up: query and results survive
 
 *Paging (`morning`, 501 hits)*
-- [ ] Scroll to the foot: next page appends, no duplicate rows, stops at the end
-- [ ] Header says "Results" until the last page, then "N results"
-- [ ] Airplane mode mid-scroll: shown results stay, "try again" appears, works after
+- [x] Scroll to the foot: next page appends, no duplicate rows, stops at the end
+- [x] Header says "Results" until the last page, then "N results"
+- [x] Airplane mode mid-scroll: shown results stay, "try again" appears, works after
 
 *The landing (`carries` → tap)*
-- [ ] Lands **on** the message, tinted, with context both sides
-- [ ] First press anywhere clears the tint — and the press still does its own job
-- [ ] You can scroll both directions from the landing
-- [ ] **Jump-FAB returns to today** (the anchor release)
-- [ ] Inject an agent message while landed far back (`curl` in `jarvis-dev-loop` §3): the
+- [x] Lands **on** the message, tinted, with context both sides
+- [x] First press anywhere clears the tint — and the press still does its own job
+- [x] You can scroll both directions from the landing
+- [x] **Jump-FAB returns to today** (the anchor release)
+- [x] Inject an agent message while landed far back (`curl` in `jarvis-dev-loop` §3): the
       thread must **not** yank you to the top of your window; FAB badge bumps instead
-- [ ] Unread state and read cursor look untouched after the round trip
+- [x] Unread state and read cursor look untouched after the round trip
 - [x] **The verdict this pass exists for: the walk reads as a jump.** No in-flight indicator
       is built — the flag stays unbuilt with its reader. One caveat rides to `V3`: the local
       hub's round trips are near-instant, so staging's real latency re-asks this once, cheaply.
-- [ ] From the landing, fast-fling down through history — watch for the APPEND↔REFRESH
+- [x] From the landing, fast-fling down through history — watch for the APPEND↔REFRESH
       flicker `chat.md` records
-- [ ] Search again from an anchored thread; land again — second landing behaves like the first
+- [x] Search again from an anchored thread; land again — second landing behaves like the first
 
 **V1 runs immediately after `S7`, not at the end of the branch.** `jarvis-dev-loop`
 + `jarvis-dev-device`; the pilot installs and hands over. Needs a thread long enough to be real:
