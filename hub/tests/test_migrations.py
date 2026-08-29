@@ -100,10 +100,13 @@ def test_reboot_does_not_re_run_an_applied_migration(db_path: Path, tmp_path: Pa
 
 
 def test_seeded_rows_survive_a_migration(db_path: Path, tmp_path: Path) -> None:
-    db.init_db(db_path)  # the real migrations dir: baseline + the shipped 0001
+    db.init_db(db_path)  # the real migrations dir: baseline + every shipped migration
     _seed_two_messages(db_path)
-    # 0002, not 0001: the real dir's 0001 is already stamped by the line above.
-    migrations = _migrations_dir(tmp_path, {"0002_add_edited_at.sql": _ADD_COLUMN})
+    # A version far above anything shipped. A number just past the current tip
+    # would collide the moment the next real migration lands — the runner would
+    # see it already stamped and skip it, and this test would fail for a reason
+    # that has nothing to do with what it checks.
+    migrations = _migrations_dir(tmp_path, {"9001_add_edited_at.sql": _ADD_COLUMN})
     db.init_db(db_path, migrations_dir=migrations)  # migrate the populated database
     rows = _read(db_path, "SELECT role FROM messages ORDER BY id")
     assert [r["role"] for r in rows] == ["user", "assistant"]
@@ -203,7 +206,9 @@ def _epoch(db_path: Path) -> str:
 
 def test_a_fresh_database_gets_a_well_formed_history_epoch(db_path: Path) -> None:
     db.init_db(db_path)
-    assert _versions(db_path) == [0, 1]
+    # That 0001 ran, not that it is the last one — the shipped set grows, and
+    # this test is about the epoch's form, not the migration count.
+    assert 1 in _versions(db_path)
     assert _EPOCH_FORM.match(_epoch(db_path))
 
 

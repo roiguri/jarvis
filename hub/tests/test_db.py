@@ -49,6 +49,18 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         "push_registrations",
         "schema_migrations",
         "history_epoch",
+        # One `CREATE VIRTUAL TABLE` produces six names. `messages_fts` is the
+        # one anything queries; the other five are FTS5's own storage, created
+        # and owned by it. `_content` is present because this is an ordinary
+        # FTS5 table — an external-content or contentless one would not have
+        # it, and its absence here would mean the index had quietly become a
+        # shape that cannot take an UPDATE.
+        "messages_fts",
+        "messages_fts_config",
+        "messages_fts_content",
+        "messages_fts_data",
+        "messages_fts_docsize",
+        "messages_fts_idx",
     }
 
 
