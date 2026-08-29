@@ -60,7 +60,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [x] **M7.6** Ship — branch-mode verify, merge, promote to prod. Live on prod and confirmed by the owner on their own device. No migration shipped, so rollback stayed a checkout. **The prod agent got the beat too**, closing `B7`'s open half
 
 ## Stage 8 — Finding things
-- [ ] **M6** Search by word — the FTS index, the endpoint and the overlay
+- [x] **M6** Search by word — **shipped end to end**: FTS5 index (`0002`, ordinary table, explicit backfill, column-scoped triggers) · `GET /v1/search` (the branch's one contract bump) · the search destination with five drawn states, prefix match, client-side highlight · offset paging with an honest count header · a tapped hit landing the thread via the `before_id` walk + a re-anchored pager. **The invariants that outlived the bin are in [chat.md](design/chat.md)** (the walk's single stop condition, row-coordinate landing, the anchored pager's absolute refresh key, the highlight's press-clear) **and [navigation.md](design/navigation.md)** (search slides over a thread that declares None). **The bin's plan file is deleted** — the commits are the record. V1 glass found five real bugs a 1695-green suite could not see; the walk verdict was a jump, so no in-flight indicator exists. **Follow-up owed in `jarvis-agent`**: bump its expected contract hash to silence the startup skew warning
 - [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
 - [ ] **P8.2** Pin a message — a few held at the top of the thread; does not close `P8.1` *(new)*
 - [ ] **D31** Step to a date *(promoted from Deferred, then dropped from the focus set — stays here)*
