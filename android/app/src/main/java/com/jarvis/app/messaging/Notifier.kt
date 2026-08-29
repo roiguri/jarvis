@@ -136,6 +136,13 @@ class Notifier(
             .asReversed()
         if (displayed.isEmpty()) return
 
+        // The true newest unread, not the newest DISPLAYED line (`push.md` §12) — a backlog past
+        // DISPLAY_LIMIT, or a content-less newest row that never earned a line, must not be
+        // silently excluded from what Mark read advances past. [unread] is the same 32-row
+        // unfiltered window [displayed] was built from, so this is a plain max over rows already
+        // in hand, never a second query.
+        val newestUnreadId = unread.maxOf { it.id }
+
         ensureChannelAndShortcut()
 
         val style = Notification.MessagingStyle(readerPerson)
@@ -157,6 +164,7 @@ class Notifier(
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setGroup(MESSAGES_GROUP_KEY)
             .setShortcutId(CONVERSATION_SHORTCUT_ID)
+            .addAction(markReadAction(newestUnreadId))
         if (totalUnread > displayed.size) {
             builder.setSubText("$totalUnread unread")
         }
@@ -175,6 +183,34 @@ class Notifier(
      */
     fun cancelAll() {
         manager.cancelAll()
+    }
+
+    /** Mark read's own cancel — [CONVERSATION_NOTIFICATION_ID] only, deliberately narrower than
+     * [cancelAll]. A future per-block card (`push.md` §12) must survive a mark-read on the
+     * conversation card, since a pending confirmation still needs answering regardless of
+     * whether the surrounding thread is "read" — read and handled are different facts. */
+    fun cancelConversation() {
+        manager.cancel(CONVERSATION_NOTIFICATION_ID)
+    }
+
+    /** The card's own Mark-read button — [NotificationActionReceiver] reads [newestUnreadId]
+     * straight off the extra, so pressing it never has to look anything up. Built fresh on every
+     * rebuild: the id it carries is only ever correct for the card it is attached to. */
+    private fun markReadAction(newestUnreadId: Int): Notification.Action {
+        val intent = Intent(context, NotificationActionReceiver::class.java)
+            .setAction(ACTION_MARK_READ)
+            .putExtra(EXTRA_MESSAGE_ID, newestUnreadId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            CONVERSATION_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Action.Builder(
+            Icon.createWithResource(context, R.drawable.ic_notification),
+            context.getString(R.string.notification_action_mark_read),
+            pendingIntent,
+        ).build()
     }
 
     private fun contentIntent(): PendingIntent = PendingIntent.getActivity(

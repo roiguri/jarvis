@@ -206,8 +206,11 @@ class AppContainer(context: Context) {
 
     /** Outlives any one screen on purpose — a `ViewModel`'s own scope dies with it, and a voice
      * note must keep playing (or fetching) across whatever composable started it leaving. Never
-     * cancelled: the process ending is this app's only "shut everything down." */
-    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+     * cancelled: the process ending is this app's only "shut everything down." Non-private so
+     * [com.jarvis.app.messaging.NotificationActionReceiver] can reach it via
+     * [com.jarvis.app.JarvisApplication] — the one scope in this app already built to outlive
+     * the caller that launched work on it, rather than a fresh `GlobalScope`. */
+    val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
 
     val audioPlaybackController by lazy {
         AudioPlaybackController(

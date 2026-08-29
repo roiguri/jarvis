@@ -80,6 +80,13 @@
             </intent-filter>
         </service>
 
+        <!-- The shade's own Mark-read button (Notifier.markReadAction) — unexported and
+             targeted only by component, so nothing else on device can trigger a read-cursor
+             advance by broadcasting the same action string. -->
+        <receiver
+            android:name=".messaging.NotificationActionReceiver"
+            android:exported="false" />
+
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
              before JarvisApplication (its Configuration.Provider) has built the container
              the send worker's factory needs. -->

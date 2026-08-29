@@ -73,7 +73,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **M10** `MessagingStyle` migration to one conversation notification · mark-read · inline reply · confirmation shade action-buttons · `confirmations` channel split. Plan: [notification-actions.md](plans/notification-actions.md) — **this pass takes `M10.1`–`M10.6`**; the confirmation shade action-buttons and the `confirmations` channel split stay open after `M10.6`
   - [x] **M10.1** `push.md` §12 narrowed from *never writes read state* to *never infers it* — a swipe, a tap and a `cancelAll` still mark nothing; a deliberate action button writes the thread's own cursor. Doc only, ahead of the code — tick lands with `M10.2`'s commit
   - [x] **M10.2** The notification becomes one conversation — constant id, `MessagingStyle`, a shortcut, rebuilt from Room's unread capped at 8 lines *(after `M10.1`)*
-  - [ ] **M10.3** Mark read from the shade — a `BroadcastReceiver`, cancelling the one conversation notification *(after `M10.2`)*
+  - [x] **M10.3** Mark read from the shade — a `BroadcastReceiver`, cancelling the one conversation notification *(after `M10.2`)*
   - [ ] **M10.4** The send path leaves `ChatViewModel` — `stageAndEnqueue` lifted to an app-scoped seam a receiver can hold. A pure move
   - [ ] **M10.5** The picture rejoins the card — `MessagingStyle.Message.setData` replaces the `"📷 Photo"` fallback *(after `M10.2`)*
   - [ ] **M10.6** Reply from the shade — `RemoteInput` onto `M10.4`'s seam, the card survives and the thread marks read *(after `M10.3`, `M10.4`)*

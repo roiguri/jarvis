@@ -220,6 +220,37 @@ class NotifierTest {
         assertNull(notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
+    // --- The Mark-read action ---
+
+    @Test
+    fun `the card's Mark-read action carries the newest unread id past the display cap`() = runTest {
+        repeat(10) { assistantMessage(text = "m${it + 1}") }
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        val action = notification.actions.single()
+        assertEquals("Mark read", action.title)
+        val savedIntent = shadowOf(action.actionIntent).savedIntent
+        assertEquals(10, savedIntent.getIntExtra(EXTRA_MESSAGE_ID, -1))
+    }
+
+    @Test
+    fun `a newest message with nothing to show still sets the Mark-read id`() = runTest {
+        repeat(8) { assistantMessage(text = "m${it + 1}") }
+        // Nothing to render: no text, no attachment, no block — `lineFor` returns null, so this
+        // message never becomes a line. It is still unread, so marking read must advance past it;
+        // deriving the id from the drawn lines instead would strand it as permanently unread.
+        assistantMessage(text = "")
+
+        notifier().notifyConversation()
+
+        val notification = shadowOf(manager).getNotification(CONVERSATION_NOTIFICATION_ID)
+        assertEquals(listOf("m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"), notification.messagingLines())
+        val savedIntent = shadowOf(notification.actions.single().actionIntent).savedIntent
+        assertEquals(9, savedIntent.getIntExtra(EXTRA_MESSAGE_ID, -1))
+    }
+
     // --- Persons ---
 
     @Test

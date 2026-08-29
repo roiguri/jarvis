@@ -226,6 +226,27 @@ Draw it the other way — let the shade's own clearing mark anything — and a p
 pocket silently marks read a thread nobody opened, which is the failure the absolute version of
 this rule existed to prevent.
 
+**Mark read advances to the true newest unread, not the newest displayed line — and that can
+destroy the unread divider, which is accepted.** The card shows at most 8 lines (§14); Mark read
+means *all* of it, matching what `markRead` already means everywhere else in this app (the
+composer's own advance-on-read is never capped to what's on screen). With a backlog past 8, the
+cursor advances past messages the reader never actually scrolled past — the next chat open then
+has no divider to draw on that run, and lands at the bottom as if it had all been seen. This is
+the first mechanism in the app that advances the cursor over unseen content: every other
+advance-on-read path (`chat.md`, `ReadSession.advance`) earns each step by actually scrolling it
+past. Deliberate, not an oversight — it's what a mark-read button means in every messaging app.
+The rejected alternative — mark read only up to the newest *displayed* line — was considered and
+dropped: the card would immediately repost the remainder on the next tickle-triggered rebuild,
+reading as a button that undoes itself.
+
+**Read and handled are different facts.** Mark read cancels the *conversation* card only
+(`Notifier.cancelConversation`), never `cancelAll()`. A future per-block card (a dedicated
+confirmation/form notification, out of scope today) must survive a mark-read on the conversation
+card — a pending confirmation still needs answering regardless of whether the surrounding thread
+is "read." Nothing built for this distinction yet, since there is exactly one card, but it is why
+mark-read's own cancel is already scoped narrower than `cancelAll()` rather than a shortcut that
+happens to coincide with it today.
+
 ## 13. The body is derived on the client, once, and synthesised when absent
 
 The notification body is the message's markdown reduced to plain text (`markdownToPlainText`) at
