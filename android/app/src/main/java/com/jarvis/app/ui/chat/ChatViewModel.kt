@@ -18,6 +18,8 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
+import com.jarvis.app.data.chat.WalkOutcome
+import com.jarvis.app.data.chat.HistoryWalk
 import com.jarvis.app.data.chat.MessageRemoteMediator
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
@@ -140,6 +142,60 @@ class ChatViewModel internal constructor(
     // [stageAndEnqueue] did before this was pulled out.
     private val submitter: MessageSubmitter = MessageSubmitter(cache, outbox),
 ) : ViewModel() {
+
+    /**
+     * Pages history back until a searched message is cached. Built here from collaborators
+     * this class already holds rather than injected, because it owns no state of its own —
+     * it is the cache and the history API, walked.
+     */
+    private val historyWalk = HistoryWalk(cache, history)
+
+    private val _focus = MutableStateFlow<FocusRequest?>(null)
+
+    /**
+     * Where the thread has been asked to land, or why it cannot.
+     *
+     * **The screen clears this, not this class**, and the distinction is the whole reason it
+     * is a request rather than a position: only the screen knows when the scroll has actually
+     * happened, and clearing it any earlier would drop a landing that never occurred. Left
+     * uncleared it would re-land on every recomposition and fight whatever the reader did
+     * next. See `docs/design/chat.md`.
+     */
+    val focus: StateFlow<FocusRequest?> = _focus.asStateFlow()
+
+    /**
+     * Land the thread on [id], paging history back until it is cached.
+     *
+     * No in-flight state is published while the walk runs. Whether the wait needs one is a
+     * question about how it feels on a real thread, and a flag nothing reads is what
+     * CLAUDE.md forbids — so it arrives with the thing that would draw it, or not at all.
+     */
+    fun focusMessage(id: Int) {
+        viewModelScope.launch {
+            val active = session.currentSession()
+            if (active == null) {
+                _focus.value = FocusRequest.Unavailable("You are not signed in.")
+                return@launch
+            }
+            _focus.value = when (
+                val outcome = historyWalk.ensureCached(
+                    baseUrl = active.connection.baseUrl,
+                    token = active.token,
+                    targetId = id,
+                )
+            ) {
+                WalkOutcome.Reached -> FocusRequest.At(id)
+                WalkOutcome.OutOfReach ->
+                    FocusRequest.Unavailable("Jarvis can't reach that far back.")
+                is WalkOutcome.Failed -> FocusRequest.Unavailable(outcome.message)
+            }
+        }
+    }
+
+    /** Claimed by the screen once it has landed — or once it has shown why it could not. */
+    fun clearFocus() {
+        _focus.value = null
+    }
 
     val messages: Flow<PagingData<CachedMessage>> = Pager(
         config = PagingConfig(

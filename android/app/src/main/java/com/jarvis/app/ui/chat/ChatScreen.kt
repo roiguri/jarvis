@@ -112,6 +112,7 @@ import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -914,6 +915,17 @@ fun ChatScreen(
     // the user cannot act on (architecture §7c's tripwire).
     val updateRequired by viewModel.updateRequired.collectAsState()
 
+    // A tapped search hit, claimed once. `consume` — not a read — so a rotation cannot replay
+    // a landing the first pass already made.
+    LaunchedEffect(Unit) {
+        val intent = navigationIntents.pending.value
+        if (intent is NavigationIntent.ShowMessage) {
+            navigationIntents.consume()
+            viewModel.focusMessage(intent.id)
+        }
+    }
+    val focus by viewModel.focus.collectAsState()
+
     val messages = lazyPagingItems.itemSnapshotList.items
 
     // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
@@ -1230,6 +1242,24 @@ fun ChatScreen(
         derivedStateOf { liveReversedRows.value.indexOfFirst { it is ThreadRow.UnreadDivider } }
     }
 
+    // The landing for a tapped search hit. Keyed on the snapshot's size as well as the request
+    // because the walk merges pages into Room and Paging delivers them a frame or more later —
+    // the row is not in `messages` at the instant the walk returns, so this re-runs as the
+    // snapshot grows until it finds it.
+    LaunchedEffect(focus, messages.size) {
+        val request = focus
+        if (request !is FocusRequest.At) return@LaunchedEffect
+        val index = messages.indexOfFirst { it.serverId == request.id }
+        if (index < 0) return@LaunchedEffect
+        // Not at the bottom any more, so the follow-scroll must not yank us back to it — the
+        // same guard the unread-divider landing takes for the same reason.
+        setFollowBottom(false)
+        listState.scrollToItem(index)
+        // Cleared here rather than in the ViewModel: this is the only place that knows the
+        // scroll actually happened (`docs/design/chat.md`).
+        viewModel.clearFocus()
+    }
+
     // The FAB's first-tap target: the LIVE oldest-unread message, not the frozen divider above.
     // Read through `rememberUpdatedState` for the same reason `liveReversedRows` is — this
     // `derivedStateOf` is built once, with no key, so it must keep seeing the CURRENT cursor as
@@ -1496,6 +1526,19 @@ fun ChatScreen(
 
             val bannerReducedMotion = rememberReducedMotion()
             val bannerAnimationMillis = if (bannerReducedMotion) 0 else BANNER_ANIMATION_MILLIS
+            // The thread could not land on a tapped hit. It stays where it is and says why,
+            // rather than moving somewhere arbitrary or silently doing nothing (§7b).
+            (focus as? FocusRequest.Unavailable)?.let { unavailable ->
+                InlineBanner(
+                    message = unavailable.message,
+                    tone = BannerTone.Warning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { viewModel.clearFocus() },
+                )
+            }
+
             AnimatedVisibility(
                 visible = lazyPagingItems.loadState.refresh is LoadState.Error,
                 enter = fadeIn(tween(bannerAnimationMillis)) + expandVertically(tween(bannerAnimationMillis)),

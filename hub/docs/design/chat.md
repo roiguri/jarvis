@@ -319,6 +319,41 @@ snapshot and its result reversed back for the list — two O(1) views. The alter
 backward natively, was the higher-risk change (two independent reviews said so); the view bridge
 keeps the tested oldest-first walk untouched. So the day-divider logic did not change.
 
+## Landing on a message far back walks the cache to it; it never windows around it
+
+A search hit names a message id, and the thread has to be showing it. It gets there by
+repeating the ordinary `before_id` backfill until the cache holds it — **not** by fetching a
+page centred on the target.
+
+**The reason is contiguity, and it is load-bearing for four other things.** The cache is one
+unbroken newest-first range (*The cache is newest-first*), which is exactly what lets the back
+cursor alone answer *"do we hold this yet"*. A window fetched around the target would leave the
+tail, a gap, and an island — and the APPEND cursor, the day dividers, the unread divider and
+the read cursor all assume adjacency. Every one of them would then be deriving from a list with
+a hole in it. One round trip per page is the price of not having that hole.
+
+**The walk has exactly one stop condition: the back cursor must move.** Not *"the page came
+back empty"* — that is only one of the ways a trip can fail to get closer, and the rule built
+on it loops forever on the others. A page holding nothing older than where it started leaves
+the cursor exactly where it was, whether it came back empty, held only rows already cached, or
+did something no one has thought of yet. Testing the cursor asks the only question that
+matters — *did this trip get us closer* — so it covers all three without enumerating them.
+
+**A target the walk cannot reach is said out loud, and it is not the same as a failure.** Out
+of reach is final: the thread stays where it is and reports it, because retrying cannot change
+the answer. A network failure keeps whatever the earlier pages already merged, so a retry
+resumes from where it stopped rather than starting the walk again.
+
+**The request is raised by the thread and cleared by the screen, and that split is deliberate.**
+Only the screen knows whether the scroll actually happened — the walk merges into Room and
+Paging delivers the rows a frame or more later, so the row is not in the snapshot at the
+instant the walk returns. Clearing it in the ViewModel would drop a landing that never
+occurred; leaving it uncleared would re-land on every recomposition and fight the reader from
+the moment they scrolled.
+
+**The trip moves nothing else.** Not the read cursor, not the sync anchor, not the unread
+divider, not the jump-FAB — it only makes rows present that were already the reader's history.
+
 ## The list follows the newest message down, keyed on identity
 
 At the bottom, a new message (a send, or an SSE reply) scrolls into view; scrolled up, it must

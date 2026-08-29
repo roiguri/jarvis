@@ -27,6 +27,16 @@ sealed interface NavigationIntent {
      * [NavigationIntents.consumeNotificationTap] for why that override is claimed separately from
      * the routing collector's own consume-once. */
     data object NotificationTap : NavigationIntent
+
+    /**
+     * A tapped search result. Carries the id because that is the whole of what the tap meant —
+     * unlike [NotificationTap], which means "show me the thread" and deliberately carries none.
+     *
+     * An event and not a standing fact: the thread lands on the message once, and from then on
+     * the reader owns the scroll position. Left as state it would re-land on every
+     * recomposition and fight whatever the reader did next.
+     */
+    data class ShowMessage(val id: Int) : NavigationIntent
 }
 
 /**

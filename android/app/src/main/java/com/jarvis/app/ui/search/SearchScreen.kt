@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -59,12 +61,15 @@ import java.time.ZoneId
  * opinion about any of them. Drawn over the thread, every one of those derivations would be
  * running against a list nobody is looking at.
  *
- * **A result row does not answer a tap yet.** Making a hit mean something is its own change,
- * and a row that takes a touch and does nothing is exactly the promise architecture §7b
- * refuses to let the app make.
+ * **A tapped result hands its id back and leaves.** The landing itself belongs to the thread,
+ * which is the only thing that knows how far back it is cached and how to get there.
  */
 @Composable
-fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
+fun SearchScreen(
+    viewModel: SearchViewModel,
+    onBack: () -> Unit,
+    onOpenMessage: (Int) -> Unit,
+) {
     val term by viewModel.term.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -95,7 +100,7 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center).padding(bottom = NOTICE_LIFT),
                 )
 
-                is SearchUiState.Results -> ResultList(current, term, viewModel::loadMore)
+                is SearchUiState.Results -> ResultList(current, term, viewModel::loadMore, onOpenMessage)
 
                 is SearchUiState.NoMatch -> ScreenNotice(
                     title = "No matches",
@@ -119,7 +124,12 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ResultList(results: SearchUiState.Results, term: String, onLoadMore: () -> Unit) {
+private fun ResultList(
+    results: SearchUiState.Results,
+    term: String,
+    onLoadMore: () -> Unit,
+    onOpenMessage: (Int) -> Unit,
+) {
     val colors = LocalJarvisColors.current
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
@@ -154,7 +164,13 @@ private fun ResultList(results: SearchUiState.Results, term: String, onLoadMore:
             )
         }
         items(results.messages, key = { it.id }) { message ->
-            ResultRow(message = message, term = term, today = today, zone = zone)
+            ResultRow(
+                message = message,
+                term = term,
+                today = today,
+                zone = zone,
+                onOpen = { onOpenMessage(message.id) },
+            )
         }
         if (results.loadingMore || results.pageError != null) {
             item {
@@ -182,12 +198,21 @@ private fun ResultList(results: SearchUiState.Results, term: String, onLoadMore:
 }
 
 @Composable
-private fun ResultRow(message: Message, term: String, today: LocalDate, zone: ZoneId) {
+private fun ResultRow(
+    message: Message,
+    term: String,
+    today: LocalDate,
+    zone: ZoneId,
+    onOpen: () -> Unit,
+) {
     val colors = LocalJarvisColors.current
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // The whole row, not the text: a result is one thing to tap, and its own padding
+            // already carries it past the 48dp floor.
+            .clickable(role = SemanticsRole.Button, onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {

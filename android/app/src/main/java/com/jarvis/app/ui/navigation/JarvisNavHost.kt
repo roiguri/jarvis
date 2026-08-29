@@ -417,7 +417,16 @@ fun JarvisNavHost(
                     container.searchApi,
                 ),
             )
-            SearchScreen(viewModel = vm, onBack = { navController.popBackStack() })
+            SearchScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onOpenMessage = { id ->
+                    // Submitted before the pop, so the intent is already waiting when Chat's
+                    // collector wakes — the other order races the recomposition.
+                    container.navigationIntents.submit(NavigationIntent.ShowMessage(id))
+                    navController.popBackStack()
+                },
+            )
         }
         composable<AppScreen>(
             // Against the chat only. Nothing is declared for the app-to-app case — a file opening
