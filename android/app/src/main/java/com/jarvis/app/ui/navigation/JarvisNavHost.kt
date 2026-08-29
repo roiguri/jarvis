@@ -36,6 +36,8 @@ import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
+import com.jarvis.app.ui.search.SearchScreen
+import com.jarvis.app.ui.search.SearchViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmScreen
 import com.jarvis.app.ui.onboarding.connect.ConnectConfirmViewModel
 import com.jarvis.app.ui.onboarding.connect.ConnectUrlScreen
@@ -385,6 +387,7 @@ fun JarvisNavHost(
                 ChatScreen(
                     viewModel = vm,
                     onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    onOpenSearch = { navController.navigate(Search) },
                     imageLoader = container.attachmentImageLoader,
                     fileDownloader = container.attachmentFileDownloader,
                     audioPlayback = container.audioPlaybackController,
@@ -400,6 +403,21 @@ fun JarvisNavHost(
                     onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
                 )
             }
+        }
+        composable<Search>(
+            // The same push the apps use: search replaces the thread rather than covering it,
+            // so it should read as going somewhere, not as a panel sliding over.
+            enterTransition = { if (initialState.isChat()) pushEnter(reducedMotion) else null },
+            popExitTransition = { if (targetState.isChat()) popPushExit(reducedMotion) else null },
+        ) {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val vm: SearchViewModel = viewModel(
+                factory = SearchViewModel.factory(
+                    container.sessionRepository,
+                    container.searchApi,
+                ),
+            )
+            SearchScreen(viewModel = vm, onBack = { navController.popBackStack() })
         }
         composable<AppScreen>(
             // Against the chat only. Nothing is declared for the app-to-app case — a file opening

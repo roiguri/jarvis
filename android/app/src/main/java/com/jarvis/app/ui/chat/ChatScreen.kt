@@ -306,6 +306,7 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
     imageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
@@ -1444,7 +1445,7 @@ fun ChatScreen(
                         saving = savingSelection,
                     )
                 } else {
-                    ChatTopBar(onOpenDrawer = onOpenDrawer)
+                    ChatTopBar(onOpenDrawer = onOpenDrawer, onOpenSearch = onOpenSearch)
                 }
             }
         },
