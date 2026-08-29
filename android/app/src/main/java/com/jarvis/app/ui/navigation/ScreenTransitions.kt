@@ -4,6 +4,10 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.NavBackStackEntry
@@ -78,6 +82,37 @@ fun popPushExit(reduced: Boolean): ExitTransition =
         ExitTransition.None
     } else {
         slideOutHorizontally(tween(PUSH_MILLIS, easing = PUSH_EASING)) { width -> width }
+    }
+
+/** The mock's own numbers for the search overlay: 180ms, a 10px drop. */
+private const val OVERLAY_MILLIS = 180
+private const val OVERLAY_DROP_PX = 28
+
+/**
+ * Search arriving **over** a thread that does not move.
+ *
+ * Not the apps' push, and the difference is what the screen *is*. An app is somewhere else, and
+ * going there reads as travel; search is a lens over the thread you are already in, and the mock
+ * draws it exactly that way — the surface drops in with a short fade while the thread holds
+ * still beneath it. Chat's own exit against Search is therefore [ExitTransition.None], and that
+ * is load-bearing, not an omission: a null there falls back to the NavHost default, which fades
+ * the thread out under the arriving surface — half a dissolve under half an overlay.
+ */
+fun overlayEnter(reduced: Boolean): EnterTransition =
+    if (reduced) {
+        EnterTransition.None
+    } else {
+        fadeIn(tween(OVERLAY_MILLIS)) +
+            slideInVertically(tween(OVERLAY_MILLIS)) { -OVERLAY_DROP_PX }
+    }
+
+/** The overlay leaving the way it came, revealing the thread exactly where it stood. */
+fun overlayExit(reduced: Boolean): ExitTransition =
+    if (reduced) {
+        ExitTransition.None
+    } else {
+        fadeOut(tween(OVERLAY_MILLIS)) +
+            slideOutVertically(tween(OVERLAY_MILLIS)) { -OVERLAY_DROP_PX }
     }
 
 /**

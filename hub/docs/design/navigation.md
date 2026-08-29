@@ -177,20 +177,24 @@ predictive-back handler while open. A second handler would only race it.
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
 
-## Leaving the chat for a covering screen pushes; everything else fades
+## An app pushes the thread out; search overlays a thread that does not move
 
-The framework default is a cross-fade, and it is right for most of this graph and wrong at exactly
-one kind of boundary. Chat and a screen that covers it — an app, or search — are both opaque and
-both wear a bar in the same place, so mid-fade there are two top bars, and two bodies, at half
-opacity on top of each other — a dissolve rather than going somewhere. A slide never overlaps
-translucently: the arriving screen is opaque the whole way and covers what it passes.
+Two boundaries out of the chat, two motions, and the difference is what the arriving screen *is*.
+An app is somewhere else — going there reads as travel, so `Chat` and `AppScreen` push against
+each other. Search is a lens over the thread you are already in, so `Search` drops in with a short
+fade (the mock's own motion) while `Chat` declares **`ExitTransition.None`** and holds still
+beneath it. Both were tried the other way on glass first: the framework's default cross-fade put
+two top bars and two bodies at half opacity over each other, and giving search the apps' push made
+the thread slide away under a surface that is supposed to sit on top of it.
 
-So `Chat` declares a push against `AppScreen` **and** `Search`, and each of those declares it back
-against `Chat` — per-destination rather than on the `NavHost`, and **both sides of each pair**,
-because a push on one side with the default fade on the other is half a transition: the thread
-visibly dissolves under the screen sliding over it, which is how search first shipped and how the
-rule earned its second clause. Everything else keeps the fade, and two of those are deliberate
-rather than merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
+Three rules earned there, each by a shipped mistake. **Declare both sides of every pair** — a push
+on one side with the default on the other is half a transition, the thread dissolving under the
+arriving screen. **`None` and `null` are different answers** — `null` falls back to the `NavHost`
+default fade, so a screen that must hold still has to say `None` explicitly. **An overlay
+destination paints its own background** — the covered screen is still composed beneath it for the
+length of the entrance, and a transparent root shows the messages through the results.
+
+Everything else keeps the fade, and two of those are deliberate rather than merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
 steps. **Movement inside an app keeps it too** — a memory file opening over its listing is the same
 app going deeper, and pushing it makes a file read as far away as a whole app.
 

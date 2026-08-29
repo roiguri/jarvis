@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -270,21 +272,22 @@ fun JarvisNavHost(
         composable<Chat>(
             // Only against an app. Signing out also leaves the chat, and animating that as though
             // it were going one level deeper would say the wrong thing about where you just went.
-            // Search takes the same pair as the apps: it covers the thread the same way, and a
-            // push on one side with the default fade on the other is half a transition — the
-            // thread visibly dissolves under the screen sliding over it.
+            // Two different boundaries, two different motions. An app is somewhere else, so
+            // the thread pushes out under it; search is an overlay, so the thread does not
+            // move at all — None, not null, because null falls back to the NavHost default
+            // and fades the thread out under the arriving surface.
             exitTransition = {
-                if (targetState.isAppScreen() || targetState.isSearch()) {
-                    pushExit(reducedMotion)
-                } else {
-                    null
+                when {
+                    targetState.isAppScreen() -> pushExit(reducedMotion)
+                    targetState.isSearch() -> ExitTransition.None
+                    else -> null
                 }
             },
             popEnterTransition = {
-                if (initialState.isAppScreen() || initialState.isSearch()) {
-                    popPushEnter(reducedMotion)
-                } else {
-                    null
+                when {
+                    initialState.isAppScreen() -> popPushEnter(reducedMotion)
+                    initialState.isSearch() -> EnterTransition.None
+                    else -> null
                 }
             },
         ) {
@@ -418,10 +421,11 @@ fun JarvisNavHost(
             }
         }
         composable<Search>(
-            // The same push the apps use: search replaces the thread rather than covering it,
-            // so it should read as going somewhere, not as a panel sliding over.
-            enterTransition = { if (initialState.isChat()) pushEnter(reducedMotion) else null },
-            popExitTransition = { if (targetState.isChat()) popPushExit(reducedMotion) else null },
+            // An overlay, not a push: the surface drops in over a thread that holds still —
+            // the mock's own motion — and leaves the same way, revealing the thread exactly
+            // where it stood.
+            enterTransition = { if (initialState.isChat()) overlayEnter(reducedMotion) else null },
+            popExitTransition = { if (targetState.isChat()) overlayExit(reducedMotion) else null },
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val vm: SearchViewModel = viewModel(

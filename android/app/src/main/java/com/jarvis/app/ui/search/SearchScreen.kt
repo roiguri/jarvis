@@ -83,7 +83,14 @@ fun SearchScreen(
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { fieldFocus.requestFocus() }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    // Painted, not inherited: this surface arrives as an overlay, so the thread is still
+    // composed beneath it while it fades in — a transparent root would show the messages
+    // through the results for the length of the entrance.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         TopBar(backgroundColor = MaterialTheme.colorScheme.background) {
             IconButton(onClick = onBack, modifier = Modifier.size(TOUCH_TARGET)) {
                 Icon(
