@@ -177,17 +177,20 @@ predictive-back handler while open. A second handler would only race it.
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
 
-## Crossing to an app pushes; everything else fades
+## Leaving the chat for a covering screen pushes; everything else fades
 
-The framework default is a cross-fade, and it is right for most of this graph and wrong for exactly
-one boundary. Chat and an app screen are both opaque and both wear a bar in the same place, so
-mid-fade there are two top bars, and two bodies, at half opacity on top of each other — a dissolve
-rather than going somewhere. A slide never overlaps translucently: the arriving screen is opaque
-the whole way and covers what it passes.
+The framework default is a cross-fade, and it is right for most of this graph and wrong at exactly
+one kind of boundary. Chat and a screen that covers it — an app, or search — are both opaque and
+both wear a bar in the same place, so mid-fade there are two top bars, and two bodies, at half
+opacity on top of each other — a dissolve rather than going somewhere. A slide never overlaps
+translucently: the arriving screen is opaque the whole way and covers what it passes.
 
-So `Chat` and `AppScreen` declare a push **against each other only**, per-destination rather than
-on the `NavHost`. Everything else keeps the fade, and two of those are deliberate rather than
-merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
+So `Chat` declares a push against `AppScreen` **and** `Search`, and each of those declares it back
+against `Chat` — per-destination rather than on the `NavHost`, and **both sides of each pair**,
+because a push on one side with the default fade on the other is half a transition: the thread
+visibly dissolves under the screen sliding over it, which is how search first shipped and how the
+rule earned its second clause. Everything else keeps the fade, and two of those are deliberate
+rather than merely unhandled. **Onboarding** keeps it because a fade suits a sequence of unrelated full-page
 steps. **Movement inside an app keeps it too** — a memory file opening over its listing is the same
 app going deeper, and pushing it makes a file read as far away as a whole app.
 

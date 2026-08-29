@@ -89,3 +89,6 @@ fun popPushExit(reduced: Boolean): ExitTransition =
 fun NavBackStackEntry.isChat(): Boolean = destination.hasRoute<Chat>()
 
 fun NavBackStackEntry.isAppScreen(): Boolean = destination.hasRoute<AppScreen>()
+
+/** Search covers the thread the way an app does, so it takes the same push (see JarvisNavHost). */
+fun NavBackStackEntry.isSearch(): Boolean = destination.hasRoute<Search>()

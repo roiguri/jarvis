@@ -270,9 +270,22 @@ fun JarvisNavHost(
         composable<Chat>(
             // Only against an app. Signing out also leaves the chat, and animating that as though
             // it were going one level deeper would say the wrong thing about where you just went.
-            exitTransition = { if (targetState.isAppScreen()) pushExit(reducedMotion) else null },
+            // Search takes the same pair as the apps: it covers the thread the same way, and a
+            // push on one side with the default fade on the other is half a transition — the
+            // thread visibly dissolves under the screen sliding over it.
+            exitTransition = {
+                if (targetState.isAppScreen() || targetState.isSearch()) {
+                    pushExit(reducedMotion)
+                } else {
+                    null
+                }
+            },
             popEnterTransition = {
-                if (initialState.isAppScreen()) popPushEnter(reducedMotion) else null
+                if (initialState.isAppScreen() || initialState.isSearch()) {
+                    popPushEnter(reducedMotion)
+                } else {
+                    null
+                }
             },
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
