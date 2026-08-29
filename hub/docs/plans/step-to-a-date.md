@@ -25,19 +25,46 @@ and no column changes.
 
 ## Satisfied precondition — the design
 
-The calendar sheet had no mock; nothing in the brief drew it. **The owner reports the design project
-has since been updated**, so this is a precondition already met, not a slice — it produced no commit,
-no test and no verdict, and numbering it as one put a hole in a plan whose first rule is
-one-slice-one-commit-one-verify.
+The mock is **`Jarvis Chat - Step to a Date.dc.html`** in the design project (ARCH §1). It has been
+read and it answers all three questions this plan required of it, so the precondition is met — it
+was never a slice, having produced no commit, no test and no verdict.
 
-**`S3`'s builder checks the mock against this list before writing code, rather than assuming it
-covers them.** If any is missing, that is a stop-and-ask, not a judgement call:
+- **Not a filter** — the sheet says so in as many words: *"Opens the thread at that day. It doesn't
+  change your search."* That string is the mock's, and it ships.
+- **The landing that missed** — a toast: *"No messages on Aug 6 — opened Aug 7"*. Both days named.
+- **Past the end** — a toast, *"No messages after Today — nothing to step to"*, **and the confirm
+  button is disabled**. The thread does not move.
 
-- It **must not read as a filter over the search results.** It is navigation sharing a surface with
-  search, and the affordance is the only thing distinguishing them.
-- **The landing that missed** — the chosen day was empty, the thread moved to a later one, and the
-  surface says *which*.
-- **Past the end** — a date after the last message.
+**What the mock settles beyond those three**, and `S3` builds to it:
+
+- **The affordance lives in the search overlay's top row**, beside the back arrow — confirming ARCH
+  §9's choice of the search chrome over the thread's date pill.
+- **Select-then-confirm, not tap-to-jump.** A tapped day is *selected*; a **"Step to day"** button
+  commits it, with **Cancel** beside it. The sheet carries selection state.
+- **A month/year chooser** — the month label toggles a 12-month grid with a year stepper, so
+  reaching last March is not twelve taps. It shares one fixed-height stage with the day grid so the
+  sheet never resizes.
+- **The toast is the only thing that reports where the jump landed** (the mock says so), alongside
+  the thread's own pinned day pill.
+- **Today is ringed, not filled**; the selected day is the filled disc.
+
+**What the mock deliberately leaves open, and `V1` decides:** the affordance has **two placements**
+drawn as a switchable prop — *outside* the search pill as a sibling of the back arrow, or *inside*
+it after the clear button. The mock picks neither.
+
+**Where `S3` deviates from the mock, deliberately: the day grid carries no message-density.** The
+mock mutes days with no messages and draws a dot under days that have them, from a hardcoded `HAS`
+fixture. **ARCH §9 declined precisely that** — it needs a second endpoint answering *which days have
+messages*, which is a contract addition for a nicety — and ARCH's own rule for this collision is
+that the mock owns style and the agent owns data (§9, `M14`). So every day renders alike; **Today**
+keeps its ring and the selection keeps its filled disc, neither of which needs server data. The
+honesty this forfeits is already paid for elsewhere: an empty day lands on the next one **and the
+toast names it**, which is §7b satisfied by arriving rather than by refusing to move. **Do not
+"restore" the dots without the endpoint** — that is the drift this paragraph exists to stop.
+
+**What the mock does not settle:** its thread top bar draws the mark and wordmark leading with the
+search icon trailing, which is the mirror of `main`'s bar. It was drawn before the drawer mirroring,
+so it is not evidence for where `M6`'s search icon goes.
 
 ## How this plan is built, and why it says so
 

@@ -143,6 +143,12 @@ outlives its claim is worse than none.
 is no longer the mock's: `main` mirrored it for the drawer, so the menu leads and the wordmark and
 mark are trailing, and the mock's trailing-side search icon has nowhere to land as drawn.
 
+**The results state is drawn** — `Jarvis Chat - Step to a Date.dc.html` carries it, alongside the
+sheet `D31` builds. A row is an avatar disc, the message text with **the matched term highlighted**,
+and a relative date (*"Yesterday"*, *"Aug 5"*). **The highlight is client-side** — the term is known
+locally, so the hub returns no offsets and the contract is untouched. The surface is entered by a
+back arrow and leaves the thread behind, which is the mock agreeing that this is a destination.
+
 **Five states, and the mock draws three:** idle · in flight · results · no-match naming the term ·
 **unreachable — which must never render as "no matches"** (§7b: that is the app making a claim
 about history it never reached). A result row is **not tappable yet** — `S7` is what makes it mean
@@ -159,7 +165,13 @@ as a pair). Theme tokens, `sp` type, landscape intact.
 
 **Done when.** A query matching more than one page loads the next on scroll, appends without
 duplicating, and stops at the end. A failed page does not discard what is already shown and offers
-a retry. The count does not claim a total the hub has not given (`has_more` means *at least*).
+a retry.
+
+**The count header does not claim a total the hub has not given.** The mock draws a bare
+*"4 results"*, which is a lie the moment there is a fifth — `has_more` means *at least*. So the
+header reads **"Results"** while more pages remain and **"N results"** once the last one has landed.
+Returning a real `total` from `/v1/search` was the alternative and is declined: it is a second
+`COUNT` over FTS on every request on the single worker (§4's chronic case) to fill a header.
 **Its own commit** — last time this was folded into the overlay's and became unreviewable.
 
 ### S7 — `M6.7` A hit lands you in the thread · after S5
