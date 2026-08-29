@@ -386,6 +386,14 @@ The reasoning for every item lives here; the checklist carries the code, the box
 
   **The lookup is its own endpoint: `GET /v1/messages/at?ts=` → `{"id": …}` or `{"id": null}`.** A parameter on `GET /v1/messages` would save a round trip and cost more than it saves — two cursor spaces on one route needing mutual-exclusion validation, and a date landing by a different path than a hit, which is the duplication this bin exists to avoid. Reducing both entry points to an id is what makes the landing one code path by construction rather than by discipline. **A day is a local-calendar idea and the wire is UTC** (§5), so the *client* resolves local midnight to an instant, in the same zone the thread's day dividers already bucket on; bucketing on the raw UTC date is wrong for three hours out of every twenty-four and invisible to anyone testing during the working day.
 
+  **`P8.3` — what a block message shows in a search result, beyond its summary.** The index reads
+  `summary` alone, deliberately (payload shapes vary per kind; `summary` is the contract's own
+  one-line description, required on every kind). The result row therefore falls back to the same
+  string when a message has no text — honest, but terse: a hit on a form or card shows one line
+  where its bubble in the thread shows much more. A richer representation — the summary paired
+  with representative payload text, chosen per kind — is a renderer decision, not an index one:
+  nothing here changes what is *searchable*, only what a hit *shows*.
+
   **An empty day lands on the nearest following message, and the surface says which day it landed on.** A calendar that refuses to move is one you can only probe — you learn a day is empty by trying it — and §7b is satisfied by naming the day you arrived at rather than by refusing to arrive. Greying out empty days in the picker was considered and declined: it needs a second endpoint answering *which days have messages*, which is a second contract addition for a nicety.
 
   **The calendar opens from the search overlay, not from the thread's date pill** — the reverse of the obvious choice, and the reason is a rule the client already states. The pill is **pinned over the thread** as it scrolls, and the message beneath it takes a long-press to enter selection, so a tappable pill is a gesture collision; the pinned pill and the in-list divider are also deliberately one component, so making only one of them tappable breaks the hand-off that keeps them looking identical. WhatsApp and Signal both put the control in the search chrome, which overrides nothing. *(Telegram does offer the pill, and also ships this feature visibly broken — its desktop client's date jump loads a partial page and locks. That is the landing, not the entry point, and it is the same trap `M6`'s walk-back exists to avoid.)*
