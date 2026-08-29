@@ -242,3 +242,10 @@ fun overviewSheetSubtitle(day: TravelDayDto, days: List<TravelDayDto>): String {
     val number = day.dayNumber ?: return stops
     return "Day $number of ${days.size} · $stops"
 }
+
+/**
+ * What the pinned chip names itself in either direction. One control, one place either string is
+ * decided, so the day strip and the overview heading can never disagree about which way it goes.
+ */
+fun overviewToggleDescription(inOverview: Boolean): String =
+    if (inOverview) "Back to day view" else "Trip overview"

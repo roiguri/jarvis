@@ -334,4 +334,12 @@ class TravelOverviewTest {
 
         assertEquals("nothing planned", overviewSheetSubtitle(unnumbered, trip))
     }
+
+    // ── The pinned chip's toggle ──
+
+    @Test
+    fun `the toggle names where it takes you, not where you are`() {
+        assertEquals("Trip overview", overviewToggleDescription(inOverview = false))
+        assertEquals("Back to day view", overviewToggleDescription(inOverview = true))
+    }
 }
