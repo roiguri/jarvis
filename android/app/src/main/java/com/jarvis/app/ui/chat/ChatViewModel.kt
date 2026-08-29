@@ -172,8 +172,14 @@ class ChatViewModel internal constructor(
      * question about how it feels on a real thread, and a flag nothing reads is what
      * CLAUDE.md forbids — so it arrives with the thing that would draw it, or not at all.
      */
+    private var focusWalk: Job? = null
+
     fun focusMessage(id: Int) {
-        viewModelScope.launch {
+        // A second tap before a slow walk resolves takes the slot outright. Without the
+        // cancel the two race to write the anchor and the focus, and the SLOWER walk wins by
+        // landing last — the same shape SearchViewModel's term cancel exists for.
+        focusWalk?.cancel()
+        focusWalk = viewModelScope.launch {
             val active = session.currentSession()
             if (active == null) {
                 _focus.value = FocusRequest.Unavailable("You are not signed in.")

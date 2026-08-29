@@ -89,6 +89,49 @@ class DeepAnchoredPagingSourceTest {
     }
 
     @Test
+    fun `the key is right when the anchor sits in a LATER page of several`() {
+        // Three loaded pages; the anchor indexes the loaded items ACROSS pages, so finding
+        // its page means walking the earlier ones off. Each page's itemsBefore is absolute,
+        // so once the right page is found no cross-page arithmetic is owed.
+        val pages = listOf(
+            PagingSource.LoadResult.Page<Int, CachedMessage>(
+                data = (0 until 50).map { row(300 - it) },
+                prevKey = null, nextKey = null,
+                itemsBefore = 1900, itemsAfter = PagingSource.LoadResult.Page.COUNT_UNDEFINED,
+            ),
+            PagingSource.LoadResult.Page<Int, CachedMessage>(
+                data = (0 until 50).map { row(250 - it) },
+                prevKey = null, nextKey = null,
+                itemsBefore = 1950, itemsAfter = PagingSource.LoadResult.Page.COUNT_UNDEFINED,
+            ),
+            PagingSource.LoadResult.Page<Int, CachedMessage>(
+                data = (0 until 50).map { row(200 - it) },
+                prevKey = null, nextKey = null,
+                itemsBefore = 2000, itemsAfter = PagingSource.LoadResult.Page.COUNT_UNDEFINED,
+            ),
+        )
+        // Anchor 120 across [50, 50, 50] lands in the third page at offset 20.
+        val state = PagingState(pages, 120, config, 0)
+
+        assertEquals(2000 + 20 - 75, DeepAnchoredPagingSource(InertDelegate()).getRefreshKey(state))
+    }
+
+    @Test
+    fun `an anchor past every loaded row falls back to the delegate`() {
+        val pages = listOf(
+            PagingSource.LoadResult.Page<Int, CachedMessage>(
+                data = (0 until 50).map { row(300 - it) },
+                prevKey = null, nextKey = null,
+                itemsBefore = 1900, itemsAfter = PagingSource.LoadResult.Page.COUNT_UNDEFINED,
+            ),
+        )
+        val delegate = InertDelegate()
+
+        assertNull(DeepAnchoredPagingSource(delegate).getRefreshKey(PagingState(pages, 80, config, 0)))
+        assertTrue(delegate.refreshKeyAsked)
+    }
+
+    @Test
     fun `no anchor means no opinion`() {
         assertNull(
             DeepAnchoredPagingSource(InertDelegate())
