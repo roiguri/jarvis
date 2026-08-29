@@ -844,7 +844,15 @@ fun ChatScreen(
                 snapshotFlow { lazyPagingItems.itemSnapshotList.items.firstOrNull()?.localId }
                     .distinctUntilChanged()
                     .collect { newestLocalId ->
-                        if (newestLocalId != null && followBottom) listState.animateScrollToItem(0)
+                        // Never while anchored: index 0 is not the newest message there, so
+                        // following it would yank a reader five hundred days back to the top
+                        // of their own window on every reply.
+                        // Read from the flow rather than a collected value: this collector is
+                        // launched once and must see the CURRENT anchor, not the one standing
+                        // when it started.
+                        if (newestLocalId != null && followBottom && !viewModel.isAnchored.value) {
+                            listState.animateScrollToItem(0)
+                        }
                     }
             }
         }
@@ -925,6 +933,7 @@ fun ChatScreen(
         }
     }
     val focus by viewModel.focus.collectAsState()
+    val isAnchored by viewModel.isAnchored.collectAsState()
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
@@ -1390,6 +1399,9 @@ fun ChatScreen(
                 // is overriding was left somewhere else entirely, not merely un-scrolled.
                 if (verdict.forced) {
                     setFollowBottom(true)
+                    // Same reason as the jump-FAB's: this means "the present", and index 0 is
+                    // only the present at the newest end.
+                    viewModel.releaseAnchor()
                     listState.scrollToItem(0)
                 }
                 viewModel.land()
@@ -1811,7 +1823,14 @@ fun ChatScreen(
                         setFollowBottom(false)
                         fabArmedForNewest = true
                     } else {
-                        jumpScope.launch { listState.animateScrollToItem(0) }
+                        jumpScope.launch {
+                        // Index 0 only means the newest message while the pager is at the
+                        // newest end, so a landing has to be released before scrolling there
+                        // — otherwise this jumps to whatever sits at the top of a window
+                        // opened five hundred days back.
+                        viewModel.releaseAnchor()
+                        listState.animateScrollToItem(0)
+                    }
                         setFollowBottom(true)
                         fabArmedForNewest = false
                     }

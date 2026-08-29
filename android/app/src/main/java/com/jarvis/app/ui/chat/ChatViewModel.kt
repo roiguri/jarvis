@@ -108,7 +108,7 @@ import java.util.UUID
 @OptIn(ExperimentalPagingApi::class, ExperimentalCoroutinesApi::class)
 class ChatViewModel internal constructor(
     private val cache: MessageCache,
-    history: HistoryApi,
+    private val history: HistoryApi,
     private val session: SessionRepository,
     private val outbox: Outbox,
     private val eventStream: EventStream,
@@ -184,7 +184,20 @@ class ChatViewModel internal constructor(
                     targetId = id,
                 )
             ) {
-                WalkOutcome.Reached -> FocusRequest.At(id)
+                WalkOutcome.Reached -> {
+                    val index = cache.indexOf(id)
+                    if (index == null) {
+                        // The walk said it reached, and the row is not there. Nothing sensible
+                        // is left to do but say so — re-anchoring on a miss would open the
+                        // thread at the newest message as though the landing had worked.
+                        FocusRequest.Unavailable("Jarvis couldn't open that message.")
+                    } else {
+                        // Anchored BEFORE the request is published, so the screen never looks
+                        // for the row in a window that was never rebuilt to hold it.
+                        anchor.value = index
+                        FocusRequest.At(id)
+                    }
+                }
                 WalkOutcome.OutOfReach ->
                     FocusRequest.Unavailable("Jarvis can't reach that far back.")
                 is WalkOutcome.Failed -> FocusRequest.Unavailable(outcome.message)
@@ -197,7 +210,34 @@ class ChatViewModel internal constructor(
         _focus.value = null
     }
 
-    val messages: Flow<PagingData<CachedMessage>> = Pager(
+    /**
+     * Where the paged read opens: an absolute row offset, or null for the newest end.
+     *
+     * **Not null means "index 0 is no longer the newest message"**, which several things in the
+     * thread otherwise take for granted — the follow-scroll and the jump-FAB both scroll to 0
+     * meaning *the present*. Rather than making each of those conditional, anything that asks
+     * for the present calls [releaseAnchor] first, so the assumption is made true again at the
+     * moment it is used instead of being worked around at each site.
+     */
+    private val anchor = MutableStateFlow<Int?>(null)
+
+    /** Whether the thread is opened somewhere other than the present. */
+    val isAnchored: StateFlow<Boolean> =
+        anchor.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * Return the paged read to the newest end. Rebuilds the pager, so index 0 means the newest
+     * message again — call it before any scroll that means *take me to the present*.
+     */
+    fun releaseAnchor() {
+        anchor.value = null
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val messages: Flow<PagingData<CachedMessage>> = anchor.flatMapLatest { at -> pagerFrom(at) }
+        .cachedIn(viewModelScope)
+
+    private fun pagerFrom(initialKey: Int?): Flow<PagingData<CachedMessage>> = Pager(
         config = PagingConfig(
             pageSize = HistoryApi.PAGE_SIZE,
             // Prefetch the next older page a full extra page ahead of the scroll edge.
@@ -208,9 +248,12 @@ class ChatViewModel internal constructor(
             prefetchDistance = HistoryApi.PAGE_SIZE * 2,
             enablePlaceholders = false,
         ),
+        // Where the window opens. A landing anchors a little NEWER than the target so the
+        // message arrives with context above and below it rather than pinned to an edge.
+        initialKey = initialKey?.let { (it - LANDING_CONTEXT_ROWS).coerceAtLeast(0) },
         remoteMediator = MessageRemoteMediator(cache, history, session),
         pagingSourceFactory = { cache.pagingSource() },
-    ).flow.cachedIn(viewModelScope)
+    ).flow
 
     private var streamJob: Job? = null
 
@@ -1638,3 +1681,6 @@ internal fun tierFor(elapsedMs: Long): ThinkingTier = when {
     elapsedMs < THINKING_TIER_STUCK_AT_MS -> ThinkingTier.WORKING
     else -> ThinkingTier.STUCK
 }
+
+/** Rows of newer context loaded above a landing, so it does not open flush against an edge. */
+private const val LANDING_CONTEXT_ROWS = 15
