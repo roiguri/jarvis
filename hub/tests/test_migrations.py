@@ -212,6 +212,23 @@ def test_a_fresh_database_gets_a_well_formed_history_epoch(db_path: Path) -> Non
     assert _EPOCH_FORM.match(_epoch(db_path))
 
 
+def test_the_shipped_migrations_are_exactly_the_known_versions(db_path: Path) -> None:
+    """The one place that pins *which* migrations a fresh boot applies.
+
+    Deliberately exact, and expected to be edited by the migration that adds a
+    number — the same discipline the declared-tables guard keeps for tables. An
+    unexpected version means a file landed that nothing announced; a missing one
+    means a shipped file stopped being applied. Kept here rather than folded
+    into a test about something else, so that widening one assertion cannot
+    quietly drop this one.
+
+    `_versions` is also gapless by construction here: the runner applies in
+    ascending order and stamps each, so a hole would mean a skipped file.
+    """
+    db.init_db(db_path)
+    assert _versions(db_path) == [0, 1, 2]
+
+
 def test_reboot_does_not_change_the_history_epoch(db_path: Path) -> None:
     db.init_db(db_path)
     first = _epoch(db_path)

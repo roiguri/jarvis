@@ -161,6 +161,14 @@ def test_a_deleted_message_leaves_no_index_row(conn):
         "^",
         ":",
         "-x",
+        # FTS5 reads the bound value as a NUL-terminated C string, so a NUL
+        # truncates the term mid-token and leaves the quote open. It is the
+        # only character quoting cannot contain, and `?q=%00` is all it takes
+        # to send one.
+        "\x00",
+        "NUL\x00byte",
+        "\x00leading",
+        "trailing\x00",
     ],
 )
 def test_a_term_of_operators_or_punctuation_never_raises(conn, term):
@@ -182,7 +190,15 @@ def test_several_words_mean_all_of_them_not_a_phrase(conn):
     assert _found(conn, "flights unrelated") == []
 
 
-@pytest.mark.parametrize("term", ["", "   ", "\t\n"])
+def test_a_nul_separates_words_the_way_a_space_does(conn):
+    """Not stripped — separated. Deleting the NUL would splice `lisbon` and
+    `flights` into one word nobody typed, and then find nothing."""
+    message_id = _insert(conn, text="book the lisbon flights")
+    assert _found(conn, "lisbon\x00flights") == [message_id]
+    assert _found(conn, "lisbon flights") == [message_id]
+
+
+@pytest.mark.parametrize("term", ["", "   ", "\t\n", "\x00", "\x00\x00"])
 def test_a_term_with_no_words_finds_nothing(conn, term):
     _insert(conn, text="book the lisbon flights")
     assert messages_db.search_messages(conn, term) == ([], False)

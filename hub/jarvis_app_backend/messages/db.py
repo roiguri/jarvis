@@ -334,8 +334,18 @@ def _match_expression(term: str) -> str | None:
     A token made only of punctuation tokenizes to nothing and is harmless, but
     a term with *no* tokens at all yields an empty expression, and an empty
     MATCH is itself a syntax error — hence None rather than "".
+
+    **A NUL is the one character quoting cannot contain, so it is separated
+    out first.** FTS5 reads the bound value as a NUL-terminated C string
+    whatever the driver passed it, so a NUL truncates the term mid-token and
+    leaves the opening quote unclosed — `unterminated string`, the exception
+    this whole function exists to prevent. It is turned into a separator
+    rather than deleted: splitting `a\0b` into two words is what the same
+    input spelled with a space would do, where deleting would invent the
+    single word `ab` that nobody typed. NUL is the only character that does
+    this; every other C0 control byte, and DEL, already tokenize harmlessly.
     """
-    tokens = term.split()
+    tokens = term.replace("\0", " ").split()
     if not tokens:
         return None
     return " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens)
