@@ -32,7 +32,9 @@ import androidx.room.TypeConverters
 // own shape changed — Room's version tracks a column's TYPE, never what a blob holds, so nothing
 // about that shift shows up here on its own. The bump is what forces a row cached in the old
 // shape out, rather than surviving to decode with fields missing.
-@Database(entities = [CachedMessage::class, ReadState::class], version = 6, exportSchema = false)
+// Pins live in this file too, so every bump drops them along with the transcript — accepted, the
+// same as the read cursor.
+@Database(entities = [CachedMessage::class, ReadState::class, Pin::class], version = 8, exportSchema = false)
 @TypeConverters(AttachmentListConverter::class, PendingAttachmentListConverter::class, BlockListConverter::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao

@@ -6,7 +6,6 @@ import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.UnknownBlock
-import com.jarvis.app.ui.richtext.markdownToPlainText
 
 /**
  * One notification's title/body, before either becomes the [android.app.Notification.Builder]
@@ -40,44 +39,6 @@ internal object NotificationBody {
     }
 
     /**
-     * One conversation-card line for [message] — `null` on the same nothing-to-say messages
-     * [forMessage] already skips. `Notification.MessagingStyle` ignores `setContentTitle`
-     * outright, so a block's own title has nowhere left to render as a title; folded into the
-     * line itself instead (`"$title: $body"`), plain text like the rest of this file's synthesised
-     * labels. Text and attachment lines carry no title to fold ([forMessage] already returns
-     * `null` for those), so they degrade to the plain body, markdown-reduced the same way
-     * [Notifier] used to reduce it per message.
-     */
-    fun lineFor(message: Message): CharSequence? {
-        val content = forMessage(message) ?: return null
-        val body = if (content.markdown) markdownToPlainText(content.body) else content.body
-        val line = content.title?.let { "$it: $body" } ?: body
-        return attachmentMarker(message)?.let { "$it $line" } ?: line
-    }
-
-    /**
-     * The mark a line needs so it does not silently under-report what arrived — `null` unless
-     * [message] carries **both** words and attachments.
-     *
-     * Text wins the line ([forMessage]'s precedence), which is right — the agent's own words beat
-     * a synthesised label. But it left a captioned attachment invisible: a message with a photo
-     * and a sentence read exactly like a message with only the sentence, so the shade said less
-     * than had actually arrived. An attachment-derived line needs no mark, since it already *is*
-     * the attachment's own label; only a line the text won does.
-     *
-     * Same kind precedence and same symbols [attachmentsBody] uses, deliberately — one taxonomy,
-     * so `"📷"` means the same thing whether it leads a caption or a label.
-     */
-    private fun attachmentMarker(message: Message): String? {
-        if (message.text.isBlank()) return null
-        val attachments = message.attachments
-        if (attachments.isEmpty()) return null
-        if (imageAttachments(attachments).isNotEmpty()) return "📷"
-        if (attachments.any { it.kind == "audio" }) return "🎤"
-        return "📎"
-    }
-
-    /**
      * The one attachment worth an inline picture for [message]'s own card line, or `null` when
      * that line isn't a bare "📷 Photo" line — text still wins over attachments ([forMessage]'s
      * own precedence), and two or more images fold into one summary line rather than a picture
@@ -89,7 +50,7 @@ internal object NotificationBody {
         return imageAttachments(message.attachments).singleOrNull()
     }
 
-    private fun imageAttachments(attachments: List<Attachment>) = attachments.filter { it.kind == "image" }
+    internal fun imageAttachments(attachments: List<Attachment>) = attachments.filter { it.kind == "image" }
 
     /**
      * Attachments read **by kind**, not by list position — a bundle a real producer sends today

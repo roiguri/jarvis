@@ -440,6 +440,20 @@ It resets to 0 on **both** `clear()` (sign-out) and `resetHistory()` (rebuilt hu
 a surviving cursor would mis-mark ids the hub reused from 1. The schema-wipe path drops the table,
 so a destructive migration resets it for nothing (§7c).
 
+## Pins die with the read cursor, and the reader judges their expiry
+
+`pins` is a table of this cache keyed by hub `serverId`, and it is cleared **in the same
+transaction as `read_state`** in both `clear()` and `resetHistory()` — for the same reason: a
+rebuilt hub reuses ids from 1, so a surviving pin would name some other message. A schema bump
+drops it too (architecture §7 accepts that). **Never add a third wipe path that clears one and
+not the other.**
+
+The store holds an expiry, never a verdict: whether a pin is live is judged by the reader against a
+clock (`Pin.isActive`), on an in-process timer to the next lapse **and** again on every foreground
+return — the timer runs on the uptime clock, which stops in deep sleep, so it alone would let a
+pin outlive its expiry by however long the phone slept. Order is the thread's (`serverId`
+descending), never when the pin was made; nothing records that.
+
 ## Only a received, hub-accepted message can be unread
 
 The count is `WHERE serverId IS NOT NULL AND role != 'user' AND serverId > cursor`. All three

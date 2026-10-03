@@ -270,10 +270,13 @@ only say `📷` twice.
 
 `Notification.MessagingStyle` ignores `setContentTitle` outright, so a block's own title (a
 confirmation naming itself, a form asking for input) has nowhere left to render as a title the way
-it did under `BigTextStyle`. `NotificationBody.lineFor` folds it into the line itself instead —
+it did under `BigTextStyle`. `MessageLine.of` folds it into the line itself instead —
 `"$title: $body"`, plain text like every other synthesised label here, no `Spanned` bolding for the
 same reason emphasis itself isn't bolded. Text and attachment lines carry no title to fold, so
 they degrade to the plain body unchanged.
+
+**`MessageLine.of` is also the pinned bar's and the pin drawer's line** — one reduction for every
+place a message is named in a single line, so a change to it here changes what a pin reads as too.
 
 ## 14. One conversation card, one shortcut, one channel, permission asked once
 

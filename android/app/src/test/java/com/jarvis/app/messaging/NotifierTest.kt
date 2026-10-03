@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 
 /**
  * [Notifier] — the conversation card a rebuild becomes: [MESSAGES_CHANNEL_ID] and
- * [CONVERSATION_SHORTCUT_ID], both ensured idempotently; [NotificationBody.lineFor]'s lines
+ * [CONVERSATION_SHORTCUT_ID], both ensured idempotently; [MessageLine.of]'s lines
  * wired through [Notification.MessagingStyle]; [MESSAGES_GROUP_KEY] carried by the one card
  * that ever posts; suppressed entirely while the chat is foreground; [Notifier.captureUnread]'s
  * own atomic snapshot and [Notifier.repostAfterReply]'s repost built from it, never a fresh
@@ -307,7 +307,7 @@ class NotifierTest {
     @Test
     fun `a newest message with nothing to show still sets the Mark-read id`() = runTest {
         repeat(8) { assistantMessage(text = "m${it + 1}") }
-        // Nothing to render: no text, no attachment, no block — `lineFor` returns null, so this
+        // Nothing to render: no text, no attachment, no block — `MessageLine.of` returns null, so this
         // message never becomes a line. It is still unread, so marking read must advance past it;
         // deriving the id from the drawn lines instead would strand it as permanently unread.
         assistantMessage(text = "")

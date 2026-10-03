@@ -143,6 +143,17 @@ interface MessageCache {
     /** Unread rows for the conversation notification card — [MessageDao.unreadForNotification]'s
      * own doc has the cap and why it matches [unreadCount]'s definition of unread. */
     suspend fun unreadForNotification(): List<Message>
+
+    /** Every pin, newest first, lapsed ones included — [Pin.isActive] judges expiry. */
+    fun pinsFlow(): Flow<List<Pin>>
+
+    /** The cached rows for [serverIds] (hub ids), in no particular order; ids not cached are absent. */
+    fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
+
+    /** Pin the synced message [serverId]; a null [expiresAt] means until unpinned. */
+    suspend fun pin(serverId: Int, expiresAt: Long?)
+
+    suspend fun unpin(serverId: Int)
 }
 
 /**
@@ -360,11 +371,13 @@ class RoomMessageCache(
      * once history reloads (a rebuilt hub reuses ids from 1), so it resets to nothing-read
      * and the reloaded thread reads unread once — a wipe costs `last_read_id` (§6c, §7c). The
      * two deletes ride one transaction, so the live unread count never flashes a between-state.
+     * Pins go for the same reason, in the same transaction.
      */
     override suspend fun resetHistory() = writeLock.withLock {
         db.withTransaction {
             dao.deleteSyncedHistory()
             dao.clearReadState()
+            dao.clearPins()
         }
     }
 
@@ -373,6 +386,7 @@ class RoomMessageCache(
         db.withTransaction {
             dao.deleteAll()
             dao.clearReadState()
+            dao.clearPins()
         }
     }
 
@@ -397,6 +411,21 @@ class RoomMessageCache(
     // readers.
     override suspend fun unreadForNotification(): List<Message> =
         dao.unreadForNotification().mapNotNull { it.toMessage() }
+
+    // ------------------------------------------------------------------ pins
+    //
+    // Writes hold `writeLock` like every other write; the read is a lockless stream.
+
+    override fun pinsFlow(): Flow<List<Pin>> = dao.pinsFlow()
+
+    override fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>> =
+        dao.messagesByServerIdsFlow(serverIds)
+
+    override suspend fun pin(serverId: Int, expiresAt: Long?) = writeLock.withLock {
+        dao.upsertPin(Pin(serverId, expiresAt))
+    }
+
+    override suspend fun unpin(serverId: Int) = writeLock.withLock { dao.deletePin(serverId) }
 
     // ------------------------------------------------------------------ internals
 
@@ -434,23 +463,6 @@ class RoomMessageCache(
         }
 
         dao.insert(message.toRow())
-    }
-
-    // The reverse of [toRow] — a synced row read back out as the domain [Message] the
-    // notification layer builds its card from. [MessageDao.unreadForNotification]'s own WHERE
-    // guarantees a non-null serverId and a non-"user" role, but this reads honestly against the
-    // row's actual nullable/string types rather than asserting past them, the same restraint
-    // [openMessageIds] already takes.
-    private fun CachedMessage.toMessage(): Message? {
-        val id = serverId ?: return null
-        return Message(
-            id = id,
-            role = if (role == "user") Role.USER else Role.ASSISTANT,
-            createdAt = createdAt,
-            text = text,
-            attachments = attachments,
-            blocks = blocks,
-        )
     }
 
     private fun Message.toRow() = CachedMessage(

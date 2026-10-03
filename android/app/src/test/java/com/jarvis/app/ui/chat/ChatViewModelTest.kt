@@ -12,6 +12,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
@@ -57,6 +58,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.first
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -518,6 +520,27 @@ class ChatViewModelTest {
         vm.stage(sharedPhotos("and this", mediaPick("b")))
 
         assertFalse(vm.mediaPreview.value!!.captionFocusPending)
+    }
+
+    // ---------------------------------------------------------------- pins
+
+    @Test
+    fun `undoing an unpin restores the identical pin, a lapsed expiry included`() = runTest {
+        val rows = listOf(
+            Pin(serverId = 5, expiresAt = 1_700_000_000_000L),
+            Pin(serverId = 6, expiresAt = null),
+            // Long past: restoring it must not special-case it.
+            Pin(serverId = 7, expiresAt = 1L),
+        )
+        rows.forEach { cache.pin(it.serverId, it.expiresAt) }
+
+        rows.forEach { vm.unpinMessage(it.serverId) }
+        advanceUntilIdle()
+        assertTrue(cache.pinsFlow().first().isEmpty())
+
+        rows.forEach { vm.restorePin(it) }
+        advanceUntilIdle()
+        assertEquals(rows.sortedByDescending { it.serverId }, cache.pinsFlow().first())
     }
 
     // ---------------------------------------------------------------- discard

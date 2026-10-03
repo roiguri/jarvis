@@ -168,6 +168,9 @@ private val LightColors = lightColorScheme(
     onBackground = Ink,
     surface = Surface,
     onSurface = Ink,
+    inverseSurface = InverseSurface,
+    inverseOnSurface = InverseOnSurface,
+    inversePrimary = InversePrimary,
     error = Destructive,
     onError = OnDestructive,
 )
@@ -207,6 +210,7 @@ fun JarvisTheme(
                 onPrimaryContainer = wallpaper.onPrimaryContainer,
                 secondary = wallpaper.secondary,
                 onSecondary = wallpaper.onSecondary,
+                inversePrimary = wallpaper.inversePrimary,
             )
         }
         darkTheme -> DarkColors

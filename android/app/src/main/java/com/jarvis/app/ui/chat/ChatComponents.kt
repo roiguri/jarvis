@@ -294,6 +294,8 @@ fun MessageRow(
     onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
     blockTapState: BlockTapState? = null,
     onBlockTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
+    /** Whether the message has an unexpired pin — draws the *Pinned* mark beside the time. */
+    pinned: Boolean = false,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -491,6 +493,10 @@ fun MessageRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 4.dp, start = 7.dp, end = 7.dp),
             ) {
+                // The mark goes on the bubble's inner side — leading on a right-aligned user row,
+                // trailing on Jarvis's — so the time and the delivery tick stay on the edge the
+                // eye scans down, and a pin never pushes them out of line with their neighbours.
+                if (pinned && isUser) PinnedMark(modifier = Modifier.padding(end = 8.dp))
                 Text(
                     text = time,
                     fontSize = 11.sp,
@@ -508,6 +514,7 @@ fun MessageRow(
                         modifier = Modifier.padding(start = 4.dp),
                     )
                 }
+                if (pinned && !isUser) PinnedMark(modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -559,6 +566,19 @@ private fun Modifier.selectedTint(
             size = Size(size.width + bleedX * 2, size.height + topBleed + bottomBleed),
         )
     }
+
+/** The pin glyph alone, in the accent — the quiet marker a pinned row carries beside its time.
+ * No word on screen, so the word goes to TalkBack instead: the glyph is the only thing saying
+ * this row is pinned. */
+@Composable
+private fun PinnedMark(modifier: Modifier = Modifier) {
+    Icon(
+        painter = painterResource(R.drawable.ic_pin),
+        contentDescription = "Pinned",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(11.dp),
+    )
+}
 
 /**
  * The delivery mark beside a user message's time: a clock while QUEUED, a ✓ once SENT.

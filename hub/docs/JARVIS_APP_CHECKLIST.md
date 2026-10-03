@@ -14,7 +14,6 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down. **The order is the priority**, top to bottom.
 
-- **Pinning** — `P8.2` pin a message *(new)*
 - **Sharing** — `P11.3` a share arriving while search is open routes to the chat *(new)*
 - **Video** — `M12` fuller video support, end to end
 - **Appearance** — `M9` settings screen + dark theme *(bumped)* · `P9.3` a visible "this is the
@@ -59,7 +58,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 ## Stage 8 — Finding things
 - [x] **M6** Search by word — **shipped end to end**: FTS5 index (`0002`, ordinary table, explicit backfill, column-scoped triggers) · `GET /v1/search` (the branch's one contract bump) · the search destination with five drawn states, prefix match, client-side highlight · offset paging with an honest count header · a tapped hit landing the thread via the `before_id` walk + a re-anchored pager. **The invariants that outlived the bin are in [chat.md](design/chat.md)** (the walk's single stop condition, row-coordinate landing, the anchored pager's absolute refresh key, the highlight's press-clear) **and [navigation.md](design/navigation.md)** (search slides over a thread that declares None). **The bin's plan file is deleted** — the commits are the record. V1 glass found five real bugs a 1695-green suite could not see; the walk verdict was a jump, so no in-flight indicator exists. **Follow-up owed in `jarvis-agent`**: bump its expected contract hash to silence the startup skew warning
 - [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
-- [ ] **P8.2** Pin a message — a few held at the top of the thread; does not close `P8.1` *(new)*
+- [x] **P8.2** Pin a message — **built in four slices**: a pin always asks how long (24 h · 7 d · 30 d · until unpinned), one bar above the thread opens on the newest pinned message by thread position with a depth chip, a tap lands it the way a search hit does and steps to the next-older, and Unpin swaps with Pin in the selection bar, with Undo. **The decisions are ARCH §9 `P8.2` and §7; the invariants are [chat.md](design/chat.md) and [selection-menu.md](design/selection-menu.md).** The bin's plan file is deleted — the commits are the record. **One call was reversed on glass**: the bar first ordered by pin time, and the owner moved it to thread position. Client-only — no contract, hub or agent change. Does not close `P8.1`
 - [ ] **D31** Step to a date *(promoted from Deferred, then dropped from the focus set — stays here)*
 - [ ] **P8.3** A richer search row for block messages — today the row falls back to the block's `summary` alone; consider pairing it with representative payload text *(new)*
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
@@ -173,6 +172,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **P17.8** The thread is empty on a fresh install until a background-and-return *(new)*
 - [ ] **P17.9** The jump-FAB's entrance ignores reduced motion — its pulse honours it two lines away *(new, found by review during `M17.9`)*
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
+- [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 
 ## Stage 18 — Composer & commands

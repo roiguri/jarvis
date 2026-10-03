@@ -17,6 +17,7 @@ import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
@@ -81,6 +82,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -143,6 +145,8 @@ class ChatViewModel internal constructor(
     // this class directly (never through [factory]) still shares them, exactly as
     // [stageAndEnqueue] did before this was pulled out.
     private val submitter: MessageSubmitter = MessageSubmitter(cache, outbox),
+    // Epoch milliseconds. Injected so a test can drive pin expiry on its own virtual clock.
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     /**
@@ -644,6 +648,81 @@ class ChatViewModel internal constructor(
 
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
+
+    /** Bumped by [rejudgePins]; each bump makes [activePins] judge expiry against the clock again. */
+    private val pinRejudge = MutableStateFlow(0)
+
+    /**
+     * Judge pin expiry again against the wall clock now. The in-process expiry timer runs on the
+     * uptime clock, which stops in deep sleep, and a changed system clock never reaches it, so
+     * every foreground return calls this to catch what the timer could not.
+     */
+    fun rejudgePins() {
+        pinRejudge.value++
+    }
+
+    /**
+     * The pins live right now, newest message first (thread order), each with its cached message.
+     * A pin whose message is not cached has nothing to show and is absent. Re-emits at the instant
+     * the next pin lapses ([activePinsAt]), so a pin vanishes while the screen watches — the row's
+     * mark, the Pin action's enablement and the bar all read this one list.
+     */
+    val activePins: StateFlow<List<PinnedMessage>> = cache.pinsFlow()
+        .flatMapLatest { pins ->
+            if (pins.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                cache.messagesByServerIdsFlow(pins.map { it.serverId })
+                    .map { messages -> joinPins(pins, messages) }
+            }
+        }
+        .let { activePinsAt(it, pinRejudge, nowMs) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * The hub id of the pin the bar was stepped to; null means the newest. Held here and nowhere
+     * saved, so a fresh ViewModel opens on the newest.
+     */
+    private val pinCursor = MutableStateFlow<Int?>(null)
+
+    /** The pin the bar shows: [pinCursor] resolved against the live pins ([shownPinOf]). */
+    val shownPin: StateFlow<ShownPin?> =
+        combine(activePins, pinCursor) { pins, cursor -> shownPinOf(cursor, pins) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * A tap on the bar: land the shown pin exactly as a search hit is landed ([focusMessage]),
+     * then step the bar to the next-older pin. The step happens whether or not the landing
+     * succeeds; a failure is reported through [focus] the same way a search's is.
+     */
+    fun onPinnedBarTap() {
+        val shown = shownPin.value ?: return
+        focusMessage(shown.pinned.pin.serverId)
+        pinCursor.value = shown.next
+    }
+
+    /** Pin the synced message [serverId] for [duration], starting now. */
+    fun pinMessage(serverId: Int, duration: PinDuration) {
+        pinCursor.value = null
+        val now = nowMs()
+        viewModelScope.launch { cache.pin(serverId, expiresAt = duration.expiresAt(now)) }
+    }
+
+    /** Remove the pin on [serverId]. */
+    fun unpinMessage(serverId: Int) {
+        viewModelScope.launch { cache.unpin(serverId) }
+    }
+
+    /**
+     * Put [pin] back exactly as it was taken off, its [Pin.expiresAt] included. A pin whose expiry
+     * has passed in the meantime comes back lapsed, and stays out of the bar like any other.
+     */
+    fun restorePin(pin: Pin) {
+        // Restoring a pin that has already lapsed leaves the cursor on an id that never appears,
+        // so the bar shows the pin older than it; that is accepted, a lapsed pin has nothing to show.
+        pinCursor.value = pin.serverId
+        viewModelScope.launch { cache.pin(pin.serverId, pin.expiresAt) }
+    }
 
     /**
      * The agent-declared commands the slash menu lists. Empty until [loadCommandsIfNeeded]
