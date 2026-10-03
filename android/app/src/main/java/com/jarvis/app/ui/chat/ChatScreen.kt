@@ -125,6 +125,8 @@ import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
+import com.jarvis.app.ui.chat.attachments.PreviewExit
+import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.refusalMessages
@@ -528,7 +530,10 @@ fun ChatScreen(
         viewModel.viewModelScope.launch {
             val picks = capped.map { uri -> pendingAttachmentFactory.create(uri) }
             sayStagingRefusals(
-                viewModel.stage(ComposerRequest(attachments = picks, landing = ComposerLanding.Preview)),
+                viewModel.stage(
+                    ComposerRequest(attachments = picks, landing = ComposerLanding.Preview),
+                    draft = draftState.text.toString(),
+                ),
             )
         }
     }
@@ -553,7 +558,10 @@ fun ChatScreen(
             viewModel.viewModelScope.launch {
                 val pick = pendingAttachmentFactory.createFromCapture(uri)
                 sayStagingRefusals(
-                    viewModel.stage(ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview)),
+                    viewModel.stage(
+                        ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview),
+                        draft = draftState.text.toString(),
+                    ),
                 )
             }
         }
@@ -643,7 +651,9 @@ fun ChatScreen(
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
             // Picks first: this may be the call that opens the preview the words below then go to.
-            if (request.attachments.isNotEmpty()) sayStagingRefusals(viewModel.stage(request))
+            if (request.attachments.isNotEmpty()) {
+                sayStagingRefusals(viewModel.stage(request, draft = draftState.text.toString()))
+            }
             // The words go to whichever field is in front of the user — the caption when a preview
             // is up (this request's own or one already open), the draft otherwise. Asked of the
             // ViewModel, which owns the caption and can therefore answer by *taking* the text
@@ -2088,12 +2098,24 @@ fun ChatScreen(
     val previewState = mediaPreview
     val captionField = captionFieldState
     if (previewState != null && captionField != null) {
+        // Every way out of the preview passes through here, so a draft it borrowed is settled in
+        // one place. The caption is read before the exit runs, since every exit drops the field.
+        val endPreview: (PreviewExit, String) -> Unit = { exit, caption ->
+            val draft = draftState.text.toString()
+            val next = draftAfterPreview(previewState.draftLent, exit, draft, caption)
+            if (next != draft) draftState.setTextAndPlaceCursorAtEnd(next)
+        }
         MediaPreviewScreen(
             state = previewState,
             captionField = captionField,
             imageLoader = imageLoader,
             onIndexChange = viewModel::setMediaPreviewIndex,
-            onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
+            onRemoveCurrent = {
+                val caption = captionField.text.toString()
+                viewModel.removeCurrentMediaPreviewPick()
+                // Removing the last photo closes the preview with nothing sent: a discard.
+                if (viewModel.mediaPreview.value == null) endPreview(PreviewExit.Discarded, caption)
+            },
             onCaptionFocusTaken = viewModel::onCaptionFocused,
             // The same two producers the attach sheet already uses. Both come back through
             // `stage(landing = Preview)`, which adds to an open preview instead of replacing it,
@@ -2101,7 +2123,11 @@ fun ChatScreen(
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
-            onConfirmDiscard = viewModel::closeMediaPreview,
+            onConfirmDiscard = {
+                val caption = captionField.text.toString()
+                viewModel.closeMediaPreview()
+                endPreview(PreviewExit.Discarded, caption)
+            },
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
             // The size pre-check runs here, before the preview closes or anything stages — a
             // refusal leaves the preview open with every pick still in it, rather than closing
@@ -2117,6 +2143,7 @@ fun ChatScreen(
                     ).show()
                 } else {
                     viewModel.sendMediaPreview(previewState)
+                    endPreview(PreviewExit.Sent, "")
                 }
             },
         )

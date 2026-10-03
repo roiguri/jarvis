@@ -956,7 +956,12 @@ class ChatViewModel internal constructor(
      * Only the chip row refuses here. That asymmetry is inherited, not chosen: a media pick is
      * refused later, at the preview's own send FAB. See [partitionSendable].
      */
-    internal fun stage(request: ComposerRequest): StagingOutcome = when (request.landing) {
+    /**
+     * [draft] is the composer's text at the moment of staging. A preview that this call *opens* is
+     * lent it as its caption ([MediaPreviewState.draftLent]); one that is only added to keeps the
+     * caption it has. Every other landing ignores it.
+     */
+    internal fun stage(request: ComposerRequest, draft: String = ""): StagingOutcome = when (request.landing) {
         // Nothing to stage: the text field lives in the composition, not here, so the draft is
         // the screen's own to fold text into.
         ComposerLanding.Draft -> StagingOutcome(accepted = emptyList())
@@ -967,7 +972,15 @@ class ChatViewModel internal constructor(
             // — staging them here as well would be the second writer this split exists to remove.
             // Whether they arrived at all is still this call's business: it is what decides
             // [MediaPreviewState.captionFocusPending], and only an opening preview can know it.
+            val opening = mediaPreviewFlow.value == null
             val droppedByCap = openMediaPreview(request.attachments, request.text.isNotBlank())
+            // Written through the caption's one writer, before the caller offers the request's own
+            // words — so a share over a draft reads as the draft, then the share. It never touches
+            // `captionFocusPending`: the user is not owed a keyboard for words they already typed.
+            if (opening && mediaPreviewFlow.value != null && draft.isNotBlank()) {
+                mediaPreviewFlow.update { it?.copy(draftLent = true) }
+                offerTextToCaption(draft)
+            }
             StagingOutcome(
                 accepted = request.attachments.dropLast(droppedByCap),
                 droppedByCap = droppedByCap,

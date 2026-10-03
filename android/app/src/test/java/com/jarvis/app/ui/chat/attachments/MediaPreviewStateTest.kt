@@ -326,4 +326,43 @@ class MediaPreviewStateTest {
         assertEquals(false, afterFocus.captionFocusPending)
         assertEquals(false, captionFocusConsumed(afterFocus).captionFocusPending)
     }
+
+    // ---------------------------------------------------------------- draftAfterPreview
+
+    @Test
+    fun `a send spends a borrowed draft, so it does not go again as a second message`() {
+        assertEquals("", draftAfterPreview(true, PreviewExit.Sent, draft = "look at this", caption = "look at this"))
+    }
+
+    @Test
+    fun `a discard hands back the caption as left, edits included`() {
+        assertEquals(
+            "look at this sunset",
+            draftAfterPreview(true, PreviewExit.Discarded, draft = "look at this", caption = "look at this sunset"),
+        )
+    }
+
+    @Test
+    fun `a discard after the caption was emptied leaves the draft empty — deleting was the user's act`() {
+        assertEquals("", draftAfterPreview(true, PreviewExit.Discarded, draft = "look at this", caption = ""))
+    }
+
+    /** A preview that borrowed nothing has no say over the draft: a caption typed by hand into a
+     * picker-opened preview is discarded with its photos, exactly as before. */
+    @Test
+    fun `a preview that borrowed nothing leaves the draft alone on either exit`() {
+        assertEquals("", draftAfterPreview(false, PreviewExit.Discarded, draft = "", caption = "typed by hand"))
+        assertEquals("", draftAfterPreview(false, PreviewExit.Sent, draft = "", caption = "typed by hand"))
+    }
+
+    @Test
+    fun `the lent flag survives every transition the open preview goes through`() {
+        val lent = mediaPreviewFor(listOf(pick("a"), pick("b")))!!.copy(draftLent = true)
+
+        assertEquals(true, addPicksToPreview(lent, listOf(pick("c"))).state.draftLent)
+        assertEquals(true, withCurrentIndex(lent, 1).draftLent)
+        assertEquals(true, removeCurrentPick(lent)!!.draftLent)
+        assertEquals(true, requestDiscard(lent).draftLent)
+        assertEquals(true, cancelDiscard(requestDiscard(lent)).draftLent)
+    }
 }
