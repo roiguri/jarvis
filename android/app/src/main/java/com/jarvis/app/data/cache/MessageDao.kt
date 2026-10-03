@@ -85,17 +85,21 @@ interface MessageDao {
     suspend fun oldestSynced(): CachedMessage?
 
     /**
-     * Synced rows whose [CachedMessage.blocks] column isn't the empty-list encoding —
-     * [MessageCache.unresolvedBlockMessageIds]'s own candidates. Whether a block inside is
-     * actually still live (`state == null`) isn't a question SQL can answer: `blocks` rides as an
-     * opaque JSON blob ([BlockListConverter]), so this stays a structural filter and the decode-
-     * then-check happens once, in Kotlin, at the one caller that needs it. Ordered by [CachedMessage.serverId]
+     * Synced rows the hub may still change — [MessageCache.openMessageIds]'s own candidates: a
+     * user row still at `SENT` (its ✓✓ not yet seen), or any row whose [CachedMessage.blocks]
+     * column isn't the empty-list encoding. Whether a block inside is actually still live
+     * (`state == null`) isn't a question SQL can answer: `blocks` rides as an opaque JSON blob
+     * ([BlockListConverter]), so the block half stays a structural filter and the decode-then-check
+     * happens once, in Kotlin, at the one caller that needs it. Ordered by [CachedMessage.serverId]
      * like every other multi-row read in this DAO ([all], [pagingSource]) — nothing here relies on
      * the order, but a caller iterating the result should not have to discover from a query-planner
      * change that it was never guaranteed.
      */
-    @Query("SELECT * FROM messages WHERE serverId IS NOT NULL AND blocks != '[]' ORDER BY serverId ASC")
-    suspend fun withBlocks(): List<CachedMessage>
+    @Query(
+        "SELECT * FROM messages WHERE serverId IS NOT NULL " +
+            "AND ((role = 'user' AND sendState = 'SENT') OR blocks != '[]') ORDER BY serverId ASC",
+    )
+    suspend fun openCandidates(): List<CachedMessage>
 
     // ------------------------------------------------------------------ lookups
 

@@ -118,7 +118,7 @@ class EventStreamTest {
     // trivially — the cache is empty, so they short-circuit) and still emits nothing, because the
     // emit is gated on the attach `listen()` never reaches. That is the regression guard: neither
     // catch-up step can tell a real outage from a moment the hub is back, so the signal cannot
-    // live on them — [EventStream.catchUp] and [EventStream.reconcileUnresolvedBlocks] return
+    // live on them — [EventStream.catchUp] and [EventStream.reconcileOpenMessages] return
     // normally on failure exactly as they do on success.
     @Test
     fun `reconnected stays silent through a sustained outage — only a real attach fires it`() = runTest {

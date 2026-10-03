@@ -41,12 +41,15 @@ interface MessageCache {
     suspend fun indexOf(serverId: Int): Int?
 
     /**
-     * Server ids of cached messages whose one interactive block (at most one per message,
-     * architecture §5) is still `state: null`. A resolution PATCHes only `state` and bumps
-     * `updated_at`, never `id` — so `since_id` catch-up can never surface it again once the row
-     * that carries it has already synced down. Normally empty, or a singleton.
+     * Server ids of cached messages the hub can still change — still **open**: a user message at
+     * [SendState.SENT] (the agent's ✓✓ not yet seen here), or one whose interactive block (at most
+     * one per message, architecture §5) is still `state: null`. Both changes arrive as a
+     * `message_updated` that bumps `updated_at`, never `id` — so `since_id` catch-up can never
+     * surface either once the row that carries it has already synced down. Every other row is
+     * final: nothing the hub does can change it again (architecture §5's invariant). Normally
+     * empty, or the message just sent.
      */
-    suspend fun unresolvedBlockMessageIds(): List<Int>
+    suspend fun openMessageIds(): List<Int>
 
     suspend fun stageOutgoing(
         clientMsgId: String,
@@ -208,9 +211,11 @@ class RoomMessageCache(
     // readers. `mapNotNull` rather than `map { it.serverId!! }`: the DAO's own WHERE already
     // restricts to rows that have one, but this reads honestly against the column's own nullable
     // type rather than asserting past it.
-    override suspend fun unresolvedBlockMessageIds(): List<Int> =
-        dao.withBlocks()
-            .filter { row -> row.blocks.any { it.state == null } }
+    override suspend fun openMessageIds(): List<Int> =
+        dao.openCandidates()
+            .filter { row ->
+                (row.role == "user" && row.sendState == SendState.SENT.name) || row.blocks.any { it.state == null }
+            }
             .mapNotNull { it.serverId }
 
     // ------------------------------------------------------------------ sending
@@ -432,7 +437,7 @@ class RoomMessageCache(
     // notification layer builds its card from. [MessageDao.unreadForNotification]'s own WHERE
     // guarantees a non-null serverId and a non-"user" role, but this reads honestly against the
     // row's actual nullable/string types rather than asserting past them, the same restraint
-    // [unresolvedBlockMessageIds] already takes.
+    // [openMessageIds] already takes.
     private fun CachedMessage.toMessage(): Message? {
         val id = serverId ?: return null
         return Message(

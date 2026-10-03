@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.HistoryPage
 import com.jarvis.app.data.model.ConfirmationBlock
@@ -83,6 +84,27 @@ class PushSyncTest {
 
         val stored = db.messages().findByServerId(5)?.blocks?.single() as ConfirmationBlock
         assertEquals("confirmed", stored.state)
+    }
+
+    @Test
+    fun `also heals a ✓✓ missed while the app was closed`() = runTest {
+        // A shade reply or a queued offline send that flushed with the app closed: the 201 is
+        // adopted at ✓, and the stamp's live event had no stream to reach.
+        cache.stageOutgoing("c_1", "all good?")
+        cache.adopt(Message(id = 5, role = Role.USER, createdAt = "2026-07-11T12:00:00Z", text = "all good?", clientMsgId = "c_1"))
+        history.enqueue(page()) // catchUp's own since_id fetch — nothing new to merge
+        history.enqueueBefore(
+            page(
+                Message(
+                    id = 5, role = Role.USER, createdAt = "2026-07-11T12:00:00Z", text = "all good?",
+                    clientMsgId = "c_1", deliveredAt = "2026-07-11T12:00:01Z",
+                ),
+            ),
+        )
+
+        stream().syncOnce()
+
+        assertEquals(SendState.DELIVERED.name, db.messages().findByServerId(5)?.sendState)
     }
 
     @Test
