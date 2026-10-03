@@ -462,6 +462,48 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `opening a preview lends it the draft as its caption`() {
+        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+
+        assertEquals("look at this", captionText())
+        assertTrue(vm.mediaPreview.value!!.draftLent)
+    }
+
+    @Test
+    fun `a lent draft does not earn the opening keyboard — the user typed those words`() {
+        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+
+        assertFalse(vm.mediaPreview.value!!.captionFocusPending)
+    }
+
+    @Test
+    fun `adding photos to an open preview does not lend the draft again`() {
+        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("look at this sunset")
+
+        vm.stage(sharedPhotos("", mediaPick("b")), draft = "look at this")
+
+        assertEquals("look at this sunset", captionText())
+    }
+
+    @Test
+    fun `a blank draft is not lent`() {
+        vm.stage(sharedPhotos("", mediaPick("a")), draft = "   ")
+
+        assertEquals("", captionText())
+        assertFalse(vm.mediaPreview.value!!.draftLent)
+    }
+
+    /** The order the screen produces: stage first (lending the draft), then offer the share's words. */
+    @Test
+    fun `a share over a draft reads as the draft, then the share`() {
+        vm.stage(sharedPhotos("from a share", mediaPick("a")), draft = "look at this")
+
+        assertTrue(vm.offerTextToCaption("from a share"))
+        assertEquals("look at this from a share", captionText())
+    }
+
+    @Test
     fun `a share of nothing but whitespace does not earn the opening keyboard`() {
         vm.stage(sharedPhotos("   ", mediaPick("a")))
 

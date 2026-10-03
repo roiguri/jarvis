@@ -36,7 +36,32 @@ internal data class MediaPreviewState(
      * must never happen.
      */
     val captionFocusPending: Boolean = false,
+    /**
+     * Set at open when the composer's draft was handed to the caption. Like [captionFocusPending],
+     * a fact about where this preview came from rather than a copy of any text: the draft itself
+     * stays where it is, saved, until the preview ends — which is what lets a discard or a process
+     * death leave nothing typed behind. [draftAfterPreview] is what the end does with it.
+     */
+    val draftLent: Boolean = false,
 )
+
+/** How a preview ended, as far as a draft it borrowed is concerned. */
+internal enum class PreviewExit { Sent, Discarded }
+
+/**
+ * What the composer's draft becomes when a preview ends.
+ *
+ * A preview that borrowed the draft answers for it. A send spent it, so it clears — left in place it
+ * would go again as a second message. A discard hands back the caption as the user left it, which
+ * is the draft with their edits on it, so neither box loses words. A preview that borrowed nothing
+ * leaves the draft alone.
+ */
+internal fun draftAfterPreview(draftLent: Boolean, exit: PreviewExit, draft: String, caption: String): String =
+    when {
+        !draftLent -> draft
+        exit == PreviewExit.Sent -> ""
+        else -> caption
+    }
 
 /**
  * Opens fresh at the first pick — or not at all: a picker the user backed out of without choosing
