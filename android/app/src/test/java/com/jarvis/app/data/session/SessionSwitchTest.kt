@@ -10,9 +10,13 @@ import com.jarvis.app.data.auth.UserInfo
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.composer.ComposerDraft
+import com.jarvis.app.data.composer.DraftStore
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.push.NotifiedCursorStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -45,6 +49,8 @@ class SessionSwitchTest {
     private lateinit var db: ChatDatabase
     private lateinit var cache: MessageCache
     private lateinit var cursorStore: FakeNotifiedCursorStore
+    private lateinit var draftStore: FakeDraftStore
+    private lateinit var composerDraft: ComposerDraft
 
     @Before
     fun setUp() {
@@ -54,6 +60,9 @@ class SessionSwitchTest {
         ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
         cursorStore = FakeNotifiedCursorStore()
+        draftStore = FakeDraftStore()
+        // Nothing here edits the draft, so the scope its delayed writes would run on is never used.
+        composerDraft = ComposerDraft(draftStore, CoroutineScope(Job()))
     }
 
     @After
@@ -81,6 +90,12 @@ class SessionSwitchTest {
         override suspend fun read() = value
         override suspend fun save(token: String) { value = token }
         override suspend fun clear() { value = null }
+    }
+
+    private class FakeDraftStore(var value: String = "") : DraftStore {
+        override suspend fun read() = value
+        override suspend fun save(text: String) { value = text }
+        override suspend fun clear() { value = "" }
     }
 
     private class FakeNotifiedCursorStore(private var value: Int = 0) : NotifiedCursorStore {
@@ -118,7 +133,7 @@ class SessionSwitchTest {
         val api = FakeAuthApi(result)
         val connections = FakeConnectionStore(connection)
         val tokens = FakeTokenStore(token)
-        return Triple(SessionRepositoryImpl(api, connections, tokens, cache, cursorStore), api, connections to tokens)
+        return Triple(SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft), api, connections to tokens)
     }
 
     @Test
@@ -169,7 +184,7 @@ class SessionSwitchTest {
                 return true
             }
         }
-        val repo = SessionRepositoryImpl(api, connections, tokens, cache, cursorStore)
+        val repo = SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft)
 
         repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
 
@@ -289,6 +304,37 @@ class SessionSwitchTest {
     }
 
     @Test
+    fun `a switch to a different identity clears the draft`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        draftStore.value = "remind me about"
+
+        repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
+
+        assertEquals("", draftStore.read())
+    }
+
+    /** Same condition as the cache's: a re-pair keeps the thread, so it keeps the words typed into it. */
+    @Test
+    fun `re-signing in as the same identity keeps the draft`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        draftStore.value = "remind me about"
+
+        repo.signIn(oldConnection.baseUrl, "alex", "pw", "Pixel")
+
+        assertEquals("remind me about", draftStore.read())
+    }
+
+    @Test
+    fun `signing out clears the draft`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        draftStore.value = "remind me about"
+
+        repo.signOut()
+
+        assertEquals("", draftStore.read())
+    }
+
+    @Test
     fun `signing out clears the cache, including an unsent row`() = runTest {
         val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
         cache.merge(listOf(seedMessage()))
@@ -322,7 +368,7 @@ class SessionSwitchTest {
             override suspend fun signIn(baseUrl: String, request: SignInRequest) = throw NotImplementedError()
             override suspend fun signOut(baseUrl: String, token: String): Boolean = throw java.io.IOException("unreachable")
         }
-        val repo = SessionRepositoryImpl(unreachable, connections, tokens, cache, cursorStore)
+        val repo = SessionRepositoryImpl(unreachable, connections, tokens, cache, cursorStore, composerDraft)
         cursorStore.markNotified(108)
 
         repo.signOut()

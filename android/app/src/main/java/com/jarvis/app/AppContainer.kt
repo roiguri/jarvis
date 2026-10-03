@@ -30,7 +30,9 @@ import com.jarvis.app.data.chat.SearchApi
 import com.jarvis.app.data.chat.SearchApiImpl
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.chat.MessagesApiImpl
+import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerRequests
+import com.jarvis.app.data.composer.DataStoreDraftStore
 import com.jarvis.app.data.composer.ShareIngest
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
@@ -100,7 +102,7 @@ class AppContainer(context: Context) {
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
 
     val sessionRepository: SessionRepository by lazy {
-        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache, notifiedCursorStore)
+        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache, notifiedCursorStore, composerDraft)
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
@@ -119,6 +121,8 @@ class AppContainer(context: Context) {
     /** Lives here rather than on a screen or a ViewModel because a request can arrive while the
      * composer is nowhere in the tree — see the class doc. */
     val composerRequests: ComposerRequests by lazy { ComposerRequests() }
+
+    val composerDraft: ComposerDraft by lazy { ComposerDraft(DataStoreDraftStore(appContext), appScope) }
 
     /** Copies a share's bytes in on [appScope], not a screen's: a share routinely arrives with a
      * rotation or a navigation right behind it, and the copy has to outlive both. */

@@ -15,7 +15,7 @@ home:** each task still lives and is tracked in its bin (the grouping is unchang
 into the sections further down. **The order is the priority**, top to bottom.
 
 - **Pinning** — `P8.2` pin a message *(new)*
-- **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
+- **Sharing** — `P11.3` a share arriving while search is open routes to the chat *(new)*
 - **Video** — `M12` fuller video support, end to end
 - **Appearance** — `M9` settings screen + dark theme *(bumped)* · `P9.3` a visible "this is the
   staging build" indicator
@@ -95,6 +95,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [x] **M11.4** Images land in the preview, with the caption already written — routed through `M11.2`'s applier, so a later change to the preview cannot reach back into the share target. Prose that rode along becomes the **caption** rather than the draft (the draft sits behind a fullscreen preview: the same words would be in two places, and the hidden one is not the one that sends), with the caret at its end for free — `TextFieldState` seeds its selection there. **The bug worth remembering: focus was derived from whether the caption currently held text, not from where the preview came from.** A rotation rebuilds the screen, so it re-fired every time — forcing the keyboard back on a user who had just dismissed it, and stealing focus in a *picker*-opened preview the moment they typed a caption by hand, the one case the code's own comment forbade. Found by review; neither glass nor any test could have failed on it. Now `MediaPreviewState.captionFocusPending`, set once at open and claimed once, with the two cases pinned *(after `M11.3`)*
   - [x] **M11.5** The combinations are honest — **closed with no code, and that is the finding**. The planned mixed-share refusal was decided when a mixture looked like an ordinary path; it is not one. A sender labels a mixed bundle with the fully-wildcard mime type, which matches none of the filters declared here, so Jarvis never appears in that share sheet — checked on the platform. The one case that could still arrive, a bundle mislabelled `image/*` with a document in it, already lands well: `M11.4`'s whole-bundle landing sends it as chips, one message, nothing split or dropped. Building the refusal would have blocked a working send to avoid photos arriving as file chips. ARCH §9 Stage 11 rewritten to say so *(after `M11.4`)*
 - [ ] **P11.2** Quick Settings tile — `M11`'s other half, split out when the share target closed rather than holding that item open. **A tile is a sixth producer of the same seam**: a `ComposerRequest` carrying nothing at all, which routes to the chat and focuses the composer exactly as a share does. Reasoning in ARCH §9, Stage 11
+- [ ] **P11.3** A share arriving while search is open waits there unseen — the route back to the chat names app screens only, and search arrived after it, so nothing routes and sharing looks like it did nothing (§7b). Same shape, unverified: a text share landing behind an open photo viewer
 - [ ] **P11.1** A share arriving while signed out does not survive process death — text is held in memory and lands after sign-in, a stream is refused at intake; persisting either is what stays deferred. Reasoning in ARCH §9, Stage 11
 
 ## Stage 12 — Video playback
@@ -175,13 +176,14 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 
 ## Stage 18 — Composer & commands
-Reasoning for the pre-existing two: ARCH §9, Stage 18.
+Reasoning for `P18.1`, `P18.2`, `P18.5` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [ ] **P18.2** Composer basic formatting — bullets and numbering
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
-- [ ] **D21** Save composer draft state in the background — `SavedStateHandle` already covers survival while in recents; the work is true cross-reboot persistence *(promoted from Deferred)*
+- [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
+- [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
 Reasoning for all of these: ARCH §9, Stage 19.
