@@ -409,6 +409,7 @@ fun JarvisNavHost(
                     audioPlayback = container.audioPlaybackController,
                     attachmentSaver = container.attachmentSaver,
                     composerRequests = composerRequests,
+                    composerDraft = container.composerDraft,
                     navigationIntents = navigationIntents,
                     onContentReady = onChatContentReady,
                     onChatForegrounded = { container.notifier.cancelAll() },

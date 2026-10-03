@@ -107,6 +107,7 @@ import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
+import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
@@ -315,6 +316,7 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     composerRequests: ComposerRequests,
+    composerDraft: ComposerDraft,
     navigationIntents: NavigationIntents,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
@@ -426,10 +428,38 @@ fun ChatScreen(
         onContentReady()
     }
 
-    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation;
-    // cross-process-death persistence is deferred (architecture §10). The state also carries the
-    // field's scroll position, which the composer uses to signal hidden text in a tall draft.
+    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation
+    // and a process the system reclaimed while in recents; [composerDraft] carries it past
+    // anything that discards saved state — a reboot, a force-stop, a swipe from recents. The state
+    // also carries the field's scroll position, which the composer uses to signal hidden text in
+    // a tall draft.
     val draftState = rememberTextFieldState()
+
+    // Whether the saved draft has been put back. Saveable, so it reads `true` wherever the field's
+    // own saved state already holds the text — that copy is never older than the one on disk, and
+    // restoring over it would undo the newest edits.
+    var draftRestored by rememberSaveable { mutableStateOf(false) }
+
+    // The text just restored, until the user changes it. A restored `/` must arrive the way a
+    // dismissed menu does — closed until the next edit — rather than opening over the thread on
+    // its own; see the slash menu's collector below.
+    var untouchedRestore by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Nothing is written until the restore has run: the field starts empty, and saving that empty
+    // first would erase the very draft about to be read back.
+    LaunchedEffect(Unit) {
+        if (!draftRestored) {
+            val saved = composerDraft.saved()
+            if (saved.isNotEmpty()) {
+                untouchedRestore = saved
+                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(saved, draftState.text.toString()))
+            }
+            draftRestored = true
+        }
+        snapshotFlow { draftState.text.toString() }
+            .distinctUntilChanged()
+            .collect { composerDraft.edited(it) }
+    }
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -602,6 +632,10 @@ fun ChatScreen(
     // second; the take covers the first, and there the words still land, only the keyboard does not.
     val composerFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        // The saved draft goes in first. A share that cold-starts the app races the read, and
+        // applied before it, its text would be overwritten by the restore rather than appended to
+        // the draft — the one loss `appendedDraft` exists to prevent.
+        snapshotFlow { draftRestored }.first { it }
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
             // Announced from here rather than left for the caller to spot on `pending`, because
@@ -757,6 +791,9 @@ fun ChatScreen(
                 // need", not a repeated network request.
                 if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
                 slashMenuState.onDraftChanged(draft)
+                // Compared on every emission, not once: rebuilding `slashMenuState` when the
+                // commands arrive re-seeds it with this same restored text, which must not open it.
+                if (draft == untouchedRestore) slashMenuState.onDismissed() else untouchedRestore = null
                 slashMenu = slashMenuState.current
             }
     }

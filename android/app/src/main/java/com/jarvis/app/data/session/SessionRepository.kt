@@ -4,6 +4,7 @@ import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.SignInRequest
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.push.NotifiedCursorStore
 
 /** What the app should show on launch, decided from persisted state alone. */
@@ -60,6 +61,9 @@ class SessionRepositoryImpl(
     // cycle). No such issue with this one, so it is a constructor collaborator like
     // `messageCache` rather than a callback threaded in from a ViewModel.
     private val notifiedCursorStore: NotifiedCursorStore,
+    // The unsent draft is the user's own words in this thread, so it is wiped exactly where
+    // the thread is and kept exactly where the thread is kept.
+    private val composerDraft: ComposerDraft,
 ) : SessionRepository {
 
     override suspend fun resolveStartup(): StartupState {
@@ -131,6 +135,7 @@ class SessionRepositoryImpl(
             if (previousIdentity != null && previousIdentity != newIdentity) {
                 messageCache.clear()
                 notifiedCursorStore.reset()
+                composerDraft.clear()
             }
         }
         return result
@@ -147,5 +152,6 @@ class SessionRepositoryImpl(
         connectionStore.clear()
         messageCache.clear()
         notifiedCursorStore.reset()
+        composerDraft.clear()
     }
 }
