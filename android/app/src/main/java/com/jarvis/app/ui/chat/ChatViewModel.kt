@@ -649,12 +649,7 @@ class ChatViewModel internal constructor(
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
 
-    /**
-     * The pins live right now, newest pin first, each with its cached message. A pin whose message
-     * is not cached has nothing to show and is absent. Re-emits at the instant the next pin lapses
-     * ([activePinsAt]), so a pin vanishes while the screen watches — the row's mark, the Pin
-     * action's enablement and the bar all read this one list.
-     */
+    /** Bumped by [rejudgePins]; each bump makes [activePins] judge expiry against the clock again. */
     private val pinRejudge = MutableStateFlow(0)
 
     /**
@@ -666,6 +661,12 @@ class ChatViewModel internal constructor(
         pinRejudge.value++
     }
 
+    /**
+     * The pins live right now, newest message first (thread order), each with its cached message.
+     * A pin whose message is not cached has nothing to show and is absent. Re-emits at the instant
+     * the next pin lapses ([activePinsAt]), so a pin vanishes while the screen watches — the row's
+     * mark, the Pin action's enablement and the bar all read this one list.
+     */
     val activePins: StateFlow<List<PinnedMessage>> = cache.pinsFlow()
         .flatMapLatest { pins ->
             if (pins.isEmpty()) {
