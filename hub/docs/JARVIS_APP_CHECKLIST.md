@@ -143,8 +143,9 @@ Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
 - [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
 
 ## Stage 16 — Sending & delivery
-Reasoning for all three: ARCH §9, Stage 16.
+Reasoning for P16.1–P16.3: ARCH §9, Stage 16.
 
+- [x] **P16.4** A send stuck at ✓ after the hub stamped it ✓✓ — ***prod-found***: every offline-queued send, because its ack lands while the stream is still reconnecting and a missed `message_updated` is never refetched. The blocks-only reconnect reconcile now covers every open message, and also runs once after the attach (ARCH §5, `chat.md`). Already-stuck rows heal on first open of the new build
 - [ ] **P16.1** A doomed send retries forever and never reaches failed — **a live §7b violation**, and the reason this stage exists
 - [ ] **P16.2** Cancel a queued message
 - [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
