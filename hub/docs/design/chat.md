@@ -630,11 +630,11 @@ to my oldest unread" must track where you have actually read to.
 ## A composing surface's text has exactly one owner, and producers write into it
 
 Two surfaces hold outbound text: the composer's **draft** and the media preview's **caption**. Each
-is a single `TextFieldState`, and that object *is* the text — there is no second copy in the
-ViewModel for the field to be seeded from and mirrored back to. A producer arriving with words
-(`ComposerRequest.text` — a share, and nothing else today) writes **into** the owning field, through
-the same append semantics typing at the end would give (`appendedDraft`), never a raw set, so
-nothing already there is overwritten.
+is a single `TextFieldState` owned by the ViewModel, and that object *is* the text — there is no
+second copy for the field to be seeded from and mirrored back to. The screen only renders them. A
+producer arriving with words (`ComposerRequest.text` — a share, and nothing else today) writes
+**into** the owning field, through the same append semantics typing at the end would give
+(`appendedDraft`), never a raw set, so nothing already there is overwritten.
 
 This is not stylistic. A `TextFieldState` seeds from its initial value **once**, so a later write to
 a ViewModel-held mirror never reaches the glass. While the caption had two copies, a share landing
@@ -650,13 +650,31 @@ What must stay true:
   travelling back out to say where words went is exactly the seam this rule removes, and the seam is
   where both of the above bugs lived.
 - **Send reads the field the user is looking at**, never a copy that may have diverged from it.
+- **The draft is restored from disk before anything reads or writes it, silently.** The ViewModel
+  reads the saved copy once, when it is created, and starts saving only after — saving the empty
+  field first would erase the draft about to be read back. `stage()` and the call that applies a
+  request wait for that read, so a share, a pick or the photo preview's lend sees the restored text
+  and anything arriving lands after it. Silent means no notice, no keyboard, and no slash menu
+  opened by a restored `/`: the ViewModel keeps the restored text as a marker, reports whether a
+  text is still that untouched restore, and forgets it at the first edit that changes the text. Disk
+  is the only source — see ARCH §9, `P18.7`.
+- **Send clears the draft in the field and on disk at once**, whitespace-only included, rather than
+  leaving the saved copy to the batched save: a process lost right after a send must not bring the
+  sent words back. An unchanged field is never written, so a clear (a sign-out) cannot be undone by
+  a save of text that did not change.
+- **The slash menu's accept is a ViewModel call that writes the draft** — the menu offers a command,
+  it does not touch the field.
 - **The caption field is created when the preview opens and lives as long as the preview does**,
   owned beside the picks rather than remembered in the composition: send reads it, and a rotation
   must reopen on the caption as typed rather than reseed it.
-- **Which surface receives the words is decided in one place, from what is on screen** — preview up
-  → caption, otherwise the draft. Never inferred by the caller from `ComposerLanding`, which says
-  where the *attachments* go: a preview-landing request may open a fresh preview or append to one
-  already up, and those are different destinations for its text.
+- **Which surface receives the words is decided in one place, and it is the ViewModel** — preview
+  up → caption, otherwise the draft. One call takes the whole request: it stages the attachments,
+  then places the words, so no caller learns where they went and none writes text itself. Never
+  inferred by a caller from `ComposerLanding`, which says where the *attachments* go: a
+  preview-landing request may open a fresh preview or append to one already up, and those are
+  different destinations for its text. The screen claims a request, and then only reports what was
+  refused and focuses the composer; the claim stays there, because the ViewModel outlives the chat
+  being on screen and would consume a share before the user was routed back to it.
 
 ## The slash-command menu
 

@@ -66,9 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -107,11 +104,9 @@ import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
-import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
-import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
@@ -125,8 +120,6 @@ import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
-import com.jarvis.app.ui.chat.attachments.PreviewExit
-import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.refusalMessages
@@ -321,7 +314,6 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     composerRequests: ComposerRequests,
-    composerDraft: ComposerDraft,
     navigationIntents: NavigationIntents,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
@@ -436,38 +428,10 @@ fun ChatScreen(
         onContentReady()
     }
 
-    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation
-    // and a process the system reclaimed while in recents; [composerDraft] carries it past
-    // anything that discards saved state — a reboot, a force-stop, a swipe from recents. The state
-    // also carries the field's scroll position, which the composer uses to signal hidden text in
-    // a tall draft.
-    val draftState = rememberTextFieldState()
-
-    // Whether the saved draft has been put back. Saveable, so it reads `true` wherever the field's
-    // own saved state already holds the text — that copy is never older than the one on disk, and
-    // restoring over it would undo the newest edits.
-    var draftRestored by rememberSaveable { mutableStateOf(false) }
-
-    // The text just restored, until the user changes it. A restored `/` must arrive the way a
-    // dismissed menu does — closed until the next edit — rather than opening over the thread on
-    // its own; see the slash menu's collector below.
-    var untouchedRestore by rememberSaveable { mutableStateOf<String?>(null) }
-
-    // Nothing is written until the restore has run: the field starts empty, and saving that empty
-    // first would erase the very draft about to be read back.
-    LaunchedEffect(Unit) {
-        if (!draftRestored) {
-            val saved = composerDraft.saved()
-            if (saved.isNotEmpty()) {
-                untouchedRestore = saved
-                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(saved, draftState.text.toString()))
-            }
-            draftRestored = true
-        }
-        snapshotFlow { draftState.text.toString() }
-            .distinctUntilChanged()
-            .collect { composerDraft.edited(it) }
-    }
+    // The composer draft belongs to the ViewModel, which restores it from disk before anything
+    // reads it and keeps it saved; this screen only renders it. The state also carries the field's
+    // scroll position, which the composer uses to signal hidden text in a tall draft.
+    val draftState = viewModel.draft
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -536,10 +500,7 @@ fun ChatScreen(
         viewModel.viewModelScope.launch {
             val picks = capped.map { uri -> pendingAttachmentFactory.create(uri) }
             sayStagingRefusals(
-                viewModel.stage(
-                    ComposerRequest(attachments = picks, landing = ComposerLanding.Preview),
-                    draft = draftState.text.toString(),
-                ),
+                viewModel.stage(ComposerRequest(attachments = picks, landing = ComposerLanding.Preview)),
             )
         }
     }
@@ -564,10 +525,7 @@ fun ChatScreen(
             viewModel.viewModelScope.launch {
                 val pick = pendingAttachmentFactory.createFromCapture(uri)
                 sayStagingRefusals(
-                    viewModel.stage(
-                        ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview),
-                        draft = draftState.text.toString(),
-                    ),
+                    viewModel.stage(ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview)),
                 )
             }
         }
@@ -636,9 +594,9 @@ fun ChatScreen(
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
     }
 
-    // Text reaching the draft from outside the composer. It is applied here rather than in the
-    // ViewModel because the draft itself lives here, and claimed atomically so a rotation cannot
-    // apply the same one twice.
+    // Text and attachments reaching the composer from outside, claimed atomically so a rotation
+    // cannot apply the same one twice. The ViewModel places them; this only claims, reports and
+    // focuses.
     //
     // Two things gate the focus, not the text: the field is not in the tree at all while a voice
     // take holds the pill, and a share can arrive on the very first composition, before the field
@@ -646,32 +604,24 @@ fun ChatScreen(
     // second; the take covers the first, and there the words still land, only the keyboard does not.
     val composerFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        // The saved draft goes in first. A share that cold-starts the app races the read, and
-        // applied before it, its text would be overwritten by the restore rather than appended to
-        // the draft — the one loss `appendedDraft` exists to prevent.
-        snapshotFlow { draftRestored }.first { it }
+        // Waited for before the request is claimed, not after: a rotation cancelling this effect
+        // mid-wait must leave the request pending rather than drop a claimed one.
+        viewModel.awaitDraftRestored()
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
+            // Nothing suspends between the claim and this call, so a rotation cannot cancel a
+            // request already claimed. The restore was awaited above, so the call does not wait.
+            val outcome = viewModel.applyComposerRequest(request)
             // Announced from here rather than left for the caller to spot on `pending`, because
             // `consume` has already emptied it by this line — anything watching that value for a
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
-            // Picks first: this may be the call that opens the preview the words below then go to.
-            if (request.attachments.isNotEmpty()) {
-                sayStagingRefusals(viewModel.stage(request, draft = draftState.text.toString()))
-            }
-            // The words go to whichever field is in front of the user — the caption when a preview
-            // is up (this request's own or one already open), the draft otherwise. Asked of the
-            // ViewModel, which owns the caption and can therefore answer by *taking* the text
-            // rather than by predicting where it would land; a caller that infers this from the
-            // request's landing gets it wrong for a share arriving over an open preview, and the
-            // message is lost with nothing said (§7b, design/chat.md).
-            if (request.text.isNotBlank() && !viewModel.offerTextToCaption(request.text)) {
-                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
-                if (!voiceLocked && !voiceGestureActive) {
-                    withFrameNanos {}
-                    composerFocusRequester.requestFocus()
-                }
+            sayStagingRefusals(outcome)
+            if (request.text.isNotBlank() && viewModel.mediaPreview.value == null &&
+                !voiceLocked && !voiceGestureActive
+            ) {
+                withFrameNanos {}
+                composerFocusRequester.requestFocus()
             }
         }
     }
@@ -807,9 +757,9 @@ fun ChatScreen(
                 // need", not a repeated network request.
                 if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
                 slashMenuState.onDraftChanged(draft)
-                // Compared on every emission, not once: rebuilding `slashMenuState` when the
+                // Asked on every emission, not once: rebuilding `slashMenuState` when the
                 // commands arrive re-seeds it with this same restored text, which must not open it.
-                if (draft == untouchedRestore) slashMenuState.onDismissed() else untouchedRestore = null
+                if (viewModel.isUntouchedRestore(draft)) slashMenuState.onDismissed()
                 slashMenu = slashMenuState.current
             }
     }
@@ -2067,8 +2017,7 @@ fun ChatScreen(
                     state = draftState,
                     focusRequester = composerFocusRequester,
                     onSend = {
-                        viewModel.send(draftState.text.toString())
-                        draftState.clearText()
+                        viewModel.send()
                         // A send is a deliberate "show me what I just wrote": snap the follow flag on
                         // so the newest-row effect above scrolls to it, even if you had scrolled up.
                         setFollowBottom(true)
@@ -2081,7 +2030,7 @@ fun ChatScreen(
                         // The trailing space is what closes the menu: the state machine above treats
                         // any space as "the name is finished, an argument has started" and the next
                         // collected draft change closes it — no separate dismiss call needed here.
-                        draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                        viewModel.acceptSlashCommand(command.name)
                     },
                     onSlashMenuDismissed = dismissSlashMenu,
                     onAddAttachmentsClick = onAddAttachmentsClick,
@@ -2190,24 +2139,12 @@ fun ChatScreen(
     val previewState = mediaPreview
     val captionField = captionFieldState
     if (previewState != null && captionField != null) {
-        // Every way out of the preview passes through here, so a draft it borrowed is settled in
-        // one place. The caption is read before the exit runs, since every exit drops the field.
-        val endPreview: (PreviewExit, String) -> Unit = { exit, caption ->
-            val draft = draftState.text.toString()
-            val next = draftAfterPreview(previewState.draftLent, exit, draft, caption)
-            if (next != draft) draftState.setTextAndPlaceCursorAtEnd(next)
-        }
         MediaPreviewScreen(
             state = previewState,
             captionField = captionField,
             imageLoader = imageLoader,
             onIndexChange = viewModel::setMediaPreviewIndex,
-            onRemoveCurrent = {
-                val caption = captionField.text.toString()
-                viewModel.removeCurrentMediaPreviewPick()
-                // Removing the last photo closes the preview with nothing sent: a discard.
-                if (viewModel.mediaPreview.value == null) endPreview(PreviewExit.Discarded, caption)
-            },
+            onRemoveCurrent = viewModel::removeCurrentMediaPreviewPick,
             onCaptionFocusTaken = viewModel::onCaptionFocused,
             // The same two producers the attach sheet already uses. Both come back through
             // `stage(landing = Preview)`, which adds to an open preview instead of replacing it,
@@ -2215,11 +2152,7 @@ fun ChatScreen(
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
-            onConfirmDiscard = {
-                val caption = captionField.text.toString()
-                viewModel.closeMediaPreview()
-                endPreview(PreviewExit.Discarded, caption)
-            },
+            onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
             // The size pre-check runs here, before the preview closes or anything stages — a
             // refusal leaves the preview open with every pick still in it, rather than closing
@@ -2234,8 +2167,7 @@ fun ChatScreen(
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
-                    viewModel.sendMediaPreview(previewState)
-                    endPreview(PreviewExit.Sent, "")
+                    viewModel.sendMediaPreview()
                 }
             },
         )

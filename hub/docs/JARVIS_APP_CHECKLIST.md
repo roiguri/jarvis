@@ -140,6 +140,7 @@ Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
 - [x] **P15.12** The gallery's prev/next arrows take no `safeDrawing` inset, so landscape hides one under the cutout *(found on glass)*
 - [x] **P15.13** The send preview stacks its chrome instead of overlaying it, so landscape leaves the photo a sliver *(found on glass)*
 - [x] **P15.14** A share arriving over an open send preview loses its words, and could send them unseen — one owner per composing surface; invariant in `docs/design/chat.md` *(found on glass, after `P15.3`)*
+- [ ] **P15.15** The update-required freeze does not reach the photo preview — it blocks the thread and the composer, but the preview draws outside that region and its send is not gated, so a photo share while the app is stale opens a preview whose Send goes through. Whether the hub then refuses it is unchecked
 - [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
 
 ## Stage 16 — Sending & delivery
@@ -184,7 +185,7 @@ Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
 - [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
 - [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
-- [ ] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — before the next work that leans on who owns the draft (`P25.10`)
+- [x] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — the draft restores from disk alone, and a request's words are placed by the ViewModel in one call. Shipped in four slices, each independently verified and glass-checked; the invariants are in [chat.md](design/chat.md)
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering

@@ -101,6 +101,7 @@ class ChatViewModelFocusTest {
             healthApi = InertHealthApi(),
             historyEpochStore = InertEpochStore(),
             notifiedCursorStore = InertCursorStore(),
+            composerDraft = testComposerDraft(mainDispatcher),
         )
     }
 

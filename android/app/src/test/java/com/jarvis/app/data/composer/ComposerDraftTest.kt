@@ -74,6 +74,20 @@ class ComposerDraftTest {
     }
 
     @Test
+    fun `discarding clears the store and drops an edit still waiting to be written`() = runTest {
+        val store = RecordingDraftStore(value = "remind me")
+        val draft = ComposerDraft(store, backgroundScope, saveDelay = 500.milliseconds)
+
+        draft.edited("remind me about")
+        draft.discard()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals("", store.read())
+        assertEquals(emptyList<String>(), store.saves)
+    }
+
+    @Test
     fun `saved reads back what the store holds`() = runTest {
         val draft = ComposerDraft(RecordingDraftStore(value = "remind me"), backgroundScope)
 
