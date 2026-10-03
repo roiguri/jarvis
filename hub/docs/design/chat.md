@@ -104,6 +104,19 @@ the stream. So a reconnect is **catch up by cursor, then attach** (architecture 
 cache, and only then start reading the socket. Resuming the stream mid-flight would silently
 lose the gap. The initial load owns the first fetch, so an empty cache catches up nothing.
 
+**Catch-up finds new rows; it can never find a changed one.** A `message_updated` (✓✓, a block
+resolution) changes a row already below the cursor, so one missed while detached is gone for good
+unless the client asks again. It asks for exactly the rows that can still change — the **open** ones:
+a synced user row still at `SENT`, or a row with an unresolved block — re-reading each by id
+(`before_id=<id+1>&limit=1`, no dedicated endpoint) and applying it as an update. Normally zero rows,
+or the message just sent. The pass runs after catch-up (before attach), in the closed-app `syncOnce`,
+and **once more right after the attach**: refetch-then-attach has a window between the two, and a
+queued offline send lands its ✓✓ inside it — the agent acks within a second of the send flushing,
+while the stream is still reconnecting. Every update is monotonic (✓✓ never reverts, a resolved
+block never reopens), so the pass and a live event can apply in either order. *Break it* — drop the
+post-attach pass — and offline sends sit at ✓ until the next foreground. The whole scheme leans on
+architecture §5's invariant that every update leaves an open state the client can see.
+
 ## The reachability banner clears on the attach, because only the attach proves the hub answered
 
 A failed Paging `RemoteMediator` REFRESH raises the "couldn't reach the hub" banner, and a

@@ -248,9 +248,8 @@ never works.
 
 `GET /v1/messages?since_id=` selects on `id`, and a resolution bumps `updated_at`, never `id` — so a
 block resolved while the phone was offline sits **below** the reconnect cursor and is never refetched
-by catch-up alone. On reconnect and cold start the client re-reads the messages it holds that still
-carry an unresolved interactive block (there are normally zero or one), composing `before_id` rather
-than adding an endpoint. This is an **honesty fix, not a correctness one** — the hub's re-validation
+by catch-up alone. A message with an unresolved block counts as **open**, so `chat.md`'s open-message
+reconcile re-reads it on reconnect, cold start and the closed-app sync. This is an **honesty fix, not a correctness one** — the hub's re-validation
 already makes a stale tap *safe*; what was wrong was only that the app kept *drawing* a live button
 that wasn't. The same route covers a missed expiry PATCH.
 
