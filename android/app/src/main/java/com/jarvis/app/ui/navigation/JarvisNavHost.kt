@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -145,9 +145,9 @@ fun JarvisNavHost(
     // point: an unlisted destination added later simply does not route, where an unlisted
     // ONBOARDING destination would send a share into a chat with no session behind it.
     LaunchedEffect(pendingRequest, currentEntry) {
-        val destination = currentEntry?.destination ?: return@LaunchedEffect
+        val entry = currentEntry ?: return@LaunchedEffect
         if (pendingRequest == null) return@LaunchedEffect
-        if (!destination.hasRoute<AppScreen>()) return@LaunchedEffect
+        if (!entry.routesWaitingShareToChat()) return@LaunchedEffect
         navController.navigate(Chat) {
             // Return to the chat already on the stack rather than stacking a second one over it,
             // which would leave two Chat entries and two of everything they own.
@@ -493,3 +493,15 @@ fun JarvisNavHost(
         }
     }
 }
+
+/**
+ * Whether a share waiting on this destination is routed to the chat. True exactly for the
+ * signed-in destinations that cover the chat, because only the chat can compose a share and it is
+ * not composed while one of these is on top.
+ *
+ * **The list is named, so a new destination of that kind must be added here** — one left off
+ * holds a share unseen, which is how search did. The direction is deliberate: listing the
+ * signed-in surfaces rather than excluding the onboarding ones means a forgotten onboarding
+ * destination fails safe, instead of routing a share into a chat with no session behind it.
+ */
+internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch()

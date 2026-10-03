@@ -88,12 +88,15 @@ slot for the ordinary `consume` to find. Folding this back into one collector ca
 `consume` would restore the race this split exists to avoid: whichever of the two claimed
 first would leave the other reading an empty slot.
 
-**A pending share only routes the user back to Chat from an app screen.** Chat claims a
-share directly, the moment it is composed — routing here exists solely for the case Chat is
-*not* composed when the content arrives, which today only happens with `AppScreen` on top of
-it. The surface is named rather than the onboarding ones, and the direction matters: a
-destination added later that is not on this list simply does not route, where an unlisted
-**onboarding** destination would send a share into a chat with no session behind it.
+**A pending share routes the user back to Chat from an app screen or from search.** Chat claims
+a share directly, the moment it is composed — routing here exists solely for the case Chat is
+*not* composed when the content arrives, which happens whenever a signed-in destination covers
+it: `AppScreen` or `Search`. Routing pops that destination, so a search in progress is closed
+the same way an app screen is. The surfaces are named rather than the onboarding ones, and the
+direction matters: an unlisted **onboarding** destination would send a share into a chat with no
+session behind it. The cost is that **a signed-in destination added later must be added to
+`routesWaitingShareToChat`** — one left off holds a share unseen, which is exactly what search
+did when it arrived after this rule was written.
 
 ## An app is one route, and only a file is a destination
 

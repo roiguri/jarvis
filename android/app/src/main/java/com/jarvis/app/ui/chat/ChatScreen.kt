@@ -594,6 +594,13 @@ fun ChatScreen(
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
     }
 
+    // The fullscreen gallery's own open/closed state, hoisted above the message list (every
+    // row's `onImageTap` writes here, so any image opens the same viewer instance) and saved
+    // ([GalleryTargetSaver]) rather than merely remembered — a rotation recreates this composable
+    // from scratch, and only a saved value survives that to reopen the same gallery rather than
+    // silently closing the viewer.
+    var galleryTarget by rememberSaveable(stateSaver = GalleryTargetSaver) { mutableStateOf<GalleryTarget?>(null) }
+
     // Text and attachments reaching the composer from outside, claimed atomically so a rotation
     // cannot apply the same one twice. The ViewModel places them; this only claims, reports and
     // focuses.
@@ -616,6 +623,9 @@ fun ChatScreen(
             // `consume` has already emptied it by this line — anything watching that value for a
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
+            // The photo viewer covers the composer the same way the drawer does: left open, a
+            // share's words land in a field nobody can see, and sharing looks like it did nothing.
+            galleryTarget = null
             sayStagingRefusals(outcome)
             if (request.text.isNotBlank() && viewModel.mediaPreview.value == null &&
                 !voiceLocked && !voiceGestureActive
@@ -1542,13 +1552,6 @@ fun ChatScreen(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    // The fullscreen gallery's own open/closed state, hoisted above the message list (every
-    // row's `onImageTap` writes here, so any image opens the same viewer instance) and saved
-    // ([GalleryTargetSaver]) rather than merely remembered — a rotation recreates this composable
-    // from scratch, and only a saved value survives that to reopen the same gallery rather than
-    // silently closing the viewer.
-    var galleryTarget by rememberSaveable(stateSaver = GalleryTargetSaver) { mutableStateOf<GalleryTarget?>(null) }
 
     Scaffold(
         topBar = {
