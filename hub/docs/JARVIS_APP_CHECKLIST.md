@@ -14,9 +14,6 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down. **The order is the priority**, top to bottom.
 
-- **Apps** — `P25.10` a sentence from an app into the composer, **on travel only** · `P25.16` set
-  a time in chat, the one button that ships with it *(the other four travel buttons and fitness's
-  `P25.29` stay in the bin)*
 - **Pinning** — `P8.2` pin a message *(new)*
 - **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
 - **Video** — `M12` fuller video support, end to end
