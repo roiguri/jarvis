@@ -32,6 +32,12 @@ class EventHub:
     """A registry of per-connection queues. Nothing here resumes a dropped
     connection — reconnect is refetch-then-attach (architecture §6), so a
     subscriber that goes away is simply gone, not indexed for later replay.
+
+    A missed `message_updated` is recovered only because every one is a
+    one-way step out of a state the client can see (`delivered_at` NULL →
+    stamped, a block `state` null → terminal): the client re-reads exactly its
+    rows still in such a state. A new kind of update that can change any row
+    at any time would be lost for good to a detached client — architecture §5.
     """
 
     def __init__(self) -> None:

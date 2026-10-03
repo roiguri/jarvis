@@ -39,12 +39,13 @@ import java.util.concurrent.TimeUnit
  *
  * **Reconnection is ours, not the library's.** `ErrorStrategy.alwaysThrow` makes a fault
  * surface as a thrown exception instead of an internal resume, and each (re)connect FIRST
- * catches the cache up with `since_id`, THEN reconciles any block still drawn live, THEN
+ * catches the cache up with `since_id`, THEN reconciles every message still open, THEN
  * attaches — architecture's refetch-then-attach, never a mid-stream resume. It has to be this
  * way: the hub's event fan-out is ephemeral, so a persistent event published while we were
  * disconnected is simply gone, and only a refetch recovers it. `since_id` recovers a *new*
- * message; [reconcileUnresolvedBlocks] recovers a resolution to one we already hold, which
- * `since_id` alone can never surface (see that function's own doc).
+ * message; [reconcileOpenMessages] recovers an update to one we already hold, which `since_id`
+ * alone can never surface — and runs once more after the attach, for the update that lands
+ * between the two (see that function's own doc).
  */
 class EventStream(
     private val cache: MessageCache,
@@ -88,7 +89,7 @@ class EventStream(
     /**
      * Fires once the live SSE socket has actually attached, and fires again on every later
      * attach — unlike [caughtUp], which latches and never lowers. It cannot fire any earlier
-     * than that: both [catchUp] and [reconcileUnresolvedBlocks] are best-effort and return
+     * than that: both [catchUp] and [reconcileOpenMessages] are best-effort and return
      * normally even when the hub is unreachable (see [catchUp]'s own doc), so gating on either
      * of them would fire this once per [run] retry through a sustained outage instead of only
      * when the hub is genuinely back. A caller downstream (Paging's `RemoteMediator`) only
@@ -138,7 +139,7 @@ class EventStream(
             val active = session.currentSession() ?: return
             try {
                 catchUp(active.connection.baseUrl, active.token)
-                reconcileUnresolvedBlocks(active.connection.baseUrl, active.token)
+                reconcileOpenMessages(active.connection.baseUrl, active.token)
                 _caughtUp.value = true
                 listen(active.connection.baseUrl, active.token)
             } catch (e: CancellationException) {
@@ -177,19 +178,24 @@ class EventStream(
     }
 
     /**
-     * A resolution the app never saw must still be reconciled: it draws live only because the
-     * device was not listening when it settled, and the hub already refuses a stale tap against
-     * it — so the fix is honesty, not correctness (architecture §5's terminal-state rule).
-     * `since_id` cannot find these on its own — a PATCH bumps `updated_at`, never `id` — so this
-     * asks the cache which messages it already holds still show a live block, and refetches
-     * exactly those by id. `internal` for the same reason [catchUp] is — testable without a
-     * socket.
+     * An update the app never saw must still be reconciled — a ✓✓ stamp, or a block's
+     * resolution. Either one reaches us only as a live `message_updated`, so a device that was not
+     * listening when it happened keeps drawing the row as it was: a message stuck at ✓ the agent
+     * has long had, or a live button the hub already refuses (architecture §5's terminal-state
+     * rule — the fix there is honesty, not correctness). `since_id` cannot find these on its own —
+     * an update bumps `updated_at`, never `id` — so this asks the cache which rows it holds are
+     * still open, and refetches exactly those by id. `internal` for the same reason [catchUp] is —
+     * testable without a socket.
+     *
+     * Safe to run any number of times, in any order against the live stream: every update is
+     * monotonic (✓✓ never reverts, a resolved block never reopens), so a refetch and an event for
+     * the same row converge. That is what lets [listen] run it again after the attach.
      *
      * Best-effort per id, like [catchUp]'s own gap-fill: one failed refetch is left exactly as it
      * was rather than aborting the rest, and the next reconnect's pass tries again.
      */
-    internal suspend fun reconcileUnresolvedBlocks(baseUrl: String, token: String) {
-        for (id in cache.unresolvedBlockMessageIds()) {
+    internal suspend fun reconcileOpenMessages(baseUrl: String, token: String) {
+        for (id in cache.openMessageIds()) {
             // `before_id=<id + 1>&limit=1` returns exactly this one row off the existing history
             // endpoint (architecture §5's own precedent for composing two calls rather than
             // adding a dedicated one) — there is no other way to name a single message by id.
@@ -214,7 +220,7 @@ class EventStream(
     suspend fun syncOnce(): List<Message> = withContext(Dispatchers.IO) {
         val active = session.currentSession() ?: return@withContext emptyList()
         val merged = catchUp(active.connection.baseUrl, active.token)
-        reconcileUnresolvedBlocks(active.connection.baseUrl, active.token)
+        reconcileOpenMessages(active.connection.baseUrl, active.token)
         merged
     }
 
@@ -255,6 +261,16 @@ class EventStream(
                 // Only past this point has the hub actually answered — see [reconnected]'s own
                 // doc on why it cannot fire any earlier than the attach itself.
                 _reconnected.tryEmit(Unit)
+                // Refetch-then-attach leaves a window between the pre-attach pass and this point,
+                // and an update published inside it reached no subscriber. It is not rare: a queued
+                // offline send flushes the moment the network returns, the agent acks it within a
+                // second, and the stream is still backing off — so its ✓✓ lands exactly here. Now
+                // that we are attached, anything later arrives live; this pass catches the rest.
+                // Launched beside the read loop rather than ahead of it so live events are not held
+                // behind N refetches. It is cancelled with the stream, though a request already in
+                // flight is a blocking call and finishes first (bounded by the HTTP call timeout),
+                // so a fault or a stop can wait that long before [listen] returns.
+                launch { reconcileOpenMessages(baseUrl, token) }
                 while (isActive) {
                     val event = eventSource.readMessage() // skips comments/keepalives; throws on fault
                     when (event.eventName) {

@@ -2,6 +2,7 @@ package com.jarvis.app.data.cache
 
 import androidx.paging.PagingSource
 import androidx.room.withTransaction
+import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
@@ -41,12 +42,15 @@ interface MessageCache {
     suspend fun indexOf(serverId: Int): Int?
 
     /**
-     * Server ids of cached messages whose one interactive block (at most one per message,
-     * architecture §5) is still `state: null`. A resolution PATCHes only `state` and bumps
-     * `updated_at`, never `id` — so `since_id` catch-up can never surface it again once the row
-     * that carries it has already synced down. Normally empty, or a singleton.
+     * Server ids of cached messages the hub can still change — still **open**: a user message at
+     * [SendState.SENT] (the agent's ✓✓ not yet seen here), or one whose interactive block (at most
+     * one per message, architecture §5) is still `state: null`. Both changes arrive as a
+     * `message_updated` that bumps `updated_at`, never `id` — so `since_id` catch-up can never
+     * surface either once the row that carries it has already synced down. Every other row is
+     * final: nothing the hub does can change it again (architecture §5's invariant). Normally
+     * empty, or the message just sent.
      */
-    suspend fun unresolvedBlockMessageIds(): List<Int>
+    suspend fun openMessageIds(): List<Int>
 
     suspend fun stageOutgoing(
         clientMsgId: String,
@@ -208,9 +212,11 @@ class RoomMessageCache(
     // readers. `mapNotNull` rather than `map { it.serverId!! }`: the DAO's own WHERE already
     // restricts to rows that have one, but this reads honestly against the column's own nullable
     // type rather than asserting past it.
-    override suspend fun unresolvedBlockMessageIds(): List<Int> =
-        dao.withBlocks()
-            .filter { row -> row.blocks.any { it.state == null } }
+    override suspend fun openMessageIds(): List<Int> =
+        dao.openCandidates()
+            .filter { row ->
+                (row.role == "user" && row.sendState == SendState.SENT.name) || row.blocks.any { it.state == null }
+            }
             .mapNotNull { it.serverId }
 
     // ------------------------------------------------------------------ sending
@@ -305,14 +311,16 @@ class RoomMessageCache(
 
     override suspend fun applyUpdate(message: Message) = writeLock.withLock {
         // adoptLocked would *skip* a row it already has (it dedupes); an update must change
-        // it. Delivered is monotonic — a message_updated carrying only a resolved block state
-        // leaves the send state where it was rather than dragging ✓✓ back to ✓.
+        // it. Both kinds of update are monotonic, and both guards below are what make that true
+        // here rather than only on the hub: an update can arrive older than what we hold — the
+        // open-message reconcile's refetch races the live stream — so a ✓✓ is never dragged
+        // back to ✓, and a resolved block is never reopened by a copy read before it resolved.
         val row = dao.findByServerId(message.id) ?: return@withLock adoptLocked(message)
         dao.update(
             row.copy(
                 text = message.text,
                 attachments = message.attachments,
-                blocks = message.blocks,
+                blocks = keepResolved(held = row.blocks, incoming = message.blocks),
                 sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
             ),
         )
@@ -432,7 +440,7 @@ class RoomMessageCache(
     // notification layer builds its card from. [MessageDao.unreadForNotification]'s own WHERE
     // guarantees a non-null serverId and a non-"user" role, but this reads honestly against the
     // row's actual nullable/string types rather than asserting past them, the same restraint
-    // [unresolvedBlockMessageIds] already takes.
+    // [openMessageIds] already takes.
     private fun CachedMessage.toMessage(): Message? {
         val id = serverId ?: return null
         return Message(
@@ -461,6 +469,19 @@ class RoomMessageCache(
     private fun Message.deliveredState() =
         if (deliveredAt != null) SendState.DELIVERED.name else SendState.SENT.name
 }
+
+/**
+ * [incoming], except that a block [held] already resolved stays resolved — a resolution is
+ * terminal (architecture §5), so an incoming `state: null` for it can only be a stale read.
+ * Matched by position: a message's blocks never change shape, only state, so a list of a
+ * different length is not the same blocks and is taken as it comes.
+ */
+private fun keepResolved(held: List<Block>, incoming: List<Block>): List<Block> =
+    if (held.size != incoming.size) {
+        incoming
+    } else {
+        incoming.mapIndexed { i, block -> if (block.state == null && held[i].state != null) held[i] else block }
+    }
 
 /**
  * Deletes the attachment-cache folder an already-uploaded `audio`/`file` part owns — the same

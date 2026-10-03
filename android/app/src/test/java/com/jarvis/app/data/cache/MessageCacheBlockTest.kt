@@ -171,7 +171,7 @@ class MessageCacheBlockTest {
             ),
         )
 
-        assertEquals(listOf(11), cache.unresolvedBlockMessageIds())
+        assertEquals(listOf(11), cache.openMessageIds())
     }
 
     @Test
@@ -184,7 +184,7 @@ class MessageCacheBlockTest {
     }
 
     @Test
-    fun `unresolvedBlockMessageIds names a live confirmation, never a resolved one`() = runTest {
+    fun `openMessageIds names a live confirmation, never a resolved one`() = runTest {
         val live = ConfirmationBlock(ConfirmationPayload("cb_1", body = "Delete the file?"), summary = "Delete the file?")
         val resolved = ConfirmationBlock(
             ConfirmationPayload("cb_2", body = "Send it?"),
@@ -198,21 +198,35 @@ class MessageCacheBlockTest {
             ),
         )
 
-        assertEquals(listOf(5), cache.unresolvedBlockMessageIds())
+        assertEquals(listOf(5), cache.openMessageIds())
+    }
+
+    @Test
+    fun `a stale unresolved copy landing after the resolution never reopens the block`() = runTest {
+        // The open-message reconcile reads the row while it is still live; the resolution then
+        // arrives over the stream; the refetch lands last. A resolution is terminal.
+        val live = ConfirmationBlock(ConfirmationPayload("cb_1", body = "Delete the file?"), summary = "Delete the file?")
+        cache.merge(listOf(agentMessage(5, "Delete the file?", listOf(live))))
+
+        cache.applyUpdate(agentMessage(5, "Delete the file?", listOf(live.copy(state = "confirmed"))))
+        cache.applyUpdate(agentMessage(5, "Delete the file?", listOf(live)))
+
+        assertEquals("confirmed", (db.messages().findByServerId(5)?.blocks?.single() as ConfirmationBlock).state)
+        assertEquals(emptyList<Int>(), cache.openMessageIds())
     }
 
     @Test
     fun `a message with no block at all is not a candidate`() = runTest {
         cache.merge(listOf(agentMessage(7, "plain text", emptyList())))
 
-        assertEquals(emptyList<Int>(), cache.unresolvedBlockMessageIds())
+        assertEquals(emptyList<Int>(), cache.openMessageIds())
     }
 
     @Test
     fun `a kind this app does not render still counts as unresolved while its state is null`() = runTest {
         cache.merge(listOf(agentMessage(8, "Your workout", listOf(cardBlock("Workout")))))
 
-        assertEquals(listOf(8), cache.unresolvedBlockMessageIds())
+        assertEquals(listOf(8), cache.openMessageIds())
     }
 
     /**
