@@ -182,7 +182,7 @@ Reasoning for `P18.1`, `P18.2`, `P18.5` and `D21`: ARCH §9, Stage 18.
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
 - [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
-- [ ] **D21** Save composer draft state in the background — `SavedStateHandle` already covers survival while in recents; the work is true cross-reboot persistence *(promoted from Deferred)*
+- [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
 Reasoning for all of these: ARCH §9, Stage 19.
