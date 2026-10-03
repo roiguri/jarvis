@@ -30,6 +30,19 @@ accent; hairlines = ink at 9–12 %).
   chat (bubbles, blocks, chips, pinned bar, selection, search), image viewer, Memory, Travel,
   Fitness, apps drawer, the cold-start splash hand-off.
 
+## M9.1b — A dark Jarvis mark · `after M9.1`
+
+- **Goal:** in dark, the mark reads as part of the slate UI rather than a cream tile, in all
+  three places it is drawn: the chat top bar, the Welcome screen, and the cold-start system
+  splash (whose hand-off lands on the top bar's mark). The launcher icon is untouched.
+- **Files:** night-qualified mark artwork (`drawable-night*` or `mipmap-night*`), a splash icon
+  resource with a night variant so the system splash stops drawing the cream launcher background,
+  `ui/chat/ChatComponents.kt` and `ui/onboarding/welcome/WelcomeScreen.kt` if they need to pick the
+  mark by theme, and the `WelcomeScreen` KDoc that describes the splash/mark colours.
+- **Done when:** no cream pixel of the mark's ground shows on a dark surface · the light theme
+  is pixel-identical to today · on glass in dark: cold start into Chat (splash → top bar hand-off
+  without a colour jump) and Welcome.
+
 ## M9.2 — Settings screen with the theme picker · `after M9.1`
 
 - **Goal:** the drawer gets its Settings row; it opens a Settings destination whose Appearance
