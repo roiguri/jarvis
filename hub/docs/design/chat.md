@@ -113,8 +113,11 @@ or the message just sent. The pass runs after catch-up (before attach), in the c
 and **once more right after the attach**: refetch-then-attach has a window between the two, and a
 queued offline send lands its ✓✓ inside it — the agent acks within a second of the send flushing,
 while the stream is still reconnecting. Every update is monotonic (✓✓ never reverts, a resolved
-block never reopens), so the pass and a live event can apply in either order. *Break it* — drop the
-post-attach pass — and offline sends sit at ✓ until the next foreground. The whole scheme leans on
+block never reopens), so the pass and a live event can apply in either order — and the cache
+enforces both, since a refetch read before an update can land after it. *Break it* — drop the
+post-attach pass — and offline sends sit at ✓ until the next foreground. **No test pins that pass**:
+it lives inside `listen()`, past the socket attach no unit test reaches, so it is checked on device
+(airplane mode → send → back online reaches ✓✓ without leaving the chat). The whole scheme leans on
 architecture §5's invariant that every update leaves an open state the client can see.
 
 ## The reachability banner clears on the attach, because only the attach proves the hub answered
