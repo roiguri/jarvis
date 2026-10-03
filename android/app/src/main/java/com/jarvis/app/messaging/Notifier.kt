@@ -187,7 +187,7 @@ class Notifier(
      */
     internal suspend fun captureUnread(): UnreadSnapshot {
         val unread = messageCache.unreadForNotification()
-        val displayed = unread.mapNotNull { message -> NotificationBody.lineFor(message)?.let { message to it } }
+        val displayed = unread.mapNotNull { message -> MessageLine.of(message)?.let { message to it } }
             .take(DISPLAY_LIMIT)
             // Oldest-first: MessagingStyle renders messages in the order they were added, and
             // [unread] itself reads newest-first (the direction its own display cap needs).

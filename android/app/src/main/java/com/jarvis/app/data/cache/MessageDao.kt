@@ -205,9 +205,13 @@ interface MessageDao {
     @Query("DELETE FROM read_state")
     suspend fun clearReadState()
 
-    /** Every pin, newest first, live or lapsed — expiry is judged against a clock by the reader. */
-    @Query("SELECT * FROM pins ORDER BY pinnedAt DESC")
+    /** Every pin, newest message first (thread order), live or lapsed — expiry is judged against a clock by the reader. */
+    @Query("SELECT * FROM pins ORDER BY serverId DESC")
     fun pinsFlow(): Flow<List<Pin>>
+
+    /** The cached rows for [serverIds], live: a pinned message edited or wiped re-emits. */
+    @Query("SELECT * FROM messages WHERE serverId IN (:serverIds)")
+    fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
 
     /** Re-pinning a message replaces its row, so the latest duration choice wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)

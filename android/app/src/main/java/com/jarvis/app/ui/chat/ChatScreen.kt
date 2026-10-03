@@ -377,6 +377,9 @@ fun ChatScreen(
         // case ReadSession does not count as a departure — this shares the edge deliberately, not
         // by default.
         viewModel.onChatForegroundReturn(forceOpenAtNormalPosition)
+        // Also on a rotation, which the call above ignores: cheap, and the one edge that always
+        // follows a deep sleep or a clock change.
+        viewModel.rejudgePins()
         viewModel.connect()
         lazyPagingItems.refresh()
         onChatForegrounded()
@@ -1046,13 +1049,10 @@ fun ChatScreen(
         val selected = messages.filter { it.localId in selectedIds }
         actionScope.launch { shareAction.perform(selected) }
     }
-    // Pins live right now. A pin that lapses while the screen is up keeps its mark until the next
-    // recomposition: the clock is read when the pin list changes, not on a timer.
-    val pins by viewModel.pins.collectAsState(initial = emptyList())
-    val activePinIds = remember(pins) {
-        val now = System.currentTimeMillis()
-        pins.filter { it.isActive(now) }.mapTo(HashSet()) { it.serverId }
-    }
+    // Pins live right now, from the one list the ViewModel keeps current: a pin that lapses while
+    // the screen is up loses its mark, leaves the bar and becomes pinnable again at that instant.
+    val activePins by viewModel.activePins.collectAsState()
+    val activePinIds = remember(activePins) { activePins.mapTo(HashSet()) { it.pin.serverId } }
     // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
     var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
     val showPin = remember(messages, selectedIds, activePinIds) {
@@ -1615,6 +1615,17 @@ fun ChatScreen(
                 // inset is a padding this Column has to re-derive.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
+            // The newest live pin, held between the bar and the thread; the sticky day pill stays
+            // the thread's, below it. Absent — not an empty row — when nothing is pinned.
+            activePins.firstOrNull()?.let { shown ->
+                val pinLine = remember(shown.message) { pinPreviewLine(shown.message) }
+                PinnedBar(
+                    text = pinLine,
+                    position = 1,
+                    total = activePins.size,
+                    dimmed = selectedIds.isNotEmpty(),
+                )
+            }
             // Pinned above the thread, not floating over it: a refresh that fails leaves
             // whatever is already cached exactly where it was, so this pushes the list down
             // rather than covering the newest message. Tap to retry — a failed RemoteMediator

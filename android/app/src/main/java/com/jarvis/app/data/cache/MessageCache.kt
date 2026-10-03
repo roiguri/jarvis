@@ -147,8 +147,11 @@ interface MessageCache {
     /** Every pin, newest first, lapsed ones included — [Pin.isActive] judges expiry. */
     fun pinsFlow(): Flow<List<Pin>>
 
+    /** The cached rows for [serverIds] (hub ids), in no particular order; ids not cached are absent. */
+    fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
+
     /** Pin the synced message [serverId]; a null [expiresAt] means until unpinned. */
-    suspend fun pin(serverId: Int, pinnedAt: Long, expiresAt: Long?)
+    suspend fun pin(serverId: Int, expiresAt: Long?)
 
     suspend fun unpin(serverId: Int)
 }
@@ -415,8 +418,11 @@ class RoomMessageCache(
 
     override fun pinsFlow(): Flow<List<Pin>> = dao.pinsFlow()
 
-    override suspend fun pin(serverId: Int, pinnedAt: Long, expiresAt: Long?) = writeLock.withLock {
-        dao.upsertPin(Pin(serverId, pinnedAt, expiresAt))
+    override fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>> =
+        dao.messagesByServerIdsFlow(serverIds)
+
+    override suspend fun pin(serverId: Int, expiresAt: Long?) = writeLock.withLock {
+        dao.upsertPin(Pin(serverId, expiresAt))
     }
 
     override suspend fun unpin(serverId: Int) = writeLock.withLock { dao.deletePin(serverId) }

@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.toMessage
-import com.jarvis.app.messaging.NotificationBody
+import com.jarvis.app.messaging.MessageLine
 import com.jarvis.app.ui.components.BottomDrawer
 import com.jarvis.app.ui.components.DrawerOptionRow
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -24,7 +24,7 @@ private const val PREVIEW_FALLBACK = "Message"
  * word for a message with nothing to say, or for a row with no hub id (which is never pinned).
  */
 internal fun pinPreviewLine(message: CachedMessage): String {
-    val line = message.toMessage()?.let(NotificationBody::lineFor)
+    val line = message.toMessage()?.let(MessageLine::of)
     return line?.toString()?.takeIf { it.isNotBlank() } ?: PREVIEW_FALLBACK
 }
 

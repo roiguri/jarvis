@@ -17,7 +17,6 @@ import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
-import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
@@ -144,6 +143,8 @@ class ChatViewModel internal constructor(
     // this class directly (never through [factory]) still shares them, exactly as
     // [stageAndEnqueue] did before this was pulled out.
     private val submitter: MessageSubmitter = MessageSubmitter(cache, outbox),
+    // Epoch milliseconds. Injected so a test can drive pin expiry on its own virtual clock.
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     /**
@@ -646,13 +647,39 @@ class ChatViewModel internal constructor(
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
 
-    /** Every pin, lapsed ones included — the reader filters with [Pin.isActive] against its clock. */
-    val pins: Flow<List<Pin>> = cache.pinsFlow()
+    /**
+     * The pins live right now, newest pin first, each with its cached message. A pin whose message
+     * is not cached has nothing to show and is absent. Re-emits at the instant the next pin lapses
+     * ([activePinsAt]), so a pin vanishes while the screen watches — the row's mark, the Pin
+     * action's enablement and the bar all read this one list.
+     */
+    private val pinRejudge = MutableStateFlow(0)
+
+    /**
+     * Judge pin expiry again against the wall clock now. The in-process expiry timer runs on the
+     * uptime clock, which stops in deep sleep, and a changed system clock never reaches it, so
+     * every foreground return calls this to catch what the timer could not.
+     */
+    fun rejudgePins() {
+        pinRejudge.value++
+    }
+
+    val activePins: StateFlow<List<PinnedMessage>> = cache.pinsFlow()
+        .flatMapLatest { pins ->
+            if (pins.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                cache.messagesByServerIdsFlow(pins.map { it.serverId })
+                    .map { messages -> joinPins(pins, messages) }
+            }
+        }
+        .let { activePinsAt(it, pinRejudge, nowMs) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Pin the synced message [serverId] for [duration], starting now. */
     fun pinMessage(serverId: Int, duration: PinDuration) {
-        val now = System.currentTimeMillis()
-        viewModelScope.launch { cache.pin(serverId, pinnedAt = now, expiresAt = duration.expiresAt(now)) }
+        val now = nowMs()
+        viewModelScope.launch { cache.pin(serverId, expiresAt = duration.expiresAt(now)) }
     }
 
     /**
