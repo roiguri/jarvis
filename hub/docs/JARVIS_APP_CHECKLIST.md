@@ -175,12 +175,13 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 
 ## Stage 18 — Composer & commands
-Reasoning for the pre-existing two: ARCH §9, Stage 18.
+Reasoning for `P18.1`, `P18.2`, `P18.5` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [ ] **P18.2** Composer basic formatting — bullets and numbering
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
+- [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
 - [ ] **D21** Save composer draft state in the background — `SavedStateHandle` already covers survival while in recents; the work is true cross-reboot persistence *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
