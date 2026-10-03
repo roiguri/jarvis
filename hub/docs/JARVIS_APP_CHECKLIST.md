@@ -183,7 +183,7 @@ Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
 - [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
-- [ ] **P18.6** The draft becomes the caption when photos are added — lent, not moved
+- [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
 - [ ] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — before the next work that leans on who owns the draft (`P25.10`)
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
