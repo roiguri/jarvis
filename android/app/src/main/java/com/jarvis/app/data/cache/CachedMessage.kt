@@ -5,7 +5,9 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Block
+import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.Role
 
 /**
  * One row of the cached thread.
@@ -99,4 +101,22 @@ enum class SendState {
      * true.
      */
     FAILED,
+}
+
+/**
+ * A synced row read back out as the domain [Message] — `null` for a row the hub has not accepted,
+ * since a [Message] without a real id would be a claim the hub never made. One copy, so a field
+ * added to the row reaches every reader (the notification card and the pin drawer both build
+ * their one-line text from this).
+ */
+internal fun CachedMessage.toMessage(): Message? {
+    val id = serverId ?: return null
+    return Message(
+        id = id,
+        role = if (role == "user") Role.USER else Role.ASSISTANT,
+        createdAt = createdAt,
+        text = text,
+        attachments = attachments,
+        blocks = blocks,
+    )
 }

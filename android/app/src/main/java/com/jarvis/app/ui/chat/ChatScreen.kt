@@ -1046,6 +1046,21 @@ fun ChatScreen(
         val selected = messages.filter { it.localId in selectedIds }
         actionScope.launch { shareAction.perform(selected) }
     }
+    // Pins live right now. A pin that lapses while the screen is up keeps its mark until the next
+    // recomposition: the clock is read when the pin list changes, not on a timer.
+    val pins by viewModel.pins.collectAsState(initial = emptyList())
+    val activePinIds = remember(pins) {
+        val now = System.currentTimeMillis()
+        pins.filter { it.isActive(now) }.mapTo(HashSet()) { it.serverId }
+    }
+    // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
+    var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val showPin = remember(messages, selectedIds, activePinIds) {
+        selectionCanPin(messages.filter { it.localId in selectedIds }, activePinIds)
+    }
+    val onPinSelection: () -> Unit = {
+        pinTargetLocalId = selectedIds.singleOrNull()
+    }
     // Copy's own enablement — see `SelectionBar`'s own doc: false exactly when nothing selected
     // has text a clipboard could receive.
     val copyEnabled = remember(messages, selectedIds) {
@@ -1568,6 +1583,8 @@ fun ChatScreen(
                         shareEnabled = shareEnabled,
                         saveEnabled = saveEnabled,
                         saving = savingSelection,
+                        showPin = showPin,
+                        onPin = onPinSelection,
                     )
                 } else {
                     ChatTopBar(onOpenDrawer = onOpenDrawer, onOpenSearch = onOpenSearch)
@@ -1772,6 +1789,7 @@ fun ChatScreen(
                                         fileDownloader = fileDownloader,
                                         audioPlayback = audioPlayback,
                                         time = formatMessageTime(row.message.createdAt, is24Hour),
+                                        pinned = row.message.serverId in activePinIds,
                                         sendState = row.message.uiSendState(),
                                         onRetry = { viewModel.retry(row.message) },
                                         onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
@@ -2086,6 +2104,25 @@ fun ChatScreen(
             onDismiss = { galleryTarget = null },
             onSave = onSaveImage,
         )
+    }
+
+    // Looked up from the live snapshot by id: if the message fell out of the loaded window while the
+    // drawer was open there is nothing left to name, and the drawer simply does not draw.
+    pinTargetLocalId?.let { localId ->
+        val target = messages.firstOrNull { it.localId == localId }
+        val targetServerId = target?.serverId
+        if (target != null && targetServerId != null) {
+            PinDurationDrawer(
+                message = target,
+                is24Hour = is24Hour,
+                onPick = { duration ->
+                    viewModel.pinMessage(targetServerId, duration)
+                    pinTargetLocalId = null
+                    exitSelection()
+                },
+                onDismiss = { pinTargetLocalId = null },
+            )
+        }
     }
 
     // Hoisted in the ViewModel, not remembered here (see `MediaPreviewState`'s own KDoc) — a

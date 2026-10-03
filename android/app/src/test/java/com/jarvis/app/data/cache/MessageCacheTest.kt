@@ -599,6 +599,50 @@ class MessageCacheTest {
         assertEquals(0, cache.lastReadId())
     }
 
+    // ------------------------------------------------------------------ pins
+
+    @Test
+    fun `pins stream newest first and unpin removes exactly one`() = runTest {
+        cache.pin(serverId = 1, pinnedAt = 100, expiresAt = null)
+        cache.pin(serverId = 2, pinnedAt = 300, expiresAt = 900)
+        cache.pin(serverId = 3, pinnedAt = 200, expiresAt = null)
+
+        assertEquals(listOf(2, 3, 1), cache.pinsFlow().first().map { it.serverId })
+
+        cache.unpin(3)
+
+        assertEquals(listOf(2, 1), cache.pinsFlow().first().map { it.serverId })
+    }
+
+    @Test
+    fun `pinning an already pinned message replaces its row`() = runTest {
+        cache.pin(serverId = 1, pinnedAt = 100, expiresAt = 500)
+        cache.pin(serverId = 1, pinnedAt = 200, expiresAt = null)
+
+        assertEquals(listOf(Pin(serverId = 1, pinnedAt = 200, expiresAt = null)), cache.pinsFlow().first())
+    }
+
+    @Test
+    fun `a pin is active until its expiry instant and a null expiry never lapses`() {
+        val timed = Pin(serverId = 1, pinnedAt = 0, expiresAt = 1_000)
+
+        assertTrue(timed.isActive(now = 999))
+        assertFalse(timed.isActive(now = 1_000))
+        assertFalse(timed.isActive(now = 5_000))
+        assertTrue(Pin(serverId = 2, pinnedAt = 0, expiresAt = null).isActive(now = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `both wipes empty the pins`() = runTest {
+        cache.pin(serverId = 1, pinnedAt = 100, expiresAt = null)
+        cache.resetHistory()
+        assertTrue(cache.pinsFlow().first().isEmpty())
+
+        cache.pin(serverId = 2, pinnedAt = 100, expiresAt = null)
+        cache.clear()
+        assertTrue(cache.pinsFlow().first().isEmpty())
+    }
+
     // ------------------------------------------------------------------ notification card
 
     @Test

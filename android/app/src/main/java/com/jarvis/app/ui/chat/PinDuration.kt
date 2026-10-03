@@ -1,0 +1,64 @@
+package com.jarvis.app.ui.chat
+
+import com.jarvis.app.data.cache.CachedMessage
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val HOUR_MILLIS = 60L * 60L * 1000L
+private const val DAY_MILLIS = 24L * HOUR_MILLIS
+
+/** How long a pin lasts, as the duration drawer offers it. [lifetimeMillis] null is "until unpinned". */
+enum class PinDuration(val label: String, val lifetimeMillis: Long?) {
+    HOURS_24("24 hours", DAY_MILLIS),
+    DAYS_7("7 days", 7 * DAY_MILLIS),
+    DAYS_30("30 days", 30 * DAY_MILLIS),
+    UNTIL_UNPINNED("Until I unpin it", null),
+    ;
+
+    /** The instant this duration runs out when chosen at [now], or null when it never does. */
+    fun expiresAt(now: Long): Long? = lifetimeMillis?.let { now + it }
+}
+
+/**
+ * The right-hand detail on a duration option — when the pin would lapse if chosen at [now] — or
+ * null for a duration that never lapses.
+ *
+ * The 24 hour option names a time of day ("Until tomorrow, 10:14 AM"), because that is the one
+ * whose answer is not obvious; the longer ones name only the date. The day word is compared on
+ * calendar dates in [zone], not by counting 24-hour spans, so a day with a clock change still
+ * reads "tomorrow" when that is what the wall calendar says. Pure, like [formatMessageTime], so a
+ * test can hand it a zone and a locale.
+ */
+internal fun pinUntilDetail(
+    duration: PinDuration,
+    now: Long,
+    is24Hour: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String? {
+    val expiresAt = duration.expiresAt(now) ?: return null
+    val expiry = Instant.ofEpochMilli(expiresAt).atZone(zone)
+    if (duration != PinDuration.HOURS_24) {
+        return "Until " + DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(expiry)
+    }
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val day = when (expiry.toLocalDate()) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        else -> DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(expiry)
+    }
+    val time = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale).format(expiry)
+    return "Until $day, $time"
+}
+
+/**
+ * Whether Pin is offered for [selected]: exactly one message, already synced (a pin is keyed by
+ * the hub's id, which an unsent row does not have), and not already pinned. [pinnedServerIds] is
+ * the set of pins live right now.
+ */
+internal fun selectionCanPin(selected: List<CachedMessage>, pinnedServerIds: Set<Int>): Boolean {
+    val serverId = selected.singleOrNull()?.serverId ?: return false
+    return serverId !in pinnedServerIds
+}

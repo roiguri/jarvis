@@ -17,6 +17,7 @@ import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
@@ -644,6 +645,15 @@ class ChatViewModel internal constructor(
 
     /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
     val lastReadId: Flow<Int> = cache.lastReadIdFlow()
+
+    /** Every pin, lapsed ones included — the reader filters with [Pin.isActive] against its clock. */
+    val pins: Flow<List<Pin>> = cache.pinsFlow()
+
+    /** Pin the synced message [serverId] for [duration], starting now. */
+    fun pinMessage(serverId: Int, duration: PinDuration) {
+        val now = System.currentTimeMillis()
+        viewModelScope.launch { cache.pin(serverId, pinnedAt = now, expiresAt = duration.expiresAt(now)) }
+    }
 
     /**
      * The agent-declared commands the slash menu lists. Empty until [loadCommandsIfNeeded]

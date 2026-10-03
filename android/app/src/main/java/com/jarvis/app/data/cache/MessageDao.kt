@@ -205,6 +205,21 @@ interface MessageDao {
     @Query("DELETE FROM read_state")
     suspend fun clearReadState()
 
+    /** Every pin, newest first, live or lapsed — expiry is judged against a clock by the reader. */
+    @Query("SELECT * FROM pins ORDER BY pinnedAt DESC")
+    fun pinsFlow(): Flow<List<Pin>>
+
+    /** Re-pinning a message replaces its row, so the latest duration choice wins. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPin(pin: Pin)
+
+    @Query("DELETE FROM pins WHERE serverId = :serverId")
+    suspend fun deletePin(serverId: Int)
+
+    /** Pins are wiped with the history they point into; both wipes call it beside [clearReadState]. */
+    @Query("DELETE FROM pins")
+    suspend fun clearPins()
+
     /**
      * Unread rows for the conversation notification card, newest first — the exact same
      * "unread" [unreadCount] counts (`role != 'user'`, above the read cursor), so the card and

@@ -23,9 +23,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.app.R
 import com.jarvis.app.ui.chat.attachments.DownloadGlyph
 import com.jarvis.app.ui.components.TopBar
 
@@ -70,6 +72,10 @@ private const val DISABLED_ICON_ALPHA = 0.38f
  * selection; that dimming, together with the caller's own completion message once
  * `SaveAction.perform` returns, is the only feedback a running batch gives.
  *
+ * Pin sits ahead of the three and, unlike them, is absent rather than dimmed when it does not
+ * apply ([showPin] — see [selectionCanPin]): it applies to exactly one message, so for any other
+ * selection there is no state of it worth showing disabled.
+ *
  * Colour is [MaterialTheme.colorScheme.primary]/`onPrimary` — the same accent/near-white pair
  * already named for actions elsewhere in the theme — never a literal hex here.
  */
@@ -85,6 +91,8 @@ fun SelectionBar(
     shareEnabled: Boolean = true,
     saveEnabled: Boolean = true,
     saving: Boolean = false,
+    showPin: Boolean = false,
+    onPin: () -> Unit = {},
 ) {
     TopBar(
         backgroundColor = MaterialTheme.colorScheme.primary,
@@ -119,6 +127,16 @@ fun SelectionBar(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (showPin) {
+                IconButton(onClick = onPin, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_pin),
+                        contentDescription = "Pin message",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
             IconButton(onClick = onCopy, enabled = copyEnabled, modifier = Modifier.minimumInteractiveComponentSize()) {
                 // Opaque tint, alpha on the glyph as a WHOLE — the same technique the Save glyph
                 // below uses: the two sheets' strokes cross at two points (where each rect's own
