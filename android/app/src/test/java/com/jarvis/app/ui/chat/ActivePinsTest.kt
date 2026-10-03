@@ -92,4 +92,49 @@ class ActivePinsTest {
         assertEquals("Pinned message: hello", pinBarDescription(1, 1, "hello"))
         assertEquals("Pinned message 1 of 3: hello", pinBarDescription(1, 3, "hello"))
     }
+
+    private fun ids(vararg id: Int) = id.map { pinned(it, null) }
+
+    private fun shown(cursor: Int?, vararg id: Int) = shownPinOf(cursor, ids(*id))?.pinned?.pin?.serverId
+
+    @Test
+    fun `a fresh cursor shows the newest, and no pins shows nothing`() {
+        assertEquals(9, shown(null, 9, 5, 2))
+        assertNull(shownPinOf(null, emptyList()))
+        assertNull(shownPinOf(5, emptyList()))
+    }
+
+    @Test
+    fun `the chip position is the shown pin's place, newest first`() {
+        val pins = ids(9, 5, 2)
+        assertEquals(2, shownPinOf(5, pins)?.position)
+        assertEquals(3, shownPinOf(5, pins)?.total)
+        assertEquals("2/3", pinDepthLabel(2, 3))
+    }
+
+    @Test
+    fun `the next cursor is the next older pin and wraps from the oldest to the newest`() {
+        val pins = ids(9, 5, 2)
+        assertEquals(5, shownPinOf(null, pins)!!.next)
+        assertEquals(2, shownPinOf(5, pins)!!.next)
+        assertEquals(9, shownPinOf(2, pins)!!.next)
+    }
+
+    @Test
+    fun `a single pin steps to itself`() {
+        assertEquals(4, shownPinOf(null, ids(4))!!.next)
+    }
+
+    @Test
+    fun `no pins has nothing to step from`() {
+        assertNull(shownPinOf(null, emptyList()))
+    }
+
+    @Test
+    fun `a vanished shown pin moves to the next older, wraps to the newest, and empties`() {
+        assertEquals(2, shown(5, 9, 2))
+        assertEquals(9, shown(1, 9, 5))
+        assertEquals(9, shown(10, 9, 5))
+        assertNull(shown(5))
+    }
 }

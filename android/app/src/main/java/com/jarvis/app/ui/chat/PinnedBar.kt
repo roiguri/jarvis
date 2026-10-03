@@ -11,7 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,12 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,12 +39,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,9 +66,9 @@ private const val MOTION_MILLIS = 200
  * the caller simply does not compose it.
  *
  * [position] of [total] is 1-based. [dimmed] draws the bar at 45% while the thread is being
- * selected from, and then takes no input. A long press selects the pinned message without
- * moving the thread; it is the same gesture a message row answers, and it is how a pin outside
- * the loaded window is selected. A plain tap does nothing.
+ * selected from, and then takes no input. A tap jumps to the pinned message ([onTap]). A long
+ * press selects it without moving the thread; it is the same gesture a message row answers, and
+ * it is how a pin outside the loaded window is selected.
  *
  * Fades and settles 6dp down when it first appears, and the line fades up when [text] changes;
  * both are instant under reduced motion.
@@ -76,6 +79,7 @@ internal fun PinnedBar(
     position: Int,
     total: Int,
     dimmed: Boolean,
+    onTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -84,6 +88,7 @@ internal fun PinnedBar(
     val reduced = rememberReducedMotion()
     val millis = if (reduced) 0 else MOTION_MILLIS
     val currentOnLongPress = rememberUpdatedState(onLongPress)
+    val currentOnTap = rememberUpdatedState(onTap)
     val shiftPx = with(LocalDensity.current) { SHIFT.roundToPx() }
 
     var appeared by remember { mutableStateOf(false) }
@@ -116,13 +121,23 @@ internal fun PinnedBar(
                 if (dimmed) {
                     Modifier
                 } else {
-                    Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { currentOnLongPress.value() }) }
+                    Modifier
+                        .clip(RectangleShape)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(),
+                            onClick = { currentOnTap.value() },
+                            onLongClick = { currentOnLongPress.value() },
+                        )
                 },
             )
             .padding(horizontal = 16.dp)
             .clearAndSetSemantics {
                 contentDescription = pinBarDescription(position, total, text)
-                if (!dimmed) onLongClick(label = "Select pinned message") { currentOnLongPress.value(); true }
+                if (!dimmed) {
+                    onClick(label = "Jump to pinned message") { currentOnTap.value(); true }
+                    onLongClick(label = "Select pinned message") { currentOnLongPress.value(); true }
+                }
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {

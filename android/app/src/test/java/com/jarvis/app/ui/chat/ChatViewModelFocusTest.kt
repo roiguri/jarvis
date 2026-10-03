@@ -10,6 +10,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsApi
@@ -36,6 +37,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -282,5 +286,76 @@ class ChatViewModelFocusTest {
             ),
             token = "tok",
         )
+    }
+
+    @Test
+    fun `a bar tap lands the shown pin then steps to the next older, wrapping`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        cache.pin(55, null)
+        cache.pin(45, null)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.shownPin.collect {} }
+        advanceUntilIdle()
+        assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
+
+        vm.onPinnedBarTap()
+        advanceUntilIdle()
+        assertEquals(FocusRequest.At(55), vm.focus.value)
+        assertEquals(45, vm.shownPin.value?.pinned?.pin?.serverId)
+        assertEquals(2, vm.shownPin.value?.position)
+
+        vm.clearFocus()
+        vm.onPinnedBarTap()
+        advanceUntilIdle()
+        assertEquals(FocusRequest.At(45), vm.focus.value)
+        assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
+    }
+
+    private suspend fun TestScope.pinTwoAndWatch() {
+        cache.merge((40..60).map(::message))
+        cache.pin(55, null)
+        cache.pin(45, null)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.shownPin.collect {} }
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a bar tap on the last remaining pin steps to itself`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        cache.pin(55, null)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.shownPin.collect {} }
+        advanceUntilIdle()
+
+        vm.onPinnedBarTap()
+        advanceUntilIdle()
+
+        assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
+    }
+
+    @Test
+    fun `pinning a message resets the bar to the newest pin`() = runTest {
+        buildVm(NeverCalledHistory())
+        pinTwoAndWatch()
+        vm.onPinnedBarTap()
+        advanceUntilIdle()
+        assertEquals(45, vm.shownPin.value?.pinned?.pin?.serverId)
+
+        vm.pinMessage(50, PinDuration.UNTIL_UNPINNED)
+        advanceUntilIdle()
+
+        assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
+    }
+
+    @Test
+    fun `restoring a pin shows the restored pin`() = runTest {
+        buildVm(NeverCalledHistory())
+        pinTwoAndWatch()
+        assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
+
+        vm.restorePin(Pin(48, null))
+        advanceUntilIdle()
+
+        assertEquals(48, vm.shownPin.value?.pinned?.pin?.serverId)
     }
 }

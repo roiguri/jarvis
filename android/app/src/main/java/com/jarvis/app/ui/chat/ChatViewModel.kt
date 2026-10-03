@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -677,8 +678,31 @@ class ChatViewModel internal constructor(
         .let { activePinsAt(it, pinRejudge, nowMs) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * The hub id of the pin the bar was stepped to; null means the newest. Held here and nowhere
+     * saved, so a fresh ViewModel opens on the newest.
+     */
+    private val pinCursor = MutableStateFlow<Int?>(null)
+
+    /** The pin the bar shows: [pinCursor] resolved against the live pins ([shownPinOf]). */
+    val shownPin: StateFlow<ShownPin?> =
+        combine(activePins, pinCursor) { pins, cursor -> shownPinOf(cursor, pins) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * A tap on the bar: land the shown pin exactly as a search hit is landed ([focusMessage]),
+     * then step the bar to the next-older pin. The step happens whether or not the landing
+     * succeeds; a failure is reported through [focus] the same way a search's is.
+     */
+    fun onPinnedBarTap() {
+        val shown = shownPin.value ?: return
+        focusMessage(shown.pinned.pin.serverId)
+        pinCursor.value = shown.next
+    }
+
     /** Pin the synced message [serverId] for [duration], starting now. */
     fun pinMessage(serverId: Int, duration: PinDuration) {
+        pinCursor.value = null
         val now = nowMs()
         viewModelScope.launch { cache.pin(serverId, expiresAt = duration.expiresAt(now)) }
     }
@@ -693,6 +717,9 @@ class ChatViewModel internal constructor(
      * has passed in the meantime comes back lapsed, and stays out of the bar like any other.
      */
     fun restorePin(pin: Pin) {
+        // Restoring a pin that has already lapsed leaves the cursor on an id that never appears,
+        // so the bar shows the pin older than it; that is accepted, a lapsed pin has nothing to show.
+        pinCursor.value = pin.serverId
         viewModelScope.launch { cache.pin(pin.serverId, pin.expiresAt) }
     }
 

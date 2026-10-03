@@ -1017,6 +1017,7 @@ fun ChatScreen(
     // Pins live right now, from the one list the ViewModel keeps current: a pin that lapses while
     // the screen is up loses its mark, leaves the bar and becomes pinnable again at that instant.
     val activePins by viewModel.activePins.collectAsState()
+    val shownPin by viewModel.shownPin.collectAsState()
     val activePinIds = remember(activePins) { activePins.mapTo(HashSet()) { it.pin.serverId } }
     // The selection, resolved to messages. A message selected from the pinned bar can be outside the
     // loaded window, so the pinned messages are searched too — every action below reads this rather
@@ -1647,16 +1648,17 @@ fun ChatScreen(
                 // inset is a padding this Column has to re-derive.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
-            // The newest live pin, held between the bar and the thread; the sticky day pill stays
+            // The shown live pin, held between the bar and the thread; the sticky day pill stays
             // the thread's, below it. Absent — not an empty row — when nothing is pinned.
-            activePins.firstOrNull()?.let { shown ->
-                val pinLine = remember(shown.message) { pinPreviewLine(shown.message) }
+            shownPin?.let { shown ->
+                val pinLine = remember(shown.pinned.message) { pinPreviewLine(shown.pinned.message) }
                 PinnedBar(
                     text = pinLine,
-                    position = 1,
-                    total = activePins.size,
+                    position = shown.position,
+                    total = shown.total,
                     dimmed = selectedIds.isNotEmpty(),
-                    onLongPress = { enterSelection(shown.message.localId) },
+                    onTap = viewModel::onPinnedBarTap,
+                    onLongPress = { enterSelection(shown.pinned.message.localId) },
                 )
             }
             // Pinned above the thread, not floating over it: a refresh that fails leaves
