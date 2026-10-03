@@ -58,11 +58,13 @@ import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
 import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.PreviewExit
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
 import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
+import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
@@ -1725,8 +1727,14 @@ class ChatViewModel internal constructor(
      * the caption with it, or the field outlives the screen and the next preview opens holding
      * words the user wrote for a bundle they just emptied. */
     fun removeCurrentMediaPreviewPick() {
+        val lent = mediaPreviewFlow.value?.draftLent == true
+        val caption = captionFieldFlow.value?.text?.toString().orEmpty()
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
-        if (mediaPreviewFlow.value == null) captionFieldFlow.value = null
+        if (mediaPreviewFlow.value == null) {
+            captionFieldFlow.value = null
+            // Emptying the bundle sends nothing, so it is a discard as far as the draft is concerned.
+            settleDraft(lent, PreviewExit.Discarded, caption)
+        }
     }
 
     /** The top-bar arrow and system Back both land here — raises the leave-confirm rather than
@@ -1742,26 +1750,53 @@ class ChatViewModel internal constructor(
 
     /** The confirm's own "Discard" — drops whatever was staged, with nothing sent. The caption goes
      * with it: it belongs to this preview and to no other, and a field left behind would seed the
-     * next one. */
+     * next one. A draft the preview borrowed gets the caption back as the user left it. */
     fun closeMediaPreview() {
+        val lent = mediaPreviewFlow.value?.draftLent == true
+        val caption = captionFieldFlow.value?.text?.toString().orEmpty()
+        dropMediaPreview()
+        settleDraft(lent, PreviewExit.Discarded, caption)
+    }
+
+    private fun dropMediaPreview() {
         mediaPreviewFlow.value = null
         captionFieldFlow.value = null
     }
 
     /**
+     * What the draft becomes when a preview ends ([draftAfterPreview]). [caption] is read before
+     * the exit drops the field. A send that spends a lent draft also discards its saved copy at
+     * once, for the reason [send] does: a process lost straight after it must not bring the sent
+     * words back.
+     */
+    private fun settleDraft(lent: Boolean, exit: PreviewExit, caption: String) {
+        val current = draft.text.toString()
+        val next = draftAfterPreview(lent, exit, current, caption)
+        if (next != current) draft.setTextAndPlaceCursorAtEnd(next)
+        if (lent && exit == PreviewExit.Sent) composerDraft.discard()
+    }
+
+    /**
      * The send FAB, once `ChatScreen`'s own size pre-check (`oversizedPick`) has already let
-     * every pick through. [stageAndEnqueue]s [state]'s picks as one outbound row, skipping
+     * every pick through. [stageAndEnqueue]s the open preview's picks as one outbound row, skipping
      * [send]'s blank-text guard: a bare-image message is valid (architecture §5), and
      * [MediaPreviewState.picks] is never empty while the preview is open. Closes the preview
      * immediately — the point of tapping send is that the preview goes away, not that it waits
-     * on the network first.
+     * on the network first. A draft the preview borrowed is spent by the send and cleared.
+     *
+     * It reads the preview itself rather than taking the screen's copy: a second tap can arrive
+     * before the screen has recomposed past the first, holding a state that is no longer open, and
+     * acting on it would send the picks again and settle the draft a second time. With nothing
+     * open it does nothing.
      */
-    internal fun sendMediaPreview(state: MediaPreviewState) {
+    internal fun sendMediaPreview() {
+        val state = mediaPreviewFlow.value ?: return
         // Read before the close, which drops the field — and read from the field itself, which is
         // the text the user is looking at. Sending from anywhere else is how unseen words ship.
         val caption = captionFieldFlow.value?.text?.toString().orEmpty().trim()
         stageAndEnqueue(caption, state.picks)
-        closeMediaPreview()
+        dropMediaPreview()
+        settleDraft(state.draftLent, PreviewExit.Sent, caption)
     }
 
     companion object {

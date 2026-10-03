@@ -42,7 +42,6 @@ import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderEngine
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
-import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -459,6 +458,114 @@ class ChatViewModelTest {
         assertEquals("/remind ", draftText())
     }
 
+    // ---------------------------------------------------------------- the draft lent to a preview
+
+    private suspend fun TestScope.openPreviewLentDraft(draftWords: String) {
+        vm.draft.setTextAndPlaceCursorAtEnd(draftWords)
+        settle()
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        settle()
+    }
+
+    @Test
+    fun `a send clears a lent draft, in the field and, at once, on disk`() = runTest {
+        openPreviewLentDraft("look at this")
+        assertEquals("look at this", draftStore.value)
+        val saves = draftStore.saves.size
+        val clears = draftStore.clears
+
+        vm.sendMediaPreview()
+        // No time passes and no snapshot notifications are sent: the batched save cannot have run,
+        // so the saved copy is gone only because the send itself cleared it.
+        runCurrent()
+
+        assertEquals("", draftText())
+        assertEquals("", draftStore.value)
+        assertEquals(saves, draftStore.saves.size)
+        assertEquals(clears + 1, draftStore.clears)
+        settle()
+        assertEquals("look at this", allRows().single().text)
+    }
+
+    @Test
+    fun `a second send after the preview has closed sends nothing more and leaves the draft`() = runTest {
+        openPreviewLentDraft("look at this")
+        vm.sendMediaPreview()
+        settle()
+        vm.draft.setTextAndPlaceCursorAtEnd("typed since")
+        settle()
+
+        vm.sendMediaPreview()
+        settle()
+
+        assertEquals(1, allRows().size)
+        assertEquals("typed since", draftText())
+    }
+
+    @Test
+    fun `a discard returns the caption as the user left it, edits included`() = runTest {
+        openPreviewLentDraft("look at this")
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("look at this sunset")
+
+        vm.closeMediaPreview()
+        settle()
+
+        assertEquals("look at this sunset", draftText())
+        assertEquals("look at this sunset", draftStore.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `removing the last photo is a discard`() = runTest {
+        openPreviewLentDraft("look at this")
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("look at this sunset")
+
+        vm.removeCurrentMediaPreviewPick()
+        settle()
+
+        assertNull(vm.mediaPreview.value)
+        assertEquals("look at this sunset", draftText())
+    }
+
+    @Test
+    fun `removing one of several photos leaves the draft and the preview alone`() = runTest {
+        openPreviewLentDraft("look at this")
+        vm.stage(sharedPhotos("", mediaPick("b")))
+
+        vm.removeCurrentMediaPreviewPick()
+        settle()
+
+        assertEquals(1, vm.mediaPreview.value!!.picks.size)
+        assertEquals("look at this", draftText())
+    }
+
+    @Test
+    fun `a preview that borrowed nothing leaves the draft alone on a send`() = runTest {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.draft.setTextAndPlaceCursorAtEnd("typed meanwhile")
+        settle()
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("a caption")
+
+        vm.sendMediaPreview()
+        settle()
+
+        assertEquals("typed meanwhile", draftText())
+        assertEquals("typed meanwhile", draftStore.value)
+    }
+
+    @Test
+    fun `a preview that borrowed nothing leaves the draft alone on a discard`() = runTest {
+        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.draft.setTextAndPlaceCursorAtEnd("typed meanwhile")
+        settle()
+        vm.captionField.value!!.setTextAndPlaceCursorAtEnd("a caption")
+
+        vm.closeMediaPreview()
+        settle()
+
+        assertEquals("typed meanwhile", draftText())
+    }
+
     // ---------------------------------------------------------------- sendVoiceNote
 
     private fun pendingVoiceNote(localId: String, durationMs: Int = 4_000) = PendingAttachment(
@@ -509,7 +616,8 @@ class ChatViewModelTest {
             width = 100,
             height = 100,
         )
-        vm.sendMediaPreview(mediaPreviewFor(listOf(mediaPick))!!)
+        vm.stage(sharedPhotos("", mediaPick))
+        vm.sendMediaPreview()
         advanceUntilIdle()
 
         // The media send landed as its own row, with only the media pick — the staged document
@@ -582,7 +690,7 @@ class ChatViewModelTest {
         vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("  what the photo is  ")
 
-        vm.sendMediaPreview(vm.mediaPreview.value!!)
+        vm.sendMediaPreview()
         advanceUntilIdle()
 
         assertEquals("what the photo is", allRows().single().text)
