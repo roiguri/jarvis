@@ -66,7 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -108,7 +107,6 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
-import com.jarvis.app.data.composer.appendedDraft
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
@@ -596,8 +594,9 @@ fun ChatScreen(
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
     }
 
-    // Text reaching the draft from outside the composer, claimed atomically so a rotation cannot
-    // apply the same one twice.
+    // Text and attachments reaching the composer from outside, claimed atomically so a rotation
+    // cannot apply the same one twice. The ViewModel places them; this only claims, reports and
+    // focuses.
     //
     // Two things gate the focus, not the text: the field is not in the tree at all while a voice
     // take holds the pill, and a share can arrive on the very first composition, before the field
@@ -610,26 +609,19 @@ fun ChatScreen(
         viewModel.awaitDraftRestored()
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
+            // Nothing suspends between the claim and this call, so a rotation cannot cancel a
+            // request already claimed. The restore was awaited above, so the call does not wait.
+            val outcome = viewModel.applyComposerRequest(request)
             // Announced from here rather than left for the caller to spot on `pending`, because
             // `consume` has already emptied it by this line — anything watching that value for a
             // share landing is racing this collector and will usually lose.
             onComposerRequestApplied()
-            // Picks first: this may be the call that opens the preview the words below then go to.
-            if (request.attachments.isNotEmpty()) {
-                sayStagingRefusals(viewModel.stage(request))
-            }
-            // The words go to whichever field is in front of the user — the caption when a preview
-            // is up (this request's own or one already open), the draft otherwise. Asked of the
-            // ViewModel, which owns the caption and can therefore answer by *taking* the text
-            // rather than by predicting where it would land; a caller that infers this from the
-            // request's landing gets it wrong for a share arriving over an open preview, and the
-            // message is lost with nothing said (§7b, design/chat.md).
-            if (request.text.isNotBlank() && !viewModel.offerTextToCaption(request.text)) {
-                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(draftState.text.toString(), request.text))
-                if (!voiceLocked && !voiceGestureActive) {
-                    withFrameNanos {}
-                    composerFocusRequester.requestFocus()
-                }
+            sayStagingRefusals(outcome)
+            if (request.text.isNotBlank() && viewModel.mediaPreview.value == null &&
+                !voiceLocked && !voiceGestureActive
+            ) {
+                withFrameNanos {}
+                composerFocusRequester.requestFocus()
             }
         }
     }

@@ -1058,7 +1058,7 @@ class ChatViewModel internal constructor(
 
         ComposerLanding.Preview -> {
             // Only the picks are staged here. The request's words are written into the caption
-            // field by [offerTextToCaption], the one path that also feeds an already-open preview
+            // field by [applyComposerRequest], the one path that also feeds an already-open preview
             // — staging them here as well would be the second writer this split exists to remove.
             // Whether they arrived at all is still this call's business: it is what decides
             // [MediaPreviewState.captionFocusPending], and only an opening preview can know it.
@@ -1070,7 +1070,7 @@ class ChatViewModel internal constructor(
             val lent = draft.text.toString()
             if (opening && mediaPreviewFlow.value != null && lent.isNotBlank()) {
                 mediaPreviewFlow.update { it?.copy(draftLent = true) }
-                offerTextToCaption(lent)
+                captionFieldFlow.value?.appendWords(lent)
             }
             StagingOutcome(
                 accepted = request.attachments.dropLast(droppedByCap),
@@ -1656,7 +1656,7 @@ class ChatViewModel internal constructor(
     /**
      * The caption's text — **the only copy of it** (design/chat.md). Non-null exactly while the
      * preview is open: created empty with it and dropped with it, so a new preview never opens
-     * holding the last one's words. The screen renders this object, [offerTextToCaption] writes
+     * holding the last one's words. The screen renders this object, [applyComposerRequest] writes
      * into it and [sendMediaPreview] reads it, which is what makes "what was sent is what the user
      * saw" structural rather than something three call sites have to agree about.
      *
@@ -1668,18 +1668,25 @@ class ChatViewModel internal constructor(
     internal val captionField: StateFlow<TextFieldState?> = captionFieldFlow.asStateFlow()
 
     /**
-     * Hands a producer's words to the caption, and reports whether there was one to take them.
-     * `false` means no preview is open and those words are still the caller's to place in [draft].
+     * Applies a whole [request]: its attachments through [stage], then its words, to whichever
+     * field is in front of the user — the caption when a preview is up (this request's own or one
+     * already open), the draft otherwise. Returns only what [stage] refused; where the words went
+     * is not reported, because nothing outside needs to know and a caller that inferred it would
+     * get a share arriving over an open preview wrong (design/chat.md).
      *
      * Appends rather than replaces, through the composer's own [appendedDraft] rule: a share
-     * arriving over a caption being typed must neither overwrite those words nor drop its own. That
-     * is the whole of the caption-or-draft question, answered here once for a preview this same
-     * request just opened and one that was already up alike.
+     * arriving over a caption or a draft being typed must neither overwrite those words nor drop
+     * its own. It waits for the saved draft to be put back first, so the words land after it.
      */
-    fun offerTextToCaption(text: String): Boolean {
-        val field = captionFieldFlow.value ?: return false
-        field.setTextAndPlaceCursorAtEnd(appendedDraft(field.text.toString(), text))
-        return true
+    internal suspend fun applyComposerRequest(request: ComposerRequest): StagingOutcome {
+        draftRestored.await()
+        val outcome = if (request.attachments.isNotEmpty()) stage(request) else StagingOutcome(accepted = emptyList())
+        if (request.text.isNotBlank()) (captionFieldFlow.value ?: draft).appendWords(request.text)
+        return outcome
+    }
+
+    private fun TextFieldState.appendWords(text: String) {
+        setTextAndPlaceCursorAtEnd(appendedDraft(this.text.toString(), text))
     }
 
     /**
@@ -1692,7 +1699,7 @@ class ChatViewModel internal constructor(
      * mid-compose appends the same way instead of replacing what is staged.
      *
      * [arrivedWithText] reaches [MediaPreviewState.captionFocusPending] and nothing else; the words
-     * themselves arrive through [offerTextToCaption]. An already-open preview ignores it — adding
+     * themselves arrive through [applyComposerRequest]. An already-open preview ignores it — adding
      * is not arriving, and nothing here may raise a keyboard over photos being looked at.
      */
     private fun openMediaPreview(picks: List<PendingAttachment>, arrivedWithText: Boolean): Int {

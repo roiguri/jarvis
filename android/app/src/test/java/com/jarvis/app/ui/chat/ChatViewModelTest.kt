@@ -371,7 +371,7 @@ class ChatViewModelTest {
         draftStore.readGate = gate
         settle()
 
-        val staging = launch { vm.stage(sharedPhotos("from a share", mediaPick("a"))) }
+        val staging = launch { vm.applyComposerRequest(sharedPhotos("from a share", mediaPick("a"))) }
         settle()
         assertNull(vm.mediaPreview.value)
 
@@ -379,9 +379,7 @@ class ChatViewModelTest {
         settle()
         staging.join()
 
-        assertEquals("look at this", captionText())
         assertTrue(vm.mediaPreview.value!!.draftLent)
-        assertTrue(vm.offerTextToCaption("from a share"))
         assertEquals("look at this from a share", captionText())
     }
 
@@ -650,29 +648,61 @@ class ChatViewModelTest {
 
     private fun captionText() = vm.captionField.value?.text?.toString()
 
+    private fun wordsOnly(text: String) = ComposerRequest(text = text)
+
     @Test
-    fun `with no preview open the words are refused, and stay the caller's to place`() {
-        assertFalse(vm.offerTextToCaption("look at this"))
+    fun `with no preview open the words go to the draft`() = runTest {
+        vm.applyComposerRequest(wordsOnly("look at this"))
+
+        assertEquals("look at this", draftText())
+        assertNull(vm.captionField.value)
+    }
+
+    @Test
+    fun `words with no preview append to a draft already being typed`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("remind me")
+
+        vm.applyComposerRequest(wordsOnly("about the plants"))
+
+        assertEquals("remind me about the plants", draftText())
+    }
+
+    @Test
+    fun `a share arriving before the restore completes lands after the restored text`() = runTest {
+        draftStore.value = "remind me"
+        val gate = CompletableDeferred<Unit>()
+        draftStore.readGate = gate
+        settle()
+
+        val applying = launch { vm.applyComposerRequest(wordsOnly("about the plants")) }
+        settle()
+        assertEquals("", draftText())
+
+        gate.complete(Unit)
+        settle()
+        applying.join()
+
+        assertEquals("remind me about the plants", draftText())
     }
 
     @Test
     fun `a share opening a preview writes its words into the caption field itself`() = runTest {
-        vm.stage(sharedPhotos("look at this", mediaPick("a")))
+        vm.applyComposerRequest(sharedPhotos("look at this", mediaPick("a")))
 
-        assertTrue(vm.offerTextToCaption("look at this"))
         assertEquals("look at this", captionText())
+        assertEquals("", draftText())
     }
 
     @Test
     fun `a share landing on an ALREADY-OPEN preview reaches the caption, not nowhere`() = runTest {
         // The regression this rule exists for: the words used to be written to a copy the field
         // never re-read, so they were neither shown nor drafted — and were then sent unseen.
-        vm.stage(sharedPhotos("", mediaPick("a")))
+        vm.applyComposerRequest(sharedPhotos("", mediaPick("a")))
 
-        vm.stage(sharedPhotos("and this one", mediaPick("b")))
+        vm.applyComposerRequest(sharedPhotos("and this one", mediaPick("b")))
 
-        assertTrue(vm.offerTextToCaption("and this one"))
         assertEquals("and this one", captionText())
+        assertEquals("", draftText())
         assertEquals(listOf("a", "b"), vm.mediaPreview.value?.picks?.map { it.localId })
     }
 
@@ -681,7 +711,8 @@ class ChatViewModelTest {
         vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("my own words")
 
-        assertTrue(vm.offerTextToCaption("from a share"))
+        vm.applyComposerRequest(wordsOnly("from a share"))
+        assertEquals("", draftText())
         assertEquals("my own words from a share", captionText())
     }
 
@@ -756,13 +787,11 @@ class ChatViewModelTest {
         assertFalse(vm.mediaPreview.value!!.draftLent)
     }
 
-    /** The order the screen produces: stage first (lending the draft), then offer the share's words. */
     @Test
     fun `a share over a draft reads as the draft, then the share`() = runTest {
         vm.draft.setTextAndPlaceCursorAtEnd("look at this")
-        vm.stage(sharedPhotos("from a share", mediaPick("a")))
+        vm.applyComposerRequest(sharedPhotos("from a share", mediaPick("a")))
 
-        assertTrue(vm.offerTextToCaption("from a share"))
         assertEquals("look at this from a share", captionText())
     }
 
