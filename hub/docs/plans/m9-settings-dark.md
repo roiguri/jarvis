@@ -1,0 +1,55 @@
+# M9 — Settings screen + dark theme
+
+Slices for `M9`. Reasoning lives in ARCH §9 Stage 9; this file is deleted when the bin closes.
+
+Palette: **3b "Slate · soft blue"** from the design (paper `#12161C`, card `#1B2129`, row `#171C23`,
+raised `#252C36`, ink `#E9EDF2` / `#C5CCD5` / `#9DA6B2`, muted `#747E8B`, faint `#59626E`, accent
+`#86B2F0`, on-accent `#0D1A2C` / `#1D3556`; widget card = paper + 7 % accent, field = card + 9 %
+accent; hairlines = ink at 9–12 %).
+
+## M9.0 — ARCH Stage 9 matches what M9 ships · `independent` · docs only
+
+- **Goal:** Stage 9 names the Settings rows M9 actually ships — Theme (Light / Dark / System),
+  a notifications link-out, a profile/connection card with no hostname, an About footer — and
+  moves Data/cache out to its own entry. Records the 3b palette choice.
+- **Files:** `docs/JARVIS_APP_ARCHITECTURE.md`, `docs/JARVIS_APP_CHECKLIST.md` (the new Data/cache
+  item only).
+- **Done when:** nothing in ARCH or the checklist promises a Settings row M9 does not build.
+
+## M9.1 — The dark palette, following the system · `after M9.0`
+
+- **Goal:** with the phone in dark mode, every screen (onboarding included) renders 3b. No
+  setting yet: the app follows `isSystemInDarkTheme()` rather than being forced light.
+- **Files:** `ui/theme/Color.kt`, `ui/theme/Theme.kt` (a real `DarkColors` + a dark
+  `JarvisColors`, picked by `darkTheme`; the stale `TODO` goes), `MainActivity.kt` (stop forcing
+  light), `res/values-night/themes.xml` (window + splash background so neither flashes cream),
+  `RenderPalette` if it holds per-theme values, previews where useful.
+- **Done when:** a test asserts every `JarvisColors` field differs between the light and dark sets
+  (or is deliberately shared, with a listed reason) · a test asserts the core text/surface pairs
+  meet WCAG AA in dark · system bar icons read correctly in both · on glass, in dark: onboarding,
+  chat (bubbles, blocks, chips, pinned bar, selection, search), image viewer, Memory, Travel,
+  Fitness, apps drawer, the cold-start splash hand-off.
+
+## M9.2 — Settings screen with the theme picker · `after M9.1`
+
+- **Goal:** the drawer gets its Settings row; it opens a Settings destination whose Appearance
+  group holds Theme with three tiles (Light / Dark / System). The choice persists and applies
+  at once, including to the splash on the next cold start.
+- **Files:** a `ThemePreference` store (DataStore, already a dependency), `ui/settings/*`
+  (screen + ViewModel), the nav graph, `AppsDrawer.kt` (the row; the "no Settings row" comment
+  goes), `MainActivity.kt` (theme read from the store; `UiModeManager.setApplicationNightMode`
+  so the system splash and `values-night` follow the in-app choice), `docs/design/navigation.md`
+  if Settings changes a navigation invariant.
+- **Done when:** store round-trip test · ViewModel test for the three choices · System follows a
+  live system flip · on glass: the choice survives a process kill and the splash matches it ·
+  48 dp targets on the tiles · landscape holds.
+
+## M9.3 — Profile card, notifications link-out, About · `after M9.2`
+
+- **Goal:** the rest of the M9 screen. The top card shows the signed-in `displayName` and a dot
+  from the existing connectivity state (no hostname, no URL). A Notifications row opens Android's
+  app notification settings. The footer shows the app version and "connected to your hub".
+- **Files:** `ui/settings/*`, the ViewModel's inputs (`ConnectionStore`, `Connectivity`).
+- **Done when:** ViewModel test for the card's online/offline states · the link-out intent is
+  asserted (`Settings.ACTION_APP_NOTIFICATION_SETTINGS` with the package) · on glass in both
+  themes · no host identifier rendered anywhere on the screen.
