@@ -1,13 +1,13 @@
 # Long-press selection menu — invariants
 
-The long-press message actions (Copy · Share, and later Save · Star · Delete). What must stay
-true, and what breaks if it changes — not a walkthrough of the code.
+The long-press message actions (Copy · Share · Save · Pin/Unpin, and later Star · Delete). What
+must stay true, and what breaks if it changes — not a walkthrough of the code.
 
 ## Actions are set-based units, never per-message code
 
 Every action `perform`s on the **selection set** through one text join (`joinForExport`); a single
-selected message is the size-1 case. Copy and Share ship now; Save (M4), Star (M6), Delete
-(deferred) add as more units on the same set. There is no `copyOne`/`copyMany` fork — a per-message
+selected message is the size-1 case. Copy, Share and Save ship; Star and Delete add as more units
+on the same set. There is no `copyOne`/`copyMany` fork — a per-message
 action would be the unnatural shape here, because the selection *is* a set. This is also what makes
 the growth cheap: a new action is one unit plus one bar affordance, not a surface rebuild.
 
@@ -16,6 +16,18 @@ the growth cheap: a new action is one unit plus one bar affordance, not a surfac
 `MessageSelection` holds selected `localId`s (`enter`/`toggle`/`clear`); when the set empties, it goes
 inactive. Keyed on `localId` — the Room PK, stable across Paging reloads — **not** a list index, which
 a backfill would invalidate under the reader.
+
+**The set resolves against the loaded window *plus* the pinned messages, never the window alone**
+(`resolveSelected`). A long-press on the pinned bar selects a message that may be far outside the
+rows Paging holds, and every action reads the resolved list — so `messages.filter { it in
+selection }` is the regression to watch for: it would make Copy, Share and Unpin act on nothing.
+**A selection that resolves to nothing ends** (`selectionResolvedToNothing`) — a lapsed bar-selected
+pin, or the one selected row reloaded out of the window — rather than leaving live actions over an
+empty set. Export order is unaffected: every export sorts by thread order (below).
+
+**Pin and Unpin are the one exception to "set-based"**: they exist only for a selection of exactly
+one synced message, and they **swap** in one slot — Pin when it has no live pin, Unpin when it does —
+so they are absent, not dimmed, rather than offering an action that cannot apply.
 
 ## The tint is a run, and each gap is painted exactly once
 
