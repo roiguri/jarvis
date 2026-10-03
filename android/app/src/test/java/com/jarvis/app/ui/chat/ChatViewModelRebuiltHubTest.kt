@@ -165,6 +165,7 @@ class ChatViewModelRebuiltHubTest {
             healthApi = healthApi,
             historyEpochStore = epochStore,
             notifiedCursorStore = cursorStore,
+            composerDraft = testComposerDraft(mainDispatcher),
         )
     }
 

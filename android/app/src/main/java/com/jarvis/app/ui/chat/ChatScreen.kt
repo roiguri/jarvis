@@ -66,8 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -107,7 +105,6 @@ import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
-import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
@@ -321,7 +318,6 @@ fun ChatScreen(
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
     composerRequests: ComposerRequests,
-    composerDraft: ComposerDraft,
     navigationIntents: NavigationIntents,
     onContentReady: () -> Unit = {},
     onChatForegrounded: () -> Unit = {},
@@ -436,38 +432,10 @@ fun ChatScreen(
         onContentReady()
     }
 
-    // The composer draft. `rememberTextFieldState` is itself saveable, so it survives a rotation
-    // and a process the system reclaimed while in recents; [composerDraft] carries it past
-    // anything that discards saved state — a reboot, a force-stop, a swipe from recents. The state
-    // also carries the field's scroll position, which the composer uses to signal hidden text in
-    // a tall draft.
-    val draftState = rememberTextFieldState()
-
-    // Whether the saved draft has been put back. Saveable, so it reads `true` wherever the field's
-    // own saved state already holds the text — that copy is never older than the one on disk, and
-    // restoring over it would undo the newest edits.
-    var draftRestored by rememberSaveable { mutableStateOf(false) }
-
-    // The text just restored, until the user changes it. A restored `/` must arrive the way a
-    // dismissed menu does — closed until the next edit — rather than opening over the thread on
-    // its own; see the slash menu's collector below.
-    var untouchedRestore by rememberSaveable { mutableStateOf<String?>(null) }
-
-    // Nothing is written until the restore has run: the field starts empty, and saving that empty
-    // first would erase the very draft about to be read back.
-    LaunchedEffect(Unit) {
-        if (!draftRestored) {
-            val saved = composerDraft.saved()
-            if (saved.isNotEmpty()) {
-                untouchedRestore = saved
-                draftState.setTextAndPlaceCursorAtEnd(appendedDraft(saved, draftState.text.toString()))
-            }
-            draftRestored = true
-        }
-        snapshotFlow { draftState.text.toString() }
-            .distinctUntilChanged()
-            .collect { composerDraft.edited(it) }
-    }
+    // The composer draft belongs to the ViewModel, which restores it from disk before anything
+    // reads it and keeps it saved; this screen only renders it. The state also carries the field's
+    // scroll position, which the composer uses to signal hidden text in a tall draft.
+    val draftState = viewModel.draft
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -536,10 +504,7 @@ fun ChatScreen(
         viewModel.viewModelScope.launch {
             val picks = capped.map { uri -> pendingAttachmentFactory.create(uri) }
             sayStagingRefusals(
-                viewModel.stage(
-                    ComposerRequest(attachments = picks, landing = ComposerLanding.Preview),
-                    draft = draftState.text.toString(),
-                ),
+                viewModel.stage(ComposerRequest(attachments = picks, landing = ComposerLanding.Preview)),
             )
         }
     }
@@ -564,10 +529,7 @@ fun ChatScreen(
             viewModel.viewModelScope.launch {
                 val pick = pendingAttachmentFactory.createFromCapture(uri)
                 sayStagingRefusals(
-                    viewModel.stage(
-                        ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview),
-                        draft = draftState.text.toString(),
-                    ),
+                    viewModel.stage(ComposerRequest(attachments = listOf(pick), landing = ComposerLanding.Preview)),
                 )
             }
         }
@@ -636,8 +598,7 @@ fun ChatScreen(
         viewModel.voiceStartFailedEvents.collect { voiceGestureActive = false }
     }
 
-    // Text reaching the draft from outside the composer. It is applied here rather than in the
-    // ViewModel because the draft itself lives here, and claimed atomically so a rotation cannot
+    // Text reaching the draft from outside the composer, claimed atomically so a rotation cannot
     // apply the same one twice.
     //
     // Two things gate the focus, not the text: the field is not in the tree at all while a voice
@@ -646,10 +607,9 @@ fun ChatScreen(
     // second; the take covers the first, and there the words still land, only the keyboard does not.
     val composerFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        // The saved draft goes in first. A share that cold-starts the app races the read, and
-        // applied before it, its text would be overwritten by the restore rather than appended to
-        // the draft — the one loss `appendedDraft` exists to prevent.
-        snapshotFlow { draftRestored }.first { it }
+        // Waited for before the request is claimed, not after: a rotation cancelling this effect
+        // mid-wait must leave the request pending rather than drop a claimed one.
+        viewModel.awaitDraftRestored()
         composerRequests.pending.filterNotNull().collect {
             val request = composerRequests.consume() ?: return@collect
             // Announced from here rather than left for the caller to spot on `pending`, because
@@ -658,7 +618,7 @@ fun ChatScreen(
             onComposerRequestApplied()
             // Picks first: this may be the call that opens the preview the words below then go to.
             if (request.attachments.isNotEmpty()) {
-                sayStagingRefusals(viewModel.stage(request, draft = draftState.text.toString()))
+                sayStagingRefusals(viewModel.stage(request))
             }
             // The words go to whichever field is in front of the user — the caption when a preview
             // is up (this request's own or one already open), the draft otherwise. Asked of the
@@ -807,9 +767,9 @@ fun ChatScreen(
                 // need", not a repeated network request.
                 if (draft.startsWith("/")) viewModel.loadCommandsIfNeeded()
                 slashMenuState.onDraftChanged(draft)
-                // Compared on every emission, not once: rebuilding `slashMenuState` when the
+                // Asked on every emission, not once: rebuilding `slashMenuState` when the
                 // commands arrive re-seeds it with this same restored text, which must not open it.
-                if (draft == untouchedRestore) slashMenuState.onDismissed() else untouchedRestore = null
+                if (viewModel.isUntouchedRestore(draft)) slashMenuState.onDismissed()
                 slashMenu = slashMenuState.current
             }
     }
@@ -2067,8 +2027,7 @@ fun ChatScreen(
                     state = draftState,
                     focusRequester = composerFocusRequester,
                     onSend = {
-                        viewModel.send(draftState.text.toString())
-                        draftState.clearText()
+                        viewModel.send()
                         // A send is a deliberate "show me what I just wrote": snap the follow flag on
                         // so the newest-row effect above scrolls to it, even if you had scrolled up.
                         setFollowBottom(true)
@@ -2081,7 +2040,7 @@ fun ChatScreen(
                         // The trailing space is what closes the menu: the state machine above treats
                         // any space as "the name is finished, an argument has started" and the next
                         // collected draft change closes it — no separate dismiss call needed here.
-                        draftState.setTextAndPlaceCursorAtEnd("/${command.name} ")
+                        viewModel.acceptSlashCommand(command.name)
                     },
                     onSlashMenuDismissed = dismissSlashMenu,
                     onAddAttachmentsClick = onAddAttachmentsClick,

@@ -29,7 +29,7 @@ class ComposerDraft(
     private val lock = Any()
     private var pending: Job? = null
 
-    /** What was saved last — read once, when the composer first appears without saved state. */
+    /** What was saved last — read once, when the chat's ViewModel is created. */
     suspend fun saved(): String = store.read()
 
     /** The draft now reads [text]. Edits inside [saveDelay] of each other collapse into one write. */
@@ -54,5 +54,18 @@ class ComposerDraft(
             pending = null
         }
         writes.withLock { store.clear() }
+    }
+
+    /**
+     * [clear] for a caller whose own scope may end first: the draft is dropped now, and the clear
+     * runs on this class's [scope]. A send that leaves the chat at once would otherwise cancel its
+     * own clear mid-write, and the sent words would come back from disk.
+     */
+    fun discard() {
+        synchronized(lock) {
+            pending?.cancel()
+            pending = null
+        }
+        scope.launch { writes.withLock { store.clear() } }
     }
 }

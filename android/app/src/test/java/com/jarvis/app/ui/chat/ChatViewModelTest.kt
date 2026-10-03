@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import android.content.Context
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -14,6 +15,7 @@ import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.cache.RoomMessageCache
+import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.chat.CommandDto
@@ -42,6 +44,7 @@ import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -49,6 +52,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -85,6 +89,8 @@ class ChatViewModelTest {
     private lateinit var cache: MessageCache
     private lateinit var workManager: WorkManager
     private lateinit var vm: ChatViewModel
+    private val draftStore = InMemoryDraftStore()
+    private lateinit var composerDraft: ComposerDraft
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "chat-view-model-test-${System.nanoTime()}")
 
     /** [VoiceRecorderTest]'s own fake — no real encoder, so the voice orchestration tests below
@@ -236,11 +242,13 @@ class ChatViewModelTest {
         val history = FakeHistoryApi()
         val eventStream = EventStream(cache, history, session, ChatEventHandler(cache))
         val commandsCache = CommandsCache(FakeCommandsApi())
+        composerDraft = testComposerDraft(mainDispatcher, draftStore)
         vm = ChatViewModel(
             cache, history, session, Outbox(workManager), eventStream, commandsCache, FakeActionsApi(),
             healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
             historyEpochStore = FakeHistoryEpochStore(),
             notifiedCursorStore = FakeNotifiedCursorStore(),
+            composerDraft = composerDraft,
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing
@@ -282,7 +290,9 @@ class ChatViewModelTest {
 
     @Test
     fun `blank text with nothing staged is a no-op — nothing queued, nothing enqueued`() = runTest {
-        vm.send("")
+        vm.draft.setTextAndPlaceCursorAtEnd("   ")
+
+        vm.send()
         advanceUntilIdle()
 
         assertTrue(allRows().isEmpty())
@@ -291,8 +301,9 @@ class ChatViewModelTest {
     @Test
     fun `a documents-only send with blank text still enqueues — a bare-attachment message is valid`() = runTest {
         vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"))))
+        vm.draft.setTextAndPlaceCursorAtEnd("   ")
 
-        vm.send("")
+        vm.send()
         advanceUntilIdle()
 
         val row = allRows().single()
@@ -304,11 +315,148 @@ class ChatViewModelTest {
     @Test
     fun `sending clears the composer's own staged document chip row`() = runTest {
         vm.addStagedDocuments(listOf(PickedFile(pendingDocument("1"))))
+        vm.draft.setTextAndPlaceCursorAtEnd("hello")
 
-        vm.send("")
+        vm.send()
         advanceUntilIdle()
 
         assertTrue(vm.stagedDocuments.value.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- draft
+
+    /**
+     * Lets the ViewModel's collectors see the field. A `snapshotFlow` over a [androidx.compose.foundation.text.input.TextFieldState]
+     * wakes on snapshot apply notifications, which nothing sends without a composition — so the
+     * test sends them itself, before and after each round of the scheduler.
+     */
+    private fun TestScope.settle() {
+        advanceUntilIdle()
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+    }
+
+    private fun draftText() = vm.draft.text.toString()
+
+    @Test
+    fun `the restore fills the draft from disk`() = runTest {
+        draftStore.value = "remind me about "
+
+        settle()
+
+        assertEquals("remind me about ", draftText())
+    }
+
+    @Test
+    fun `nothing is saved before the restore completes, and a key typed meanwhile follows the restored text`() = runTest {
+        draftStore.value = "remind me"
+        val gate = CompletableDeferred<Unit>()
+        draftStore.readGate = gate
+        settle()
+
+        vm.draft.setTextAndPlaceCursorAtEnd("typed")
+        settle()
+        assertEquals(emptyList<String>(), draftStore.saves)
+
+        gate.complete(Unit)
+        settle()
+
+        assertEquals("remind me typed", draftText())
+        assertEquals(listOf("remind me typed"), draftStore.saves)
+    }
+
+    @Test
+    fun `a stage that runs before the restore completes still lends the restored text`() = runTest {
+        draftStore.value = "look at this"
+        val gate = CompletableDeferred<Unit>()
+        draftStore.readGate = gate
+        settle()
+
+        val staging = launch { vm.stage(sharedPhotos("from a share", mediaPick("a"))) }
+        settle()
+        assertNull(vm.mediaPreview.value)
+
+        gate.complete(Unit)
+        settle()
+        staging.join()
+
+        assertEquals("look at this", captionText())
+        assertTrue(vm.mediaPreview.value!!.draftLent)
+        assertTrue(vm.offerTextToCaption("from a share"))
+        assertEquals("look at this from a share", captionText())
+    }
+
+    @Test
+    fun `send clears the field and the saved copy at once`() = runTest {
+        draftStore.value = "restored"
+        settle()
+        vm.draft.setTextAndPlaceCursorAtEnd("hello")
+        settle()
+        assertEquals("hello", draftStore.value)
+
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals("", draftText())
+        assertEquals("", draftStore.value)
+        assertEquals("hello", allRows().single().text)
+    }
+
+    @Test
+    fun `a whitespace-only draft is cleared from the field and from disk, though nothing is sent`() = runTest {
+        draftStore.value = "   "
+        settle()
+        assertEquals("   ", draftText())
+
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals("", draftText())
+        assertEquals("", draftStore.value)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun `the restored text stays untouched until the first edit that changes it`() = runTest {
+        draftStore.value = "/rem"
+        settle()
+        assertTrue(vm.isUntouchedRestore("/rem"))
+
+        vm.draft.setTextAndPlaceCursorAtEnd("/rem")
+        settle()
+        assertTrue(vm.isUntouchedRestore(draftText()))
+
+        vm.draft.setTextAndPlaceCursorAtEnd("/remi")
+        settle()
+        vm.draft.setTextAndPlaceCursorAtEnd("/rem")
+        settle()
+
+        assertFalse(vm.isUntouchedRestore("/rem"))
+    }
+
+    /** The save collector's first emission is the restored text itself. Writing it back would be a
+     * save nobody asked for, and once a sign-out has cleared the disk it would put the words back. A
+     * caret-only change cannot reach the collector at all — it observes the text alone — so this is
+     * the one emission the `text == written` guard exists for. */
+    @Test
+    fun `the restored text is never saved back, so a clear stays cleared`() = runTest {
+        draftStore.value = "restored"
+        settle()
+
+        composerDraft.clear()
+        settle()
+        advanceTimeBy(5_000)
+        runCurrent()
+
+        assertEquals(emptyList<String>(), draftStore.saves)
+        assertEquals("", draftStore.value)
+    }
+
+    @Test
+    fun `accepting a slash command writes it into the draft with the argument space`() = runTest {
+        vm.acceptSlashCommand("remind")
+
+        assertEquals("/remind ", draftText())
     }
 
     // ---------------------------------------------------------------- sendVoiceNote
@@ -400,7 +548,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a share opening a preview writes its words into the caption field itself`() {
+    fun `a share opening a preview writes its words into the caption field itself`() = runTest {
         vm.stage(sharedPhotos("look at this", mediaPick("a")))
 
         assertTrue(vm.offerTextToCaption("look at this"))
@@ -408,7 +556,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a share landing on an ALREADY-OPEN preview reaches the caption, not nowhere`() {
+    fun `a share landing on an ALREADY-OPEN preview reaches the caption, not nowhere`() = runTest {
         // The regression this rule exists for: the words used to be written to a copy the field
         // never re-read, so they were neither shown nor drafted — and were then sent unseen.
         vm.stage(sharedPhotos("", mediaPick("a")))
@@ -421,7 +569,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a share appends to a caption already being typed rather than overwriting it`() {
+    fun `a share appends to a caption already being typed rather than overwriting it`() = runTest {
         vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("my own words")
 
@@ -441,7 +589,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `closing the preview takes the caption with it, so the next opens blank`() {
+    fun `closing the preview takes the caption with it, so the next opens blank`() = runTest {
         vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("words for the first bundle")
 
@@ -453,7 +601,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `emptying the bundle drops the caption too — that exit skips the discard confirm`() {
+    fun `emptying the bundle drops the caption too — that exit skips the discard confirm`() = runTest {
         vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("words")
 
@@ -464,33 +612,37 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `opening a preview lends it the draft as its caption`() {
-        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+    fun `opening a preview lends it the draft as its caption`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("look at this")
+        vm.stage(sharedPhotos("", mediaPick("a")))
 
         assertEquals("look at this", captionText())
         assertTrue(vm.mediaPreview.value!!.draftLent)
     }
 
     @Test
-    fun `a lent draft does not earn the opening keyboard — the user typed those words`() {
-        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+    fun `a lent draft does not earn the opening keyboard — the user typed those words`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("look at this")
+        vm.stage(sharedPhotos("", mediaPick("a")))
 
         assertFalse(vm.mediaPreview.value!!.captionFocusPending)
     }
 
     @Test
-    fun `adding photos to an open preview does not lend the draft again`() {
-        vm.stage(sharedPhotos("", mediaPick("a")), draft = "look at this")
+    fun `adding photos to an open preview does not lend the draft again`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("look at this")
+        vm.stage(sharedPhotos("", mediaPick("a")))
         vm.captionField.value!!.setTextAndPlaceCursorAtEnd("look at this sunset")
 
-        vm.stage(sharedPhotos("", mediaPick("b")), draft = "look at this")
+        vm.stage(sharedPhotos("", mediaPick("b")))
 
         assertEquals("look at this sunset", captionText())
     }
 
     @Test
-    fun `a blank draft is not lent`() {
-        vm.stage(sharedPhotos("", mediaPick("a")), draft = "   ")
+    fun `a blank draft is not lent`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("   ")
+        vm.stage(sharedPhotos("", mediaPick("a")))
 
         assertEquals("", captionText())
         assertFalse(vm.mediaPreview.value!!.draftLent)
@@ -498,22 +650,23 @@ class ChatViewModelTest {
 
     /** The order the screen produces: stage first (lending the draft), then offer the share's words. */
     @Test
-    fun `a share over a draft reads as the draft, then the share`() {
-        vm.stage(sharedPhotos("from a share", mediaPick("a")), draft = "look at this")
+    fun `a share over a draft reads as the draft, then the share`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("look at this")
+        vm.stage(sharedPhotos("from a share", mediaPick("a")))
 
         assertTrue(vm.offerTextToCaption("from a share"))
         assertEquals("look at this from a share", captionText())
     }
 
     @Test
-    fun `a share of nothing but whitespace does not earn the opening keyboard`() {
+    fun `a share of nothing but whitespace does not earn the opening keyboard`() = runTest {
         vm.stage(sharedPhotos("   ", mediaPick("a")))
 
         assertFalse(vm.mediaPreview.value!!.captionFocusPending)
     }
 
     @Test
-    fun `adding to an open preview never re-raises a keyboard already dismissed`() {
+    fun `adding to an open preview never re-raises a keyboard already dismissed`() = runTest {
         vm.stage(sharedPhotos("look at this", mediaPick("a")))
         vm.onCaptionFocused()
 

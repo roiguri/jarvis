@@ -2,7 +2,9 @@ package com.jarvis.app.ui.chat
 
 import android.os.SystemClock
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -24,6 +26,7 @@ import com.jarvis.app.data.chat.HistoryApi
 import com.jarvis.app.data.chat.WalkOutcome
 import com.jarvis.app.data.chat.HistoryWalk
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.appendedDraft
@@ -68,6 +71,7 @@ import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import com.jarvis.app.ui.chat.blocks.BlockTapState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,6 +128,7 @@ class ChatViewModel internal constructor(
     // through a callback: unlike `Notifier`, this is a plain DataStore-backed store with no
     // dependency back on this ViewModel's own collaborators.
     private val notifiedCursorStore: NotifiedCursorStore,
+    private val composerDraft: ComposerDraft,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -1034,15 +1039,19 @@ class ChatViewModel internal constructor(
      *
      * Only the chip row refuses here. That asymmetry is inherited, not chosen: a media pick is
      * refused later, at the preview's own send FAB. See [partitionSendable].
+     *
+     * A preview that this call *opens* is lent [draft] as its caption
+     * ([MediaPreviewState.draftLent]); one that is only added to keeps the caption it has. Every
+     * other landing ignores the draft. It waits for the saved draft to be put back first, so the
+     * lend sees the restored text even on a ViewModel whose read is still in flight.
      */
-    /**
-     * [draft] is the composer's text at the moment of staging. A preview that this call *opens* is
-     * lent it as its caption ([MediaPreviewState.draftLent]); one that is only added to keeps the
-     * caption it has. Every other landing ignores it.
-     */
-    internal fun stage(request: ComposerRequest, draft: String = ""): StagingOutcome = when (request.landing) {
-        // Nothing to stage: the text field lives in the composition, not here, so the draft is
-        // the screen's own to fold text into.
+    internal suspend fun stage(request: ComposerRequest): StagingOutcome {
+        draftRestored.await()
+        return stageNow(request)
+    }
+
+    private fun stageNow(request: ComposerRequest): StagingOutcome = when (request.landing) {
+        // Nothing to stage: the words are the draft's, which the caller folds text into.
         ComposerLanding.Draft -> StagingOutcome(accepted = emptyList())
 
         ComposerLanding.Preview -> {
@@ -1056,9 +1065,10 @@ class ChatViewModel internal constructor(
             // Written through the caption's one writer, before the caller offers the request's own
             // words — so a share over a draft reads as the draft, then the share. It never touches
             // `captionFocusPending`: the user is not owed a keyboard for words they already typed.
-            if (opening && mediaPreviewFlow.value != null && draft.isNotBlank()) {
+            val lent = draft.text.toString()
+            if (opening && mediaPreviewFlow.value != null && lent.isNotBlank()) {
                 mediaPreviewFlow.update { it?.copy(draftLent = true) }
-                offerTextToCaption(draft)
+                offerTextToCaption(lent)
             }
             StagingOutcome(
                 accepted = request.attachments.dropLast(droppedByCap),
@@ -1092,9 +1102,18 @@ class ChatViewModel internal constructor(
      * message is valid, architecture §5), the same rule [sendMediaPreview] already follows for a
      * media bundle. A no-op only when there is neither text nor a staged document to send.
      * Clears the staged chip row on send, mirroring [sendMediaPreview]'s own clear of the preview.
+     *
+     * The draft is read from [draft] itself and cleared whatever it held, whitespace included. The
+     * saved copy is cleared at once rather than left to the batched save, so a process lost straight
+     * after a send cannot bring the sent words back.
      */
-    fun send(text: String) {
+    fun send() {
+        val text = draft.text.toString()
         val trimmed = text.trim()
+        if (text.isNotEmpty()) {
+            draft.clearText()
+            composerDraft.discard()
+        }
         val documents = stagedDocumentsFlow.value
         if (trimmed.isEmpty() && documents.isEmpty()) return
         stageAndEnqueue(trimmed, documents.map { it.attachment })
@@ -1565,6 +1584,62 @@ class ChatViewModel internal constructor(
     }
 
     /**
+     * The composer's text — **the only copy of it** (design/chat.md). The screen renders this
+     * object and every writer goes through the ViewModel, so the draft survives a rotation as the
+     * same field rather than being re-seeded. It also carries the field's scroll position.
+     *
+     * It starts empty and is filled from disk by the first coroutine below; [draftRestored] says
+     * when. Disk is the only source: after a system kill the caret lands at the end of the text.
+     */
+    val draft = TextFieldState()
+
+    /** Completes once the saved draft has been put back — what every path that reads or writes the
+     * draft from outside the composer waits on, so an arrival lands after the restored text. */
+    private val draftRestored = CompletableDeferred<Unit>()
+
+    /** The text just restored, until an edit changes it. A restored `/` must arrive the way a
+     * dismissed slash menu does — closed until the next edit — rather than opening over the thread
+     * on its own. Main-thread only, like the field. */
+    private var untouchedRestore: String? = null
+
+    init {
+        viewModelScope.launch {
+            // A send inside this read leaves the older, never-sent saved draft to be restored into
+            // the emptied field: nothing is lost or duplicated, only an unsent draft that comes back.
+            val saved = composerDraft.saved()
+            if (saved.isNotEmpty()) {
+                untouchedRestore = saved
+                // Appended, not assigned: a key typed while the read was in flight stays after the
+                // restored text instead of being overwritten by it.
+                draft.setTextAndPlaceCursorAtEnd(appendedDraft(saved, draft.text.toString()))
+            }
+            draftRestored.complete(Unit)
+            // Collected only now. Saving the empty field first would erase the very draft just
+            // read back; and `written` starts as the disk's own copy, so an unchanged field —
+            // including one a sign-out has just cleared — never writes anything.
+            var written = saved
+            snapshotFlow { draft.text.toString() }.collect { text ->
+                if (text != untouchedRestore) untouchedRestore = null
+                if (text == written) return@collect
+                written = text
+                composerDraft.edited(text)
+            }
+        }
+    }
+
+    /** Suspends until the saved draft has been put back. */
+    suspend fun awaitDraftRestored() = draftRestored.await()
+
+    /** Whether [text] is the restored draft, still unedited. */
+    fun isUntouchedRestore(text: String): Boolean = text == untouchedRestore
+
+    /** The slash menu's accept. The trailing space is what closes the menu: its state machine
+     * treats any space as "the name is finished, an argument has started". */
+    fun acceptSlashCommand(name: String) {
+        draft.setTextAndPlaceCursorAtEnd("/$name ")
+    }
+
+    /**
      * The fullscreen media preview a Photo Picker bundle opens into — `null` when closed. Held
      * here, not `remember`ed in the composable, so a rotation (which recreates the whole screen)
      * reopens on the exact same picks and page rather than discarding them; the caption rides
@@ -1592,8 +1667,7 @@ class ChatViewModel internal constructor(
 
     /**
      * Hands a producer's words to the caption, and reports whether there was one to take them.
-     * `false` means no preview is open and those words are still the caller's to place — the draft
-     * field lives in the composition, so only the caller can write there.
+     * `false` means no preview is open and those words are still the caller's to place in [draft].
      *
      * Appends rather than replaces, through the composer's own [appendedDraft] rule: a share
      * arriving over a caption being typed must neither overwrite those words nor drop its own. That
@@ -1702,12 +1776,13 @@ class ChatViewModel internal constructor(
             healthApi: HealthApi,
             historyEpochStore: HistoryEpochStore,
             notifiedCursorStore: NotifiedCursorStore,
+            composerDraft: ComposerDraft,
             submitter: MessageSubmitter,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
-                    healthApi, historyEpochStore, notifiedCursorStore,
+                    healthApi, historyEpochStore, notifiedCursorStore, composerDraft,
                     submitter = submitter,
                 )
             }

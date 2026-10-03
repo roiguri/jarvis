@@ -134,6 +134,7 @@ class ChatViewModelThinkingTest {
             healthApi = object : HealthApi { override suspend fun check(baseUrl: String) = ConnectResult.Unreachable },
             historyEpochStore = FakeHistoryEpochStore(),
             notifiedCursorStore = FakeNotifiedCursorStore(),
+            composerDraft = testComposerDraft(mainDispatcher),
         )
     }
 

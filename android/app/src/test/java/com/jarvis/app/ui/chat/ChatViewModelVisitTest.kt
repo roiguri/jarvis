@@ -139,6 +139,7 @@ class ChatViewModelVisitTest {
                 override suspend fun markNotified(id: Int) = throw NotImplementedError("not exercised: this suite never rebuilds")
                 override suspend fun reset() = throw NotImplementedError("not exercised: this suite never rebuilds")
             },
+            composerDraft = testComposerDraft(mainDispatcher),
         )
     }
 
