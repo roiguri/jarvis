@@ -2,6 +2,7 @@ package com.jarvis.app.data.cache
 
 import androidx.paging.PagingSource
 import androidx.room.withTransaction
+import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.Role
@@ -310,14 +311,16 @@ class RoomMessageCache(
 
     override suspend fun applyUpdate(message: Message) = writeLock.withLock {
         // adoptLocked would *skip* a row it already has (it dedupes); an update must change
-        // it. Delivered is monotonic — a message_updated carrying only a resolved block state
-        // leaves the send state where it was rather than dragging ✓✓ back to ✓.
+        // it. Both kinds of update are monotonic, and both guards below are what make that true
+        // here rather than only on the hub: an update can arrive older than what we hold — the
+        // open-message reconcile's refetch races the live stream — so a ✓✓ is never dragged
+        // back to ✓, and a resolved block is never reopened by a copy read before it resolved.
         val row = dao.findByServerId(message.id) ?: return@withLock adoptLocked(message)
         dao.update(
             row.copy(
                 text = message.text,
                 attachments = message.attachments,
-                blocks = message.blocks,
+                blocks = keepResolved(held = row.blocks, incoming = message.blocks),
                 sendState = if (message.deliveredAt != null) SendState.DELIVERED.name else row.sendState,
             ),
         )
@@ -466,6 +469,19 @@ class RoomMessageCache(
     private fun Message.deliveredState() =
         if (deliveredAt != null) SendState.DELIVERED.name else SendState.SENT.name
 }
+
+/**
+ * [incoming], except that a block [held] already resolved stays resolved — a resolution is
+ * terminal (architecture §5), so an incoming `state: null` for it can only be a stale read.
+ * Matched by position: a message's blocks never change shape, only state, so a list of a
+ * different length is not the same blocks and is taken as it comes.
+ */
+private fun keepResolved(held: List<Block>, incoming: List<Block>): List<Block> =
+    if (held.size != incoming.size) {
+        incoming
+    } else {
+        incoming.mapIndexed { i, block -> if (block.state == null && held[i].state != null) held[i] else block }
+    }
 
 /**
  * Deletes the attachment-cache folder an already-uploaded `audio`/`file` part owns — the same

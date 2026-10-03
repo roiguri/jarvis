@@ -267,7 +267,9 @@ class EventStream(
                 // second, and the stream is still backing off — so its ✓✓ lands exactly here. Now
                 // that we are attached, anything later arrives live; this pass catches the rest.
                 // Launched beside the read loop rather than ahead of it so live events are not held
-                // behind N refetches; [listen]'s scope cancels it with the stream.
+                // behind N refetches. It is cancelled with the stream, though a request already in
+                // flight is a blocking call and finishes first (bounded by the HTTP call timeout),
+                // so a fault or a stop can wait that long before [listen] returns.
                 launch { reconcileOpenMessages(baseUrl, token) }
                 while (isActive) {
                     val event = eventSource.readMessage() // skips comments/keepalives; throws on fault

@@ -28,8 +28,8 @@ import org.robolectric.annotation.Config
 /**
  * [EventStream.reconcileOpenMessages] — an update the app never saw (a block's resolution, a ✓✓
  * stamp), corrected on reconnect. `since_id` catch-up cannot find these on its own (an update
- * bumps `updated_at`, never `id`), which is exactly the gap this closes. Tested the same way [EventStreamTest] tests
- * [EventStream.catchUp]: no socket, `internal` visibility.
+ * bumps `updated_at`, never `id`), which is exactly the gap this closes. Tested the same way
+ * [EventStreamTest] tests [EventStream.catchUp]: no socket, `internal` visibility.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

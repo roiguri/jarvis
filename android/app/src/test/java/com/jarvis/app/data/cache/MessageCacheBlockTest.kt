@@ -202,6 +202,20 @@ class MessageCacheBlockTest {
     }
 
     @Test
+    fun `a stale unresolved copy landing after the resolution never reopens the block`() = runTest {
+        // The open-message reconcile reads the row while it is still live; the resolution then
+        // arrives over the stream; the refetch lands last. A resolution is terminal.
+        val live = ConfirmationBlock(ConfirmationPayload("cb_1", body = "Delete the file?"), summary = "Delete the file?")
+        cache.merge(listOf(agentMessage(5, "Delete the file?", listOf(live))))
+
+        cache.applyUpdate(agentMessage(5, "Delete the file?", listOf(live.copy(state = "confirmed"))))
+        cache.applyUpdate(agentMessage(5, "Delete the file?", listOf(live)))
+
+        assertEquals("confirmed", (db.messages().findByServerId(5)?.blocks?.single() as ConfirmationBlock).state)
+        assertEquals(emptyList<Int>(), cache.openMessageIds())
+    }
+
+    @Test
     fun `a message with no block at all is not a candidate`() = runTest {
         cache.merge(listOf(agentMessage(7, "plain text", emptyList())))
 
