@@ -77,9 +77,10 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * outlives whichever destination happens to be on screen — including no signed-in
  * destination at all.
  *
- * `darkTheme = false` is forced because there is no dark palette yet — only a
- * placeholder (see Theme.kt); `dynamicColor = false` keeps the wallpaper from
- * repainting the app's own accent.
+ * The theme follows the system's night mode; `dynamicColor = false` keeps the wallpaper from
+ * repainting the app's own accent. The activity is recreated on a night-mode flip (no
+ * `configChanges` opt-out), which re-runs [enableEdgeToEdge] — and that is what re-picks the
+ * system bar icon tone, so it must stay called from `onCreate` rather than once at install.
  */
 class MainActivity : ComponentActivity() {
 
@@ -160,7 +161,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            JarvisTheme(darkTheme = false, dynamicColor = false) {
+            JarvisTheme(dynamicColor = false) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

@@ -38,8 +38,9 @@ import com.jarvis.app.ui.theme.JarvisTheme
 
 /**
  * The Android 12+ system splash draws our adaptive launcher icon on the window
- * background, and both are the same warm cream, so what the user sees is the bare
- * Jarvis mark floating at the centre of the screen.
+ * background. In light both are the same warm cream, so what the user sees is the bare
+ * Jarvis mark floating at the centre of the screen; in dark the window is the dark paper and the
+ * mark's artwork stays cream.
  *
  * Two facts make Welcome reproduce that exactly, so the hand-off from splash to
  * first frame has nothing to jump:
@@ -171,8 +172,9 @@ private fun Subtitle() {
 
 /**
  * The real Jarvis mark, drawn at its full canvas with no cropping. The launcher
- * foreground art sits on the same warm cream as the screen, so the canvas blends
- * away and only the sketch shows — exactly as it does on the splash.
+ * foreground art is drawn on warm cream, which blends into the screen in light so only
+ * the sketch shows, exactly as on the splash. In dark the artwork stays cream against the dark
+ * screen.
  */
 @Composable
 private fun AppMark(canvas: Dp, modifier: Modifier = Modifier) {
@@ -195,6 +197,14 @@ private fun WelcomePreview() {
 @Composable
 private fun WelcomeLandscapePreview() {
     JarvisTheme(darkTheme = false, dynamicColor = false) {
+        WelcomeScreen(onGetStarted = {})
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF12161C)
+@Composable
+private fun WelcomeDarkPreview() {
+    JarvisTheme(darkTheme = true, dynamicColor = false) {
         WelcomeScreen(onGetStarted = {})
     }
 }

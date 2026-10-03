@@ -4,7 +4,7 @@
          theme: its background must match the Compose background, or a cold start
          flashes. -->
     <style name="Theme.JarvisApp" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/warm_cream</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 
     <!-- The launch theme. Deliberately does NOT set windowSplashScreenAnimatedIcon:
@@ -13,7 +13,7 @@
          WelcomeScreen reproduces exactly. Naming an icon here risks the platform
          switching to the no-background sizing and silently breaking that match. -->
     <style name="Theme.JarvisApp.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/warm_cream</item>
+        <item name="windowSplashScreenBackground">@color/window_background</item>
         <item name="postSplashScreenTheme">@style/Theme.JarvisApp</item>
     </style>
 </resources>
