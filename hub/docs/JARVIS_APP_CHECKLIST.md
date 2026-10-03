@@ -15,7 +15,6 @@ home:** each task still lives and is tracked in its bin (the grouping is unchang
 into the sections further down. **The order is the priority**, top to bottom.
 
 - **Pinning** — `P8.2` pin a message *(new)*
-- **Composer** — `D21` save draft state in the background *(promoted from Deferred)*
 - **Video** — `M12` fuller video support, end to end
 - **Appearance** — `M9` settings screen + dark theme *(bumped)* · `P9.3` a visible "this is the
   staging build" indicator
