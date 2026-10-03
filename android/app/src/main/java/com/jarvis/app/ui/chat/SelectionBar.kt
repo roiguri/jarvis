@@ -74,7 +74,8 @@ private const val DISABLED_ICON_ALPHA = 0.38f
  *
  * Pin sits ahead of the three and, unlike them, is absent rather than dimmed when it does not
  * apply ([showPin] — see [selectionCanPin]): it applies to exactly one message, so for any other
- * selection there is no state of it worth showing disabled.
+ * selection there is no state of it worth showing disabled. Unpin ([showUnpin]) takes the same slot
+ * for a message whose pin is live, so the two swap and never both show.
  *
  * Colour is [MaterialTheme.colorScheme.primary]/`onPrimary` — the same accent/near-white pair
  * already named for actions elsewhere in the theme — never a literal hex here.
@@ -93,6 +94,8 @@ fun SelectionBar(
     saving: Boolean = false,
     showPin: Boolean = false,
     onPin: () -> Unit = {},
+    showUnpin: Boolean = false,
+    onUnpin: () -> Unit = {},
 ) {
     TopBar(
         backgroundColor = MaterialTheme.colorScheme.primary,
@@ -132,6 +135,15 @@ fun SelectionBar(
                     Icon(
                         painter = painterResource(R.drawable.ic_pin),
                         contentDescription = "Pin message",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else if (showUnpin) {
+                IconButton(onClick = onUnpin, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_unpin),
+                        contentDescription = "Unpin",
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp),
                     )

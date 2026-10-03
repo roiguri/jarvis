@@ -17,6 +17,9 @@ enum class PinDuration(val label: String, val lifetimeMillis: Long?) {
     UNTIL_UNPINNED("Until I unpin it", null),
     ;
 
+    /** What the toast says once this duration is chosen. */
+    val toastText: String get() = if (lifetimeMillis == null) "Pinned" else "Pinned for $label"
+
     /** The instant this duration runs out when chosen at [now], or null when it never does. */
     fun expiresAt(now: Long): Long? = lifetimeMillis?.let { now + it }
 }
@@ -62,3 +65,34 @@ internal fun selectionCanPin(selected: List<CachedMessage>, pinnedServerIds: Set
     val serverId = selected.singleOrNull()?.serverId ?: return false
     return serverId !in pinnedServerIds
 }
+
+/**
+ * Whether Unpin is offered for [selected]: exactly one synced message with a live pin. It is the
+ * exact complement of [selectionCanPin] on a single synced message, so the two take the one slot
+ * by turns and never both show.
+ */
+internal fun selectionCanUnpin(selected: List<CachedMessage>, pinnedServerIds: Set<Int>): Boolean {
+    val serverId = selected.singleOrNull()?.serverId ?: return false
+    return serverId in pinnedServerIds
+}
+
+/**
+ * The messages [selectedIds] names, from the loaded page window plus [pinned]. A message selected
+ * from the pinned bar can lie outside the window, and Copy, Share and the pin actions read the
+ * selection from here rather than from the window alone, so they act on it all the same. A message
+ * in both is taken from the window.
+ */
+internal fun resolveSelected(
+    selectedIds: Set<Long>,
+    window: List<CachedMessage>,
+    pinned: List<CachedMessage>,
+): List<CachedMessage> {
+    if (selectedIds.isEmpty()) return emptyList()
+    val inWindow = window.filter { it.localId in selectedIds }
+    val found = inWindow.mapTo(HashSet()) { it.localId }
+    return inWindow + pinned.filter { it.localId in selectedIds && it.localId !in found }
+}
+
+/** Whether a selection names ids but [resolved] found no message for any of them. */
+internal fun selectionResolvedToNothing(selectedIds: Set<Long>, resolved: List<CachedMessage>): Boolean =
+    selectedIds.isNotEmpty() && resolved.isEmpty()

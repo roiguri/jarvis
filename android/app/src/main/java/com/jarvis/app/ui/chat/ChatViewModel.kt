@@ -17,6 +17,7 @@ import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
@@ -680,6 +681,19 @@ class ChatViewModel internal constructor(
     fun pinMessage(serverId: Int, duration: PinDuration) {
         val now = nowMs()
         viewModelScope.launch { cache.pin(serverId, expiresAt = duration.expiresAt(now)) }
+    }
+
+    /** Remove the pin on [serverId]. */
+    fun unpinMessage(serverId: Int) {
+        viewModelScope.launch { cache.unpin(serverId) }
+    }
+
+    /**
+     * Put [pin] back exactly as it was taken off, its [Pin.expiresAt] included. A pin whose expiry
+     * has passed in the meantime comes back lapsed, and stays out of the bar like any other.
+     */
+    fun restorePin(pin: Pin) {
+        viewModelScope.launch { cache.pin(pin.serverId, pin.expiresAt) }
     }
 
     /**

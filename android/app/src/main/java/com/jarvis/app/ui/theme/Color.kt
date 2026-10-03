@@ -35,6 +35,15 @@ val Accent = Color(0xFF5B7893)       // dusty blue
 val OnAccent = Color(0xFFFBF7EF)
 
 /**
+ * The inverse pair a transient dark pill (the action toast) draws with, and the light accent that
+ * reads on it. Derived from the palette rather than new hexes; Material's own defaults for these
+ * slots are a purple the rest of the palette never uses.
+ */
+val InverseSurface = Ink
+val InverseOnSurface = Background
+val InversePrimary = lerp(Accent, Background, 0.55f)
+
+/**
  * The selected-message band: [Accent] at 15% alpha. Derived, not a fresh hex, so the tint
  * always tracks whatever the accent is — the same reasoning the rest of this file's derived
  * colours (e.g. [SuccessBorder]) already follow.

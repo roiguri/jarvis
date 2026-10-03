@@ -136,10 +136,13 @@ import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.chat.attachments.onCameraPermissionResult
 import com.jarvis.app.ui.chat.attachments.oversizedPick
+import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
+import com.jarvis.app.ui.components.ToastAction
+import com.jarvis.app.ui.components.rememberActionToastState
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import com.jarvis.app.data.voice.onRecordAudioPermissionResult
@@ -1011,6 +1014,22 @@ fun ChatScreen(
 
     val messages = lazyPagingItems.itemSnapshotList.items
 
+    // Pins live right now, from the one list the ViewModel keeps current: a pin that lapses while
+    // the screen is up loses its mark, leaves the bar and becomes pinnable again at that instant.
+    val activePins by viewModel.activePins.collectAsState()
+    val activePinIds = remember(activePins) { activePins.mapTo(HashSet()) { it.pin.serverId } }
+    // The selection, resolved to messages. A message selected from the pinned bar can be outside the
+    // loaded window, so the pinned messages are searched too — every action below reads this rather
+    // than the window alone.
+    val selectedMessages = remember(messages, activePins, selectedIds) {
+        resolveSelected(selectedIds, messages, activePins.map { it.message })
+    }
+    // Nothing left to act on — a bar-selected pin lapsed, or the selected row left the window —
+    // so the selection ends rather than leave live actions over an empty set.
+    LaunchedEffect(selectedMessages, selectedIds) {
+        if (selectionResolvedToNothing(selectedIds, selectedMessages)) exitSelection()
+    }
+
     // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
     // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
     // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
@@ -1042,29 +1061,40 @@ fun ChatScreen(
     }
     val actionScope = rememberCoroutineScope()
     val onCopySelection: () -> Unit = {
-        val selected = messages.filter { it.localId in selectedIds }
+        val selected = selectedMessages
         actionScope.launch { copyAction.perform(selected) }
     }
     val onShareSelection: () -> Unit = {
-        val selected = messages.filter { it.localId in selectedIds }
+        val selected = selectedMessages
         actionScope.launch { shareAction.perform(selected) }
     }
-    // Pins live right now, from the one list the ViewModel keeps current: a pin that lapses while
-    // the screen is up loses its mark, leaves the bar and becomes pinnable again at that instant.
-    val activePins by viewModel.activePins.collectAsState()
-    val activePinIds = remember(activePins) { activePins.mapTo(HashSet()) { it.pin.serverId } }
     // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
     var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val showPin = remember(messages, selectedIds, activePinIds) {
-        selectionCanPin(messages.filter { it.localId in selectedIds }, activePinIds)
+    val showPin = remember(selectedMessages, activePinIds) {
+        selectionCanPin(selectedMessages, activePinIds)
     }
     val onPinSelection: () -> Unit = {
         pinTargetLocalId = selectedIds.singleOrNull()
     }
+    val showUnpin = remember(selectedMessages, activePinIds) {
+        selectionCanUnpin(selectedMessages, activePinIds)
+    }
+    // Not saved across a rotation: a toast caught mid-rotation is simply lost, which neither
+    // repeats its message nor runs its Undo.
+    val toastState = rememberActionToastState()
+    val onUnpinSelection: () -> Unit = {
+        val serverId = selectedMessages.singleOrNull()?.serverId
+        val pin = activePins.firstOrNull { it.pin.serverId == serverId }?.pin
+        if (pin != null) {
+            viewModel.unpinMessage(pin.serverId)
+            toastState.show("Unpinned", ToastAction("Undo") { viewModel.restorePin(pin) })
+        }
+        exitSelection()
+    }
     // Copy's own enablement — see `SelectionBar`'s own doc: false exactly when nothing selected
     // has text a clipboard could receive.
-    val copyEnabled = remember(messages, selectedIds) {
-        selectionCarriesText(messages.filter { it.localId in selectedIds })
+    val copyEnabled = remember(selectedMessages) {
+        selectionCarriesText(selectedMessages)
     }
     // Whether every attachment in the selection is already on the device — the ONE disk-read
     // Share and Save both gate on (`selectionAttachmentsPresent`), computed exactly once here
@@ -1074,15 +1104,15 @@ fun ChatScreen(
     // the check resolves, the same "starts conservative, promotes once confirmed" shape
     // `FileAttachmentCell`'s own cache check already follows.
     var selectionAttachmentsLocal by remember { mutableStateOf(false) }
-    LaunchedEffect(messages, selectedIds) {
-        val selected = messages.filter { it.localId in selectedIds }
+    LaunchedEffect(selectedMessages) {
+        val selected = selectedMessages
         selectionAttachmentsLocal = selectionAttachmentsPresent({ context.cacheDir }, viewModel.baseUrl.value, coilCache, selected)
     }
     // Share's own enablement — `selectionIsShareCoherent` is checked first and short-circuits on
     // a mixed text/media selection; no presence check is worth reading twice for a selection
     // Share is going to refuse either way.
-    val shareEnabled = remember(messages, selectedIds, selectionAttachmentsLocal) {
-        selectionIsShareCoherent(messages.filter { it.localId in selectedIds }) && selectionAttachmentsLocal
+    val shareEnabled = remember(selectedMessages, selectionAttachmentsLocal) {
+        selectionIsShareCoherent(selectedMessages) && selectionAttachmentsLocal
     }
 
     // The selection bar's own bulk Save — every attachment in the selection, kind-routed by
@@ -1119,7 +1149,7 @@ fun ChatScreen(
         )
     }
     val onSaveSelection: () -> Unit = {
-        val selected = messages.filter { it.localId in selectedIds }
+        val selected = selectedMessages
         savingSelection = true
         actionScope.launch { saveAction.perform(selected) }
     }
@@ -1127,8 +1157,8 @@ fun ChatScreen(
     // `copyEnabled` — see `selectionHasAttachments`'s own doc), every one of them already on the
     // device (Save never fetches, the same rule Share applies and the same disk read as
     // `shareEnabled` above), and this exact selection was not just fully saved.
-    val saveEnabled = remember(messages, selectedIds, selectionAttachmentsLocal, justFullySavedThisSelection) {
-        selectionHasAttachments(messages.filter { it.localId in selectedIds }) &&
+    val saveEnabled = remember(selectedMessages, selectionAttachmentsLocal, justFullySavedThisSelection) {
+        selectionHasAttachments(selectedMessages) &&
             selectionAttachmentsLocal &&
             !justFullySavedThisSelection
     }
@@ -1585,6 +1615,8 @@ fun ChatScreen(
                         saving = savingSelection,
                         showPin = showPin,
                         onPin = onPinSelection,
+                        showUnpin = showUnpin,
+                        onUnpin = onUnpinSelection,
                     )
                 } else {
                     ChatTopBar(onOpenDrawer = onOpenDrawer, onOpenSearch = onOpenSearch)
@@ -1624,6 +1656,7 @@ fun ChatScreen(
                     position = 1,
                     total = activePins.size,
                     dimmed = selectedIds.isNotEmpty(),
+                    onLongPress = { enterSelection(shown.message.localId) },
                 )
             }
             // Pinned above the thread, not floating over it: a refresh that fails leaves
@@ -1996,6 +2029,14 @@ fun ChatScreen(
                             },
                     )
                 }
+
+                // Drawn over the thread's bottom edge — directly above the composer, which carries the
+                // keyboard inset itself, so the toast is never under either. After the slash-menu
+                // dismiss layer, so that layer cannot swallow taps on the action.
+                ActionToastHost(
+                    state = toastState,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                )
             }
 
             // The composer's own inset is the keyboard alone. The nav bar is handled below, as a
@@ -2128,6 +2169,7 @@ fun ChatScreen(
                 is24Hour = is24Hour,
                 onPick = { duration ->
                     viewModel.pinMessage(targetServerId, duration)
+                    toastState.show(duration.toastText)
                     pinTargetLocalId = null
                     exitSelection()
                 },
