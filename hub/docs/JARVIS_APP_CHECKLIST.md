@@ -69,6 +69,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P9.3** A visible "staging build" indicator, so the staging app reads as distinct from prod *(new)*
 - [ ] **P9.4** Chat bubble colours
 - [ ] **P9.5** Adjustable text scaling + font options
+- [ ] **P9.6** A Data / cache section in Settings — split out of `M9` so the screen ships only rows that work. Reasoning in ARCH §9, Stage 9 *(new)*
 
 ## Stage 10 — Notification polish
 - [x] **M10** One conversation notification you can act on — `MessagingStyle` at a constant id rebuilt from Room's unread, mark-read and inline reply from the shade, and the picture on the card. **`M10.1`–`M10.6` shipped; the plan file is deleted and the commits are the record.** Invariants live in [push.md](design/push.md) §10–§15. **Two pieces of the original `M10` line stay open**, now `P10.3` and `P10.4`: the confirmation shade action-buttons and the `confirmations` channel split
