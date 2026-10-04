@@ -19,6 +19,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
+- **Apps** — `P25.39` the reminders app, read-only first · `P25.40` the lists app · `P25.41` the todo app
 
 ---
 
@@ -43,6 +44,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 
 ## Stage 7 — Streaming
 - [ ] **B5** Streaming chips *(Track B)*
+- [ ] **P7.1** Tool activity, live and kept — the client half of `B5`: chips while a turn runs, **and** a trail of tools used on the finished reply, one collapsed line under the bubble. **A web search's entry carries its sources** (title · URL · site), so expanding it lists the pages read — nothing fetched client-side. The trail is a message field, so a contract change and a Track B handoff. Reasoning in ARCH §9, Stage 7
 - [x] **M7** The "Jarvis is thinking" indicator — design variant `5g`. **Tool-activity chips left this item** and stay with `B5`: dropping the design's gloss removed the only thing that needed a tool label, so the indicator no longer waits on a producer. Reasoning in ARCH §9, Stage 7
   - [x] **M7.1** The beat arrives, and something shows — `agent_thinking` on the SSE catalog *(contract change)*, the `fake_agent` producer, the client's TTL state, an unstyled row. **The row draws inside the newest message row, not as a list item of its own** — a dedicated item renumbers every index this screen derives scroll anchoring, the unread landing, the sticky pill, the Paging hint and the read cursor from; reasoning in `docs/design/chat.md`
   - [x] **M7.2** The Orbit Core glyph — standalone in `ui/components/`, hue + speed as parameters, reduce-motion honoured. **Only the resting hue landed**; the two escalating hues arrive with the `tierFor` that first reads them, in `M7.4`
@@ -174,6 +176,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
 - [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
+- [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
 Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
@@ -194,9 +197,11 @@ Reasoning for all of these: ARCH §9, Stage 19.
 - [ ] **P19.1b** Extended markdown coverage — thematic breaks · task lists · indented code
 - [ ] **P19.2** Syntax highlighting in fenced code — **needs a new dependency or a hand-rolled tokenizer**, so stop-and-ask
 - [ ] **P19.3** Inline-code chip — rounded, padded, drawn rather than a `SpanStyle` background
+- [ ] **P19.4** Diagrams arrive as images — *agent-side (Track B), no client work*: the agent renders a Mermaid diagram to PNG and sends it as an image attachment, which already draws, opens fullscreen and saves. **A client renderer was declined**: mermaid.js in a WebView per chat row is a new dependency and a heavy, late-sizing list item, to solve what an image already solves. A `mermaid` fence still draws as code
 
 ## Stage 20 — Selection & sharing
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
+- [ ] **P20.2** Snooze a message — a selection action that brings the message back as a notification at a chosen time (later today · this evening · tomorrow). **Client-local by choice**: works offline and needs no agent, at the cost of being invisible to the agent and to `P25.39`, and gone on reinstall. Open at build: exact alarms need a permission Android 14+ no longer grants by default, so the first call is exact vs. inexact delivery
 
 ## Stage 21 — Blocks & widgets
 Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
@@ -217,8 +222,10 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
   - [x] **P21.3.8** Unsubmitted typing survives, in saved instance state — ARCH §4's offline-widget half that had no form to draft before now. **§4's locked decision amended here**: it named Room, and the renderer that finally had a form to draft found `rememberSaveable` covers a rotation, a system-killed background process *and* the row scrolling out of the list — the last being the case that actually happens and that the table was never aimed at. The table is deferred to `D51` with a revisit trigger, since it buys only a swipe-from-recents and a distant cold start while costing a version bump that drops every cached message. *Unsubmitted* typing only, since `P21.3.7a` took the receipt off this table. The `Saver` writes a flat alternating list, keeps an emptied box as empty rather than dropping it — clearing a box is a state the user chose, and restoring it as absent would refill it from the default and undo the clearing — and refuses a malformed list with `null` rather than pairing off what survived, which would invent a draft nobody typed. **Verified on glass: rotation and scroll-out. The system-killed-process case was not exercised** — covered only by the `Saver`'s own round-trip test, and it is the case the mechanism is named for, so a later session may want it
   - [x] **P21.3.9** Close — `blocks.md` written for both halves at once, and every passage still calling the renderer deferred. Two new sections (the `form` taxonomy, and `values` from the tap through to what the hub keeps), the render section rewritten around *the states are the tap's, not the kind's* with what a kind **inherits** versus **supplies** stated as proven against two kinds rather than as a law, and the render rules a form adds. Corrected in three places that had it wrong once `form` shipped — `blocks.md`'s MVP scope, ARCH §8, and §9's Stage 21 header, whose *renderers only* framing understated the work: the contract decision was the work, and the contract grew twice more than planned. **Branch verify then found the one thing eleven slices of prose had got wrong**: two docs asserted that a field's `unit` composed its *spoken* name for a screen reader, and nothing had ever implemented it — corrected in both rather than rushed into code, since an accessibility behaviour nobody has heard verified is the same unasserted claim moved somewhere less visible (`D52`). The tail deferred out as `P21.4`; the plan file deleted
   - [x] **P21.3.10+** *(deferred out, as its own entry)* The rest of the type vocabulary — now **P21.4** above, with the design question stated
-- [ ] **P21.4** The rest of the `form` type vocabulary — `select`, `toggle`, `date`, `time`. Deferred out of `P21.3` rather than dropped. **Starts in Claude Design, not in code:** there is no mock for a picker, a switch or an options list anywhere on the Blocks board, and nothing in this repo draws one. Ordered design (Blocks board, Roi approves) → contract (`options` for `select`, `bool` re-entering the submitted-value union with `toggle`) → renderers, and **the four names must not enter the `type` enum until something draws them**, or they are a promise the phone cannot keep — the same rule that kept `type` at `text|number` in `P21.3`
+- [ ] **P21.4** The rest of the `form` type vocabulary — `select`, `toggle`, `date`, `time`. Deferred out of `P21.3` rather than dropped. **Starts in Claude Design, not in code:** there is no mock for a picker, a switch or an options list anywhere on the Blocks board, and nothing in this repo draws one. Ordered design (Blocks board, Roi approves) → contract (`options` for `select`, `bool` re-entering the submitted-value union with `toggle`) → renderers, and **the four names must not enter the `type` enum until something draws them**, or they are a promise the phone cannot keep — the same rule that kept `type` at `text|number` in `P21.3`. **The design session also settles three questions for `select`**: single or multi-select · option descriptions (one quiet line under a label) · a free-text *Other* the agent can allow — the one that matters most, since an agent's options are a guess and a list with no escape forces a wrong pick
 - [ ] **P21.5** Consider making a form's collapsed rows scrollable rather than truncating. A resolved row draws its value on one line, capped and ellipsised, so a long one cannot be read back in full — which sits awkwardly against `P21.3.7a`, where the hub stores the submitted values so the card is a record of what was entered. **No design agreed.** Whether it scrolls, wraps, stacks, or stays as it is, is open — and `D26` (a horizontally scrolling row nothing announces is too quiet to discover) is the prior art to weigh before choosing
+- [ ] **P21.6** Open decisions in one place — a list of every block whose `state` is still `null`, reached from a small count marker, a tap landing on it the way a search hit does. A client-side filter over rows already held: no contract change. **An orphaned confirmation is listed as open** (§5 accepts it looks live until tapped); the tap answers `expired` and the list corrects itself on contact — an agent-reported live set is the upgrade if stale entries prove annoying
+- [ ] **P21.7** Show when a decision expires — an optional agent-declared expiry on `confirmation` and `form` payloads, passed through by the hub (it still enforces nothing; the agent's `expired` PATCH alone closes a block, §5). Drawn as a fixed time ("Answer by 18:30"), not a ticking countdown; past it with no `expired` yet the card reads *expiring*, never *expired* (§7b). **A contract change** — needs a Track B handoff. Lets `P21.6` sort by soonest deadline
 
 ## Stage 22 — Hub reliability
 - [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
@@ -231,12 +238,14 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 A bin for big bets that don't fit an existing surface. Each is a one-line intent, not a plan, and
 several lean heavily on Track B (the agent side).
 
-- [ ] **P23.1** A wearOS complementary app
+- [ ] **P23.1** A wearOS complementary app — three calls to scope from: **no credentials on the watch**, it speaks through the phone over the Wearable Data Layer, so a lost watch reaches nothing and there is no second token to revoke · **a narrow job**: the latest messages, a dictated reply, a confirmation as two buttons — no search, apps or forms · **voice is its best use**, so it is worth more after `P23.9`
 - [ ] **P23.2** Topic threads / sub-channels — branching a topic with the agent; **needs major agent-side support**
 - [ ] **P23.5** Scheduled messages
 - [ ] **P23.6** Folders / tags — likely an app, sharing the starred-messages surface (`M6`)
 - [ ] **P23.7** Location sharing
-- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it
+- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it. The realtime upgrade over `P23.9`, not the first step to voice
+- [ ] **P23.9** Turn-based Talk mode — listen, send, read the reply aloud, listen again: on-device speech recognition and system TTS over the **existing** transport, so client-only, no contract change. Walkie-talkie, not a call — a turn takes as long as the agent does, so the thinking indicator has to carry the silence (§7b), and speech reads a reduction of the markdown with `summary` for blocks. First slice is `D39`'s read-aloud, folded in here
+- [ ] **P23.10** *Open question, not a request:* the phone as a tool the agent can call (calendar, contacts, location, photos, camera). **It inverts §2** — today nothing commands the phone — and hands a prompt-injectable agent a reach into the device. Before any design: which uses are wanted · which the agent already reaches server-side · read-only or write · foreground-only or background (a background reach costs the persistent service FCM avoids). **Two named ends of the trade:** Health Connect is the most compelling use (a watch-recorded run reaching the fitness app, `M15`, unasked); forwarding phone notifications is the riskiest, since their text is written by any app or sender — a direct injection path into the agent
 
 ## Stage 24 — AI features
 Features driven by a model rather than a fixed rule — reply/compose assistance and the Android
@@ -293,6 +302,10 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
 - [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
+- [ ] **P25.39** The reminders app — what the agent will do on its own, read from its scheduler rather than recalled by the model, which can miss one or invent one (§7b): when, the text, whether it repeats. **Read-only first**; cancel goes through chat until `P25.2`'s write path exists. **Open on the agent side:** whether reminders live somewhere listable or only inside the scheduler — that sizes the Track B half
+- [ ] **P25.40** The lists app — behind the grid's already-drawn `lists` icon (`ic_app_lists`). Scope not yet set: opens in Claude Design
+- [ ] **P25.41** The todo app — a separate app from `P25.40`, since todos carry what a plain list does not. No icon drawn yet; scope not yet set: opens in Claude Design
+- [ ] **P25.42** *Suggestion:* a usage app — token spend and cost by day and by source (chat · heartbeat · reminders), since the agent runs on a per-token API key and self-started turns are where a bill grows unseen. Read-only, an agent-declared app like the others; the agent must first record usage per turn
 
 **Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
 **Six of these are one unbuilt mechanism wearing six different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all six and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
@@ -386,9 +399,8 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **D34** Audio playback speed control
 - [ ] **D35** Home-screen widget — depends on D8
 - [ ] **D36** Assistant hand-off (App Actions) — wake-word by proxy; our own wake word is dropped, not deferred
-- [ ] **D37** Reactions on a message
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
-- [ ] **D39** TTS read-aloud
+- [ ] **D39** TTS read-aloud — **folded into `P23.9`** as its first slice
 - [ ] **D40** Mixed-kind attachments share badly — **nothing can be done at share time**; reconsider at composition, which reaches Track B
 - [ ] **D41** A cell never learns its bytes arrived after its one check — latent; **revisit on any second writer into the attachment cache**
 - [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
