@@ -236,7 +236,8 @@ several lean heavily on Track B (the agent side).
 - [ ] **P23.5** Scheduled messages
 - [ ] **P23.6** Folders / tags — likely an app, sharing the starred-messages surface (`M6`)
 - [ ] **P23.7** Location sharing
-- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it
+- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it. The realtime upgrade over `P23.9`, not the first step to voice
+- [ ] **P23.9** Turn-based Talk mode — listen, send, read the reply aloud, listen again: on-device speech recognition and system TTS over the **existing** transport, so client-only, no contract change. Walkie-talkie, not a call — a turn takes as long as the agent does, so the thinking indicator has to carry the silence (§7b), and speech reads a reduction of the markdown with `summary` for blocks. First slice is `D39`'s read-aloud, folded in here
 
 ## Stage 24 — AI features
 Features driven by a model rather than a fixed rule — reply/compose assistance and the Android
@@ -388,7 +389,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **D36** Assistant hand-off (App Actions) — wake-word by proxy; our own wake word is dropped, not deferred
 - [ ] **D37** Reactions on a message
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
-- [ ] **D39** TTS read-aloud
+- [ ] **D39** TTS read-aloud — **folded into `P23.9`** as its first slice
 - [ ] **D40** Mixed-kind attachments share badly — **nothing can be done at share time**; reconsider at composition, which reaches Track B
 - [ ] **D41** A cell never learns its bytes arrived after its one check — latent; **revisit on any second writer into the attachment cache**
 - [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
