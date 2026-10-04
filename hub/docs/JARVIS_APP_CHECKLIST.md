@@ -176,6 +176,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
 - [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
+- [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
 Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
@@ -398,7 +399,6 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **D34** Audio playback speed control
 - [ ] **D35** Home-screen widget — depends on D8
 - [ ] **D36** Assistant hand-off (App Actions) — wake-word by proxy; our own wake word is dropped, not deferred
-- [ ] **D37** Reactions on a message
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
 - [ ] **D39** TTS read-aloud — **folded into `P23.9`** as its first slice
 - [ ] **D40** Mixed-kind attachments share badly — **nothing can be done at share time**; reconsider at composition, which reaches Track B
