@@ -29,34 +29,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.apps.AppsList
@@ -94,13 +86,6 @@ private val DRAWER_SHAPE = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
 
 /** Lifts the sheet off the chat it covers, so its edge reads without needing a border. */
 private val DRAWER_ELEVATION = 16.dp
-
-/**
- * The sign-out glyph. Larger than Material's 24dp default so it carries the same weight in its
- * row as an app's icon does in its own — the footer is one row of the same list, not a caption
- * under it.
- */
-private val FOOTER_ICON = 28.dp
 
 /** The close mark itself. The touch target around it is 48dp and invisible — see the header. */
 private val CLOSE_GLYPH = 24.dp
@@ -162,21 +147,20 @@ private fun Modifier.scrollEdgeFades(scrollState: ScrollState, pageColor: Color)
 }
 
 /**
- * The apps drawer: the app list, and sign-out on its floor.
+ * The apps drawer: the app list, and the door to Settings on its floor.
  *
  * **Not a destination** — it is a `ModalNavigationDrawer`'s sheet, opened over the chat, and
  * `navigation.md` carries why that is the whole point of the layout rather than an implementation
  * detail. It replaced a full-screen menu panel that pushed chat one level further away from
  * everything it led to.
  *
- * The list scrolls and the footer does not: Settings and sign-out stay reachable at any list
+ * The list scrolls and the footer does not: Settings stays reachable at any list
  * length, which is the one thing a scrolling footer could not promise.
  */
 @Composable
 fun AppsDrawer(
     state: MenuUiState,
     onClose: () -> Unit,
-    onSignOut: () -> Unit,
     onOpenApp: (String) -> Unit,
     onMoveApp: (Int, Int) -> Unit,
     onOpenSettings: () -> Unit,
@@ -184,7 +168,6 @@ fun AppsDrawer(
 ) {
     val colors = LocalJarvisColors.current
     val scrollState = rememberScrollState()
-    var confirming by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -255,7 +238,7 @@ fun AppsDrawer(
         }
 
         // `weight` before `verticalScroll`: the list is given exactly the space the header and
-        // footer leave and scrolls inside it, rather than growing past them and carrying sign-out
+        // footer leave and scrolls inside it, rather than growing past them and carrying Settings
         // off the bottom of the screen. It claims that space even when short, which is what keeps
         // the footer on the floor instead of riding up under a three-app list.
         //
@@ -282,8 +265,8 @@ fun AppsDrawer(
 
         HorizontalDivider(color = colors.borderCard)
 
-        // The footer's colour and bottom inset live on this column so Settings and sign-out share
-        // one floor.
+        // The footer's colour and bottom inset live on this column, so the floor reaches the
+        // gesture bar.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -328,80 +311,6 @@ fun AppsDrawer(
                     strokeWidth = 2.2f,
                 )
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !state.signingOut) { confirming = true }
-                    // The 48dp floor sits OUTSIDE the padding, so it is the row's whole height that
-                    // clears it rather than its text plus whatever the padding happens to add.
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = DRAWER_MARGIN + 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    // Turned to point away from the door rather than into it. The glyph ships
-                    // pointing the way you would walk IN, which is the opposite of what this row does.
-                    modifier = Modifier
-                        .size(FOOTER_ICON)
-                        .rotate(180f),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (state.signingOut) "Signing out…" else "Sign out",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                    )
-                    // No initial-avatar: it is a placeholder for a picture that does not exist, on a
-                    // device with exactly one account. The name is the whole identity here.
-                    //
-                    // Always drawn, even with nothing to say. It is filled in from the stored session
-                    // rather than being known at composition, so a line that appeared only once its
-                    // content arrived would grow the footer a frame after the drawer opened — the same
-                    // reservation, for the same reason, as an app header's subtitle.
-                    Text(
-                        text = state.displayName,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = colors.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.heightIn(min = 16.dp),
-                    )
-                }
-            }
         }
-    }
-
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Sign out?") },
-            text = {
-                Text(
-                    "This device will be signed out and revoked on the server. " +
-                        "You'll need your password to sign back in.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirming = false
-                        onSignOut()
-                    },
-                ) {
-                    Text("Sign out", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("Cancel") }
-            },
-        )
     }
 }

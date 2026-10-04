@@ -47,6 +47,8 @@ const val GLYPH_MOON = "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"
 
 const val GLYPH_CHEVRON_RIGHT = "M9 6L15 12L9 18"
 
+const val GLYPH_BELL = "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"
+
 const val GLYPH_GEAR =
     "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" +
         "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06" +

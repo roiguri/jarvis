@@ -302,7 +302,6 @@ fun JarvisNavHost(
                     container.sessionRepository,
                     container.appsCache,
                     container.appOrderStore,
-                    cancelAllNotifications = container.notifier::cancelAll,
                 ),
             )
             val menuState by menuVm.state.collectAsStateWithLifecycle()
@@ -361,17 +360,6 @@ fun JarvisNavHost(
                 if (drawerState.targetValue == DrawerValue.Open) menuVm.opened()
             }
 
-
-            LaunchedEffect(menuState.signedOut) {
-                if (menuState.signedOut) {
-                    // Clear the whole signed-in stack. Popping less would strand Chat, still
-                    // holding the just-revoked session, one back-press from re-appearing.
-                    navController.navigate(Welcome) {
-                        popUpTo(Chat) { inclusive = true }
-                    }
-                }
-            }
-
             // Back closing the drawer needs nothing here: ModalNavigationDrawer installs its own
             // DrawerPredictiveBackHandler while it is open. A second handler would only race it.
             ModalNavigationDrawer(
@@ -391,7 +379,6 @@ fun JarvisNavHost(
                     AppsDrawer(
                         state = menuState,
                         onClose = { coroutineScope.launch { drawerState.close() } },
-                        onSignOut = menuVm::signOut,
                         onOpenApp = { ns ->
                             // Closed on the way out, not on the way back: the drawer is
                             // state on this screen, so leaving it open would have it still
@@ -462,8 +449,23 @@ fun JarvisNavHost(
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val vm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container.themePreferenceStore),
+                factory = SettingsViewModel.factory(
+                    container.themePreferenceStore,
+                    container.sessionRepository,
+                    cancelAllNotifications = container.notifier::cancelAll,
+                ),
             )
+            val settingsState by vm.state.collectAsStateWithLifecycle()
+            LaunchedEffect(settingsState.signedOut) {
+                if (settingsState.signedOut) {
+                    // Clear the whole signed-in stack, Settings and Chat both. Popping less would
+                    // strand Chat, still holding the just-revoked session, one back-press from
+                    // re-appearing.
+                    navController.navigate(Welcome) {
+                        popUpTo(Chat) { inclusive = true }
+                    }
+                }
+            }
             SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
         }
         composable<AppScreen>(

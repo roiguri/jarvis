@@ -116,7 +116,8 @@ registers.
 
 ## Sign-out pops the whole signed-in stack
 
-Sign-out navigates to `Welcome` with `popUpTo(Chat) { inclusive = true }`. Popping less —
+Sign-out is pressed on `Settings`, which sits over `Chat`, and navigates to `Welcome` with
+`popUpTo(Chat) { inclusive = true }`: that pops `Settings` and `Chat` together. Popping less —
 just the screen sign-out was pressed on — strands `Chat` behind it, still holding the
 session that was revoked a moment ago, one back-press from re-appearing.
 
@@ -188,10 +189,15 @@ row does. Back therefore lands on the thread, never on an open drawer. It takes 
 motion (see below) because it is somewhere else rather than a lens over the thread. It is
 a signed-in surface, so it is in `routesWaitingShareToChat`.
 
-Its one stateful action — the theme choice — recreates the activity, because it changes the
-configuration's night mode. Nothing here depends on the activity surviving: the stack and the
-drawer are saved state, and a pending share, pairing link or notification tap lives on the
-container, not on the activity.
+Its two stateful actions are the theme choice and sign-out. The theme choice recreates the
+activity, because it changes the configuration's night mode. Nothing here depends on the
+activity surviving: the stack and the drawer are saved state, and a pending share, pairing link
+or notification tap lives on the container, not on the activity.
+
+Sign-out is the screen's floor — an account action, not an app, so it left the drawer's floor
+for this one: a bar pinned below the scrolling content, holding the sign-out row and the version
+caption, so it stays at the bottom whatever the content's height. Its navigation is the section
+above.
 
 ## An app pushes the thread out; search slides over a thread that does not move
 

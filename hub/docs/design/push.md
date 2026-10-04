@@ -190,7 +190,7 @@ the fetch"** — whatever the awaits happen to be that day.
 **Sign-out is the shade's other clearing edge, and it is not optional.** A notification already
 posted survives foregrounding the chat only until `cancelAll()` runs there — but it survives
 sign-out entirely unless something else clears it, because sign-out never goes through Chat's own
-foreground entry. `MenuViewModel.signOut` calls it directly, right after `SessionRepository
+foreground entry. `SettingsViewModel.signOut` calls it directly, right after `SessionRepository
 .signOut()` — unconditionally, the same way the token, the connection and the message cache are
 all cleared regardless of whether the server revoke reached it (`chat.md`'s own "no one left here
 to owe those words to"). A signed-out phone still showing Jarvis message content in the shade is
