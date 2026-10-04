@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat.blocks
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -32,11 +33,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.model.FormBlock
@@ -283,6 +289,14 @@ private val UNIT_GAP = 4.dp
 private val NUMBER_FIELD_WIDTH = 52.dp
 private val FIELD_BOX_HEIGHT = 38.dp
 
+/** A lone text box never shrinks below this beside its label; past it, the box takes a line of its
+ * own. Narrower and a phrase like `plank 3×45s` would ellipsize before anyone had typed much. */
+private val TEXT_FIELD_MIN_WIDTH = 96.dp
+
+/** Between a wrapped row's label and what sits under it — tighter than [ROW_GAP] so the two lines
+ * read as one row and not as two. The boxes' touch padding and the text's own leading add air. */
+private val WRAPPED_LINE_GAP = 2.dp
+
 /** The invisible box around a field. CLAUDE.md's floor, and the reason a box drawn at
  * [FIELD_BOX_HEIGHT] is not simply grown to meet it: a 48 dp *shape* would be a chunky control the
  * mock does not draw, where a 48 dp *target* around a 38 dp shape is the rule as written. */
@@ -293,11 +307,6 @@ private val FIELD_TEXT_PADDING_HORIZONTAL = 10.dp
 private val EDITABLE_ROW_PADDING_VERTICAL = 4.dp
 private val COLLAPSED_ROW_PADDING_VERTICAL = 8.dp
 private val COLLAPSED_ROW_GAP = 12.dp
-
-/** A collapsed row's value is unweighted, so without a cap a long one would take the whole row and
- * leave the label measuring zero — worse than the ellipsis a cap costs, because a row with no name
- * says nothing at all. */
-private val COLLAPSED_VALUE_MAX_WIDTH = 150.dp
 
 private val SUBMIT_TOP_PADDING = 14.dp
 private val SUBTITLE_TOP_PADDING = 2.dp
@@ -476,12 +485,17 @@ private fun DrawScope.rowRules(color: Color, closing: Boolean) {
 }
 
 /**
- * K0's row: the name, then its boxes.
+ * K0's row: the name, then its boxes — on one line when they fit beside each other, and the boxes
+ * dropped to a line of their own when they do not.
  *
  * **A row holding one free-text box lays out backwards from the rest**, and the mock draws it that
  * way for a reason a number row does not have: prose needs the width and a number does not, so the
  * label hugs its own words and the box takes what is left. Every other shape keeps the label
  * elastic with fixed-width boxes trailing it.
+ *
+ * **The boxes scroll sideways rather than wrap among themselves**, so a row with more boxes than a
+ * card is wide still reads as one entry with its units beside their numbers, instead of a grid
+ * whose second line could be mistaken for the next exercise.
  */
 @Composable
 private fun FormEditableRow(
@@ -492,13 +506,13 @@ private fun FormEditableRow(
 ) {
     val colors = LocalJarvisColors.current
     val loneTextField = row.fields.singleOrNull() as? TextFormField
-    Row(
+    FormRowLayout(
+        trailingMinWidth = if (loneTextField != null) TEXT_FIELD_MIN_WIDTH else null,
+        gap = ROW_GAP,
         modifier = modifier
             .fillMaxWidth()
             .drawBehind { rowRules(colors.borderCard, closing) }
             .padding(vertical = EDITABLE_ROW_PADDING_VERTICAL),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         Text(
             text = row.label,
@@ -508,31 +522,113 @@ private fun FormEditableRow(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = if (loneTextField != null) Modifier else Modifier.weight(1f),
         )
         if (loneTextField != null) {
             FormFieldBox(
                 field = loneTextField,
                 text = texts[loneTextField.fieldId].orEmpty(),
                 onTextChange = { texts[loneTextField.fieldId] = it },
-                modifier = Modifier.weight(1f),
             )
         } else {
-            row.fields.forEach { field ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(UNIT_GAP),
-                ) {
-                    FormFieldBox(
-                        field = field,
-                        text = texts[field.fieldId].orEmpty(),
-                        onTextChange = { texts[field.fieldId] = it },
-                        modifier = Modifier.width(NUMBER_FIELD_WIDTH),
-                    )
-                    field.unit?.let {
-                        Text(text = it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colors.textTertiary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
+            ) {
+                row.fields.forEach { field ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(UNIT_GAP),
+                    ) {
+                        FormFieldBox(
+                            field = field,
+                            text = texts[field.fieldId].orEmpty(),
+                            onTextChange = { texts[field.fieldId] = it },
+                            modifier = Modifier.width(NUMBER_FIELD_WIDTH),
+                        )
+                        field.unit?.let {
+                            Text(text = it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colors.textTertiary)
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Whether a row's label and its boxes share one line: the label at its **natural** width, not its
+ * narrowest. Deciding on the narrowest would keep `Incline press` beside three boxes by breaking
+ * it after `Incline` — a name chopped to make room for numbers, when a second line costs nothing.
+ * [trailingWidth] is the boxes' own width, or a lone text box's floor, since that box grows into
+ * whatever the label leaves.
+ */
+internal fun formRowFitsOneLine(labelWidth: Int, gap: Int, trailingWidth: Int, available: Int): Boolean =
+    labelWidth + gap + trailingWidth <= available
+
+/**
+ * A row's label and what follows it, as two children — the boxes of an open card, or a collapsed
+ * row's value. [trailingMinWidth] null is trailing content with a width of its own — label fills,
+ * the trailing child keeps its width at the end; non-null is a lone text box that fills from that
+ * floor, beside a label that hugs its words. Wrapped, each takes a full line — the label because it
+ * then stands alone, the text box because the floor was a minimum, never a size. A collapsed value
+ * wrapped is still one line and ellipsizes only past the card's whole width.
+ *
+ * [byBaseline] sits two lines of text on one baseline; boxes are centred on the label instead,
+ * because a box's text baseline is not where the eye reads the box from.
+ *
+ * Custom rather than `FlowRow`: a weighted `FlowRow` child is measured at its narrowest when the
+ * line is broken, which is exactly the decision [formRowFitsOneLine] exists to make the other way.
+ */
+@Composable
+private fun FormRowLayout(
+    trailingMinWidth: Dp?,
+    gap: Dp,
+    modifier: Modifier = Modifier,
+    byBaseline: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val (label, trailing) = measurables
+        val available = constraints.maxWidth
+        val gap = gap.roundToPx()
+        val labelWidth = label.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(available)
+        val fixedTrailing = if (trailingMinWidth == null) trailing.measure(Constraints(maxWidth = available)) else null
+        val trailingWidth = fixedTrailing?.width ?: trailingMinWidth!!.roundToPx().coerceAtMost(available)
+
+        if (formRowFitsOneLine(labelWidth, gap, trailingWidth, available)) {
+            val labelPlaced: Placeable
+            val trailingPlaced: Placeable
+            if (fixedTrailing != null) {
+                trailingPlaced = fixedTrailing
+                labelPlaced = label.measure(Constraints.fixedWidth(available - gap - fixedTrailing.width))
+            } else {
+                labelPlaced = label.measure(Constraints.fixedWidth(labelWidth))
+                trailingPlaced = trailing.measure(Constraints.fixedWidth(available - gap - labelWidth))
+            }
+            val labelY: Int
+            val trailingY: Int
+            if (byBaseline) {
+                val baseline = maxOf(labelPlaced[FirstBaseline], trailingPlaced[FirstBaseline])
+                labelY = baseline - labelPlaced[FirstBaseline]
+                trailingY = baseline - trailingPlaced[FirstBaseline]
+            } else {
+                val tallest = maxOf(labelPlaced.height, trailingPlaced.height)
+                labelY = (tallest - labelPlaced.height) / 2
+                trailingY = (tallest - trailingPlaced.height) / 2
+            }
+            val height = maxOf(labelY + labelPlaced.height, trailingY + trailingPlaced.height)
+            layout(available, height) {
+                labelPlaced.place(0, labelY)
+                trailingPlaced.place(available - trailingPlaced.width, trailingY)
+            }
+        } else {
+            val labelPlaced = label.measure(Constraints.fixedWidth(available))
+            val trailingPlaced = fixedTrailing ?: trailing.measure(Constraints.fixedWidth(available))
+            val lineGap = WRAPPED_LINE_GAP.roundToPx()
+            layout(available, labelPlaced.height + lineGap + trailingPlaced.height) {
+                labelPlaced.place(0, 0)
+                trailingPlaced.place(0, labelPlaced.height + lineGap)
             }
         }
     }
@@ -621,7 +717,10 @@ private fun FormFieldBox(
 }
 
 /**
- * K3's and K5's row: the name and one line for everything that was in it.
+ * K3's and K5's row: the name and one line for everything that was in it — beside the name when
+ * both fit at their natural widths, under it when they do not, the same rule the open card's row
+ * follows. Capping the value beside the name instead would ellipsize `10 × 42.5 kg · 90 s` on a
+ * card with room for all of it one line down.
  *
  * The whole row goes quiet when [expired] — label and value both — rather than only the value.
  * Greying the number alone would read as one missing entry in a card that still stands; greying
@@ -635,12 +734,14 @@ private fun FormCollapsedRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
-    Row(
+    FormRowLayout(
+        trailingMinWidth = null,
+        gap = COLLAPSED_ROW_GAP,
+        byBaseline = true,
         modifier = modifier
             .fillMaxWidth()
             .drawBehind { rowRules(colors.borderCard, closing = false) }
             .padding(vertical = COLLAPSED_ROW_PADDING_VERTICAL),
-        horizontalArrangement = Arrangement.spacedBy(COLLAPSED_ROW_GAP),
     ) {
         Text(
             text = label,
@@ -650,7 +751,6 @@ private fun FormCollapsedRow(
             color = if (expired) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).alignByBaseline(),
         )
         Text(
             text = value,
@@ -659,7 +759,6 @@ private fun FormCollapsedRow(
             color = if (expired) colors.textTertiary else colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = COLLAPSED_VALUE_MAX_WIDTH).alignByBaseline(),
         )
     }
 }
