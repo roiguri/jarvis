@@ -196,6 +196,7 @@ Reasoning for all of these: ARCH §9, Stage 19.
 - [ ] **P19.1b** Extended markdown coverage — thematic breaks · task lists · indented code
 - [ ] **P19.2** Syntax highlighting in fenced code — **needs a new dependency or a hand-rolled tokenizer**, so stop-and-ask
 - [ ] **P19.3** Inline-code chip — rounded, padded, drawn rather than a `SpanStyle` background
+- [ ] **P19.4** Diagrams arrive as images — *agent-side (Track B), no client work*: the agent renders a Mermaid diagram to PNG and sends it as an image attachment, which already draws, opens fullscreen and saves. **A client renderer was declined**: mermaid.js in a WebView per chat row is a new dependency and a heavy, late-sizing list item, to solve what an image already solves. A `mermaid` fence still draws as code
 
 ## Stage 20 — Selection & sharing
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
