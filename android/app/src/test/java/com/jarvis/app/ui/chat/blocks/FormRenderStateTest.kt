@@ -378,4 +378,17 @@ class FormRenderStateTest {
         assertFalse(acceptsFormNumberInput("1-2"))
         assertFalse(acceptsFormNumberInput(" 60"))
     }
+
+    // ---- a row's label and boxes: one line or two ----
+
+    @Test
+    fun `a row stays on one line only while the label fits at its natural width`() {
+        assertTrue(formRowFitsOneLine(labelWidth = 100, gap = 8, trailingWidth = 192, available = 300))
+        assertFalse(formRowFitsOneLine(labelWidth = 101, gap = 8, trailingWidth = 192, available = 300))
+    }
+
+    @Test
+    fun `boxes as wide as the card always wrap, even beside a one-letter label`() {
+        assertFalse(formRowFitsOneLine(labelWidth = 1, gap = 8, trailingWidth = 300, available = 300))
+    }
 }
