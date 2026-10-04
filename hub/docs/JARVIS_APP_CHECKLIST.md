@@ -241,6 +241,7 @@ several lean heavily on Track B (the agent side).
 - [ ] **P23.7** Location sharing
 - [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it. The realtime upgrade over `P23.9`, not the first step to voice
 - [ ] **P23.9** Turn-based Talk mode — listen, send, read the reply aloud, listen again: on-device speech recognition and system TTS over the **existing** transport, so client-only, no contract change. Walkie-talkie, not a call — a turn takes as long as the agent does, so the thinking indicator has to carry the silence (§7b), and speech reads a reduction of the markdown with `summary` for blocks. First slice is `D39`'s read-aloud, folded in here
+- [ ] **P23.10** *Open question, not a request:* the phone as a tool the agent can call (calendar, contacts, location, photos, camera). **It inverts §2** — today nothing commands the phone — and hands a prompt-injectable agent a reach into the device. Before any design: which uses are wanted · which the agent already reaches server-side · read-only or write · foreground-only or background (a background reach costs the persistent service FCM avoids)
 
 ## Stage 24 — AI features
 Features driven by a model rather than a fixed rule — reply/compose assistance and the Android
