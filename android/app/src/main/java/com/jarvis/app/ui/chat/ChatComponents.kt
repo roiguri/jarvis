@@ -103,10 +103,10 @@ internal val CHAT_LIST_HORIZONTAL_INSET = 16.dp
  * on one side opening a panel from the other makes the button and the panel disagree about which
  * edge the menu lives on, and the gesture people reach for next is the wrong one.
  *
- * **The mark is the launcher icon's foreground, not a re-crop of the source art** — the face in
- * the app has to be the face on the home screen. It sits straight on the page with no circle: the
- * icon's background layer is the app's own cream background colour, so a disc drawn behind it
- * would be invisible anyway — and a ring around it turned out to be a border in search of a
+ * **The mark is `jarvis_mark`, the same artwork as the launcher icon's foreground, not a re-crop
+ * of the source art** — the face in the app has to be the face on the home screen. It sits
+ * straight on the page with no circle: the artwork's ground is the window paper in both themes,
+ * so a disc drawn behind it would be invisible anyway — and a ring around it turned out to be a border in search of a
  * reason. It stays the outermost thing on its side, so the wordmark reads inward from it.
  *
  * [MARK_CANVAS] sets the mark's size and nothing else. It used to set the bar's content height as
@@ -162,10 +162,10 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground,
             )
             // On a cold start into Chat this icon is what the system splash's own centered icon
-            // dissolves onto as the splash fades out (see MainActivity) — same drawable, so the
-            // hand-off is seamless with nothing here to animate.
+            // dissolves onto as the splash fades out (see MainActivity) — same artwork on the same
+            // paper in both themes, so the hand-off is seamless with nothing here to animate.
             Image(
-                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                painter = painterResource(R.drawable.jarvis_mark),
                 contentDescription = null,
                 modifier = Modifier.size(MARK_CANVAS),
             )

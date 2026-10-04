@@ -36,9 +36,10 @@ private val TOP_BAR_END_PADDING = 10.dp
  * The canvas the launcher mark is drawn on in the chat's bar.
  *
  * Sized to sit inside [TOP_BAR_CONTENT_HEIGHT] rather than to set it — it used to be the other way
- * round, which is how the chat's bar ended up 13dp taller than every app's. The drawable is the
- * launcher icon's *foreground*, so roughly a third of this canvas is its built-in transparent
- * margin and the face reads smaller than the number.
+ * round, which is how the chat's bar ended up 13dp taller than every app's. The drawable is
+ * opaque, its ground matching the window paper, and the figure is inset within the canvas (the
+ * adaptive-icon safe zone), so roughly a third of this canvas is plain paper margin and the
+ * face reads smaller than the number.
  */
 val MARK_CANVAS = 46.dp
 

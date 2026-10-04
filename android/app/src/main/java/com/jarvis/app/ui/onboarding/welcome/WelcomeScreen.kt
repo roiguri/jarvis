@@ -37,10 +37,10 @@ import com.jarvis.app.ui.splash.SPLASH_MARK_CANVAS
 import com.jarvis.app.ui.theme.JarvisTheme
 
 /**
- * The Android 12+ system splash draws our adaptive launcher icon on the window
- * background. In light both are the same warm cream, so what the user sees is the bare
- * Jarvis mark floating at the centre of the screen; in dark the window is the dark paper and the
- * mark's artwork stays cream.
+ * The Android 12+ system splash draws the splash icon (an adaptive icon over the window
+ * background) at the centre of the screen. Its artwork is cut out onto the window paper in
+ * both themes (cream in light, dark paper in dark), so what the user sees is the bare Jarvis
+ * mark floating at the centre of the screen.
  *
  * Two facts make Welcome reproduce that exactly, so the hand-off from splash to
  * first frame has nothing to jump:
@@ -171,15 +171,14 @@ private fun Subtitle() {
 }
 
 /**
- * The real Jarvis mark, drawn at its full canvas with no cropping. The launcher
- * foreground art is drawn on warm cream, which blends into the screen in light so only
- * the sketch shows, exactly as on the splash. In dark the artwork stays cream against the dark
- * screen.
+ * The real Jarvis mark, drawn at its full canvas with no cropping. The artwork is cut out
+ * onto the window paper in both themes (cream in light, slate in dark), so only the sketch
+ * shows, exactly as on the splash, which draws the same drawable.
  */
 @Composable
 private fun AppMark(canvas: Dp, modifier: Modifier = Modifier) {
     Image(
-        painter = painterResource(R.mipmap.ic_launcher_foreground),
+        painter = painterResource(R.drawable.jarvis_mark_large),
         contentDescription = stringResource(R.string.cd_app_icon),
         modifier = modifier.size(canvas),
     )

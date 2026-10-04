@@ -8,7 +8,8 @@
 
     <!-- The window and splash background. Equals Color.kt's `Background` here and `DarkPaper` in
          values-night, so neither flashes the wrong theme on a cold start. Separate from
-         warm_cream because the launcher icon's background layer must not follow night mode. -->
+         warm_cream because the launcher icon's background layer must not follow night mode;
+         the splash icon's background layer uses this one so it does. -->
     <color name="window_background">#F8F4ED</color>
 
     <!-- A notification's accent tint is read by the framework outside Compose too — must
