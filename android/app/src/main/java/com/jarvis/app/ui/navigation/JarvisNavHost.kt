@@ -50,6 +50,8 @@ import com.jarvis.app.ui.onboarding.signin.SignInPhase
 import com.jarvis.app.ui.onboarding.signin.SignInScreen
 import com.jarvis.app.ui.onboarding.signin.SignInViewModel
 import com.jarvis.app.ui.onboarding.welcome.WelcomeScreen
+import com.jarvis.app.ui.settings.SettingsScreen
+import com.jarvis.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.launch
 
 /**
@@ -278,14 +280,14 @@ fun JarvisNavHost(
             // and fades the thread out under the arriving surface.
             exitTransition = {
                 when {
-                    targetState.isAppScreen() -> pushExit(reducedMotion)
+                    targetState.isAppScreen() || targetState.isSettings() -> pushExit(reducedMotion)
                     targetState.isSearch() -> ExitTransition.None
                     else -> null
                 }
             },
             popEnterTransition = {
                 when {
-                    initialState.isAppScreen() -> popPushEnter(reducedMotion)
+                    initialState.isAppScreen() || initialState.isSettings() -> popPushEnter(reducedMotion)
                     initialState.isSearch() -> EnterTransition.None
                     else -> null
                 }
@@ -398,6 +400,11 @@ fun JarvisNavHost(
                             navController.navigate(AppScreen(ns))
                         },
                         onMoveApp = menuVm::moveApp,
+                        onOpenSettings = {
+                            // Closed on the way out, for the same reason as an app's row.
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate(Settings)
+                        },
                     )
                 },
             ) {
@@ -446,6 +453,18 @@ fun JarvisNavHost(
                     navController.popBackStack()
                 },
             )
+        }
+        composable<Settings>(
+            // The apps' push, against the chat only: Settings is somewhere else, one level over
+            // the thread.
+            enterTransition = { if (initialState.isChat()) pushEnter(reducedMotion) else null },
+            popExitTransition = { if (targetState.isChat()) popPushExit(reducedMotion) else null },
+        ) {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val vm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container.themePreferenceStore),
+            )
+            SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
         }
         composable<AppScreen>(
             // Against the chat only. Nothing is declared for the app-to-app case — a file opening
@@ -504,4 +523,4 @@ fun JarvisNavHost(
  * signed-in surfaces rather than excluding the onboarding ones means a forgotten onboarding
  * destination fails safe, instead of routing a share into a chat with no session behind it.
  */
-internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch()
+internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch() || isSettings()

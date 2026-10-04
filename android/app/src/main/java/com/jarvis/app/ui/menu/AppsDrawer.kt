@@ -60,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.apps.AppsList
+import com.jarvis.app.ui.components.GLYPH_CHEVRON_RIGHT
+import com.jarvis.app.ui.components.GLYPH_GEAR
+import com.jarvis.app.ui.components.SvgGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -80,6 +83,8 @@ private val DRAWER_MIN_WIDTH = 228.dp
 private val DRAWER_MAX_WIDTH = 290.dp
 
 private val HEADER_HEIGHT = 56.dp
+
+private val SETTINGS_ROW_SHAPE = RoundedCornerShape(16.dp)
 
 /**
  * Rounded on the trailing edge only. The other three sit against the screen's own edges, where a
@@ -164,12 +169,8 @@ private fun Modifier.scrollEdgeFades(scrollState: ScrollState, pageColor: Color)
  * detail. It replaced a full-screen menu panel that pushed chat one level further away from
  * everything it led to.
  *
- * **There is no Settings row.** The design draws one and it is still unimplemented, so shipping it
- * would mean a row that does nothing — and a menu whose rows do nothing teaches the owner not to
- * open the menu (§7b). It arrives with the screen behind it, not before.
- *
- * The list scrolls and the footer does not: sign-out stays reachable at any list length, which is
- * the one thing a scrolling footer could not promise.
+ * The list scrolls and the footer does not: Settings and sign-out stay reachable at any list
+ * length, which is the one thing a scrolling footer could not promise.
  */
 @Composable
 fun AppsDrawer(
@@ -178,6 +179,7 @@ fun AppsDrawer(
     onSignOut: () -> Unit,
     onOpenApp: (String) -> Unit,
     onMoveApp: (Int, Int) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -280,56 +282,99 @@ fun AppsDrawer(
 
         HorizontalDivider(color = colors.borderCard)
 
-        Row(
+        // The footer's colour and bottom inset live on this column so Settings and sign-out share
+        // one floor.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // Colour FIRST, inset SECOND. The background is painted across the full height
                 // including the gesture-bar strip; only the contents are pushed clear of it.
                 // Reverse the order and the strip goes back to page colour and the seam returns.
                 .background(colors.menuFooter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .clickable(enabled = !state.signingOut) { confirming = true }
-                // The 48dp floor sits OUTSIDE the padding, so it is the row's whole height that
-                // clears it rather than its text plus whatever the padding happens to add.
-                .heightIn(min = 48.dp)
-                .padding(horizontal = DRAWER_MARGIN + 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                contentDescription = null,
-                tint = colors.textSecondary,
-                // Turned to point away from the door rather than into it. The glyph ships
-                // pointing the way you would walk IN, which is the opposite of what this row does.
+            Row(
                 modifier = Modifier
-                    .size(FOOTER_ICON)
-                    .rotate(180f),
-            )
-            Column(modifier = Modifier.weight(1f)) {
+                    .fillMaxWidth()
+                    .padding(horizontal = DRAWER_MARGIN, vertical = 4.dp)
+                    .clip(SETTINGS_ROW_SHAPE)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.chipBackground),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SvgGlyph(pathData = GLYPH_GEAR, size = 20.dp, tint = colors.iconPrimary)
+                }
                 Text(
-                    text = if (state.signingOut) "Signing out…" else "Sign out",
-                    fontSize = 15.sp,
+                    text = "Settings",
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
+                    modifier = Modifier.weight(1f),
                 )
-                // No initial-avatar: it is a placeholder for a picture that does not exist, on a
-                // device with exactly one account. The name is the whole identity here.
-                //
-                // Always drawn, even with nothing to say. It is filled in from the stored session
-                // rather than being known at composition, so a line that appeared only once its
-                // content arrived would grow the footer a frame after the drawer opened — the same
-                // reservation, for the same reason, as an app header's subtitle.
-                Text(
-                    text = state.displayName,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = 16.dp),
+                SvgGlyph(
+                    pathData = GLYPH_CHEVRON_RIGHT,
+                    size = 19.dp,
+                    tint = colors.textQuaternary,
+                    strokeWidth = 2.2f,
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !state.signingOut) { confirming = true }
+                    // The 48dp floor sits OUTSIDE the padding, so it is the row's whole height that
+                    // clears it rather than its text plus whatever the padding happens to add.
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = DRAWER_MARGIN + 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    // Turned to point away from the door rather than into it. The glyph ships
+                    // pointing the way you would walk IN, which is the opposite of what this row does.
+                    modifier = Modifier
+                        .size(FOOTER_ICON)
+                        .rotate(180f),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.signingOut) "Signing out…" else "Sign out",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                    // No initial-avatar: it is a placeholder for a picture that does not exist, on a
+                    // device with exactly one account. The name is the whole identity here.
+                    //
+                    // Always drawn, even with nothing to say. It is filled in from the stored session
+                    // rather than being known at composition, so a line that appeared only once its
+                    // content arrived would grow the footer a frame after the drawer opened — the same
+                    // reservation, for the same reason, as an app header's subtitle.
+                    Text(
+                        text = state.displayName,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.heightIn(min = 16.dp),
+                    )
+                }
             }
         }
     }

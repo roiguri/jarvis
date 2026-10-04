@@ -1,6 +1,9 @@
 package com.jarvis.app
 
+import android.app.UiModeManager
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -8,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.navigation.NavigationIntent
+import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
@@ -77,10 +82,22 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * outlives whichever destination happens to be on screen — including no signed-in
  * destination at all.
  *
- * The theme follows the system's night mode; `dynamicColor = false` keeps the wallpaper from
- * repainting the app's own accent. The activity is recreated on a night-mode flip (no
- * `configChanges` opt-out), which re-runs [enableEdgeToEdge] — and that is what re-picks the
- * system bar icon tone, so it must stay called from `onCreate` rather than once at install.
+ * The theme is the stored [ThemeChoice]; `dynamicColor = false` keeps the wallpaper from
+ * repainting the app's own accent. Every choice is also handed to the system through
+ * `UiModeManager.setApplicationNightMode`, which persists it per app and applies it to the
+ * process configuration before any of our code runs — that is what makes the system splash and
+ * the `values-night` resources (window background, mark, splash icon) follow the in-app choice on
+ * the next cold start rather than the phone's setting. The call changes the configuration's night
+ * bit, so the activity is recreated (no `configChanges` opt-out); that recreate re-runs
+ * [enableEdgeToEdge], which reads the same configuration and so re-picks the system bar icon tone
+ * to match, and it is why [enableEdgeToEdge] must stay called from `onCreate` rather than once at
+ * install. Nothing else is lost across it: the intents are consumed before the recreate and their
+ * payloads live on the container, and the recreate carries a saved-state bundle so it is not a
+ * cold start.
+ *
+ * The stored choice is read before the first frame, in the same coroutine as startup routing and
+ * behind the same splash hold, so a choice that differs from the phone's setting never draws one
+ * theme first. DataStore reads on its own dispatcher, so the main thread is not blocked.
  */
 class MainActivity : ComponentActivity() {
 
@@ -89,6 +106,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         var startDestination by mutableStateOf<Destination?>(null)
+        var themeChoice by mutableStateOf<ThemeChoice?>(null)
 
         // A rotation must not replay the hand-off; only a genuine cold start does.
         // Captured before the first frame — the recreate carries a bundle.
@@ -106,7 +124,7 @@ class MainActivity : ComponentActivity() {
         // composes and lays out underneath the whole time, so the load is not on the splash.
         splash.setKeepOnScreenCondition {
             val dest = startDestination
-            dest == null || (coldStart && dest == Chat && !chatReady && !splashCapReached)
+            dest == null || themeChoice == null || (coldStart && dest == Chat && !chatReady && !splashCapReached)
         }
 
         // On a cold start into Chat, dismiss with a fade, so the centered splash icon dissolves
@@ -125,6 +143,27 @@ class MainActivity : ComponentActivity() {
         }
 
         val container = (application as JarvisApplication).container
+        lifecycleScope.launch {
+            var applied: ThemeChoice? = null
+            container.themePreferenceStore.choice.collect { choice ->
+                // On the first value the choice is applied only when the running configuration
+                // contradicts it: the system already holds what was last applied, and re-applying
+                // it would only recreate the activity for nothing. Every later value is a change
+                // the owner just made. The applied call fixes the very mismatch it tests for, so
+                // the recreate it causes finds agreement and cannot call again.
+                val first = applied == null
+                applied = choice
+                if (!first || choice.disagreesWithConfiguration(
+                        appUiMode = resources.configuration.uiMode,
+                        systemUiMode = Resources.getSystem().configuration.uiMode,
+                    )
+                ) {
+                    getSystemService(UiModeManager::class.java)
+                        .setApplicationNightMode(choice.toNightMode())
+                }
+                themeChoice = choice
+            }
+        }
         lifecycleScope.launch {
             // A corrupted or unreadable session store must not crash the very first
             // frame: degrade to onboarding, the same way SecureTokenStore resolves a
@@ -161,7 +200,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            JarvisTheme(dynamicColor = false) {
+            val choice = themeChoice ?: return@setContent
+            JarvisTheme(
+                darkTheme = when (choice) {
+                    ThemeChoice.Light -> false
+                    ThemeChoice.Dark -> true
+                    ThemeChoice.System -> isSystemInDarkTheme()
+                },
+                dynamicColor = false,
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -255,4 +302,26 @@ class MainActivity : ComponentActivity() {
         } else {
             listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
         }
+}
+
+private fun ThemeChoice.toNightMode(): Int = when (this) {
+    ThemeChoice.Light -> UiModeManager.MODE_NIGHT_NO
+    ThemeChoice.Dark -> UiModeManager.MODE_NIGHT_YES
+    ThemeChoice.System -> UiModeManager.MODE_NIGHT_AUTO
+}
+
+/**
+ * Whether the process's night bit contradicts [this] choice.
+ *
+ * System is compared against the device's own configuration, which ignores a per-app override:
+ * an app still forced light or dark by a call that never got to follow a stored System (the
+ * process died between the write and the apply, or the data was restored) differs from it.
+ */
+private fun ThemeChoice.disagreesWithConfiguration(appUiMode: Int, systemUiMode: Int): Boolean {
+    fun night(uiMode: Int) = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    return when (this) {
+        ThemeChoice.Light -> night(appUiMode)
+        ThemeChoice.Dark -> !night(appUiMode)
+        ThemeChoice.System -> night(appUiMode) != night(systemUiMode)
+    }
 }
