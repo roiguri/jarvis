@@ -199,6 +199,7 @@ Reasoning for all of these: ARCH §9, Stage 19.
 
 ## Stage 20 — Selection & sharing
 - [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
+- [ ] **P20.2** Snooze a message — a selection action that brings the message back as a notification at a chosen time (later today · this evening · tomorrow). **Client-local by choice**: works offline and needs no agent, at the cost of being invisible to the agent and to `P25.39`, and gone on reinstall. Open at build: exact alarms need a permission Android 14+ no longer grants by default, so the first call is exact vs. inexact delivery
 
 ## Stage 21 — Blocks & widgets
 Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
