@@ -15,8 +15,7 @@ home:** each task still lives and is tracked in its bin (the grouping is unchang
 into the sections further down. **The order is the priority**, top to bottom.
 
 - **Video** — `M12` fuller video support, end to end
-- **Appearance** — `M9` settings screen + dark theme *(bumped)* · `P9.3` a visible "this is the
-  staging build" indicator
+- **Appearance** — `P9.3` a visible "this is the staging build" indicator
 - **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
@@ -63,7 +62,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance
-- [ ] **M9** Settings screen + dark theme
+- [x] **M9** Settings screen + dark theme — **built in five slices**: the "Slate · soft blue" dark palette following the system, a dark Jarvis mark with a full-size splash mark, a Settings screen reached from the drawer floor with a Light / Dark / System picker applied through the per-app night mode (so the splash follows it), and a Notifications link-out, with sign-out moved off the drawer into a pinned bar at the foot of Settings beside a "paired with your hub" About line. **The decisions are ARCH §9 Stage 9; the invariants are [navigation.md](design/navigation.md) and [push.md](design/push.md).** The bin's plan file is deleted — the commits are the record. Client-only — no contract, hub or agent change. **Split out on the way:** the profile card (`P9.7`) and a Data/cache section (`P9.6`)
 - [x] **P9.1** Mark-flight speed — resolved by *replacing* the cold-start mark-flight, not re-timing it. The original flew a 240 dp icon copy into the top bar while shrinking it, and on device the large moving-and-shrinking element read as a glitch (a "zap in place" — cold-start frame starvation). It is now a **native system-splash hand-off**: on a cold start into Chat the splash is held over the thread's first load and then fades out onto the top bar's own icon (`MainActivity`; chat readiness flows up via `onChatContentReady`). The overlay copy, the coordinated fades, and `MarkFlight.kt` are gone — the platform splash does the work.
 - [x] **P9.2** Splash mark-flight scoped to chat — obviated by the hand-off rework above. The splash fade now fires **only** on a cold start into Chat (the exit listener gates on `startDestination == Chat`); every other destination removes the splash instantly. The `markFlightEntrance` machinery that could play where no mark lands is deleted.
 - [ ] **P9.3** A visible "staging build" indicator, so the staging app reads as distinct from prod *(new)*
