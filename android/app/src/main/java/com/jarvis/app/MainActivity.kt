@@ -28,6 +28,7 @@ import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
+import com.jarvis.app.ui.components.debugRibbon
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
 import com.jarvis.app.ui.navigation.JarvisNavHost
@@ -210,7 +211,11 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = false,
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    // A draw-only modifier, not a layer in the tree: release lays out exactly as
+                    // without it, and in debug the ribbon paints after the surface and every screen.
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (BuildConfig.DEBUG) Modifier.debugRibbon() else Modifier),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     // Null only while the splash is still up, so nothing is drawn early.

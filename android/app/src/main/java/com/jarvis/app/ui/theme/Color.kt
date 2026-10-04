@@ -57,6 +57,14 @@ val OnDestructive = Color(0xFFFFF9F4)
 val DestructiveSurface = Color(0xFFF7EAE5)   // error banner + error-icon backdrop
 val OnDestructiveSurface = Color(0xFF8F4432) // error banner text
 
+/**
+ * The debug build's marker — the corner ribbon, and (through the debug source set's colors.xml,
+ * which must stay equal to it) the launcher icon's wash and the splash. Its own token
+ * rather than [Warning]: it says which build this is, not that something is wrong, and it is never
+ * drawn in a release build. Fixed across both themes, so the marker looks the same in each.
+ */
+val DebugAmber = Color(0xFFF0A030)
+
 val Success = Color(0xFF5F8455)
 val SuccessSurface = Color(0xFFEDF0E6)
 val SuccessBorder = Color(0x405F8455)
