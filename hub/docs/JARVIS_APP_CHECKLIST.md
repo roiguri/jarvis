@@ -43,6 +43,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 
 ## Stage 7 — Streaming
 - [ ] **B5** Streaming chips *(Track B)*
+- [ ] **P7.1** Tool activity, live and kept — the client half of `B5`: chips while a turn runs, **and** a trail of tools used on the finished reply, one collapsed line under the bubble. The trail is a message field, so a contract change and a Track B handoff. Reasoning in ARCH §9, Stage 7
 - [x] **M7** The "Jarvis is thinking" indicator — design variant `5g`. **Tool-activity chips left this item** and stay with `B5`: dropping the design's gloss removed the only thing that needed a tool label, so the indicator no longer waits on a producer. Reasoning in ARCH §9, Stage 7
   - [x] **M7.1** The beat arrives, and something shows — `agent_thinking` on the SSE catalog *(contract change)*, the `fake_agent` producer, the client's TTL state, an unstyled row. **The row draws inside the newest message row, not as a list item of its own** — a dedicated item renumbers every index this screen derives scroll anchoring, the unread landing, the sticky pill, the Paging hint and the read cursor from; reasoning in `docs/design/chat.md`
   - [x] **M7.2** The Orbit Core glyph — standalone in `ui/components/`, hue + speed as parameters, reduce-motion honoured. **Only the resting hue landed**; the two escalating hues arrive with the `tierFor` that first reads them, in `M7.4`
