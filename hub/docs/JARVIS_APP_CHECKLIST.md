@@ -238,7 +238,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 A bin for big bets that don't fit an existing surface. Each is a one-line intent, not a plan, and
 several lean heavily on Track B (the agent side).
 
-- [ ] **P23.1** A wearOS complementary app
+- [ ] **P23.1** A wearOS complementary app — three calls to scope from: **no credentials on the watch**, it speaks through the phone over the Wearable Data Layer, so a lost watch reaches nothing and there is no second token to revoke · **a narrow job**: the latest messages, a dictated reply, a confirmation as two buttons — no search, apps or forms · **voice is its best use**, so it is worth more after `P23.9`
 - [ ] **P23.2** Topic threads / sub-channels — branching a topic with the agent; **needs major agent-side support**
 - [ ] **P23.5** Scheduled messages
 - [ ] **P23.6** Folders / tags — likely an app, sharing the starred-messages surface (`M6`)
