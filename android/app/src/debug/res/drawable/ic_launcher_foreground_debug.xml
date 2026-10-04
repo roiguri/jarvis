@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The release foreground under a translucent amber wash. The release PNG is opaque (its
+     cream paper is baked in), so recolouring the background layer would show nothing — the
+     tint has to be laid over the mark. Full-bleed on purpose: the launcher's mask trims it to
+     its own outline, whatever shape that is. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@mipmap/ic_launcher_foreground" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/debug_icon_wash" />
+        </shape>
+    </item>
+</layer-list>

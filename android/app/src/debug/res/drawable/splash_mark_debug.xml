@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash mark under the same amber wash as the debug launcher icon. jarvis_mark_large is
+     night-aware, so the wash lands on cream or slate paper to match the window. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/jarvis_mark_large" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/debug_icon_wash" />
+        </shape>
+    </item>
+</layer-list>

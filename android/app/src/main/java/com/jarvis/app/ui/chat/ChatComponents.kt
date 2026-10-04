@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
@@ -51,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.geometry.Size
 import coil3.ImageLoader
-import com.jarvis.app.BuildConfig
 import com.jarvis.app.R
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.cache.SendState
@@ -151,10 +149,6 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (BuildConfig.DEBUG) {
-                DebugBadge()
-                Spacer(modifier = Modifier.width(8.dp))
-            }
             Text(
                 text = "Jarvis",
                 fontSize = TOP_BAR_TITLE_SIZE,
@@ -171,26 +165,6 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
             )
         }
     }
-}
-
-/**
- * "DEBUG" pill next to the wordmark — [BuildConfig.DEBUG] gates it out of [ChatTopBar]
- * entirely, so it never reaches a release build. Material's `error` slot, not a new
- * colour: it already maps onto [com.jarvis.app.ui.theme.Destructive], and a build-mode
- * flag reads best in the one tone nothing else in the chat screen uses.
- */
-@Composable
-private fun DebugBadge() {
-    Text(
-        text = "DEBUG",
-        color = MaterialTheme.colorScheme.onError,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(MaterialTheme.colorScheme.error)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }
 
 /**

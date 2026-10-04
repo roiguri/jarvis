@@ -94,6 +94,11 @@ flashing past. Two constraints ride with it:
   seamless there; the **Menu** stand-in and the rare `SignIn` recovery have no centered
   mark, so the icon pops — **accepted**, they are not the signed-in home. Reduced motion
   removes instantly too.
+- **The debug build breaks that seamlessness on purpose.** Its splash mark carries an
+  amber wash (a `splash_icon` override in the debug source set), so a debug cold start is
+  recognisable from the first frame; the hand-off onto the untinted mark underneath is
+  therefore a visible tint change in debug only. The page behind the splash is unchanged.
+  Release keeps the seamless hand-off, and is the build to judge it on.
 
 ## The signed-in home is a moving target
 
