@@ -67,6 +67,15 @@ data object Chat : Destination
 data object Search : Destination
 
 /**
+ * Settings, opened from the apps drawer's floor.
+ *
+ * Pushed over [Chat] exactly as an app is, so it is one level from the thread and back lands on
+ * the thread; the drawer is closed on the way out rather than left standing behind it.
+ */
+@Serializable
+data object Settings : Destination
+
+/**
  * Where the app opens, decided from persisted state alone before the first frame.
  *
  * A known connection with no token (post sign-out, or a pairing interrupted before

@@ -17,12 +17,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,9 +35,6 @@ class MenuViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private class FakeSessionRepository(private val session: ActiveSession?) : SessionRepository {
-        var signOutCalls = 0
-            private set
-
         override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
 
         override suspend fun currentSession(): ActiveSession? = session
@@ -51,9 +46,7 @@ class MenuViewModelTest {
             deviceName: String,
         ): SignInResult = throw NotImplementedError()
 
-        override suspend fun signOut() {
-            signOutCalls++
-        }
+        override suspend fun signOut() = throw NotImplementedError()
     }
 
     private class FakeAppsApi(private val outcome: NetworkOutcome<List<AppDto>>) : AppsApi {
@@ -128,61 +121,6 @@ class MenuViewModelTest {
         ),
         token = "tok",
     )
-
-    @Test
-    fun `on init, displayName is loaded from currentSession`() = runTest {
-        val vm = MenuViewModel(FakeSessionRepository(activeSession("Alex")), appsCache(memory), FakeAppOrderStore())
-        advanceUntilIdle()
-        assertEquals("Alex", vm.state.value.displayName)
-    }
-
-    @Test
-    fun `signOut sets signingOut then signedOut, and signs out exactly once`() = runTest {
-        val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
-        advanceUntilIdle()
-
-        vm.signOut()
-        assertTrue(vm.state.value.signingOut)
-        assertFalse(vm.state.value.signedOut)
-
-        advanceUntilIdle()
-        assertFalse(vm.state.value.signingOut)
-        assertTrue(vm.state.value.signedOut)
-        assertEquals(1, repo.signOutCalls)
-    }
-
-    /** A notification already in the shade when the user signs out is cancelled by nothing else
-     * — `Notifier.cancelAll` only ever runs from Chat's own foreground entry, which sign-out does
-     * not go through. This is the wiring-without-caller class of defect the bin has already shipped
-     * once; a cheap assertion that the collaborator is actually invoked pins it directly rather
-     * than trusting it falls out of some other test. */
-    @Test
-    fun `signOut clears the notification shade`() = runTest {
-        val repo = FakeSessionRepository(activeSession("Alex"))
-        var cancelCalls = 0
-        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore(), cancelAllNotifications = { cancelCalls++ })
-        advanceUntilIdle()
-
-        vm.signOut()
-        advanceUntilIdle()
-
-        assertEquals(1, cancelCalls)
-    }
-
-    @Test
-    fun `a second signOut while signingOut is ignored`() = runTest {
-        val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
-        advanceUntilIdle()
-
-        vm.signOut()
-        vm.signOut() // double tap, guarded by signingOut
-        runCurrent()
-        advanceUntilIdle()
-
-        assertEquals(1, repo.signOutCalls)
-    }
 
     @Test
     fun `on init, the declared apps are read and drawn`() = runTest {
@@ -289,19 +227,5 @@ class MenuViewModelTest {
 
         assertEquals(0, store.writes)
         assertEquals(emptyList<String>(), store.current())
-    }
-
-    @Test
-    fun `a signOut after one already completed is ignored`() = runTest {
-        val repo = FakeSessionRepository(activeSession("Alex"))
-        val vm = MenuViewModel(repo, appsCache(memory), FakeAppOrderStore())
-        advanceUntilIdle()
-
-        vm.signOut()
-        advanceUntilIdle() // signedOut is now true
-        vm.signOut() // guarded by signedOut, not just signingOut
-        advanceUntilIdle()
-
-        assertEquals(1, repo.signOutCalls)
     }
 }

@@ -37,9 +37,10 @@ import com.jarvis.app.ui.splash.SPLASH_MARK_CANVAS
 import com.jarvis.app.ui.theme.JarvisTheme
 
 /**
- * The Android 12+ system splash draws our adaptive launcher icon on the window
- * background, and both are the same warm cream, so what the user sees is the bare
- * Jarvis mark floating at the centre of the screen.
+ * The Android 12+ system splash draws the splash icon (an adaptive icon over the window
+ * background) at the centre of the screen. Its artwork is cut out onto the window paper in
+ * both themes (cream in light, dark paper in dark), so what the user sees is the bare Jarvis
+ * mark floating at the centre of the screen.
  *
  * Two facts make Welcome reproduce that exactly, so the hand-off from splash to
  * first frame has nothing to jump:
@@ -170,14 +171,14 @@ private fun Subtitle() {
 }
 
 /**
- * The real Jarvis mark, drawn at its full canvas with no cropping. The launcher
- * foreground art sits on the same warm cream as the screen, so the canvas blends
- * away and only the sketch shows — exactly as it does on the splash.
+ * The real Jarvis mark, drawn at its full canvas with no cropping. The artwork is cut out
+ * onto the window paper in both themes (cream in light, slate in dark), so only the sketch
+ * shows, exactly as on the splash, which draws the same drawable.
  */
 @Composable
 private fun AppMark(canvas: Dp, modifier: Modifier = Modifier) {
     Image(
-        painter = painterResource(R.mipmap.ic_launcher_foreground),
+        painter = painterResource(R.drawable.jarvis_mark_large),
         contentDescription = stringResource(R.string.cd_app_icon),
         modifier = modifier.size(canvas),
     )
@@ -195,6 +196,14 @@ private fun WelcomePreview() {
 @Composable
 private fun WelcomeLandscapePreview() {
     JarvisTheme(darkTheme = false, dynamicColor = false) {
+        WelcomeScreen(onGetStarted = {})
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF12161C)
+@Composable
+private fun WelcomeDarkPreview() {
+    JarvisTheme(darkTheme = true, dynamicColor = false) {
         WelcomeScreen(onGetStarted = {})
     }
 }

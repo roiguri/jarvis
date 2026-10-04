@@ -69,6 +69,8 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.data.theme.DataStoreThemePreferenceStore
+import com.jarvis.app.data.theme.ThemePreferenceStore
 import com.jarvis.app.messaging.NotificationImageMaterializer
 import com.jarvis.app.messaging.Notifier
 import com.jarvis.app.messaging.coilImageFetch
@@ -138,6 +140,8 @@ class AppContainer(context: Context) {
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
     val appsCache: AppsCache by lazy { AppsCache(appsApi) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }
+
+    val themePreferenceStore: ThemePreferenceStore by lazy { DataStoreThemePreferenceStore(appContext) }
     val appQueryClient: AppQueryClient by lazy { AppQueryClientImpl(jsonHttp) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
     val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }

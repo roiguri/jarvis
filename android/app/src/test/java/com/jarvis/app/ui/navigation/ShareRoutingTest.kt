@@ -31,6 +31,7 @@ class ShareRoutingTest {
             composable<Chat> {}
             composable<Search> {}
             composable<AppScreen> {}
+            composable<Settings> {}
         }
         if (route != Welcome) nav.navigate(route)
         return nav.currentBackStackEntry!!
@@ -44,6 +45,11 @@ class ShareRoutingTest {
     @Test
     fun `a share waiting on an app screen is routed to the chat`() {
         assertTrue(entryFor(AppScreen(ns = "memory")).routesWaitingShareToChat())
+    }
+
+    @Test
+    fun `a share waiting on settings is routed to the chat`() {
+        assertTrue(entryFor(Settings).routesWaitingShareToChat())
     }
 
     /** The chat claims a share itself the moment it is composed; routing to it would be a no-op. */

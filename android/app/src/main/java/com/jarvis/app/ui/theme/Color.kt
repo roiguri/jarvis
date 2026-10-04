@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.lerp
  * anywhere else in the ui tree, ever. That is what made changing it from sage to
  * dusty blue a one-constant edit, and it is what a second palette depends on.
  *
- * There is no dark palette. Do not invent one — see Theme.kt.
+ * The dark palette is the `Dark*` block at the bottom of this file: a slate ramp (paper, card,
+ * row, raised, and four ink steps) and one lifted accent, with every other dark value either
+ * taken from that ramp or derived from it. It is cool where this palette is warm, by design.
  */
 
 val Background = Color(0xFFF8F4ED)   // warm cream
@@ -317,3 +319,38 @@ val FitnessGridLevel4 = Color(0xFF4C6C87)
  * thing already here and reads muddy at 12dp beside the grid's blues.
  */
 val FitnessStreak = Color(0xFFD2703A)
+
+// ---- Dark palette -------------------------------------------------------------------------
+
+/** The dark ramp, lightest surface step last. Every dark neutral below is one of these, or a mix
+ * of two of them, so the whole dark theme re-tones from this block alone. */
+val DarkPaper = Color(0xFF12161C)    // the screen
+val DarkRow = Color(0xFF171C23)      // a row resting a step above the screen
+val DarkCard = Color(0xFF1B2129)     // cards, the input bar
+val DarkRaised = Color(0xFF252C36)   // the sent bubble, a recessed control, a sheet's top surface
+
+val DarkInk = Color(0xFFE9EDF2)
+val DarkInk2 = Color(0xFFC5CCD5)
+val DarkInk3 = Color(0xFF9DA6B2)
+val DarkMuted = Color(0xFF747E8B)
+val DarkFaint = Color(0xFF59626E)
+
+/** The accent lifted for a dark ground, and the two inks that read on it. */
+val DarkAccent = Color(0xFF86B2F0)
+val DarkOnAccent = Color(0xFF0D1A2C)
+val DarkOnAccent2 = Color(0xFF1D3556)
+
+/** Semantic hues retuned for dark: brighter and a little less saturated than their light
+ * counterparts, so they glow on a dark surface instead of sinking into it. */
+val DarkDestructive = Color(0xFFE8806A)
+val DarkOnDestructive = Color(0xFF2A0F09)
+val DarkSuccess = Color(0xFF5FD8A4)
+val DarkWarning = Color(0xFFE2B15A)
+val DarkCategoryFood = Color(0xFFFF9E5E)
+val DarkCategorySights = Color(0xFFC79BD0)
+
+/** A semantic hue as a surface: [hue] mixed into [DarkCard] by [amount], opaque. */
+internal fun darkTint(hue: Color, amount: Float): Color = lerp(DarkCard, hue, amount)
+
+/** [DarkInk] at [alpha] — the dark theme's hairlines and washes. */
+internal fun darkInkAlpha(alpha: Float): Color = DarkInk.copy(alpha = alpha)

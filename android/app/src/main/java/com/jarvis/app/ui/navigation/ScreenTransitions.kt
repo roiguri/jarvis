@@ -92,3 +92,6 @@ fun NavBackStackEntry.isAppScreen(): Boolean = destination.hasRoute<AppScreen>()
 
 /** Search covers the thread the way an app does, so it takes the same push (see JarvisNavHost). */
 fun NavBackStackEntry.isSearch(): Boolean = destination.hasRoute<Search>()
+
+/** Settings covers the thread the way an app does, so it takes the same push (see JarvisNavHost). */
+fun NavBackStackEntry.isSettings(): Boolean = destination.hasRoute<Settings>()

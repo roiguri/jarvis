@@ -7,7 +7,7 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
  * The one fill every message-level attachment surface picks between: received gets
- * [MaterialTheme.colorScheme.surface] (white), sent gets [LocalJarvisColors.userBubble] (beige) —
+ * [MaterialTheme.colorScheme.surface] (white in light), sent gets [LocalJarvisColors.userBubble] (beige in light) —
  * the same role signal a sent text bubble already carries
  * ([com.jarvis.app.ui.chat.ChatComponents.MessageRow]). Centralised because each cell reaching
  * for its own role check (or its own unrelated token — `chipBackground`, a transparent fill) is

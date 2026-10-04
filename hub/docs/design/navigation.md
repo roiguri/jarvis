@@ -91,7 +91,7 @@ first would leave the other reading an empty slot.
 **A pending share routes the user back to Chat from an app screen or from search.** Chat claims
 a share directly, the moment it is composed — routing here exists solely for the case Chat is
 *not* composed when the content arrives, which happens whenever a signed-in destination covers
-it: `AppScreen` or `Search`. Routing pops that destination, so a search in progress is closed
+it: `AppScreen`, `Search` or `Settings`. Routing pops that destination, so a search in progress or an open Settings screen is closed
 the same way an app screen is. The surfaces are named rather than the onboarding ones, and the
 direction matters: an unlisted **onboarding** destination would send a share into a chat with no
 session behind it. The cost is that **a signed-in destination added later must be added to
@@ -116,7 +116,8 @@ registers.
 
 ## Sign-out pops the whole signed-in stack
 
-Sign-out navigates to `Welcome` with `popUpTo(Chat) { inclusive = true }`. Popping less —
+Sign-out is pressed on `Settings`, which sits over `Chat`, and navigates to `Welcome` with
+`popUpTo(Chat) { inclusive = true }`: that pops `Settings` and `Chat` together. Popping less —
 just the screen sign-out was pressed on — strands `Chat` behind it, still holding the
 session that was revoked a moment ago, one back-press from re-appearing.
 
@@ -179,6 +180,24 @@ predictive-back handler while open. A second handler would only race it.
 **Back closes an open drawer before it does anything else**, then behaves as it always did:
 with the drawer closed, back from chat leaves the app. This is the same rule as the section
 above — the drawer is a mode inside a screen.
+
+## Settings is one level over the thread, like an app
+
+Settings is a destination, not drawer state: its row sits on the drawer's non-scrolling floor
+and opening it closes the drawer and pushes `Settings` straight over `Chat`, exactly as an app's
+row does. Back therefore lands on the thread, never on an open drawer. It takes the apps' push
+motion (see below) because it is somewhere else rather than a lens over the thread. It is
+a signed-in surface, so it is in `routesWaitingShareToChat`.
+
+Its two stateful actions are the theme choice and sign-out. The theme choice recreates the
+activity, because it changes the configuration's night mode. Nothing here depends on the
+activity surviving: the stack and the drawer are saved state, and a pending share, pairing link
+or notification tap lives on the container, not on the activity.
+
+Sign-out is the screen's floor — an account action, not an app, so it left the drawer's floor
+for this one: a bar pinned below the scrolling content, holding the sign-out row and the version
+caption, so it stays at the bottom whatever the content's height. Its navigation is the section
+above.
 
 ## An app pushes the thread out; search slides over a thread that does not move
 

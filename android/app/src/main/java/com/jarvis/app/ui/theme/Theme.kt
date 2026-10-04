@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import com.jarvis.app.ui.richtext.guardedUriHandler
@@ -89,7 +91,7 @@ data class JarvisColors(
     val fitnessStreak: Color,
 )
 
-private val warmColors = JarvisColors(
+internal val LightJarvisColors = JarvisColors(
     userBubble = UserBubble,
     textSecondary = TextSecondary,
     textTertiary = TextTertiary,
@@ -159,9 +161,79 @@ private val warmColors = JarvisColors(
     fitnessStreak = FitnessStreak,
 )
 
-val LocalJarvisColors = staticCompositionLocalOf { warmColors }
+internal val DarkJarvisColors = JarvisColors(
+    userBubble = DarkRaised,
+    textSecondary = DarkInk3,
+    textTertiary = DarkMuted,
+    textQuaternary = DarkFaint,
+    iconPrimary = DarkInk2,
+    success = DarkSuccess,
+    successSurface = darkTint(DarkSuccess, 0.14f),
+    successBorder = DarkSuccess.copy(alpha = 0.25f),
+    onSuccessSurface = lerp(DarkSuccess, DarkInk, 0.45f),
+    warning = DarkWarning,
+    warningSurface = darkTint(DarkWarning, 0.14f),
+    warningBorder = darkTint(DarkWarning, 0.45f),
+    onWarningSurface = lerp(DarkWarning, DarkInk, 0.35f),
+    thinkingPlain = Color(0xFF6DBAD3),
+    thinkingWorking = Color(0xFFE2B14E),
+    thinkingStuck = DarkDestructive,
+    destructiveSurface = darkTint(DarkDestructive, 0.14f),
+    onDestructiveSurface = lerp(DarkDestructive, DarkInk, 0.35f),
+    borderHairline = darkInkAlpha(0.08f),
+    dateDividerSurface = DarkPaper.copy(alpha = 0.97f),
+    borderDivider = darkInkAlpha(0.09f),
+    borderCard = darkInkAlpha(0.10f),
+    borderInput = darkInkAlpha(0.11f),
+    borderField = darkInkAlpha(0.12f),
+    borderGhost = darkInkAlpha(0.14f),
+    chipBackground = darkInkAlpha(0.08f),
+    menuFooter = DarkRow,
+    emptyStateSurface = DarkCard,
+    selectionTint = DarkAccent.copy(alpha = 0.15f),
+    fileTintPdfSurface = darkTint(DarkDestructive, 0.16f),
+    fileTintPdfOn = lerp(DarkDestructive, DarkInk, 0.2f),
+    fileTintVideoSurface = darkTint(DarkAccent, 0.16f),
+    fileTintVideoOn = DarkAccent,
+    imageViewerScrim = Color(0xFF0B0E12),
+    imageViewerEdgeScrim = Color(0xB80B0E12),
+    imageViewerPhotoChromeFill = ImageViewerPhotoChromeFill,
+    imageViewerCloseStroke = DarkInk,
+    imageGridOverflowScrim = DarkPaper.copy(alpha = 0.55f),
+    travelDuringSurface = DarkSuccess.copy(alpha = 0.16f),
+    travelBeforeSurface = DarkAccent.copy(alpha = 0.16f),
+    onAccentSurface = lerp(DarkAccent, DarkInk, 0.4f),
+    travelAfterSurface = DarkInk3.copy(alpha = 0.08f),
+    travelAfterBorder = DarkInk3.copy(alpha = 0.12f),
+    travelUndatedBorder = DarkInk3.copy(alpha = 0.30f),
+    travelChipBorder = darkInkAlpha(0.10f),
+    travelTodayRing = darkInkAlpha(0.46f),
+    travelChipSelectedDateText = DarkPaper.copy(alpha = 0.62f),
+    controlInertSurface = DarkRaised,
+    travelEmptyDayBorder = darkInkAlpha(0.20f),
+    travelEmptyDayIcon = DarkFaint,
+    travelCategoryFoodFg = DarkCategoryFood,
+    travelCategoryFoodSurface = DarkCategoryFood.copy(alpha = 0.16f),
+    travelCategorySightsFg = DarkCategorySights,
+    travelCategorySightsSurface = DarkCategorySights.copy(alpha = 0.16f),
+    travelCategoryOutdoorsSurface = DarkSuccess.copy(alpha = 0.16f),
+    travelCategoryTransitSurface = DarkAccent.copy(alpha = 0.16f),
+    travelNoteSurface = darkTint(DarkWarning, 0.10f),
+    travelNoteBorder = DarkWarning.copy(alpha = 0.34f),
+    travelNoteInk = lerp(DarkWarning, DarkInk, 0.55f),
+    travelTagSurface = darkTint(DarkWarning, 0.10f),
+    travelTagBorder = DarkWarning.copy(alpha = 0.42f),
+    travelTagInk = lerp(DarkWarning, DarkInk, 0.3f),
+    fitnessGridLevel1 = Color(0xFF24382E),
+    fitnessGridLevel2 = Color(0xFF245A44),
+    fitnessGridLevel3 = Color(0xFF2F8F68),
+    fitnessGridLevel4 = DarkSuccess,
+    fitnessStreak = Color(0xFFFF8A4C),
+)
 
-private val LightColors = lightColorScheme(
+val LocalJarvisColors = staticCompositionLocalOf { LightJarvisColors }
+
+internal val LightColors = lightColorScheme(
     primary = Accent,
     onPrimary = OnAccent,
     background = Background,
@@ -175,14 +247,34 @@ private val LightColors = lightColorScheme(
     onError = OnDestructive,
 )
 
-// A placeholder, not a palette: Material's defaults over our accent, deliberately
-// not hand-tuned. Nothing here was designed, so nothing here is worth nudging.
-// TODO: the dark palette — docs/JARVIS_APP_IMPL.md, M9.
-private val DarkColors = darkColorScheme(
-    primary = Accent,
-    onPrimary = OnAccent,
-    error = Destructive,
-    onError = OnDestructive,
+internal val DarkColors = darkColorScheme(
+    primary = DarkAccent,
+    onPrimary = DarkOnAccent,
+    primaryContainer = DarkOnAccent2,
+    onPrimaryContainer = DarkInk,
+    secondary = DarkAccent,
+    onSecondary = DarkOnAccent,
+    background = DarkPaper,
+    onBackground = DarkInk,
+    surface = DarkCard,
+    onSurface = DarkInk,
+    surfaceVariant = DarkRaised,
+    onSurfaceVariant = DarkInk3,
+    surfaceTint = DarkAccent,
+    surfaceDim = DarkPaper,
+    surfaceBright = DarkRaised,
+    surfaceContainerLowest = DarkPaper,
+    surfaceContainerLow = DarkRow,
+    surfaceContainer = DarkCard,
+    surfaceContainerHigh = DarkRaised,
+    surfaceContainerHighest = DarkRaised,
+    inverseSurface = DarkInk,
+    inverseOnSurface = DarkPaper,
+    inversePrimary = DarkOnAccent2,
+    outline = DarkMuted,
+    outlineVariant = darkInkAlpha(0.12f).compositeOver(DarkCard),
+    error = DarkDestructive,
+    onError = DarkOnDestructive,
 )
 
 @Composable
@@ -223,7 +315,7 @@ fun JarvisTheme(
     val linkOpener = remember(platformUriHandler) { guardedUriHandler(platformUriHandler) }
 
     CompositionLocalProvider(
-        LocalJarvisColors provides warmColors,
+        LocalJarvisColors provides if (darkTheme) DarkJarvisColors else LightJarvisColors,
         LocalUriHandler provides linkOpener,
     ) {
         MaterialTheme(
