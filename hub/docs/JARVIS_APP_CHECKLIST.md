@@ -19,6 +19,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
+- **Apps** — `P25.39` the reminders app, read-only first · `P25.40` the lists app
 
 ---
 
@@ -298,6 +299,8 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
 - [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
+- [ ] **P25.39** The reminders app — what the agent will do on its own, read from its scheduler rather than recalled by the model, which can miss one or invent one (§7b): when, the text, whether it repeats. **Read-only first**; cancel goes through chat until `P25.2`'s write path exists. **Open on the agent side:** whether reminders live somewhere listable or only inside the scheduler — that sizes the Track B half
+- [ ] **P25.40** The lists app — todo and lists, behind the grid's already-drawn `lists` icon (`ic_app_lists`). Scope not yet set: opens in Claude Design
 
 **Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
 **Six of these are one unbuilt mechanism wearing six different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all six and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
