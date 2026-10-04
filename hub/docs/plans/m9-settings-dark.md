@@ -57,12 +57,17 @@ accent; hairlines = ink at 9–12 %).
   live system flip · on glass: the choice survives a process kill and the splash matches it ·
   48 dp targets on the tiles · landscape holds.
 
-## M9.3 — Profile card, notifications link-out, About · `after M9.2`
+## M9.3 — Notifications link-out, About, and sign-out moved in · `after M9.2`
 
-- **Goal:** the rest of the M9 screen. The top card shows the signed-in `displayName` and a dot
-  from the existing connectivity state (no hostname, no URL). A Notifications row opens Android's
-  app notification settings. The footer shows the app version and "connected to your hub".
-- **Files:** `ui/settings/*`, the ViewModel's inputs (`ConnectionStore`, `Connectivity`).
-- **Done when:** ViewModel test for the card's online/offline states · the link-out intent is
-  asserted (`Settings.ACTION_APP_NOTIFICATION_SETTINGS` with the package) · on glass in both
-  themes · no host identifier rendered anywhere on the screen.
+- **Goal:** the rest of the M9 screen. A Notifications row opens Android's app notification
+  settings. The footer shows the app version and "connected to your hub". **Sign out** leaves the
+  apps drawer's floor and sits at the bottom of Settings as the same row — glyph, "Sign out" /
+  "Signing out…", the signed-in display name beneath, the same confirmation dialog — with its
+  post-sign-out clearing unchanged. The drawer's floor keeps only the Settings row.
+- **Files:** `ui/settings/*`, `ui/menu/AppsDrawer.kt` + `MenuViewModel` (sign-out and the display
+  name leave them), `docs/design/push.md` (names the caller of the shade clear on sign-out),
+  `docs/design/navigation.md` if it places sign-out.
+- **Done when:** the link-out intent is asserted (`Settings.ACTION_APP_NOTIFICATION_SETTINGS` with
+  the package) · the sign-out tests move with the code, and sign-out from Settings still clears
+  token, connection, cache and the shade and lands on Welcome with the signed-in stack popped · on
+  glass in both themes · no host identifier rendered anywhere on the screen.
