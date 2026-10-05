@@ -162,7 +162,7 @@ backend/jarvis_app_backend/
 android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
-  AppNotice.kt · AppPill.kt          shared app chrome — see the two-layer test below
+  AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
   memory/ · travel/                  ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
