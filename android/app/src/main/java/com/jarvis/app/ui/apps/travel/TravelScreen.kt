@@ -77,6 +77,7 @@ import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.components.SegmentedSwitch
+import com.jarvis.app.ui.components.dashedBorder
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_RADIUS = 20.dp
@@ -787,30 +788,12 @@ private fun StatusPill(trip: TravelTripDto, modifier: Modifier = Modifier) {
 }
 
 /**
- * A dashed hairline, since `Modifier.border` draws only solid strokes. The corner radius is
- * read from the pill's own measured size at draw time rather than a fixed value, so it
- * always matches [PILL_SHAPE]'s stadium regardless of how wide the pill's text makes it —
- * the same computation [RoundedCornerShape]'s own `percent` form does. Inset by half the
- * stroke width so the dash sits fully inside the pill's bounds instead of being clipped.
+ * The stadium counterpart of [dashedBorder]: the corner radius is read from the pill's own
+ * measured size at draw time rather than a fixed value, so it always matches [PILL_SHAPE]'s
+ * stadium regardless of how wide the pill's text makes it — the same computation
+ * [RoundedCornerShape]'s own `percent` form does. Inset by half the stroke width so the dash
+ * sits fully inside the pill's bounds instead of being clipped.
  */
-private fun Modifier.dashedBorder(color: Color, width: Dp, radius: Dp): Modifier = drawBehind {
-    val strokeWidthPx = width.toPx()
-    val inset = strokeWidthPx / 2f
-    val r = radius.toPx()
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
-        cornerRadius = CornerRadius(r, r),
-        style = Stroke(
-            width = strokeWidthPx,
-            pathEffect = PathEffect.dashPathEffect(
-                floatArrayOf(PILL_DASH_LENGTH.toPx(), PILL_DASH_GAP.toPx()),
-            ),
-        ),
-    )
-}
-
 private fun Modifier.dashedPillBorder(color: Color, width: Dp): Modifier = drawBehind {
     val strokeWidthPx = width.toPx()
     val inset = strokeWidthPx / 2f
