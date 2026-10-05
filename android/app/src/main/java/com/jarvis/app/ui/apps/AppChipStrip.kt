@@ -1,4 +1,4 @@
-package com.jarvis.app.ui.apps.travel
+package com.jarvis.app.ui.apps
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +41,7 @@ private val DIVIDER_HEIGHT = 28.dp
  * still knows nothing about what it draws.
  */
 @Composable
-fun <T> TravelChipStrip(
+fun <T> AppChipStrip(
     items: List<T>,
     selectedIndex: Int,
     modifier: Modifier = Modifier,

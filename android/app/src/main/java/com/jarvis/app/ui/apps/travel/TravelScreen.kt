@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.TravelTripDto
+import com.jarvis.app.ui.apps.AppChipStrip
 import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
@@ -306,7 +307,7 @@ private fun Itinerary(
     var untimedOpen by rememberSaveable(day.date) { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TravelChipStrip(
+        AppChipStrip(
             items = days,
             selectedIndex = selectedDay,
             modifier = Modifier.padding(top = 6.dp),

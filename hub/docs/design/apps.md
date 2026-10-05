@@ -162,7 +162,7 @@ backend/jarvis_app_backend/
 android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
-  AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
+  AppChipStrip.kt · AppFilterChip.kt · AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
   memory/ · travel/ · fitness/ · collections/   ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
@@ -200,7 +200,7 @@ went wrong.**
 - **`ui/apps/` takes app chrome on a second caller's evidence, never on the first's** — `CompactPill`
   and the state notices, both promoted because *two* apps wanted them. App chrome is not generic; it
   is a convention shared between apps, and one app's convention is just that app's. This is the test
-  `TravelChipStrip` was kept local by — the date rail, the wishlist filters and the day tags are
+  the date strip (then `TravelChipStrip`, now `AppChipStrip`) was kept local by — the date rail, the wishlist filters and the day tags are
   three callers inside **one** app, which is evidence it is well factored, not that it is shared.
 
 **The rule arrived by being got wrong three times**, each recorded as its own exception before anyone
