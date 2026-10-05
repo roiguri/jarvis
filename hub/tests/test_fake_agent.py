@@ -956,3 +956,16 @@ def test_every_fixture_collection_covers_a_shape_the_screens_need():
     assert any(c["archived"] for c in all_collections)
     types = {f["type"] for c in all_collections for f in c["schema"]["fields"]}
     assert {"money", "url", "rating", "choice", "tags", "date"} <= types
+
+
+def test_every_fixture_item_carries_its_times_and_the_sheet_shapes_are_covered():
+    items = [it for c in fake_agent.collection_fixtures.STATES["normal"] for it in c["items"]]
+    assert all(it["created_at"] and it["updated_at"] for it in items)
+    # Some edited after they were added, some never touched: the sheet draws both.
+    assert any(it["updated_at"] != it["created_at"] for it in items)
+    assert any(it["updated_at"] == it["created_at"] for it in items)
+    notes = [it["notes"] for it in items if it["notes"]]
+    assert notes
+    # A long multi-line Hebrew note, and an English one, so both directions are reachable.
+    assert any("\n" in n and any("א" <= ch <= "ת" for ch in n) and len(n) > 150 for n in notes)
+    assert any("\n" in n and n.isascii() for n in notes)

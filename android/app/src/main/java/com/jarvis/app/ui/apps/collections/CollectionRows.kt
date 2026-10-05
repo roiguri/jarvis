@@ -2,6 +2,8 @@ package com.jarvis.app.ui.apps.collections
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,12 +15,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -32,6 +37,8 @@ import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
+private val ROW_START = 13.dp
+private val ROW_END = 10.dp
 private val CHIP_SHAPE = RoundedCornerShape(percent = 50)
 private val LABEL_SHAPE = RoundedCornerShape(6.dp)
 
@@ -77,6 +84,7 @@ fun GroupCard(
     extrasOf: (CollectionItemDto) -> RowExtras,
     mutedOf: (CollectionItemDto) -> Boolean,
     struckOf: (CollectionItemDto) -> Boolean,
+    onOpen: (CollectionItemDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -86,22 +94,33 @@ fun GroupCard(
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, colors.borderCard, shape)
-            .padding(start = 13.dp, end = 10.dp),
+            .border(1.dp, colors.borderCard, shape),
     ) {
         items.forEachIndexed { index, item ->
-            if (index > 0) HorizontalDivider(color = colors.borderDivider)
-            ItemRow(item, extrasOf(item), muted = mutedOf(item), struck = struckOf(item))
+            if (index > 0) {
+                HorizontalDivider(
+                    color = colors.borderDivider,
+                    modifier = Modifier.padding(start = ROW_START, end = ROW_END),
+                )
+            }
+            ItemRow(
+                item = item,
+                extras = extrasOf(item),
+                muted = mutedOf(item),
+                struck = struckOf(item),
+                onClick = { onOpen(item) },
+            )
         }
     }
 }
 
 /**
- * One item: its title, then its chips, with the money figure at the far edge.
+ * One item: its title, then its chips, with the money figure at the far edge. Tapping it opens
+ * the item's sheet.
  *
- * It takes no tap: a row has nothing to open, and a row that looked pressable and did nothing
- * would be the screen lying about itself. The one control on it is a link
- * chip, which really does open the browser.
+ * The whole row is the touch target and clears 48 dp on its own content, so the ripple sits on
+ * the clipped card around it with nothing to move back. The link chip inside takes its own
+ * taps first: it opens the browser and never the sheet.
  */
 @Composable
 private fun ItemRow(
@@ -109,6 +128,7 @@ private fun ItemRow(
     extras: RowExtras,
     muted: Boolean,
     struck: Boolean,
+    onClick: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     Row(
@@ -116,7 +136,13 @@ private fun ItemRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(start = ROW_START, end = ROW_END, top = 12.dp, bottom = 12.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -172,14 +198,7 @@ private fun ChipRow(extras: RowExtras, colors: JarvisColors) {
                     letterSpacing = 1.sp,
                     color = colors.warning,
                 )
-                is RowChip.Choice -> LabelChip(
-                    text = chip.text.uppercase(),
-                    foreground = colors.textSecondary,
-                    background = colors.chipBackground,
-                    fontSize = 10.sp,
-                    weight = FontWeight.Black,
-                    tracking = 0.8.sp,
-                )
+                is RowChip.Choice -> ChoiceChip(chip.text, colors)
                 is RowChip.Tag -> TagPill(chip.text, chip.active, colors)
                 is RowChip.Link -> LinkChip(chip, colors)
             }
@@ -192,7 +211,7 @@ private fun ChipRow(extras: RowExtras, colors: JarvisColors) {
  * say the rest — the colour is never the only signal.
  */
 @Composable
-private fun StateChip(label: StateLabel, colors: JarvisColors) {
+internal fun StateChip(label: StateLabel, colors: JarvisColors) {
     val (foreground, tint) = when (label.tone) {
         StateTone.Positive -> colors.success to colors.success
         StateTone.Neutral -> colors.textSecondary to colors.textSecondary
@@ -205,6 +224,19 @@ private fun StateChip(label: StateLabel, colors: JarvisColors) {
         fontSize = 11.5.sp,
         weight = FontWeight.ExtraBold,
         tracking = 0.sp,
+    )
+}
+
+/** A choice field's value: a small uppercase label, neutral because no choice outranks another. */
+@Composable
+internal fun ChoiceChip(text: String, colors: JarvisColors) {
+    LabelChip(
+        text = text.uppercase(),
+        foreground = colors.textSecondary,
+        background = colors.chipBackground,
+        fontSize = 10.sp,
+        weight = FontWeight.Black,
+        tracking = 0.8.sp,
     )
 }
 
@@ -237,7 +269,7 @@ private fun LabelChip(
  * the list. It takes no tap: filtering happens in the strip above the list.
  */
 @Composable
-private fun TagPill(text: String, active: Boolean, colors: JarvisColors) {
+internal fun TagPill(text: String, active: Boolean, colors: JarvisColors) {
     val accent = MaterialTheme.colorScheme.primary
     Text(
         text = text,
@@ -259,7 +291,7 @@ private fun TagPill(text: String, active: Boolean, colors: JarvisColors) {
  * feedback moved back onto the pill, so nothing here repeats either half of that rule.
  */
 @Composable
-private fun LinkChip(chip: RowChip.Link, colors: JarvisColors) {
+internal fun LinkChip(chip: RowChip.Link, colors: JarvisColors) {
     val uriHandler = LocalUriHandler.current
     CompactPill(
         text = chip.text,

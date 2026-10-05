@@ -34,8 +34,10 @@ def _item(
     section: str | None = None,
     notes: str | None = None,
     fields: dict[str, Any] | None = None,
-    updated_at: str = "2026-10-04T22:05:40Z",
+    updated_at: str | None = None,
 ) -> dict[str, Any]:
+    """`updated_at` is left equal to `created_at` unless given: an item nobody has edited."""
+    created_at = "2026-10-01T09:00:00Z"
     return {
         "item_id": item_id,
         "title": title,
@@ -44,8 +46,8 @@ def _item(
         "status": status,
         "fields": fields or {},
         "position": position,
-        "created_at": "2026-10-01T09:00:00Z",
-        "updated_at": updated_at,
+        "created_at": created_at,
+        "updated_at": updated_at or created_at,
     }
 
 
@@ -74,6 +76,7 @@ _SHOPPING = {
                 "url": "https://patton.co.il/products/suits",
                 "price": {"amount": 3400, "currency": "ILS"},
             },
+            updated_at="2026-10-04T22:05:40Z",
         ),
         _item(
             2,
@@ -106,7 +109,19 @@ _PACKING = {
     "items": [
         _item(10, "Passport", 1, status="open", section="Documents"),
         _item(11, "Travel insurance printout", 2, status="done", section="Documents"),
-        _item(12, "Rain jacket", 1, status="open", section="Clothes"),
+        _item(
+            12,
+            "Rain jacket",
+            1,
+            status="open",
+            section="Clothes",
+            notes=(
+                "The packable one from the hallway closet, not the heavy shell.\n"
+                "Check the zip before the trip, it caught last time, and put the "
+                "stuff sack in the same bag so the two do not get separated again.\n\n"
+                "If the forecast turns dry, swap it for the windbreaker."
+            ),
+        ),
         _item(13, "Charger", 1, status="open"),
     ],
 }
@@ -138,6 +153,7 @@ _WINE = {
                 "tags": ["spanish", "oak"],
                 "tasted_on": "2026-10-01",
             },
+            updated_at="2026-10-02T20:00:00Z",
         ),
         _item(
             21,
@@ -179,7 +195,14 @@ _HEBREW = {
             "חלב שיבולת שועל",
             1,
             status="open",
-            notes="בלי סוכר\nהמותג הרגיל",
+            notes=(
+                "בלי סוכר\nהמותג הרגיל\n\n"
+                "אם אין שיבולת שועל, חלב שקדים בלי תוספות מתוקות הוא בסדר גמור. "
+                "לבדוק את התאריך על האריזה לפני הקנייה, ולהעדיף את האריזה הקטנה "
+                "אם היא לא יקרה יותר מדי.\n"
+                "Dev prefers the barista edition (the one with the green cap)."
+            ),
+            updated_at="2026-10-04T08:30:00Z",
         ),
         _item(41, "Bread", 2, status="done"),
     ],

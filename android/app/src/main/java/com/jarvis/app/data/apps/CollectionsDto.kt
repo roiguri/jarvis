@@ -106,8 +106,11 @@ data class SchemaStatusDto(
 data class CollectionItemDto(
     @SerialName("item_id") val itemId: Int,
     val title: String = "",
+    val notes: String? = null,
     val section: String? = null,
     val status: String? = null,
     val closed: Boolean? = null,
     val fields: Map<String, JsonElement> = emptyMap(),
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
 )

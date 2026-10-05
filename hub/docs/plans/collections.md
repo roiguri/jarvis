@@ -22,12 +22,12 @@ Every slice ships honest on its own: a control that cannot yet write is **not dr
 - **Done when:** every fixture shape renders on glass as the mock draws it, minus the checkbox; grouping matches arrival order; each new element is either an existing shared component or a reasoned new one, listed in the slice's summary.
 
 ## M18.3 — the detail sheet, read-only · `after M18.2`
-- **Goal:** tap a row → `BottomDrawer` sheet: kicker (collection · section), title, added/edited meta, fields table, full notes, status as a read-only chip, the "edited in chat" line. **No status buttons, no delete yet.**
-- **Files:** `ui/apps/collections/CollectionItemSheet.kt`, tests.
+- **Goal:** tap a row → `BottomDrawer` sheet: the item's title as the drawer's heading with the kicker (collection · section) under it, added/edited meta, status as a read-only chip, the fields table, full notes, and the line **"Edits happen in chat — just tell Jarvis."** An archived collection's sheet says "Archived collection · read-only". **No status buttons, no delete yet**, and the footer line changes in the slice that adds the buttons, since until then nothing on the sheet edits. The DTO gains `notes`, `created_at` and `updated_at`, which the sheet is the first to read (`position` and a choice field's `options` stay out). The open item is the ViewModel's state and is replayed across process death; an answer that no longer has the item closes the sheet; back closes the sheet, then the collection.
+- **Files:** `ui/apps/collections/{CollectionItemSheet,CollectionsSheet}.kt`, the row's tap in `CollectionRows.kt`, VM + tests.
 - **Done when:** every field type and long multi-line RTL notes render in the sheet.
 
 ## M18.4 — the first write: status · `after M18.3`
-- **Goal:** `AppQueryClient.post()`; `update_item` with `changes={"status":…}`. The checkbox on open/done rows (48 dp target, moved ripple, row lingers before leaving the tab), one button per state in the sheet (current highlighted), toast with Undo, refetch after every write. Errors: `not_found` → refetch + toast; `invalid_request` → its message as a transient toast; else a generic failure. Archived stays read-only. `fake_agent` answers `update_item`.
+- **Goal:** `AppQueryClient.post()`; `update_item` with `changes={"status":…}`. The checkbox on open/done rows (48 dp target, moved ripple, row lingers before leaving the tab), one button per state in the sheet (current highlighted; the sheet's edit-hint line is reworded then, since status is no longer chat-only), toast with Undo, refetch after every write. Errors: `not_found` → refetch + toast; `invalid_request` → its message as a transient toast; else a generic failure. Archived stays read-only. `fake_agent` answers `update_item`.
 - **Files:** `data/apps/AppQueryClient.kt`, collections VM/rows/sheet, `fake_agent`, tests (post wiring, changes encoding, error mapping, VM).
 - **Done when:** toggling and sheet status round-trip locally; Undo restores; a forced `not_found` and `invalid_request` each show the right toast.
 

@@ -94,11 +94,16 @@ fun CollectionsApp(args: AppScreenArgs) {
     // Which collection is open is the model's, so the platform no longer restores it for us:
     // saved here and replayed, which is the whole cost of opening it in place.
     var savedId by rememberSaveable { mutableIntStateOf(NONE) }
-    LaunchedEffect(Unit) { if (savedId != NONE) vm.restore(savedId) }
+    var savedItemId by rememberSaveable { mutableIntStateOf(NONE) }
+    LaunchedEffect(Unit) {
+        if (savedId != NONE) vm.restore(savedId, savedItemId.takeIf { it != NONE })
+    }
     LaunchedEffect(open?.id) { savedId = open?.id ?: NONE }
+    LaunchedEffect(open?.itemId) { savedItemId = open?.itemId ?: NONE }
 
-    // Inside a collection, back walks out to the list instead of leaving the app.
-    BackHandler(enabled = open != null) { vm.closeCollection() }
+    // Inside a collection, back walks out one level — the sheet, then the collection — instead
+    // of leaving the app.
+    BackHandler(enabled = open != null) { vm.back() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -123,7 +128,7 @@ fun CollectionsApp(args: AppScreenArgs) {
                     icon = args.icon,
                     name = loaded?.name ?: current.name.ifEmpty { args.name },
                     subtitle = loaded?.let { collectionSubtitle(it) }.orEmpty(),
-                    onBack = { vm.closeCollection() },
+                    onBack = { vm.back() },
                     unreadCount = args.unreadCount,
                 )
             }
@@ -145,6 +150,8 @@ fun CollectionsApp(args: AppScreenArgs) {
                     open = current,
                     onRetry = vm::retryCollection,
                     onBackToHome = { vm.closeCollection() },
+                    onOpenItem = vm::openItem,
+                    onCloseItem = vm::closeItem,
                 )
             } else {
                 when (val home = state) {

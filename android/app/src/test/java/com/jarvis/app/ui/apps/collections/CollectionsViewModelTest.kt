@@ -3,6 +3,7 @@ package com.jarvis.app.ui.apps.collections
 import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
+import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.CollectionSummaryDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
 import com.jarvis.app.data.auth.SignInResult
@@ -336,8 +337,12 @@ class CollectionsNavigationTest {
     ) as NetworkOutcome<Any>
 
     @Suppress("UNCHECKED_CAST")
-    private fun detail(name: String) =
-        NetworkOutcome.Success(CollectionDetailDto(CollectionHeaderDto(name = name))) as NetworkOutcome<Any>
+    private fun detail(name: String, vararg itemIds: Int) = NetworkOutcome.Success(
+        CollectionDetailDto(
+            CollectionHeaderDto(name = name),
+            itemIds.map { CollectionItemDto(itemId = it, title = "item $it") },
+        ),
+    ) as NetworkOutcome<Any>
 
     private fun vm(client: RoutedClient) = CollectionsViewModel(FakeSession(session), client, ns = "collections")
 
@@ -454,12 +459,131 @@ class CollectionsNavigationTest {
         val model = vm(client)
         advanceUntilIdle()
 
-        model.restore(7)
+        model.restore(7, null)
         advanceUntilIdle()
-        model.restore(7)
+        model.restore(7, null)
         advanceUntilIdle()
 
         assertEquals(1, client.calls.count { it.first == "collection" })
         assertEquals(7, model.open.value?.id)
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.opened(vararg itemIds: Int): CollectionsViewModel {
+        val model = vm(
+            RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping", *itemIds))),
+        )
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+        return model
+    }
+
+    @Test
+    fun `an item of the loaded collection opens its sheet, and closing leaves the collection`() = runTest {
+        val model = opened(5, 6)
+
+        model.openItem(6)
+        assertEquals(6, model.open.value?.itemId)
+
+        model.closeItem()
+        assertNull(model.open.value?.itemId)
+        assertEquals(1, model.open.value?.id)
+    }
+
+    @Test
+    fun `an item the collection does not have opens nothing`() = runTest {
+        val model = opened(5)
+
+        model.openItem(99)
+
+        assertNull(model.open.value?.itemId)
+    }
+
+    @Test
+    fun `nothing opens before the collection has loaded`() = runTest {
+        val client = RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping", 5)))
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+
+        model.openItem(5)
+
+        assertNull(model.open.value?.itemId)
+    }
+
+    @Test
+    fun `back closes the sheet first and the collection second`() = runTest {
+        val model = opened(5)
+        model.openItem(5)
+
+        model.back()
+        assertNull(model.open.value?.itemId)
+        assertEquals(1, model.open.value?.id)
+
+        model.back()
+        assertNull(model.open.value)
+    }
+
+    @Test
+    fun `back with nothing open changes nothing`() = runTest {
+        val model = vm(RoutedClient(mutableListOf(home("Shopping"))))
+        advanceUntilIdle()
+
+        model.back()
+
+        assertNull(model.open.value)
+    }
+
+    @Test
+    fun `closing the collection takes its sheet with it`() = runTest {
+        val model = opened(5)
+        model.openItem(5)
+
+        model.closeCollection()
+
+        assertNull(model.open.value)
+    }
+
+    @Test
+    fun `a restored sheet stays open when its item is still there`() = runTest {
+        val model = vm(RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping", 5, 6))))
+        advanceUntilIdle()
+
+        model.restore(1, 6)
+        assertEquals(6, model.open.value?.itemId)
+        advanceUntilIdle()
+
+        assertEquals(6, model.open.value?.itemId)
+    }
+
+    @Test
+    fun `a restored sheet closes when its item is gone from the answer`() = runTest {
+        val model = vm(RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping", 5))))
+        advanceUntilIdle()
+
+        model.restore(1, 99)
+        advanceUntilIdle()
+
+        assertNull(model.open.value?.itemId)
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
+    }
+
+    @Test
+    fun `a sheet survives a failure so a retry can show it again`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Timeout, detail("Shopping", 5)),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.restore(1, 5)
+        advanceUntilIdle()
+        assertEquals(CollectionUiState.TimedOut, model.open.value?.state)
+        assertEquals(5, model.open.value?.itemId)
+
+        model.retryCollection()
+        advanceUntilIdle()
+
+        assertEquals(5, model.open.value?.itemId)
     }
 }

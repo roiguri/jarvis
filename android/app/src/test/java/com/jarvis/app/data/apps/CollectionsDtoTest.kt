@@ -125,7 +125,11 @@ class CollectionDetailDtoTest {
         assertEquals("considering", first.status)
         assertEquals(false, first.closed)
         assertEquals(JsonPrimitive("https://patton.co.il/products/suits"), first.fields["url"])
+        assertEquals("Color: Olive Green (ירוק-זית)\nMeasurements: 74.5W x 77D x 74.5H cm", first.notes)
+        assertEquals("2026-10-04T22:05:40Z", first.createdAt)
+        assertEquals("2026-10-04T22:05:40Z", first.updatedAt)
         assertNull(detail.items[1].section)
+        assertNull(detail.items[1].notes)
         assertEquals(true, detail.items[1].closed)
     }
 

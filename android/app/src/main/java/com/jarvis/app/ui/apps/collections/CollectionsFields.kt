@@ -125,6 +125,10 @@ fun formatFieldDate(date: LocalDate, today: LocalDate): String {
     return date.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 }
 
+/** `14 August 2026` — always with the year, for the sheet where the date has room to say it. */
+fun formatLongDate(date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
+
 /** The host a link points at, without `www.` — or the whole string when it has none. */
 fun linkDomain(url: String): String {
     val host = try {

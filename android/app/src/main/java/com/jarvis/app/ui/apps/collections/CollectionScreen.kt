@@ -55,13 +55,15 @@ fun CollectionBody(
     open: OpenCollection,
     onRetry: () -> Unit,
     onBackToHome: () -> Unit,
+    onOpenItem: (Int) -> Unit,
+    onCloseItem: () -> Unit,
 ) {
     when (val state = open.state) {
         CollectionUiState.Loading -> CollectionNotice(AppNotice.Loading, onRetry)
         CollectionUiState.TimedOut -> CollectionNotice(AppNotice.TimedOut, onRetry)
         is CollectionUiState.Failed -> CollectionNotice(AppNotice.Failed(state.message), onRetry)
         CollectionUiState.Gone -> CollectionGone(onBackToHome)
-        is CollectionUiState.Loaded -> CollectionRows(open.id, state.detail)
+        is CollectionUiState.Loaded -> CollectionRows(open.id, state.detail, open.itemId, onOpenItem, onCloseItem)
     }
 }
 
@@ -102,7 +104,13 @@ private fun CollectionGone(onBackToHome: () -> Unit) {
 }
 
 @Composable
-private fun CollectionRows(id: Int, detail: CollectionDetailDto) {
+private fun CollectionRows(
+    id: Int,
+    detail: CollectionDetailDto,
+    itemId: Int?,
+    onOpenItem: (Int) -> Unit,
+    onCloseItem: () -> Unit,
+) {
     val colors = LocalJarvisColors.current
     // Where you are reading, not what was loaded, so they survive rotation. Keyed to the
     // collection: a tag left selected would otherwise follow you into a different one.
@@ -164,6 +172,7 @@ private fun CollectionRows(id: Int, detail: CollectionDetailDto) {
                         // done. In the Closed tab everything is closed, so only ink dims.
                         mutedOf = { it.closed == true && (openDone || content.tab == CollectionTab.Closed) },
                         struckOf = { it.closed == true && openDone },
+                        onOpen = { onOpenItem(it.itemId) },
                     )
                 }
             }
@@ -182,6 +191,15 @@ private fun CollectionRows(id: Int, detail: CollectionDetailDto) {
                 }
             }
         }
+    }
+
+    // Hosted beside the list, not inside it: a drawer is a layer over the page. Found by id in
+    // the latest answer, so an item that is gone from it draws nothing rather than stale data.
+    detail.items.firstOrNull { it.itemId == itemId }?.let { item ->
+        CollectionItemSheet(
+            sheet = remember(detail, item) { itemSheet(detail.collection, item, today = today) },
+            onDismiss = onCloseItem,
+        )
     }
 }
 

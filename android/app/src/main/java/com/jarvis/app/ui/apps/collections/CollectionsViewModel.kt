@@ -54,9 +54,15 @@ sealed interface CollectionUiState {
 
 /**
  * The collection being looked at. [name] is what home already knew it as, so the header can
- * name it while its own answer is still on the way.
+ * name it while its own answer is still on the way. [itemId] is the item whose sheet is open,
+ * if any: the id and not the item, so the sheet always draws what the latest answer says.
  */
-data class OpenCollection(val id: Int, val name: String, val state: CollectionUiState)
+data class OpenCollection(
+    val id: Int,
+    val name: String,
+    val state: CollectionUiState,
+    val itemId: Int? = null,
+)
 
 /**
  * The collections app's two levels: the home list, and one collection opened from it.
@@ -94,6 +100,26 @@ class CollectionsViewModel(
         loadCollection(id, name)
     }
 
+    /** Opens [itemId]'s sheet over the collection, when the collection is loaded and has it. */
+    fun openItem(itemId: Int) {
+        val current = _open.value ?: return
+        val loaded = current.state as? CollectionUiState.Loaded ?: return
+        if (loaded.detail.items.none { it.itemId == itemId }) return
+        _open.value = current.copy(itemId = itemId)
+    }
+
+    fun closeItem() {
+        _open.value = _open.value?.copy(itemId = null)
+    }
+
+    /**
+     * One step back: the sheet if one is open, otherwise the collection. A no-op when neither
+     * is, so the caller can leave the gesture to the platform.
+     */
+    fun back() {
+        if (_open.value?.itemId != null) closeItem() else closeCollection()
+    }
+
     /** Back to the list. A no-op when nothing is open. */
     fun closeCollection() {
         if (_open.value == null) return
@@ -105,12 +131,12 @@ class CollectionsViewModel(
     fun retryCollection() {
         val current = _open.value ?: return
         if (current.state is CollectionUiState.Loading) return
-        loadCollection(current.id, current.name)
+        loadCollection(current.id, current.name, current.itemId)
     }
 
-    /** Re-enters a collection the screen remembered across process death. */
-    fun restore(id: Int) {
-        if (_open.value?.id != id) loadCollection(id, name = "")
+    /** Re-enters a collection, and the sheet over it, that the screen remembered across process death. */
+    fun restore(id: Int, itemId: Int?) {
+        if (_open.value?.id != id) loadCollection(id, name = "", itemId = itemId)
     }
 
     fun retry() {
@@ -139,13 +165,13 @@ class CollectionsViewModel(
         }
     }
 
-    private fun loadCollection(id: Int, name: String) {
+    private fun loadCollection(id: Int, name: String, itemId: Int? = null) {
         collectionJob?.cancel()
-        _open.value = OpenCollection(id, name, CollectionUiState.Loading)
+        _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId)
         collectionJob = viewModelScope.launch {
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."))
+                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."), itemId)
                 return@launch
             }
             val outcome = queryClient.get(
@@ -157,7 +183,10 @@ class CollectionsViewModel(
                 deserializer = CollectionDetailDto.serializer(),
             )
             val next = toCollectionUiState(outcome)
-            _open.value = OpenCollection(id, name, next)
+            // A sheet is kept through a failure so a retry can reopen it, but an answer that no
+            // longer has its item closes it: the sheet would otherwise be drawing stale data.
+            val keep = if (next is CollectionUiState.Loaded && next.detail.items.none { it.itemId == itemId }) null else itemId
+            _open.value = OpenCollection(id, name, next, keep)
             // The list on screen behind it is what sent us here and it is now known to be stale.
             if (next is CollectionUiState.Gone) refreshHome()
         }
