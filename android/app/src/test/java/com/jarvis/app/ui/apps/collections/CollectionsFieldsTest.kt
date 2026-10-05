@@ -95,6 +95,47 @@ class DecodeFieldValueTest {
     }
 
     @Test
+    fun `a padded link is kept in its canonical form, with a host`() {
+        val url = (decodeFieldValue("url", json("\"  https://x.com  \"")) as FieldValue.Url).url
+
+        assertEquals("https://x.com/", url)
+        assertEquals("x.com", linkDomain(url))
+    }
+
+    @Test
+    fun `a link with no slashes is kept in its canonical form, with a host`() {
+        val url = (decodeFieldValue("url", json("\"http:example.com\"")) as FieldValue.Url).url
+
+        assertEquals("http://example.com/", url)
+        assertEquals("example.com", linkDomain(url))
+    }
+
+    @Test
+    fun `a link with backslashes is kept in its canonical form, with a host`() {
+        val url = (decodeFieldValue("url", json("\"https:\\\\example.com\"")) as FieldValue.Url).url
+
+        assertEquals("https://example.com/", url)
+    }
+
+    @Test
+    fun `an uppercase scheme and host are kept lowercased`() {
+        val url = (decodeFieldValue("url", json("\"HTTPS://Example.COM/x\"")) as FieldValue.Url).url
+
+        assertEquals("https://example.com/x", url)
+        assertEquals("example.com", linkDomain(url))
+    }
+
+    @Test
+    fun `a file link is dropped`() {
+        assertNull(decodeFieldValue("url", json("\"file:///etc/passwd\"")))
+    }
+
+    @Test
+    fun `a data link is dropped`() {
+        assertNull(decodeFieldValue("url", json("\"data:text/html,hi\"")))
+    }
+
+    @Test
     fun `a javascript link is dropped`() {
         assertNull(decodeFieldValue("url", json("\"javascript:alert(1)\"")))
     }
@@ -102,6 +143,11 @@ class DecodeFieldValueTest {
     @Test
     fun `an intent link is dropped`() {
         assertNull(decodeFieldValue("url", json("\"intent://x#Intent;end\"")))
+    }
+
+    @Test
+    fun `an address that looks like a link but has no host is dropped, so it never gets a chip`() {
+        assertNull(decodeFieldValue("url", json("\"https://\"")))
     }
 
     @Test
@@ -156,10 +202,33 @@ class FieldFormatTest {
     }
 
     @Test
-    fun `a link shows its host without www, or the whole string when it has none`() {
+    fun `a link shows its host without www`() {
         assertEquals("patton.co.il", linkDomain("https://patton.co.il/products/suits"))
         assertEquals("example.com", linkDomain("https://www.example.com/a?b=1"))
-        assertEquals("https://", linkDomain("https://"))
+    }
+
+    @Test
+    fun `an address java net URI rejects still gives its host`() {
+        assertEquals("example.com", linkDomain("https://example.com/a path with spaces?x=a b"))
+        assertEquals("example.com", linkDomain("https://example.com/a|b{c}"))
+    }
+
+    @Test
+    fun `a Hebrew path still gives its host`() {
+        assertEquals("example.co.il", linkDomain("https://www.example.co.il/מוצרים/כורסה נוחה"))
+    }
+
+    @Test
+    fun `a port and a user are not part of the host`() {
+        assertEquals("example.com", linkDomain("https://user@example.com:8443/x"))
+    }
+
+    @Test
+    fun `an address with no readable host is called Link, never shown raw`() {
+        assertEquals("Link", linkDomain("https://"))
+        assertEquals("Link", linkDomain("not a url at all"))
+        assertEquals("Link", linkDomain(""))
+        assertEquals("Link", linkDomain("javascript:alert(1)"))
     }
 
     @Test
@@ -208,7 +277,7 @@ class RowExtrasTest {
 
         assertEquals("₪3,400", extras.money)
         assertEquals(
-            listOf(RowChip.Link("patton.co.il ↗", "https://patton.co.il/x"), RowChip.Plain("Deposit ₪200")),
+            listOf(RowChip.Link("patton.co.il", "https://patton.co.il/x"), RowChip.Plain("Deposit ₪200")),
             extras.chips,
         )
     }

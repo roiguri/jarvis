@@ -49,6 +49,16 @@ fun closedLabel(detail: CollectionDetailDto): String {
     return if (closed.size == 1) closed.single().replaceFirstChar { it.uppercase() } else "Closed"
 }
 
+/**
+ * `Unread` where exactly one state is not closed, `Open` where there are several — the same
+ * rule as [closedLabel], so the two tabs name themselves alike.
+ */
+fun openLabel(detail: CollectionDetailDto): String {
+    val status = detail.collection.schema.status ?: return "Open"
+    val open = status.states.filter { it !in status.closed }
+    return if (open.size == 1) open.single().replaceFirstChar { it.uppercase() } else "Open"
+}
+
 fun buildContent(
     detail: CollectionDetailDto,
     requestedTab: CollectionTab,
@@ -88,7 +98,7 @@ fun buildContent(
     val closedLabel = closedLabel(detail)
     return CollectionContent(
         tab = tab,
-        openLabel = if (tabs) "Open · ${items.size - closedCount}" else null,
+        openLabel = if (tabs) "${openLabel(detail)} · ${items.size - closedCount}" else null,
         closedLabel = if (tabs) "$closedLabel · $closedCount" else null,
         tagFilters = tagFilters,
         groups = groupItems(shown, sectioned = schema.sections),

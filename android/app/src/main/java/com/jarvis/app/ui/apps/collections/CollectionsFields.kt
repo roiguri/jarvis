@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import java.net.URI
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
@@ -21,6 +21,7 @@ import java.util.Locale
 sealed interface FieldValue {
     data class Text(val text: String) : FieldValue
 
+    /** [url] is OkHttp's canonical form of the address, so what is opened is what was validated. */
     data class Url(val url: String) : FieldValue
 
     data class Number(val value: Double) : FieldValue
@@ -48,11 +49,14 @@ sealed interface FieldValue {
  *
  * **A URL is `http`, `https` or nothing.** It is a string the agent was handed and the app is
  * about to hand to the system, and any other scheme (`javascript:`, `intent:`, `file:`, a bare
- * host with none) is a way to open something other than a web page, so it is never drawn.
+ * host with none) is a way to open something other than a web page, so it is never drawn. What
+ * is kept is the parsed address in OkHttp's canonical form, not the original text: the parser is
+ * more forgiving than the system's hand-off (padding, `http:example.com`, backslashes), and the
+ * chip must open exactly what was validated.
  */
 fun decodeFieldValue(type: String, element: JsonElement?): FieldValue? = when (type) {
     "text" -> element.nonBlankString()?.let(FieldValue::Text)
-    "url" -> element.nonBlankString()?.takeIf(::isOpenableUrl)?.let(FieldValue::Url)
+    "url" -> element.nonBlankString()?.toHttpUrlOrNull()?.let { FieldValue.Url(it.toString()) }
     "choice" -> element.nonBlankString()?.let(FieldValue::Choice)
     "number" -> (element as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
         ?.takeIf { it.isFinite() }?.let(FieldValue::Number)
@@ -87,9 +91,6 @@ private fun parseDate(text: String): LocalDate? = try {
 } catch (_: DateTimeParseException) {
     null
 }
-
-private fun isOpenableUrl(url: String): Boolean =
-    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
 /**
  * `₪3,400`, `$45`, `€19.90` — the symbol for the currencies people here actually hold, the
@@ -129,15 +130,19 @@ fun formatFieldDate(date: LocalDate, today: LocalDate): String {
 fun formatLongDate(date: LocalDate): String =
     date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
 
-/** The host a link points at, without `www.` — or the whole string when it has none. */
-fun linkDomain(url: String): String {
-    val host = try {
-        URI(url).host
-    } catch (_: java.net.URISyntaxException) {
-        null
-    }
-    return host?.removePrefix("www.") ?: url
-}
+/** What a link chip says when no host can be read. Never the raw address. */
+const val LINK_FALLBACK = "Link"
+
+/**
+ * The host a link points at, without `www.`, or [LINK_FALLBACK].
+ *
+ * Read by OkHttp rather than `java.net.URI`: agent-supplied addresses carry spaces and
+ * unescaped characters that URI rejects and a browser opens without complaint. A chip showing
+ * the whole address because it could not be parsed is the worse failure, so there is no
+ * fallback to the raw string.
+ */
+fun linkDomain(url: String): String =
+    url.toHttpUrlOrNull()?.host?.removePrefix("www.")?.takeIf { it.isNotEmpty() } ?: LINK_FALLBACK
 
 /** `tasted_on` -> `Tasted on`. */
 fun humanize(name: String): String =
@@ -147,8 +152,8 @@ fun humanize(name: String): String =
 sealed interface RowChip {
     data class Plain(val text: String) : RowChip
 
-    /** [text] is what is drawn; [url] is what it opens. */
-    data class Link(val text: String, val url: String) : RowChip
+    /** [domain] is what is drawn, with an arrow after it; [url] is what it opens. */
+    data class Link(val domain: String, val url: String) : RowChip
 
     data class Tag(val text: String, val active: Boolean) : RowChip
 
@@ -218,7 +223,7 @@ fun rowExtras(
                 } else {
                     chips += RowChip.Plain("${humanize(field.name)} ${formatMoney(value.amount, value.currency)}")
                 }
-            is FieldValue.Url -> chips += RowChip.Link("${linkDomain(value.url)} ↗", value.url)
+            is FieldValue.Url -> chips += RowChip.Link(linkDomain(value.url), value.url)
             is FieldValue.Rating -> chips += RowChip.Rating(formatRating(value.stars))
             is FieldValue.Choice -> chips += RowChip.Choice(value.label)
             is FieldValue.Tags -> value.tags.forEach { chips += RowChip.Tag(it, active = it == activeTag) }

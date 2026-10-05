@@ -16,8 +16,8 @@ sealed interface SheetValue {
 
     data class Choice(val text: String) : SheetValue
 
-    /** [text] is what is drawn; [url] is what it opens. */
-    data class Link(val text: String, val url: String) : SheetValue
+    /** [domain] is what is drawn, with an arrow after it; [url] is what it opens. */
+    data class Link(val domain: String, val url: String) : SheetValue
 
     data class Tags(val tags: List<String>) : SheetValue
 }
@@ -79,7 +79,7 @@ fun itemSheet(
             is FieldValue.Date -> SheetValue.Plain(formatLongDate(decoded.date))
             is FieldValue.Number -> SheetValue.Plain(formatNumber(decoded.value))
             is FieldValue.Text -> SheetValue.Plain(decoded.text)
-            is FieldValue.Url -> SheetValue.Link("${linkDomain(decoded.url)} ↗", decoded.url)
+            is FieldValue.Url -> SheetValue.Link(linkDomain(decoded.url), decoded.url)
             is FieldValue.Tags -> SheetValue.Tags(decoded.tags)
         }
         SheetField(humanize(field.name), value)

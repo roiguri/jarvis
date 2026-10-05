@@ -37,6 +37,7 @@ import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
+private val LINK_MAX_WIDTH = 150.dp
 private val ROW_START = 13.dp
 private val ROW_END = 10.dp
 private val CHIP_SHAPE = RoundedCornerShape(percent = 50)
@@ -294,9 +295,13 @@ internal fun TagPill(text: String, active: Boolean, colors: JarvisColors) {
 internal fun LinkChip(chip: RowChip.Link, colors: JarvisColors) {
     val uriHandler = LocalUriHandler.current
     CompactPill(
-        text = chip.text,
+        text = chip.domain,
         onClick = { uriHandler.openUri(chip.url) },
         colors = colors,
         contentColor = MaterialTheme.colorScheme.primary,
+        // The host is the agent's to name and can be any length, so it is cut with an ellipsis
+        // while the arrow after it stays.
+        trailingText = " ↗",
+        maxTextWidth = LINK_MAX_WIDTH,
     )
 }

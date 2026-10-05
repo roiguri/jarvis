@@ -84,6 +84,33 @@ class TabVisibilityTest {
     }
 
     @Test
+    fun `the open tab is named for the single state that is not closed`() {
+        val readUnread = SchemaStatusDto(listOf("unread", "read"), listOf("read"))
+        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = readUnread), CollectionTab.Open, null)
+
+        assertEquals("Unread · 1", content.openLabel)
+        assertEquals("Read · 1", content.closedLabel)
+    }
+
+    @Test
+    fun `open and done keep their plain names`() {
+        val content = buildContent(detail(listOf(item(1, false), item(2, true))), CollectionTab.Open, null)
+
+        assertEquals("Open · 1", content.openLabel)
+        assertEquals("Done · 1", content.closedLabel)
+    }
+
+    @Test
+    fun `several open states are called Open`() {
+        val status = SchemaStatusDto(listOf("considering", "maybe", "bought"), listOf("bought"))
+        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = status), CollectionTab.Open, null)
+
+        assertEquals("Open · 1", content.openLabel)
+        assertEquals("Bought · 1", content.closedLabel)
+        assertEquals("Open", openLabel(detail(emptyList(), status = status)))
+    }
+
+    @Test
     fun `the tab is named for the single closed state, or Closed when there are several`() {
         val several = SchemaStatusDto(listOf("considering", "bought", "dropped"), listOf("bought", "dropped"))
         val content = buildContent(detail(listOf(item(1, true)), status = several), CollectionTab.Open, null)

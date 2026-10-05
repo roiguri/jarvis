@@ -180,7 +180,7 @@ private fun ValueCell(value: SheetValue, colors: JarvisColors, modifier: Modifie
             ChoiceChip(value.text, colors)
         }
         is SheetValue.Link -> Row(modifier = modifier, horizontalArrangement = Arrangement.End) {
-            LinkChip(RowChip.Link(value.text, value.url), colors)
+            LinkChip(RowChip.Link(value.domain, value.url), colors)
         }
         is SheetValue.Tags -> FlowRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),

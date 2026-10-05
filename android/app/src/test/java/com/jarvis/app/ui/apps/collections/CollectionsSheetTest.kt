@@ -160,7 +160,7 @@ class ItemSheetTest {
                 SheetField("Weight kg", SheetValue.Plain("1,200")),
                 SheetField("Note", SheetValue.Plain("dry")),
                 SheetField("Tags", SheetValue.Tags(listOf("spanish", "oak"))),
-                SheetField("Url", SheetValue.Link("patton.co.il ↗", "https://www.patton.co.il/x")),
+                SheetField("Url", SheetValue.Link("patton.co.il", "https://www.patton.co.il/x")),
             ),
             fields,
         )
@@ -181,8 +181,8 @@ class ItemSheetTest {
         fun links(url: String) =
             itemSheet(header(fields = schema), item(fields = mapOf("url" to "\"$url\"")), NOW, TODAY).fields
 
-        assertEquals(SheetValue.Link("example.com ↗", "http://example.com/a"), links("http://example.com/a").single().value)
-        assertEquals(SheetValue.Link("example.com ↗", "https://example.com/a"), links("https://example.com/a").single().value)
+        assertEquals(SheetValue.Link("example.com", "http://example.com/a"), links("http://example.com/a").single().value)
+        assertEquals(SheetValue.Link("example.com", "https://example.com/a"), links("https://example.com/a").single().value)
         assertEquals(emptyList<SheetField>(), links("javascript:alert(1)"))
         assertEquals(emptyList<SheetField>(), links("intent://x#Intent;end"))
         assertEquals(emptyList<SheetField>(), links("example.com/a"))
