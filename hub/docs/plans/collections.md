@@ -26,7 +26,12 @@ Every slice ships honest on its own: a control that cannot yet write is **not dr
 - **Files:** `ui/apps/collections/{CollectionItemSheet,CollectionsSheet}.kt`, the row's tap in `CollectionRows.kt`, VM + tests.
 - **Done when:** every field type and long multi-line RTL notes render in the sheet.
 
-## M18.4 — the first write: status · `after M18.3`
+## M18.3b — filter by section and by several tags · `after M18.3`
+- **Goal:** found on staging glass, not in the mock. **Sections take the chip row** (`AppChipStrip` + `AppFilterChip`, pick one): `All` first, then sections in arrival order, `No section` last when present; drawn only with `sections` on and at least two groups; one section picked hides its now-redundant heading. **Tags move to a multi-select**: a `Tags` pill at the end of the status line (alone without status), reading `Tags · N` while any are active, opening the shared `BottomDrawer` — one row per tag with a checkbox and a count, plus `Clear`. **An item must carry every chosen tag** (each tag narrows). Counts follow the current tab and section; a tag that would leave nothing is disabled. Active tags stay highlighted on rows. **Section and tags persist across Open/Closed switches.** Empty result: "Nothing matches these filters." with a way to clear.
+- **Files:** `ui/apps/collections/` (content model, screen, a tag sheet), tests; any promotion as its own commit.
+- **Done when:** on every fixture shape the section row and the tag sheet behave as above; filters survive a tab switch; no combination dead-ends.
+
+## M18.4 — the first write: status · `after M18.3b`
 - **Goal:** `AppQueryClient.post()`; `update_item` with `changes={"status":…}`. The checkbox on open/done rows (48 dp target, moved ripple, row lingers before leaving the tab), one button per state in the sheet (current highlighted; the sheet's edit-hint line is reworded then, since status is no longer chat-only), toast with Undo, refetch after every write. Errors: `not_found` → refetch + toast; `invalid_request` → its message as a transient toast; else a generic failure. Archived stays read-only. `fake_agent` answers `update_item`.
 - **Files:** `data/apps/AppQueryClient.kt`, collections VM/rows/sheet, `fake_agent`, tests (post wiring, changes encoding, error mapping, VM).
 - **Done when:** toggling and sheet status round-trip locally; Undo restores; a forced `not_found` and `invalid_request` each show the right toast.
