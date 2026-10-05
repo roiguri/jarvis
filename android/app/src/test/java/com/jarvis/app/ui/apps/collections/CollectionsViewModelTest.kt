@@ -1,0 +1,225 @@
+package com.jarvis.app.ui.apps.collections
+
+import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.CollectionSummaryDto
+import com.jarvis.app.data.apps.CollectionsHomeDto
+import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.network.ApiError
+import com.jarvis.app.data.network.NetworkOutcome
+import com.jarvis.app.data.session.ActiveSession
+import com.jarvis.app.data.session.Connection
+import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.data.session.StartupState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.DeserializationStrategy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class CollectionsUiStateMappingTest {
+
+    private fun summary(id: Int, archived: Boolean = false) = CollectionSummaryDto(
+        collectionId = id,
+        name = "C$id",
+        archived = archived,
+        openCount = 1,
+        itemCount = 1,
+        updatedAt = "2026-10-04T22:05:40Z",
+    )
+
+    @Test
+    fun `an answer becomes a loaded home, split into live and archived`() {
+        val state = toCollectionsUiState(
+            NetworkOutcome.Success(CollectionsHomeDto(listOf(summary(1), summary(2, archived = true)))),
+        )
+
+        val home = (state as CollectionsUiState.Loaded).home
+        assertEquals(listOf(1), home.live.map { it.collectionId })
+        assertEquals(listOf(2), home.archived.map { it.collectionId })
+    }
+
+    @Test
+    fun `an empty answer is a loaded home with nothing in it`() {
+        val state = toCollectionsUiState(NetworkOutcome.Success(CollectionsHomeDto()))
+
+        assertTrue((state as CollectionsUiState.Loaded).home.isEmpty)
+    }
+
+    @Test
+    fun `both flavours of silence read as timed out`() {
+        assertEquals(CollectionsUiState.TimedOut, toCollectionsUiState(NetworkOutcome.Timeout))
+        assertEquals(
+            CollectionsUiState.TimedOut,
+            toCollectionsUiState(
+                NetworkOutcome.HttpFailure(504, ApiError(code = "agent_timeout", message = "No answer.")),
+            ),
+        )
+    }
+
+    @Test
+    fun `an error carries the agent's own message, or a default`() {
+        val busy = ApiError(code = "busy", message = "Too many app queries are already waiting.")
+        assertEquals(
+            CollectionsUiState.Failed("Too many app queries are already waiting."),
+            toCollectionsUiState(NetworkOutcome.HttpFailure(429, busy)),
+        )
+        assertEquals(
+            CollectionsUiState.Failed("Jarvis could not read your collections."),
+            toCollectionsUiState(NetworkOutcome.HttpFailure(500, null)),
+        )
+        assertEquals(CollectionsUiState.Failed("You are offline."), toCollectionsUiState(NetworkOutcome.Offline))
+        assertEquals(
+            CollectionsUiState.Failed("Jarvis is unreachable."),
+            toCollectionsUiState(NetworkOutcome.Unreachable),
+        )
+        assertTrue(toCollectionsUiState(NetworkOutcome.UnexpectedBody) is CollectionsUiState.Failed)
+    }
+
+    @Test
+    fun `no failure path can reach an empty home`() {
+        val failures = listOf(
+            NetworkOutcome.Timeout,
+            NetworkOutcome.Offline,
+            NetworkOutcome.Unreachable,
+            NetworkOutcome.UnexpectedBody,
+            NetworkOutcome.HttpFailure(status = 500, error = null),
+        )
+        // The "No collections yet" notice is drawn from a Loaded home alone, so this is what
+        // keeps a silent or broken agent from ever being read as having no collections.
+        failures.forEach { assertFalse(toCollectionsUiState(it) is CollectionsUiState.Loaded) }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CollectionsViewModelTest {
+
+    @Before
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class FakeSession(private val session: ActiveSession?) : SessionRepository {
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
+        override suspend fun signIn(
+            baseUrl: String,
+            username: String,
+            password: String,
+            deviceName: String,
+        ): SignInResult = throw NotImplementedError()
+
+        override suspend fun signOut() = Unit
+    }
+
+    private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
+        val calls = mutableListOf<Pair<String, Map<String, String>>>()
+        private var index = 0
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> get(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> {
+            calls += entryId to params
+            val outcome = outcomes[minOf(index, outcomes.lastIndex)]
+            index++
+            return outcome as NetworkOutcome<T>
+        }
+    }
+
+    private val session = ActiveSession(
+        connection = Connection(
+            baseUrl = "https://jarvis.example.com",
+            userId = "alex",
+            displayName = "Alex",
+            deviceId = "d_1",
+        ),
+        token = "tok",
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun answer(vararg names: String) = NetworkOutcome.Success(
+        CollectionsHomeDto(
+            names.mapIndexed { i, n ->
+                CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z")
+            },
+        ),
+    ) as NetworkOutcome<Any>
+
+    private fun vm(client: FakeQueryClient, repo: SessionRepository = FakeSession(session)) =
+        CollectionsViewModel(repo, client, ns = "collections")
+
+    @Test
+    fun `the query asks for home with no parameters`() = runTest {
+        val client = FakeQueryClient(answer("Shopping"))
+        vm(client)
+        advanceUntilIdle()
+
+        assertEquals("home" to emptyMap<String, String>(), client.calls.single())
+    }
+
+    @Test
+    fun `waiting is shown until the answer lands, then the home`() = runTest {
+        val model = vm(FakeQueryClient(answer("Shopping")))
+        assertEquals(CollectionsUiState.Loading, model.state.value)
+
+        advanceUntilIdle()
+
+        val home = (model.state.value as CollectionsUiState.Loaded).home
+        assertEquals(listOf("Shopping"), home.live.map { it.name })
+    }
+
+    @Test
+    fun `an empty answer loads as empty rather than failing`() = runTest {
+        val model = vm(FakeQueryClient(answer()))
+        advanceUntilIdle()
+
+        assertTrue((model.state.value as CollectionsUiState.Loaded).home.isEmpty)
+    }
+
+    @Test
+    fun `retry asks again after silence and can recover`() = runTest {
+        val client = FakeQueryClient(NetworkOutcome.Timeout, answer("Shopping"))
+        val model = vm(client)
+        advanceUntilIdle()
+        assertEquals(CollectionsUiState.TimedOut, model.state.value)
+
+        model.retry()
+        advanceUntilIdle()
+
+        assertEquals(2, client.calls.size)
+        assertTrue(model.state.value is CollectionsUiState.Loaded)
+    }
+
+    @Test
+    fun `a failed read shows its message`() = runTest {
+        val model = vm(FakeQueryClient(NetworkOutcome.Offline))
+        advanceUntilIdle()
+
+        assertEquals(CollectionsUiState.Failed("You are offline."), model.state.value)
+    }
+
+    @Test
+    fun `no session fails rather than querying`() = runTest {
+        val client = FakeQueryClient(answer("Shopping"))
+        val model = vm(client, repo = FakeSession(null))
+        advanceUntilIdle()
+
+        assertTrue(model.state.value is CollectionsUiState.Failed)
+        assertTrue(client.calls.isEmpty())
+    }
+}

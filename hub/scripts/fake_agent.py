@@ -19,8 +19,8 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-App queries (memory's `list`/`read`, travel's `tile`, fitness's five) are answered on
-path and are instant by default, which is its own problem: a screen's loading
+App queries (memory's `list`/`read`, travel's `tile`, fitness's five, collections' `home`) are
+answered on path and are instant by default, which is its own problem: a screen's loading
 state — the one place a client's honesty about "the agent hasn't answered yet"
 actually shows — flashes past too fast to look at. `--query-delay` adds the
 same kind of beat there, independently of `--think-delay`: a slow query and a
@@ -70,6 +70,7 @@ import signal
 import sys
 import time
 
+import fake_agent_collections as collection_fixtures
 import fake_agent_fitness as fitness
 import httpx
 
@@ -159,6 +160,17 @@ APPS = [
             {"id": "session", "method": "GET", "params": ["workout_id"]},
             {"id": "exercises", "method": "GET", "params": []},
             {"id": "exercise_log", "method": "GET", "params": ["exercise_name"]},
+        ],
+    },
+    {
+        "ns": "collections",
+        "name": "Collections",
+        "entries": [
+            {"id": "home", "method": "GET", "params": []},
+            {"id": "collection", "method": "GET", "params": ["collection_id"]},
+            {"id": "update_item", "method": "POST", "params": ["item_id", "changes"]},
+            {"id": "quick_add", "method": "POST", "params": ["collection_id", "title", "section"]},
+            {"id": "delete_item", "method": "POST", "params": ["item_id"]},
         ],
     },
 ]
@@ -3352,6 +3364,13 @@ async def _answer_app_query(
                 body = {"data": {"exercise_name": name, "entries": entries}}
             else:
                 raise _AppError("not_found", f"No such entry: {entry}")
+        elif update["ns"] == "collections":
+            # Only `home` is answered; the other four entries are declared (the contract
+            # lists them) but answer like any entry this agent has no handler for.
+            if update["entry_id"] == "home":
+                body = {"data": collection_fixtures.home(app_state["collections"])}
+            else:
+                raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
             raise _AppError("not_found", f"No such app: {update['ns']}")
     except _AppError as exc:
@@ -3446,6 +3465,16 @@ def _fitness_tile_name(text: str) -> str | None:
     return name if name in fitness.STATES else None
 
 
+def _collections_state_name(text: str) -> str | None:
+    """The `collections <state>` counterpart of [_travel_trip_name], over
+    [fake_agent_collections.STATES]."""
+    parts = text.split()
+    if len(parts) != 2 or parts[0].lower() != "collections":
+        return None
+    name = parts[1].lower()
+    return name if name in collection_fixtures.STATES else None
+
+
 async def _run_turn(
     client: httpx.AsyncClient,
     update: dict,
@@ -3474,6 +3503,14 @@ async def _run_turn(
         if think_delay:
             await asyncio.sleep(think_delay)
         await _bot_send(client, {"text": f"Fitness state set to: {fitness_name}"})
+        return
+
+    collections_name = _collections_state_name(text)
+    if collections_name is not None:
+        app_state["collections"] = collections_name
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Collections state set to: {collections_name}"})
         return
 
     seed_n = _seed_count(text)
@@ -3775,7 +3812,7 @@ async def run(
     # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
     # the same reason `pending` is: the turn consumer writes it and the query
     # consumer reads it, and threading it explicitly avoids a module-level global.
-    app_state: dict[str, str] = {"trip": "before", "fitness": "full"}
+    app_state: dict[str, str] = {"trip": "before", "fitness": "full", "collections": "normal"}
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, pending, app_state))
     app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))

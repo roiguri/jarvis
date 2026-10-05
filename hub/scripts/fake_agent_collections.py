@@ -1,0 +1,249 @@
+"""Collections fixtures for `fake_agent` — the data behind `gateway/apps/collections.py`.
+
+Split out of `fake_agent.py` for the reason `fake_agent_fitness.py` is: that file is the
+*protocol*, this is *data*, and it is the half that grows every time a screen needs a state
+to be seen.
+
+**One collection is one dict holding its schema and its items, and every summary is
+computed from it.** `open_count` and `item_count` are what the agent derives from the rows,
+so deriving them here — rather than writing each number beside the data it should match —
+makes a home row that disagrees with its own collection inexpressible.
+
+The collections between them cover every schema shape a client has to draw: open/done with
+sections, custom states carrying money and a url, custom states with `closed: []` (no tabs),
+no status at all (rating, choice, tags, date), an empty collection, an archived one, and
+Hebrew in a name, a title and a note.
+
+Timestamps are UTC ISO 8601 with a `Z`, as the agent sends them, and fixed rather than
+taken from the clock so a screen reads the same on every run.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+_OPEN_DONE = {"states": ["open", "done"], "closed": ["done"]}
+
+
+def _item(
+    item_id: int,
+    title: str,
+    position: int,
+    *,
+    status: str | None = None,
+    closed: bool | None = None,
+    section: str | None = None,
+    notes: str | None = None,
+    fields: dict[str, Any] | None = None,
+    updated_at: str = "2026-10-04T22:05:40Z",
+) -> dict[str, Any]:
+    return {
+        "item_id": item_id,
+        "title": title,
+        "notes": notes,
+        "section": section,
+        "status": status,
+        "closed": closed,
+        "fields": fields or {},
+        "position": position,
+        "created_at": "2026-10-01T09:00:00Z",
+        "updated_at": updated_at,
+    }
+
+
+# Custom states, a url and a money field, sectioned. `closed` is precomputed by the agent
+# and never derived by the client, so it is written out per row.
+_SHOPPING = {
+    "collection_id": 1,
+    "name": "Shopping",
+    "archived": False,
+    "updated_at": "2026-10-04T22:05:40Z",
+    "schema": {
+        "fields": [{"name": "url", "type": "url"}, {"name": "price", "type": "money"}],
+        "status": {"states": ["considering", "bought", "dropped"], "closed": ["bought", "dropped"]},
+        "sections": True,
+    },
+    "items": [
+        _item(
+            1,
+            'כורסה (Armchair) - Patton "Suits"',
+            1,
+            status="considering",
+            closed=False,
+            section="Furniture & Home",
+            notes="Color: Olive Green (ירוק-זית)\nMeasurements: 74.5W x 77D x 74.5H cm",
+            fields={
+                "url": "https://patton.co.il/products/suits",
+                "price": {"amount": 3400, "currency": "ILS"},
+            },
+        ),
+        _item(
+            2,
+            "Desk lamp",
+            2,
+            status="bought",
+            closed=True,
+            section="Furniture & Home",
+            fields={"price": {"amount": 45, "currency": "USD"}},
+        ),
+        _item(
+            3,
+            "Trail shoes",
+            1,
+            status="considering",
+            closed=False,
+            section="Sport",
+            fields={"price": {"amount": 520, "currency": "ILS"}},
+        ),
+        _item(4, "Phone case", 1, status="dropped", closed=True),
+    ],
+}
+
+# The plain open/done default, with sections and an unsectioned row that sorts last.
+_PACKING = {
+    "collection_id": 2,
+    "name": "Packing List",
+    "archived": False,
+    "updated_at": "2026-10-04T18:30:00Z",
+    "schema": {"fields": [], "status": _OPEN_DONE, "sections": True},
+    "items": [
+        _item(10, "Passport", 1, status="open", closed=False, section="Documents"),
+        _item(11, "Travel insurance printout", 2, status="done", closed=True, section="Documents"),
+        _item(12, "Rain jacket", 1, status="open", closed=False, section="Clothes"),
+        _item(13, "Charger", 1, status="open", closed=False),
+    ],
+}
+
+# No status at all: every item's status and closed are null, and there is nothing to tab.
+_WINE = {
+    "collection_id": 3,
+    "name": "Wine Log",
+    "archived": False,
+    "updated_at": "2026-10-02T20:00:00Z",
+    "schema": {
+        "fields": [
+            {"name": "rating", "type": "rating"},
+            {"name": "colour", "type": "choice", "options": ["red", "white", "rosé", "orange"]},
+            {"name": "tags", "type": "tags"},
+            {"name": "tasted_on", "type": "date"},
+        ],
+        "status": None,
+        "sections": False,
+    },
+    "items": [
+        _item(
+            20,
+            "2019 Rioja Reserva",
+            1,
+            fields={
+                "rating": 4,
+                "colour": "red",
+                "tags": ["spanish", "oak"],
+                "tasted_on": "2026-10-01",
+            },
+        ),
+        _item(
+            21,
+            "Albariño Rías Baixas",
+            2,
+            notes="Crisp, saline.",
+            fields={"rating": 5, "colour": "white", "tags": ["spanish"], "tasted_on": "2026-09-20"},
+        ),
+    ],
+}
+
+# Custom states with nothing closed: the screen has no tabs, so every row is simply listed.
+_WATCH = {
+    "collection_id": 4,
+    "name": "Watch Next",
+    "archived": False,
+    "updated_at": "2026-09-28T07:10:00Z",
+    "schema": {
+        "fields": [{"name": "year", "type": "number"}],
+        "status": {"states": ["queued", "watching", "finished"], "closed": []},
+        "sections": False,
+    },
+    "items": [
+        _item(30, "Perfect Days", 1, status="queued", closed=False, fields={"year": 2023}),
+        _item(31, "Past Lives", 2, status="watching", closed=False, fields={"year": 2023}),
+    ],
+}
+
+# A Hebrew name, so the home row and the header have to lay out right-to-left text.
+_HEBREW = {
+    "collection_id": 5,
+    "name": "רשימת קניות",
+    "archived": False,
+    "updated_at": "2026-10-04T08:00:00Z",
+    "schema": {"fields": [], "status": _OPEN_DONE, "sections": False},
+    "items": [
+        _item(
+            40,
+            "חלב שיבולת שועל",
+            1,
+            status="open",
+            closed=False,
+            notes="בלי סוכר\nהמותג הרגיל",
+        ),
+        _item(41, "Bread", 2, status="done", closed=True),
+    ],
+}
+
+# Legitimately empty: a collection with a status and no rows has an open count of zero,
+# which is not the same as having no status.
+_EMPTY = {
+    "collection_id": 6,
+    "name": "Someday",
+    "archived": False,
+    "updated_at": "2026-09-01T12:00:00Z",
+    "schema": {"fields": [], "status": _OPEN_DONE, "sections": False},
+    "items": [],
+}
+
+# Archived collections are listed with `archived: true` and read-only.
+_ARCHIVED = {
+    "collection_id": 7,
+    "name": "Old Projects",
+    "archived": True,
+    "updated_at": "2026-03-10T10:00:00Z",
+    "schema": {"fields": [], "status": _OPEN_DONE, "sections": False},
+    "items": [
+        _item(50, "Repaint the shed", 1, status="open", closed=False),
+        _item(51, "Fix the gate", 2, status="done", closed=True),
+    ],
+}
+
+_ALL = [_SHOPPING, _PACKING, _WINE, _WATCH, _HEBREW, _EMPTY, _ARCHIVED]
+
+# What `home` answers with, by the name the `collections <state>` chat command switches to.
+STATES: dict[str, list[dict[str, Any]]] = {
+    "normal": _ALL,
+    # Nothing at all — legitimate and empty, not an error.
+    "empty": [],
+    # Only archived ones: the live list is empty while the archived toggle still exists.
+    "archived": [_ARCHIVED],
+}
+
+
+def _summary(collection: dict[str, Any]) -> dict[str, Any]:
+    items = collection["items"]
+    has_status = collection["schema"]["status"] is not None
+    return {
+        "collection_id": collection["collection_id"],
+        "name": collection["name"],
+        "archived": collection["archived"],
+        "has_status": has_status,
+        "open_count": sum(1 for it in items if not it["closed"]) if has_status else None,
+        "item_count": len(items),
+        "updated_at": collection["updated_at"],
+    }
+
+
+def home(state: str) -> dict[str, Any]:
+    """Every collection's summary, sorted by name as the agent sorts them."""
+    collections = STATES.get(state, STATES["normal"])
+    return {
+        "collections": [
+            _summary(c) for c in sorted(collections, key=lambda c: c["name"].casefold())
+        ]
+    }

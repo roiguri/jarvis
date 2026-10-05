@@ -163,10 +163,10 @@ android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
   AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
-  memory/ · travel/                  ← the one folder, per app
+  memory/ · travel/ · fitness/ · collections/   ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
-  MemoryDto.kt · TravelDto.kt        ← each app's payload shapes
+  MemoryDto.kt · TravelDto.kt · FitnessDto.kt · CollectionsDto.kt   ← each app's payload shapes
 ```
 
 **The DTO file is a departure from "one folder", and it is recorded rather than hidden.** The app's

@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import importlib.util
 import sys
+import uuid
 from pathlib import Path
 
 import httpx
@@ -784,3 +785,102 @@ async def test_a_form_tap_naming_a_callback_id_it_never_issued_locks_as_expired(
         resolved = await _wait_for(device_client, _resolved(message_id))
 
     assert resolved["blocks"][0]["state"] == "expired"
+
+
+# ---------------------------------------------------------------- the collections app
+
+
+async def _home(device_client):
+    r = await device_client.get("/v1/apps/collections/q/home")
+    assert r.status_code == 200, r.text
+    return r.json()["collections"]
+
+
+async def _set_collections_state(device_client, state):
+    await device_client.post(
+        "/v1/messages",
+        json={
+            **USER_MSG,
+            "client_msg_id": str(uuid.uuid4()),
+            "text": f"collections {state}",
+        },
+    )
+    await _wait_for(
+        device_client,
+        lambda items: next(
+            (m for m in items if m["role"] == "assistant" and state in m["text"]), None
+        ),
+    )
+
+
+async def test_it_declares_all_five_collections_entries(agent_client, device_client):
+    async with _running(agent_client):
+        apps = (await device_client.get("/v1/apps")).json()
+    declared = next(a for a in apps if a["ns"] == "collections")
+    assert [(e["id"], e["method"], e["params"]) for e in declared["entries"]] == [
+        ("home", "GET", []),
+        ("collection", "GET", ["collection_id"]),
+        ("update_item", "POST", ["item_id", "changes"]),
+        ("quick_add", "POST", ["collection_id", "title", "section"]),
+        ("delete_item", "POST", ["item_id"]),
+    ]
+
+
+async def test_home_answers_summaries_sorted_by_name_computed_from_the_data(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        rows = await _home(device_client)
+
+    names = [r["name"] for r in rows]
+    assert names == sorted(names, key=str.casefold)
+    by_name = {r["name"]: r for r in rows}
+    # open_count counts what is not closed, and is null exactly when there is no status.
+    assert by_name["Shopping"]["open_count"] == 2
+    assert by_name["Shopping"]["item_count"] == 4
+    assert by_name["Wine Log"]["has_status"] is False
+    assert by_name["Wine Log"]["open_count"] is None
+    assert by_name["Someday"]["open_count"] == 0
+    assert by_name["Someday"]["item_count"] == 0
+    assert by_name["Old Projects"]["archived"] is True
+    assert "רשימת קניות" in names
+    assert set(rows[0]) == {
+        "collection_id",
+        "name",
+        "archived",
+        "has_status",
+        "open_count",
+        "item_count",
+        "updated_at",
+    }
+
+
+async def test_the_other_collections_entries_are_not_answered_yet(agent_client, device_client):
+    async with _running(agent_client):
+        r = await device_client.get(
+            "/v1/apps/collections/q/collection", params={"collection_id": "1"}
+        )
+    assert r.status_code == 404
+
+
+async def test_the_collections_command_switches_what_home_answers(agent_client, device_client):
+    async with _running(agent_client):
+        await _set_collections_state(device_client, "empty")
+        assert await _home(device_client) == []
+
+        await _set_collections_state(device_client, "archived")
+        rows = await _home(device_client)
+    assert [r["archived"] for r in rows] == [True]
+
+
+def test_every_fixture_collection_covers_a_shape_the_screens_need():
+    all_collections = fake_agent.collection_fixtures.STATES["normal"]
+    statuses = [c["schema"]["status"] for c in all_collections]
+    assert any(s is None for s in statuses)
+    assert any(s is not None and s["closed"] == [] for s in statuses)
+    assert any(s is not None and s["closed"] == ["done"] for s in statuses)
+    assert any(c["schema"]["sections"] for c in all_collections)
+    assert any(not c["items"] for c in all_collections)
+    assert any(c["archived"] for c in all_collections)
+    types = {f["type"] for c in all_collections for f in c["schema"]["fields"]}
+    assert {"money", "url", "rating", "choice", "tags", "date"} <= types

@@ -1,0 +1,309 @@
+package com.jarvis.app.ui.apps.collections
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jarvis.app.JarvisApplication
+import com.jarvis.app.data.apps.CollectionSummaryDto
+import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
+import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppStateNotice
+import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.components.dashedBorder
+import com.jarvis.app.ui.theme.LocalJarvisColors
+
+private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp)
+private val ROW_GAP = 9.dp
+private val ROW_RADIUS = 18.dp
+private val ROW_SHAPE = RoundedCornerShape(ROW_RADIUS)
+private val TOGGLE_SHAPE = RoundedCornerShape(16.dp)
+
+/**
+ * The collections app's home: every list Jarvis keeps, one card each.
+ *
+ * Rows draw no chevron and take no tap, because there is nowhere for a tap to go yet — a card
+ * that looks pressable and does nothing would be the screen lying about itself.
+ */
+@Composable
+fun CollectionsApp(args: AppScreenArgs) {
+    val container = (LocalContext.current.applicationContext as JarvisApplication).container
+    val vm: CollectionsViewModel = viewModel(
+        key = "collections:${args.ns}",
+        factory = CollectionsViewModel.factory(
+            container.sessionRepository,
+            container.appQueryClient,
+            args.ns,
+        ),
+    )
+    val state by vm.state.collectAsStateWithLifecycle()
+
+    // Survives rotation because it is where you were reading, not what was loaded.
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        // The bar consumes the top inset itself — see [AppHeader].
+        topBar = {
+            AppHeader(
+                icon = args.icon,
+                name = args.name,
+                // The tagline until there are counts to give; the slot is always drawn, so
+                // the title above it does not move when the answer lands.
+                subtitle = (state as? CollectionsUiState.Loaded)?.let { homeSubtitle(it.home.live) }
+                    ?: args.tagline,
+                onBack = args.onBack,
+                unreadCount = args.unreadCount,
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
+                ),
+        ) {
+            when (val current = state) {
+                CollectionsUiState.Loading -> CollectionsNotice(AppNotice.Loading, vm::retry)
+                CollectionsUiState.TimedOut -> CollectionsNotice(AppNotice.TimedOut, vm::retry)
+                is CollectionsUiState.Failed ->
+                    CollectionsNotice(AppNotice.Failed(current.message), vm::retry)
+
+                is CollectionsUiState.Loaded -> {
+                    if (current.home.isEmpty) {
+                        // Loaded and truly empty — the one place "no collections" is said,
+                        // and only because the agent answered with none. No retry: there is
+                        // nothing to go wrong, and asking Jarvis in chat is the way to start one.
+                        ScreenNotice(
+                            title = "No collections yet",
+                            body = "Ask Jarvis in chat to start one.",
+                            onRetry = null,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        CollectionsList(
+                            home = current.home,
+                            showArchived = showArchived,
+                            onToggleArchived = { showArchived = !showArchived },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionsNotice(notice: AppNotice, onRetry: () -> Unit) {
+    AppStateNotice(
+        notice = notice,
+        app = "collections",
+        stillThere = "Your collections are still there.",
+        onRetry = onRetry,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun CollectionsList(
+    home: CollectionsHome,
+    showArchived: Boolean,
+    onToggleArchived: () -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = CONTENT_PADDING,
+        verticalArrangement = Arrangement.spacedBy(ROW_GAP),
+    ) {
+        items(home.live, key = { "live:${it.collectionId}" }) { collection ->
+            CollectionRow(collection, archived = false)
+        }
+
+        if (home.live.isEmpty()) {
+            // Only reachable with archived collections behind the toggle: saying nothing would
+            // leave an empty page, and saying "no collections" would be untrue.
+            item(key = "live-empty") {
+                Text(
+                    text = "No active collections.",
+                    fontSize = 13.sp,
+                    color = colors.textTertiary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        if (home.archived.isNotEmpty()) {
+            item(key = "archived-toggle") {
+                ArchivedToggle(
+                    label = if (showArchived) "Hide archived" else "Show archived · ${home.archived.size}",
+                    onClick = onToggleArchived,
+                    modifier = Modifier.padding(top = 7.dp),
+                )
+            }
+            if (showArchived) {
+                item(key = "archived-head") {
+                    Text(
+                        text = "Archived · read-only".uppercase(),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                        color = colors.textTertiary,
+                        modifier = Modifier.padding(start = 4.dp, top = 11.dp),
+                    )
+                }
+                items(home.archived, key = { "archived:${it.collectionId}" }) { collection ->
+                    CollectionRow(collection, archived = true)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One collection: its name, when it last changed, and how much is in it.
+ *
+ * An archived one is drawn muted with a dashed edge — read-only is a state of the
+ * collection, and the dash is what says "not like the live ones" without a label per row.
+ */
+@Composable
+private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean) {
+    val colors = LocalJarvisColors.current
+    val updated = updatedText(collection)
+    // The same signal [countText] words the count by, so the text and its styling cannot disagree.
+    val hasOpen = collection.openCount != null
+    val shaped = Modifier
+        .fillMaxWidth()
+        .clip(ROW_SHAPE)
+    val styled = if (archived) {
+        shaped
+            .background(colors.chipBackground)
+            .dashedBorder(colors.borderGhost, 1.dp, ROW_RADIUS)
+    } else {
+        shaped
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, colors.borderCard, ROW_SHAPE)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = styled.padding(horizontal = 15.dp, vertical = 13.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = collection.name,
+                // Hebrew and Latin names sit in the same list, so each lays out by its own
+                // first strong character rather than by the device's locale.
+                style = TextStyle(textDirection = TextDirection.Content),
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.25).sp,
+                color = if (archived) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (updated.isNotEmpty()) {
+                Text(
+                    text = updated,
+                    fontSize = 12.5.sp,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        Text(
+            text = countText(collection),
+            fontSize = if (hasOpen) 13.sp else 12.5.sp,
+            fontWeight = if (hasOpen) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = when {
+                !hasOpen -> colors.textTertiary
+                archived -> colors.textSecondary
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
+/**
+ * The whole bar is the touch target and it clears 48 dp on its own, so nothing needs an
+ * invisible box around a smaller shape — the ripple sits on the clipped bar itself.
+ */
+@Composable
+private fun ArchivedToggle(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(TOGGLE_SHAPE)
+            .border(1.dp, colors.borderField, TOGGLE_SHAPE)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textSecondary,
+        )
+    }
+}

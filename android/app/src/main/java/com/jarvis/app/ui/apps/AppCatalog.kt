@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import com.jarvis.app.R
 import com.jarvis.app.data.apps.AppDto
+import com.jarvis.app.ui.apps.collections.CollectionsApp
 import com.jarvis.app.ui.apps.fitness.FitnessApp
 import com.jarvis.app.ui.apps.memory.MemoryApp
 import com.jarvis.app.ui.apps.travel.TravelApp
@@ -78,6 +79,11 @@ object AppCatalog {
             icon = R.drawable.ic_app_fitness,
             tagline = "Every session, and how the year is going",
             screen = { args -> FitnessApp(args) },
+        ),
+        "collections" to AppCatalogEntry(
+            icon = R.drawable.ic_app_lists,
+            tagline = "Every list Jarvis keeps for you",
+            screen = { args -> CollectionsApp(args) },
         ),
     )
 }
