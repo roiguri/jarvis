@@ -9,8 +9,31 @@ import java.time.Instant
 /** Which slice of a collection with a status is showing. [All] is the one with no tabs. */
 enum class CollectionTab { All, Open, Closed }
 
-/** One entry in the tag filter row. A null [tag] is "All". */
-data class TagFilter(val tag: String?, val label: String, val selected: Boolean)
+/**
+ * What the reader has narrowed a collection by, besides the tab. [section] is null for every
+ * section, [NO_SECTION_KEY] for the items that have none, and a section's name for that one.
+ * [tags] are the tags chosen, and an item must carry **every one** of them.
+ *
+ * Both outlive a tab switch: they were chosen on purpose, and the `Tags · N` label is what
+ * keeps an active filter from going unnoticed.
+ */
+data class CollectionFilters(
+    val section: String? = null,
+    val tags: List<String> = emptyList(),
+)
+
+/** The [CollectionFilters.section] that picks the items with no section. A section is never blank. */
+const val NO_SECTION_KEY = ""
+
+/** One chip in the section row. A null [key] is "All". */
+data class SectionFilter(val key: String?, val label: String, val selected: Boolean)
+
+/**
+ * One tag in the tag sheet. [count] is how many items would remain were it chosen, given the
+ * tab, the section and the tags already chosen. A tag that would leave none is not [enabled]
+ * unless it is already [chosen], so it can always be taken back off.
+ */
+data class TagOption(val tag: String, val count: Int, val chosen: Boolean, val enabled: Boolean)
 
 /** Consecutive items under one heading. A null [heading] is the one group of a collection with no sections. */
 data class CollectionGroup(
@@ -19,19 +42,24 @@ data class CollectionGroup(
 )
 
 /**
- * Everything the collection screen draws below its header, worked out from the answer and the
- * two choices the reader has made — which tab, which tag.
+ * Everything the collection screen draws below its header, worked out from the answer, the tab
+ * and the filters.
  *
- * [openLabel] and [closedLabel] are null together when there are no tabs. [tagFilters] is empty
- * when there is nothing to filter by; [emptyText] is null when there are rows to show.
+ * [openLabel] and [closedLabel] are null together when there are no tabs. [sectionFilters] is
+ * empty when there is no row to draw; [tagsLabel] is null when there is no pill to draw.
+ * [emptyText] is null when there are rows to show, and [hasActiveFilters] says whether a filter
+ * is what emptied it.
  */
 data class CollectionContent(
     val tab: CollectionTab,
     val openLabel: String?,
     val closedLabel: String?,
-    val tagFilters: List<TagFilter>,
+    val sectionFilters: List<SectionFilter>,
+    val tagsLabel: String?,
+    val tagOptions: List<TagOption>,
     val groups: List<CollectionGroup>,
     val emptyText: String?,
+    val hasActiveFilters: Boolean,
 )
 
 private const val NO_SECTION = "No section"
@@ -62,7 +90,7 @@ fun openLabel(detail: CollectionDetailDto): String {
 fun buildContent(
     detail: CollectionDetailDto,
     requestedTab: CollectionTab,
-    requestedTag: String?,
+    filters: CollectionFilters,
 ): CollectionContent {
     val schema = detail.collection.schema
     val tabs = hasTabs(detail)
@@ -81,51 +109,83 @@ fun buildContent(
         CollectionTab.Closed -> items.filter { it.closed == true }
     }
 
-    val tagField = schema.fields.firstOrNull { it.type == "tags" }
-    val tagFilters = if (tagField == null) {
-        emptyList()
-    } else {
-        tagFilters(inTab, tagField.name, requestedTag)
-    }
-    val activeTag = requestedTag?.takeIf { tagField != null }
+    val sectioned = schema.sections
+    val pickedSection = filters.section.takeIf { sectioned }
+    val sectionFilters = if (sectioned) sectionFilters(inTab, pickedSection) else emptyList()
+    val inSection = if (pickedSection == null) inTab else inTab.filter { sectionKey(it) == pickedSection }
 
-    val shown = if (activeTag == null || tagField == null) {
-        inTab
+    val tagField = schema.fields.firstOrNull { it.type == "tags" }?.name
+    val chosen = if (tagField == null) emptyList() else filters.tags
+    val tagOptions = if (tagField == null) emptyList() else tagOptions(inSection, tagField, chosen)
+    val shown = if (chosen.isEmpty() || tagField == null) {
+        inSection
     } else {
-        inTab.filter { activeTag in tagsOf(it, tagField.name) }
+        inSection.filter { it.carries(tagField, chosen) }
     }
 
+    val hasActiveFilters = pickedSection != null || chosen.isNotEmpty()
     val closedLabel = closedLabel(detail)
     return CollectionContent(
         tab = tab,
         openLabel = if (tabs) "${openLabel(detail)} · ${items.size - closedCount}" else null,
         closedLabel = if (tabs) "$closedLabel · $closedCount" else null,
-        tagFilters = tagFilters,
-        groups = groupItems(shown, sectioned = schema.sections),
+        sectionFilters = sectionFilters,
+        tagsLabel = if (tagOptions.isEmpty()) null else if (chosen.isEmpty()) "Tags" else "Tags · ${chosen.size}",
+        tagOptions = tagOptions,
+        // A picked section already says where you are, so its heading would only repeat it.
+        groups = groupItems(shown, sectioned = sectioned).let { groups ->
+            if (pickedSection == null) groups else groups.map { it.copy(heading = null) }
+        },
         emptyText = if (shown.isEmpty()) {
-            emptyText(detail, tab, activeTag, closedLabel.lowercase())
+            emptyText(detail, tab, hasActiveFilters, closedLabel.lowercase())
         } else {
             null
         },
+        hasActiveFilters = hasActiveFilters,
     )
 }
+
+private fun sectionKey(item: CollectionItemDto): String = item.section?.takeIf { it.isNotBlank() } ?: NO_SECTION_KEY
 
 private fun tagsOf(item: CollectionItemDto, field: String): List<String> =
     (decodeFieldValue("tags", item.fields[field]) as? FieldValue.Tags)?.tags.orEmpty()
 
+private fun CollectionItemDto.carries(field: String, tags: List<String>): Boolean {
+    val mine = tagsOf(this, field)
+    return tags.all { it in mine }
+}
+
 /**
- * "All", then the tags in the current tab by how many rows carry them, most first, ties
- * alphabetical. The active tag stays in the row even when this tab has none of it, so the
- * chip that is filtering never vanishes from under the reader's thumb.
+ * "All", then the sections of the current tab in arrival order, then "No section" if any item
+ * has none. Drawn only with at least two sections to tell apart — or with one picked, so a
+ * pick that this tab has none of can still be taken back. A picked section the tab lacks stays
+ * in the row for the same reason.
  */
-private fun tagFilters(inTab: List<CollectionItemDto>, field: String, active: String?): List<TagFilter> {
-    val counts = mutableMapOf<String, Int>()
-    inTab.forEach { item -> tagsOf(item, field).distinct().forEach { counts[it] = (counts[it] ?: 0) + 1 } }
-    val ordered = counts.keys.sortedWith(compareBy({ -counts.getValue(it) }, { it }))
-        .let { if (active != null && active !in it) listOf(active) + it else it }
-    if (ordered.isEmpty()) return emptyList()
-    return listOf(TagFilter(tag = null, label = "All", selected = active == null)) +
-        ordered.map { TagFilter(tag = it, label = it, selected = it == active) }
+private fun sectionFilters(inTab: List<CollectionItemDto>, picked: String?): List<SectionFilter> {
+    val keys = inTab.map(::sectionKey)
+    val named = keys.filter { it != NO_SECTION_KEY }.distinct().toMutableList()
+    if (picked != null && picked != NO_SECTION_KEY && picked !in named) named += picked
+    val hasNone = NO_SECTION_KEY in keys || picked == NO_SECTION_KEY
+    val ordered = named + if (hasNone) listOf(NO_SECTION_KEY) else emptyList()
+    if (ordered.size < 2 && picked == null) return emptyList()
+    return listOf(SectionFilter(key = null, label = "All", selected = picked == null)) +
+        ordered.map { SectionFilter(key = it, label = if (it == NO_SECTION_KEY) NO_SECTION else it, selected = it == picked) }
+}
+
+/**
+ * Every tag the current tab and section carry, plus any already chosen, most common first and
+ * ties alphabetical. Each count is what would remain with that tag added to the ones chosen —
+ * so narrowing can never walk into an empty list without the tag that would do it already
+ * disabled.
+ */
+private fun tagOptions(inSection: List<CollectionItemDto>, field: String, chosen: List<String>): List<TagOption> {
+    val matching = inSection.filter { it.carries(field, chosen) }
+    val tags = (inSection.flatMap { tagsOf(it, field) } + chosen).distinct()
+    return tags.map { tag ->
+        val isChosen = tag in chosen
+        val count = if (isChosen) matching.size else matching.count { tag in tagsOf(it, field) }
+        TagOption(tag = tag, count = count, chosen = isChosen, enabled = isChosen || count > 0)
+    }.sortedWith(compareBy({ -it.count }, { it.tag }))
 }
 
 /** Consecutive runs of the same section, in arrival order — never sorted, never merged. */
@@ -151,10 +211,10 @@ private fun groupItems(items: List<CollectionItemDto>, sectioned: Boolean): List
 private fun emptyText(
     detail: CollectionDetailDto,
     tab: CollectionTab,
-    activeTag: String?,
+    filtered: Boolean,
     closedName: String,
 ): String = when {
-    activeTag != null -> "Nothing tagged “$activeTag” here."
+    filtered -> "Nothing matches these filters."
     tab == CollectionTab.Closed -> "Nothing $closedName yet."
     tab == CollectionTab.Open && detail.items.isNotEmpty() -> "All clear — everything here is $closedName."
     detail.collection.archived -> "This collection is empty."

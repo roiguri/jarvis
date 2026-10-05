@@ -3,6 +3,8 @@ package com.jarvis.app.ui.apps.collections
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,13 +60,28 @@ fun CollectionBody(
     onBackToHome: () -> Unit,
     onOpenItem: (Int) -> Unit,
     onCloseItem: () -> Unit,
+    onPickSection: (String?) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onClearTags: () -> Unit,
+    onClearFilters: () -> Unit,
 ) {
     when (val state = open.state) {
         CollectionUiState.Loading -> CollectionNotice(AppNotice.Loading, onRetry)
         CollectionUiState.TimedOut -> CollectionNotice(AppNotice.TimedOut, onRetry)
         is CollectionUiState.Failed -> CollectionNotice(AppNotice.Failed(state.message), onRetry)
         CollectionUiState.Gone -> CollectionGone(onBackToHome)
-        is CollectionUiState.Loaded -> CollectionRows(open.id, state.detail, open.itemId, onOpenItem, onCloseItem)
+        is CollectionUiState.Loaded -> CollectionRows(
+            id = open.id,
+            detail = state.detail,
+            itemId = open.itemId,
+            filters = open.filters,
+            onOpenItem = onOpenItem,
+            onCloseItem = onCloseItem,
+            onPickSection = onPickSection,
+            onToggleTag = onToggleTag,
+            onClearTags = onClearTags,
+            onClearFilters = onClearFilters,
+        )
     }
 }
 
@@ -103,23 +121,30 @@ private fun CollectionGone(onBackToHome: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CollectionRows(
     id: Int,
     detail: CollectionDetailDto,
     itemId: Int?,
+    filters: CollectionFilters,
     onOpenItem: (Int) -> Unit,
     onCloseItem: () -> Unit,
+    onPickSection: (String?) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onClearTags: () -> Unit,
+    onClearFilters: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     // Where you are reading, not what was loaded, so they survive rotation. Keyed to the
-    // collection: a tag left selected would otherwise follow you into a different one.
+    // collection, like the filters the model holds.
     var tabIndex by rememberSaveable(id) { mutableIntStateOf(TAB_OPEN) }
-    var tag by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var showTags by rememberSaveable(id) { mutableStateOf(false) }
 
-    val content = remember(detail, tabIndex, tag) {
-        buildContent(detail, if (tabIndex == TAB_CLOSED) CollectionTab.Closed else CollectionTab.Open, tag)
+    val content = remember(detail, tabIndex, filters) {
+        buildContent(detail, if (tabIndex == TAB_CLOSED) CollectionTab.Closed else CollectionTab.Open, filters)
     }
+    val chosenTags = remember(filters) { filters.tags.toSet() }
     val today = remember { LocalDate.now() }
     val schema = detail.collection.schema
     val openDone = isOpenDone(schema.status)
@@ -127,31 +152,55 @@ private fun CollectionRows(
     Column(modifier = Modifier.fillMaxSize()) {
         if (detail.collection.archived) ArchivedBanner()
 
-        if (content.openLabel != null && content.closedLabel != null) {
-            // SegmentedSwitch's touch target overhangs its drawn track, so it needs room above and
-            // below and no clipping parent — see the component's own note.
-            SegmentedSwitch(
-                options = listOf(content.openLabel, content.closedLabel),
-                selectedIndex = if (content.tab == CollectionTab.Closed) TAB_CLOSED else TAB_OPEN,
-                onSelect = {
-                    tabIndex = it
-                    // A tag belongs to the tab it was counted in.
-                    tag = null
-                },
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            )
+        if (content.openLabel != null || content.tagsLabel != null) {
+            val hasSwitch = content.openLabel != null && content.closedLabel != null
+            // A flowing row rather than a plain one: when the switch is wide (long tab names,
+            // a large font) the pill drops to a line of its own at full width, instead of being
+            // squeezed into what the switch left and wrapping its label.
+            FlowRow(
+                horizontalArrangement = if (hasSwitch) Arrangement.SpaceBetween else Arrangement.End,
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp),
+            ) {
+                if (content.openLabel != null && content.closedLabel != null) {
+                    // SegmentedSwitch's touch target overhangs its drawn track, so it needs room
+                    // above and below and no clipping parent — see the component's own note.
+                    SegmentedSwitch(
+                        options = listOf(content.openLabel, content.closedLabel),
+                        selectedIndex = if (content.tab == CollectionTab.Closed) TAB_CLOSED else TAB_OPEN,
+                        // The filters stay put: they were chosen on purpose, and a tab with
+                        // nothing matching says so rather than quietly dropping them.
+                        onSelect = { tabIndex = it },
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+                content.tagsLabel?.let { label ->
+                    CompactPill(
+                        text = label,
+                        onClick = { showTags = true },
+                        colors = colors,
+                        contentColor = if (chosenTags.isEmpty()) {
+                            colors.textSecondary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+            }
         }
-        if (content.tagFilters.isNotEmpty()) {
+        if (content.sectionFilters.isNotEmpty()) {
             AppChipStrip(
-                items = content.tagFilters,
-                selectedIndex = content.tagFilters.indexOfFirst { it.selected },
+                items = content.sectionFilters,
+                selectedIndex = content.sectionFilters.indexOfFirst { it.selected },
                 gap = 6.dp,
                 contentPadding = PaddingValues(horizontal = 14.dp),
             ) { filter, _, _ ->
                 AppFilterChip(
                     label = filter.label,
                     selected = filter.selected,
-                    onClick = { tag = if (filter.selected) null else filter.tag },
+                    onClick = { onPickSection(filter.key) },
                 )
             }
         }
@@ -166,7 +215,7 @@ private fun CollectionRows(
                     group.heading?.let { GroupHeading(it, group.items.size) }
                     GroupCard(
                         items = group.items,
-                        extrasOf = { rowExtras(schema, it, today, tag) },
+                        extrasOf = { rowExtras(schema, it, today, chosenTags) },
                         // The closed rows of a plain open/done list are struck through, which a
                         // custom state's would not be: there "closed" is a place, not a chore
                         // done. In the Closed tab everything is closed, so only ink dims.
@@ -178,19 +227,36 @@ private fun CollectionRows(
             }
             content.emptyText?.let { text ->
                 item(key = "empty") {
-                    Text(
-                        text = text,
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp,
-                        color = colors.textTertiary,
-                        textAlign = TextAlign.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 26.dp),
-                    )
+                    ) {
+                        Text(
+                            text = text,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            color = colors.textTertiary,
+                            textAlign = TextAlign.Center,
+                        )
+                        // The way out of a filter that emptied the list: all of them at once.
+                        if (content.hasActiveFilters) {
+                            CompactPill(text = "Clear filters", onClick = onClearFilters, colors = colors)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showTags && content.tagsLabel != null) {
+        CollectionTagSheet(
+            options = content.tagOptions,
+            onToggle = onToggleTag,
+            onClear = onClearTags,
+            onDismiss = { showTags = false },
+        )
     }
 
     // Hosted beside the list, not inside it: a drawer is a layer over the page. Found by id in

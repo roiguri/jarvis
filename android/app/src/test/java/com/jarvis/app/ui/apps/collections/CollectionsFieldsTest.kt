@@ -272,7 +272,7 @@ class RowExtrasTest {
                 ),
             ),
             today,
-            null,
+            emptySet(),
         )
 
         assertEquals("₪3,400", extras.money)
@@ -288,7 +288,7 @@ class RowExtrasTest {
             shopping,
             item("considering", mapOf("price" to "\"free\"", "url" to "\"javascript:alert(1)\"")),
             today,
-            null,
+            emptySet(),
         )
 
         assertNull(extras.money)
@@ -321,7 +321,7 @@ class RowExtrasTest {
                 ),
             ),
             today,
-            activeTag = "oak",
+            activeTags = setOf("oak"),
         )
 
         assertEquals(
@@ -341,10 +341,10 @@ class RowExtrasTest {
 
     @Test
     fun `a custom state gets a label and the open-done pair does not`() {
-        assertEquals(StateLabel("Considering", StateTone.Neutral), rowExtras(shopping, item("considering", emptyMap()), today, null).state)
+        assertEquals(StateLabel("Considering", StateTone.Neutral), rowExtras(shopping, item("considering", emptyMap()), today, emptySet()).state)
 
         val openDone = shopping.copy(status = SchemaStatusDto(listOf("open", "done"), listOf("done")))
-        assertNull(rowExtras(openDone, item("open", emptyMap()), today, null).state)
+        assertNull(rowExtras(openDone, item("open", emptyMap()), today, emptySet()).state)
     }
 }
 

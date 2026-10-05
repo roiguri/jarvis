@@ -203,7 +203,7 @@ fun rowExtras(
     schema: CollectionSchemaDto,
     item: CollectionItemDto,
     today: LocalDate,
-    activeTag: String?,
+    activeTags: Set<String>,
 ): RowExtras {
     val status = schema.status
     val state = if (status != null && !isOpenDone(status) && item.status != null) {
@@ -226,7 +226,7 @@ fun rowExtras(
             is FieldValue.Url -> chips += RowChip.Link(linkDomain(value.url), value.url)
             is FieldValue.Rating -> chips += RowChip.Rating(formatRating(value.stars))
             is FieldValue.Choice -> chips += RowChip.Choice(value.label)
-            is FieldValue.Tags -> value.tags.forEach { chips += RowChip.Tag(it, active = it == activeTag) }
+            is FieldValue.Tags -> value.tags.forEach { chips += RowChip.Tag(it, active = it in activeTags) }
             is FieldValue.Date -> chips += RowChip.Plain("${humanize(field.name)} ${formatFieldDate(value.date, today)}")
             is FieldValue.Number -> chips += RowChip.Plain("${humanize(field.name)} ${formatNumber(value.value)}")
             is FieldValue.Text -> chips += RowChip.Plain(value.text)

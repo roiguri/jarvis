@@ -52,7 +52,7 @@ class TabVisibilityTest {
 
     @Test
     fun `no status means no tabs, and every item shows`() {
-        val content = buildContent(detail(listOf(item(1, null), item(2, null)), status = null), CollectionTab.Closed, null)
+        val content = buildContent(detail(listOf(item(1, null), item(2, null)), status = null), CollectionTab.Closed, CollectionFilters())
 
         assertNull(content.openLabel)
         assertNull(content.closedLabel)
@@ -63,7 +63,7 @@ class TabVisibilityTest {
     @Test
     fun `a status that closes nothing means no tabs`() {
         val status = SchemaStatusDto(listOf("raw", "ready"), emptyList())
-        val content = buildContent(detail(listOf(item(1), item(2)), status = status), CollectionTab.Closed, null)
+        val content = buildContent(detail(listOf(item(1), item(2)), status = status), CollectionTab.Closed, CollectionFilters())
 
         assertNull(content.openLabel)
         assertEquals(CollectionTab.All, content.tab)
@@ -73,20 +73,20 @@ class TabVisibilityTest {
     @Test
     fun `a status that closes something gets tabs with counts, from the agent's own flag`() {
         val items = listOf(item(1, false), item(2, true), item(3, true))
-        val open = buildContent(detail(items), CollectionTab.Open, null)
+        val open = buildContent(detail(items), CollectionTab.Open, CollectionFilters())
 
         assertEquals("Open · 1", open.openLabel)
         assertEquals("Done · 2", open.closedLabel)
         assertEquals(listOf(1), open.groups.single().items.map { it.itemId })
 
-        val closed = buildContent(detail(items), CollectionTab.Closed, null)
+        val closed = buildContent(detail(items), CollectionTab.Closed, CollectionFilters())
         assertEquals(listOf(2, 3), closed.groups.single().items.map { it.itemId })
     }
 
     @Test
     fun `the open tab is named for the single state that is not closed`() {
         val readUnread = SchemaStatusDto(listOf("unread", "read"), listOf("read"))
-        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = readUnread), CollectionTab.Open, null)
+        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = readUnread), CollectionTab.Open, CollectionFilters())
 
         assertEquals("Unread · 1", content.openLabel)
         assertEquals("Read · 1", content.closedLabel)
@@ -94,7 +94,7 @@ class TabVisibilityTest {
 
     @Test
     fun `open and done keep their plain names`() {
-        val content = buildContent(detail(listOf(item(1, false), item(2, true))), CollectionTab.Open, null)
+        val content = buildContent(detail(listOf(item(1, false), item(2, true))), CollectionTab.Open, CollectionFilters())
 
         assertEquals("Open · 1", content.openLabel)
         assertEquals("Done · 1", content.closedLabel)
@@ -103,7 +103,7 @@ class TabVisibilityTest {
     @Test
     fun `several open states are called Open`() {
         val status = SchemaStatusDto(listOf("considering", "maybe", "bought"), listOf("bought"))
-        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = status), CollectionTab.Open, null)
+        val content = buildContent(detail(listOf(item(1, false), item(2, true)), status = status), CollectionTab.Open, CollectionFilters())
 
         assertEquals("Open · 1", content.openLabel)
         assertEquals("Bought · 1", content.closedLabel)
@@ -113,7 +113,7 @@ class TabVisibilityTest {
     @Test
     fun `the tab is named for the single closed state, or Closed when there are several`() {
         val several = SchemaStatusDto(listOf("considering", "bought", "dropped"), listOf("bought", "dropped"))
-        val content = buildContent(detail(listOf(item(1, true)), status = several), CollectionTab.Open, null)
+        val content = buildContent(detail(listOf(item(1, true)), status = several), CollectionTab.Open, CollectionFilters())
 
         assertEquals("Closed · 1", content.closedLabel)
         assertEquals("Done", closedLabel(detail(emptyList())))
@@ -124,67 +124,245 @@ class TabVisibilityTest {
     fun `the closed flag is trusted over the status name`() {
         // Status says "done" but the agent flagged it open: the flag is what counts.
         val odd = CollectionItemDto(itemId = 1, title = "x", status = "done", closed = false)
-        val content = buildContent(detail(listOf(odd)), CollectionTab.Open, null)
+        val content = buildContent(detail(listOf(odd)), CollectionTab.Open, CollectionFilters())
 
         assertEquals(listOf(1), content.groups.single().items.map { it.itemId })
     }
 }
 
-class TagFilterTest {
+private val NONE = CollectionFilters()
 
-    private val items = listOf(
-        item(1, false, tags = listOf("b", "a")),
-        item(2, false, tags = listOf("b")),
-        item(3, false, tags = listOf("c", "b")),
-        item(4, true, tags = listOf("z", "z", "a")),
-    )
-    private val tagged = detail(items, fields = TAGS)
+private fun tags(vararg tag: String) = CollectionFilters(tags = tag.toList())
+
+private val PACKING = detail(
+    items = listOf(
+        item(1, false, section = "Docs", tags = listOf("essential", "docs")),
+        item(2, true, section = "Docs", tags = listOf("docs")),
+        item(3, false, section = "Docs", tags = listOf("docs", "essential")),
+        item(4, false, section = "Clothes", tags = listOf("weather", "clothes")),
+        item(5, false, section = "Clothes", tags = listOf("clothes")),
+        item(6, false, tags = listOf("tech", "essential")),
+        item(7, true, tags = listOf("tech")),
+    ),
+    fields = TAGS,
+    sections = true,
+)
+
+class SectionFilterTest {
+
+    private fun keys(content: CollectionContent) = content.sectionFilters.map { it.key }
 
     @Test
-    fun `tags are counted in the current tab, most first, ties alphabetical`() {
-        val open = buildContent(tagged, CollectionTab.Open, null).tagFilters
+    fun `no sections means no row, however many items`() {
+        val content = buildContent(detail(listOf(item(1, section = "A"), item(2, section = "B"))), CollectionTab.Open, NONE)
 
-        assertEquals(listOf(null, "b", "a", "c"), open.map { it.tag })
-        assertEquals("All", open.first().label)
-        assertEquals(true, open.first().selected)
+        assertEquals(emptyList<SectionFilter>(), content.sectionFilters)
     }
 
     @Test
-    fun `the other tab counts its own tags`() {
-        val closed = buildContent(tagged, CollectionTab.Closed, null).tagFilters
+    fun `a single group means no row`() {
+        val content = buildContent(detail(listOf(item(1, section = "A"), item(2, section = "A")), sections = true), CollectionTab.Open, NONE)
 
-        // "z" appears twice on one item and still counts once; it ties "a" and sorts after it.
-        assertEquals(listOf(null, "a", "z"), closed.map { it.tag })
+        assertEquals(emptyList<SectionFilter>(), content.sectionFilters)
     }
 
     @Test
-    fun `choosing a tag filters the rows and marks it`() {
-        val content = buildContent(tagged, CollectionTab.Open, "a")
+    fun `several groups give All, the sections in arrival order, then No section last`() {
+        val items = listOf(item(1, section = "Zeta"), item(2), item(3, section = "Alpha"), item(4, section = "Zeta"))
+        val content = buildContent(detail(items, sections = true), CollectionTab.Open, NONE)
 
-        assertEquals(listOf(1), content.groups.single().items.map { it.itemId })
-        assertEquals(listOf("a"), content.tagFilters.filter { it.selected }.map { it.tag })
+        assertEquals(listOf(null, "Zeta", "Alpha", NO_SECTION_KEY), keys(content))
+        assertEquals(listOf("All", "Zeta", "Alpha", "No section"), content.sectionFilters.map { it.label })
+        assertEquals(listOf(true, false, false, false), content.sectionFilters.map { it.selected })
     }
 
     @Test
-    fun `the active tag stays in the row even when the tab has none of it`() {
-        val content = buildContent(tagged, CollectionTab.Open, "z")
+    fun `No section is left out when every item has a section`() {
+        val items = listOf(item(1, section = "A"), item(2, section = "B"))
 
-        assertEquals(listOf(null, "z", "b", "a", "c"), content.tagFilters.map { it.tag })
-        assertEquals(emptyList<CollectionGroup>(), content.groups)
+        assertEquals(listOf(null, "A", "B"), keys(buildContent(detail(items, sections = true), CollectionTab.Open, NONE)))
     }
 
     @Test
-    fun `no tags field and no tags means no row`() {
-        assertEquals(emptyList<TagFilter>(), buildContent(detail(items), CollectionTab.Open, null).tagFilters)
-        val noTagsHere = detail(listOf(item(1), item(2)), fields = TAGS)
-        assertEquals(emptyList<TagFilter>(), buildContent(noTagsHere, CollectionTab.Open, null).tagFilters)
+    fun `the row follows the tab`() {
+        // Open holds Docs and Clothes and none; Closed holds only Docs and none.
+        val open = buildContent(PACKING, CollectionTab.Open, NONE)
+        val closed = buildContent(PACKING, CollectionTab.Closed, NONE)
+
+        assertEquals(listOf(null, "Docs", "Clothes", NO_SECTION_KEY), keys(open))
+        assertEquals(listOf(null, "Docs", NO_SECTION_KEY), keys(closed))
     }
 
     @Test
-    fun `a tag does nothing in a collection that has no tags field`() {
-        val content = buildContent(detail(items), CollectionTab.Open, "a")
+    fun `picking one section keeps only its items and hides its heading`() {
+        val content = buildContent(PACKING, CollectionTab.Open, CollectionFilters(section = "Clothes"))
 
-        assertEquals(listOf(1, 2, 3), content.groups.single().items.map { it.itemId })
+        assertEquals(listOf(4, 5), content.groups.single().items.map { it.itemId })
+        assertNull(content.groups.single().heading)
+        assertEquals(listOf("Clothes"), content.sectionFilters.filter { it.selected }.map { it.key })
+    }
+
+    @Test
+    fun `headings stay for All`() {
+        val groups = buildContent(PACKING, CollectionTab.Open, NONE).groups
+
+        assertEquals(listOf("Docs", "Clothes", "No section"), groups.map { it.heading })
+    }
+
+    @Test
+    fun `picking No section shows the items that have none`() {
+        val content = buildContent(PACKING, CollectionTab.Open, CollectionFilters(section = NO_SECTION_KEY))
+
+        assertEquals(listOf(6), content.groups.single().items.map { it.itemId })
+        assertNull(content.groups.single().heading)
+    }
+
+    @Test
+    fun `a picked section this tab does not have stays in the row so it can be taken back`() {
+        val picked = CollectionFilters(section = "Clothes")
+        val content = buildContent(PACKING, CollectionTab.Closed, picked)
+
+        assertEquals(listOf(null, "Docs", "Clothes", NO_SECTION_KEY), keys(content))
+        assertEquals("Nothing matches these filters.", content.emptyText)
+    }
+
+    @Test
+    fun `a section is ignored by a collection that has no sections`() {
+        val content = buildContent(detail(listOf(item(1), item(2))), CollectionTab.Open, CollectionFilters(section = "A"))
+
+        assertEquals(2, content.groups.single().items.size)
+        assertEquals(false, content.hasActiveFilters)
+    }
+}
+
+class TagOptionsTest {
+
+    private fun options(filters: CollectionFilters, tab: CollectionTab = CollectionTab.Open, d: CollectionDetailDto = PACKING) =
+        buildContent(d, tab, filters).tagOptions
+
+    private fun CollectionContent.shown() = groups.flatMap { it.items }.map { it.itemId }
+
+    @Test
+    fun `counts are per tab, most first and ties alphabetical`() {
+        val open = options(NONE)
+
+        // Open items: essential x3 (1,3,6), docs x2 (1,3), clothes x2 (4,5), weather x1, tech x1.
+        assertEquals(
+            listOf("essential" to 3, "clothes" to 2, "docs" to 2, "tech" to 1, "weather" to 1),
+            open.map { it.tag to it.count },
+        )
+        assertEquals(true, open.all { it.enabled && !it.chosen })
+    }
+
+    @Test
+    fun `the other tab counts its own`() {
+        assertEquals(listOf("docs" to 1, "tech" to 1), options(NONE, CollectionTab.Closed).map { it.tag to it.count })
+    }
+
+    @Test
+    fun `counts follow the picked section`() {
+        val inDocs = options(CollectionFilters(section = "Docs"))
+
+        assertEquals(listOf("docs" to 2, "essential" to 2), inDocs.map { it.tag to it.count })
+    }
+
+    @Test
+    fun `an item must carry every chosen tag`() {
+        val content = buildContent(PACKING, CollectionTab.Open, tags("docs", "essential"))
+
+        assertEquals(listOf(1, 3), content.shown())
+        assertEquals(listOf(1, 3), buildContent(PACKING, CollectionTab.Open, tags("essential")).shown().filter { it != 6 })
+    }
+
+    @Test
+    fun `a count is what would remain with that tag added to the chosen ones`() {
+        val options = options(tags("essential"))
+
+        assertEquals(3, options.single { it.tag == "essential" }.count)
+        assertEquals(2, options.single { it.tag == "docs" }.count)
+        assertEquals(1, options.single { it.tag == "tech" }.count)
+    }
+
+    @Test
+    fun `a tag that would leave nothing is disabled, and a chosen one never is`() {
+        val options = options(tags("docs"))
+
+        val weather = options.single { it.tag == "weather" }
+        assertEquals(0, weather.count)
+        assertEquals(false, weather.enabled)
+        assertEquals(false, options.single { it.tag == "tech" }.enabled)
+        val docs = options.single { it.tag == "docs" }
+        assertEquals(true, docs.chosen)
+        assertEquals(true, docs.enabled)
+    }
+
+    @Test
+    fun `a chosen tag that matches nothing in this tab stays listed and can be removed`() {
+        val options = options(tags("weather"), CollectionTab.Closed)
+
+        val weather = options.single { it.tag == "weather" }
+        assertEquals(true, weather.chosen)
+        assertEquals(0, weather.count)
+        assertEquals(true, weather.enabled)
+    }
+
+    @Test
+    fun `no tags field means no options and chosen tags are ignored`() {
+        val plain = detail(listOf(item(1), item(2)))
+        val content = buildContent(plain, CollectionTab.Open, tags("a"))
+
+        assertEquals(emptyList<TagOption>(), content.tagOptions)
+        assertNull(content.tagsLabel)
+        assertEquals(2, content.shown().size)
+    }
+}
+
+class TagsLabelTest {
+
+    @Test
+    fun `the pill says Tags, then Tags and how many are active`() {
+        assertEquals("Tags", buildContent(PACKING, CollectionTab.Open, NONE).tagsLabel)
+        assertEquals("Tags · 1", buildContent(PACKING, CollectionTab.Open, tags("docs")).tagsLabel)
+        assertEquals("Tags · 2", buildContent(PACKING, CollectionTab.Open, tags("docs", "essential")).tagsLabel)
+    }
+
+    @Test
+    fun `no pill when the tab and section carry no tags`() {
+        val untagged = detail(listOf(item(1), item(2)), fields = TAGS)
+
+        assertNull(buildContent(untagged, CollectionTab.Open, NONE).tagsLabel)
+    }
+
+    @Test
+    fun `an active tag keeps the pill even where nothing carries it`() {
+        val untagged = detail(listOf(item(1), item(2)), fields = TAGS)
+
+        assertEquals("Tags · 1", buildContent(untagged, CollectionTab.Open, tags("x")).tagsLabel)
+    }
+}
+
+class FilterPersistenceTest {
+
+    @Test
+    fun `the same filters apply on either tab`() {
+        val filters = CollectionFilters(section = "Docs", tags = listOf("docs"))
+
+        val open = buildContent(PACKING, CollectionTab.Open, filters)
+        val closed = buildContent(PACKING, CollectionTab.Closed, filters)
+
+        assertEquals(listOf(1, 3), open.groups.flatMap { it.items }.map { it.itemId })
+        assertEquals(listOf(2), closed.groups.flatMap { it.items }.map { it.itemId })
+        assertEquals("Tags · 1", closed.tagsLabel)
+    }
+
+    @Test
+    fun `a chosen tag reaching zero on the other tab stays chosen and shows the empty state`() {
+        val closed = buildContent(PACKING, CollectionTab.Closed, tags("weather"))
+
+        assertEquals("Nothing matches these filters.", closed.emptyText)
+        assertEquals(true, closed.hasActiveFilters)
+        assertEquals("Tags · 1", closed.tagsLabel)
+        assertEquals(true, closed.tagOptions.single { it.tag == "weather" }.chosen)
     }
 }
 
@@ -192,7 +370,7 @@ class GroupingTest {
 
     @Test
     fun `without sections there is one group and no heading`() {
-        val groups = buildContent(detail(listOf(item(1), item(2))), CollectionTab.Open, null).groups
+        val groups = buildContent(detail(listOf(item(1), item(2))), CollectionTab.Open, CollectionFilters()).groups
 
         assertEquals(1, groups.size)
         assertNull(groups.single().heading)
@@ -206,7 +384,7 @@ class GroupingTest {
             item(3, section = "Alpha"),
             item(4, section = "Zeta"),
         )
-        val groups = buildContent(detail(items, sections = true), CollectionTab.Open, null).groups
+        val groups = buildContent(detail(items, sections = true), CollectionTab.Open, CollectionFilters()).groups
 
         // Never sorted and never merged: Zeta returns after Alpha as a group of its own.
         assertEquals(listOf("Zeta", "Alpha", "Zeta"), groups.map { it.heading })
@@ -216,7 +394,7 @@ class GroupingTest {
     @Test
     fun `items with no section are grouped under No section, in place`() {
         val items = listOf(item(1, section = "Docs"), item(2), item(3, section = " "))
-        val groups = buildContent(detail(items, sections = true), CollectionTab.Open, null).groups
+        val groups = buildContent(detail(items, sections = true), CollectionTab.Open, CollectionFilters()).groups
 
         assertEquals(listOf("Docs", "No section"), groups.map { it.heading })
         assertEquals(listOf(2, 3), groups.last().items.map { it.itemId })
@@ -224,7 +402,7 @@ class GroupingTest {
 
     @Test
     fun `sections are ignored when the schema says there are none`() {
-        val groups = buildContent(detail(listOf(item(1, section = "A"), item(2, section = "B"))), CollectionTab.Open, null).groups
+        val groups = buildContent(detail(listOf(item(1, section = "A"), item(2, section = "B"))), CollectionTab.Open, CollectionFilters()).groups
 
         assertEquals(1, groups.size)
         assertNull(groups.single().heading)
@@ -233,7 +411,7 @@ class GroupingTest {
     @Test
     fun `a group only holds what the tab and tag let through`() {
         val items = listOf(item(1, false, "A"), item(2, true, "A"), item(3, true, "B"))
-        val groups = buildContent(detail(items, sections = true), CollectionTab.Closed, null).groups
+        val groups = buildContent(detail(items, sections = true), CollectionTab.Closed, CollectionFilters()).groups
 
         assertEquals(listOf("A", "B"), groups.map { it.heading })
         assertEquals(listOf(2), groups.first().items.map { it.itemId })
@@ -245,11 +423,12 @@ class EmptyTextTest {
     private fun text(
         items: List<CollectionItemDto>,
         tab: CollectionTab = CollectionTab.Open,
-        tag: String? = null,
+        filters: CollectionFilters = NONE,
         status: SchemaStatusDto? = OPEN_DONE,
         archived: Boolean = false,
         fields: List<SchemaFieldDto> = emptyList(),
-    ) = buildContent(detail(items, status = status, fields = fields, archived = archived), tab, tag).emptyText
+        sections: Boolean = false,
+    ) = buildContent(detail(items, status = status, fields = fields, archived = archived, sections = sections), tab, filters).emptyText
 
     @Test
     fun `rows to show means no empty text`() {
@@ -257,11 +436,27 @@ class EmptyTextTest {
     }
 
     @Test
-    fun `an empty tag filter says so`() {
+    fun `an active filter that empties the list says nothing matches, and offers to clear`() {
+        val content = buildContent(detail(listOf(item(1, tags = listOf("a"))), fields = TAGS), CollectionTab.Open, tags("x"))
+
+        assertEquals("Nothing matches these filters.", content.emptyText)
+        assertEquals(true, content.hasActiveFilters)
+    }
+
+    @Test
+    fun `a section filter that empties the list says the same`() {
         assertEquals(
-            "Nothing tagged “x” here.",
-            text(listOf(item(1, tags = listOf("a"))), tag = "x", fields = TAGS),
+            "Nothing matches these filters.",
+            text(listOf(item(1, section = "A")), filters = CollectionFilters(section = "B"), sections = true),
         )
+    }
+
+    @Test
+    fun `clearing the filters brings the rows back`() {
+        val tagged = detail(listOf(item(1, tags = listOf("a"))), fields = TAGS)
+
+        assertEquals(null, buildContent(tagged, CollectionTab.Open, NONE).emptyText)
+        assertEquals(false, buildContent(tagged, CollectionTab.Open, NONE).hasActiveFilters)
     }
 
     @Test

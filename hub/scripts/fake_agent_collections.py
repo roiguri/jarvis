@@ -98,23 +98,52 @@ _SHOPPING = {
     ],
 }
 
-# The plain open/done default, with sections and an unsectioned row that sorts last.
+# The plain open/done default, with sections, tags and unsectioned rows that sort last. The
+# tags are arranged so that some pairs never meet ("docs" with "weather" or "tech"), which is
+# what lets a client show a tag that would leave nothing as unavailable.
 _PACKING = {
     "collection_id": 2,
     "name": "Packing List",
     "archived": False,
     "updated_at": "2026-10-04T18:30:00Z",
     "section_order": ["Documents", "Clothes"],
-    "schema": {"fields": [], "status": _OPEN_DONE, "sections": True},
+    "schema": {
+        "fields": [{"name": "tags", "type": "tags"}],
+        "status": _OPEN_DONE,
+        "sections": True,
+    },
     "items": [
-        _item(10, "Passport", 1, status="open", section="Documents"),
-        _item(11, "Travel insurance printout", 2, status="done", section="Documents"),
+        _item(
+            10,
+            "Passport",
+            1,
+            status="open",
+            section="Documents",
+            fields={"tags": ["essential", "docs"]},
+        ),
+        _item(
+            11,
+            "Travel insurance printout",
+            2,
+            status="done",
+            section="Documents",
+            fields={"tags": ["docs"]},
+        ),
+        _item(
+            14,
+            "Boarding pass",
+            3,
+            status="open",
+            section="Documents",
+            fields={"tags": ["docs", "essential"]},
+        ),
         _item(
             12,
             "Rain jacket",
             1,
             status="open",
             section="Clothes",
+            fields={"tags": ["weather", "clothes"]},
             notes=(
                 "The packable one from the hallway closet, not the heavy shell.\n"
                 "Check the zip before the trip, it caught last time, and put the "
@@ -122,7 +151,9 @@ _PACKING = {
                 "If the forecast turns dry, swap it for the windbreaker."
             ),
         ),
-        _item(13, "Charger", 1, status="open"),
+        _item(15, "Wool socks", 2, status="open", section="Clothes", fields={"tags": ["clothes"]}),
+        _item(13, "Charger", 1, status="open", fields={"tags": ["tech", "essential"]}),
+        _item(16, "Power bank", 2, status="done", fields={"tags": ["tech"]}),
     ],
 }
 

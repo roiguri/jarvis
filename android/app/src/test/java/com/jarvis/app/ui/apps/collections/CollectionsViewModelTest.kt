@@ -586,4 +586,80 @@ class CollectionsNavigationTest {
 
         assertEquals(5, model.open.value?.itemId)
     }
+
+    @Test
+    fun `filters start empty and a section can be picked and dropped`() = runTest {
+        val model = opened(5)
+
+        assertEquals(CollectionFilters(), model.open.value?.filters)
+        model.pickSection("Docs")
+        assertEquals("Docs", model.open.value?.filters?.section)
+        model.pickSection(null)
+        assertNull(model.open.value?.filters?.section)
+    }
+
+    @Test
+    fun `tags are toggled on and off, in the order they were chosen`() = runTest {
+        val model = opened(5)
+
+        model.toggleTag("b")
+        model.toggleTag("a")
+        assertEquals(listOf("b", "a"), model.open.value?.filters?.tags)
+
+        model.toggleTag("b")
+        assertEquals(listOf("a"), model.open.value?.filters?.tags)
+    }
+
+    @Test
+    fun `clearing tags leaves the section, and clearing filters takes both`() = runTest {
+        val model = opened(5)
+        model.pickSection("Docs")
+        model.toggleTag("a")
+
+        model.clearTags()
+        assertEquals(CollectionFilters(section = "Docs"), model.open.value?.filters)
+
+        model.toggleTag("a")
+        model.clearFilters()
+        assertEquals(CollectionFilters(), model.open.value?.filters)
+    }
+
+    @Test
+    fun `filters outlive a retry but not leaving the collection`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping")),
+            collection = mutableListOf(detail("Shopping", 5), NetworkOutcome.Timeout, detail("Shopping", 5)),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+        model.pickSection("Docs")
+        model.toggleTag("a")
+
+        model.retryCollection()
+        advanceUntilIdle()
+        assertEquals(CollectionUiState.TimedOut, model.open.value?.state)
+        assertEquals(CollectionFilters("Docs", listOf("a")), model.open.value?.filters)
+
+        model.retryCollection()
+        advanceUntilIdle()
+        assertEquals(CollectionFilters("Docs", listOf("a")), model.open.value?.filters)
+
+        model.closeCollection()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+        assertEquals(CollectionFilters(), model.open.value?.filters)
+    }
+
+    @Test
+    fun `filters do nothing with no collection open`() = runTest {
+        val model = vm(RoutedClient(mutableListOf(home("Shopping"))))
+        advanceUntilIdle()
+
+        model.pickSection("Docs")
+        model.toggleTag("a")
+
+        assertNull(model.open.value)
+    }
 }

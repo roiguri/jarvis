@@ -152,6 +152,10 @@ fun CollectionsApp(args: AppScreenArgs) {
                     onBackToHome = { vm.closeCollection() },
                     onOpenItem = vm::openItem,
                     onCloseItem = vm::closeItem,
+                    onPickSection = vm::pickSection,
+                    onToggleTag = vm::toggleTag,
+                    onClearTags = vm::clearTags,
+                    onClearFilters = vm::clearFilters,
                 )
             } else {
                 when (val home = state) {

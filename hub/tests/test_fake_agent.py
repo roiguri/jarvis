@@ -888,8 +888,11 @@ async def test_collection_answers_summary_schema_and_items_in_display_order(
     assert [i["title"] for i in packing["items"]] == [
         "Passport",
         "Travel insurance printout",
+        "Boarding pass",
         "Rain jacket",
+        "Wool socks",
         "Charger",
+        "Power bank",
     ]
     # `closed` comes from the schema, and is null across the board with no status.
     assert [i["closed"] for i in shopping["items"]] == [False, True, False, True]
@@ -969,3 +972,22 @@ def test_every_fixture_item_carries_its_times_and_the_sheet_shapes_are_covered()
     # A long multi-line Hebrew note, and an English one, so both directions are reachable.
     assert any("\n" in n and any("א" <= ch <= "ת" for ch in n) and len(n) > 150 for n in notes)
     assert any("\n" in n and n.isascii() for n in notes)
+
+
+def test_a_sectioned_collection_has_tags_that_dead_end_so_both_filters_can_be_tried_together():
+    fixtures = fake_agent.collection_fixtures.STATES["normal"]
+    both = [
+        c
+        for c in fixtures
+        if c["schema"]["sections"] and any(f["type"] == "tags" for f in c["schema"]["fields"])
+    ]
+    assert both
+    packing = both[0]
+    tag_sets = [set(it["fields"].get("tags", [])) for it in packing["items"]]
+    all_tags = set().union(*tag_sets)
+    # Some pair of tags is never carried by one item: choosing one leaves the other unavailable.
+    assert any(
+        not any({a, b} <= tags for tags in tag_sets) for a in all_tags for b in all_tags if a < b
+    )
+    sections = {it["section"] for it in packing["items"]}
+    assert None in sections and len(sections - {None}) >= 2

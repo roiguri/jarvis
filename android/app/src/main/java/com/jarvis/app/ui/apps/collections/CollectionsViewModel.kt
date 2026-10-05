@@ -56,12 +56,15 @@ sealed interface CollectionUiState {
  * The collection being looked at. [name] is what home already knew it as, so the header can
  * name it while its own answer is still on the way. [itemId] is the item whose sheet is open,
  * if any: the id and not the item, so the sheet always draws what the latest answer says.
+ * [filters] are what the reader has narrowed it by; they live and die with the open collection,
+ * so leaving it clears them.
  */
 data class OpenCollection(
     val id: Int,
     val name: String,
     val state: CollectionUiState,
     val itemId: Int? = null,
+    val filters: CollectionFilters = CollectionFilters(),
 )
 
 /**
@@ -108,6 +111,29 @@ class CollectionsViewModel(
         _open.value = current.copy(itemId = itemId)
     }
 
+    /** Picks one section ([NO_SECTION_KEY] for the items with none), or every section for null. */
+    fun pickSection(key: String?) {
+        updateFilters { it.copy(section = key) }
+    }
+
+    /** Adds [tag] to the chosen tags, or takes it off if it is already there. */
+    fun toggleTag(tag: String) {
+        updateFilters { it.copy(tags = if (tag in it.tags) it.tags - tag else it.tags + tag) }
+    }
+
+    fun clearTags() {
+        updateFilters { it.copy(tags = emptyList()) }
+    }
+
+    fun clearFilters() {
+        updateFilters { CollectionFilters() }
+    }
+
+    private fun updateFilters(change: (CollectionFilters) -> CollectionFilters) {
+        val current = _open.value ?: return
+        _open.value = current.copy(filters = change(current.filters))
+    }
+
     fun closeItem() {
         _open.value = _open.value?.copy(itemId = null)
     }
@@ -131,7 +157,7 @@ class CollectionsViewModel(
     fun retryCollection() {
         val current = _open.value ?: return
         if (current.state is CollectionUiState.Loading) return
-        loadCollection(current.id, current.name, current.itemId)
+        loadCollection(current.id, current.name, current.itemId, current.filters)
     }
 
     /** Re-enters a collection, and the sheet over it, that the screen remembered across process death. */
@@ -165,13 +191,18 @@ class CollectionsViewModel(
         }
     }
 
-    private fun loadCollection(id: Int, name: String, itemId: Int? = null) {
+    private fun loadCollection(
+        id: Int,
+        name: String,
+        itemId: Int? = null,
+        filters: CollectionFilters = CollectionFilters(),
+    ) {
         collectionJob?.cancel()
-        _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId)
+        _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
         collectionJob = viewModelScope.launch {
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."), itemId)
+                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."), itemId, filters)
                 return@launch
             }
             val outcome = queryClient.get(
@@ -186,7 +217,7 @@ class CollectionsViewModel(
             // A sheet is kept through a failure so a retry can reopen it, but an answer that no
             // longer has its item closes it: the sheet would otherwise be drawing stale data.
             val keep = if (next is CollectionUiState.Loaded && next.detail.items.none { it.itemId == itemId }) null else itemId
-            _open.value = OpenCollection(id, name, next, keep)
+            _open.value = OpenCollection(id, name, next, keep, _open.value?.filters ?: filters)
             // The list on screen behind it is what sent us here and it is now known to be stale.
             if (next is CollectionUiState.Gone) refreshHome()
         }
