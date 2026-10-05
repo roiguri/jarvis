@@ -1,6 +1,8 @@
 package com.jarvis.app.ui.apps.collections
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +15,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -28,6 +33,9 @@ import com.jarvis.app.ui.components.BottomDrawer
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private const val DISABLED_ALPHA = 0.38f
+
+/** The radius Material gives a checkbox's own press, so the moved one matches it. */
+private val CHECKBOX_RIPPLE = 20.dp
 
 /**
  * The tags to narrow a collection by: one row per tag with a checkbox and how many items
@@ -60,38 +68,52 @@ fun CollectionTagSheet(
                 }
             }
             options.forEach { option ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .alpha(if (option.enabled) 1f else DISABLED_ALPHA)
-                        .clickable(
+                // Keyed by tag: the options re-sort by count on every toggle, and a positional
+                // remember would finish one tag's press on whichever tag moved into its slot.
+                key(option.tag) {
+                    // The row owns the gesture and the checkbox draws its press, so the feedback is a
+                    // circle around the box rather than a rectangle across the whole row.
+                    val interactions = remember { MutableInteractionSource() }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .alpha(if (option.enabled) 1f else DISABLED_ALPHA)
+                            .clickable(
+                                interactionSource = interactions,
+                                indication = null,
+                                enabled = option.enabled,
+                                role = Role.Checkbox,
+                                onClick = { onToggle(option.tag) },
+                            ),
+                    ) {
+                        // The row is the 48 dp touch target and takes the tap; with no change handler
+                        // the box is only drawn, and is smaller than that on its own.
+                        Checkbox(
+                            checked = option.chosen,
+                            onCheckedChange = null,
                             enabled = option.enabled,
-                            role = Role.Checkbox,
-                            onClick = { onToggle(option.tag) },
-                        ),
-                ) {
-                    // The row is the 48 dp touch target and takes the tap; with no change handler the box
-                    // is only drawn, and is smaller than that on its own.
-                    Checkbox(checked = option.chosen, onCheckedChange = null, enabled = option.enabled)
-                    Text(
-                        text = option.tag,
-                        style = TextStyle(textDirection = TextDirection.Content),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = option.count.toString(),
-                        fontSize = 13.sp,
-                        color = colors.textTertiary,
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
+                            modifier = Modifier.indication(interactions, ripple(bounded = false, radius = CHECKBOX_RIPPLE)),
+                        )
+                        Text(
+                            text = option.tag,
+                            style = TextStyle(textDirection = TextDirection.Content),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = option.count.toString(),
+                            fontSize = 13.sp,
+                            color = colors.textTertiary,
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                    }
                 }
             }
         }
