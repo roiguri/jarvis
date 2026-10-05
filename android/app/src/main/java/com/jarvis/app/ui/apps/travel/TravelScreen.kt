@@ -72,11 +72,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.TravelTripDto
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
-import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.SegmentedSwitch
-import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_RADIUS = 20.dp
@@ -657,36 +657,28 @@ private fun NoDays(modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * What the screen says when it has no trip data to show — waiting, silence, or failure.
- * `Loaded` draws nothing here; the caller supplies the card instead.
- */
+/** `Loaded` has no notice: the caller supplies the card instead. */
+private fun TravelUiState.notice(): AppNotice? = when (this) {
+    TravelUiState.Loading -> AppNotice.Loading
+    TravelUiState.TimedOut -> AppNotice.TimedOut
+    is TravelUiState.Failed -> AppNotice.Failed(message)
+    is TravelUiState.Loaded -> null
+}
+
 @Composable
 private fun TravelStateNotice(
     state: TravelUiState,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (state) {
-        TravelUiState.Loading -> WaitingGlyph(modifier = modifier)
-
-        TravelUiState.TimedOut -> ScreenNotice(
-            // Never "you have no trip": the agent's silence is not an empty itinerary, and
-            // reading it as one invents a fact about the trip.
-            title = "Jarvis didn't answer",
-            body = "It may be busy or offline. Your trip is still there.",
+    state.notice()?.let {
+        AppStateNotice(
+            notice = it,
+            app = "travel",
+            stillThere = "Your trip is still there.",
             onRetry = onRetry,
             modifier = modifier,
         )
-
-        is TravelUiState.Failed -> ScreenNotice(
-            title = "Couldn't open travel",
-            body = state.message,
-            onRetry = onRetry,
-            modifier = modifier,
-        )
-
-        is TravelUiState.Loaded -> Unit
     }
 }
 
