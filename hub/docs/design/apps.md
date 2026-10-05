@@ -426,6 +426,47 @@ and are absent on a trip whose weeks already fit. A day inside a drawn week but 
 dimmed and inert, **including one the payload carries as `outside_window`**: the itinerary filters
 those out entirely, and a cell claiming one would be the two lenses contradicting each other.
 
+## The collections app, as the fourth one
+
+**One generic screen, driven by the schema; there are no per-collection screens.** Fields, status and
+sections come from the payload, so a collection the owner invents in chat draws without a client
+release. **A field type this build does not know, or a value that does not fit its declared type, drops
+that one chip** — never the row, never the answer: the values are agent-relayed and nothing validates
+them on the way through.
+
+**The payload owns order, `closed` and the counts, and the client never re-sorts or derives.** Home
+arrives sorted by name and items in display order; sections are consecutive runs of that order, never
+merged or sorted; a tab is the agent's own `closed` flag, never a guess from a status name.
+
+**One rule decides the checkbox, the strikethrough on closed rows and the absent state label: a status
+with exactly two states, one open and one closed**, whatever they are called. Every other status keeps
+its label on the row and changes only from the sheet's buttons, where each state is named. **A tab is
+named for its single open or closed state** (`Unread · 3` / `Read · 5`) and otherwise `Open` / `Closed`,
+and exists only where something can close.
+
+**Sections take the single-pick chip row; tags are a multi-select sheet.** A second chip row that
+allowed several picks would look identical to one that allows one and say nothing about the difference.
+Chosen tags narrow — an item must carry all of them — and a tag that would leave nothing is disabled, a
+chosen one never is, so it can always be taken back. Filters survive the Open/Closed switch, and one that
+empties the list is named and offered a clear. The reasoning is in §9.
+
+**A link is drawn only when OkHttp parses it as `http` or `https`, and it opens the canonical form that
+was validated, not the original string** — the parser is more forgiving than the hand-off to the system,
+and what is opened must be what was checked. The chip shows the host with an ellipsis cap and the arrow
+kept, or `Link` when there is none: never the raw address.
+
+**The add bar floats over the list, which scrolls behind it, with nothing drawn or reserved around it.**
+It and its section picker are measured first and the list is composed with their exact height as its
+bottom padding in the same pass, so a picker that appears never leaves the last row a frame short. **A
+section picked by hand lives only as long as its draft**; with none, the section the list is filtered to
+is the default, and a pick for a section that has left the payload resets to none. The picker shows only
+while there is a draft.
+
+**Neither an add nor a delete carries an Undo** — a delete cannot be given back faithfully, and taking back
+an add *is* a delete; the reasoning is under *Writes ride the same relay*. **An archived collection is
+read-only everywhere**: no add bar, no delete, a disabled checkbox, a read-only chip in place of the
+status buttons.
+
 ## Verifying a list longer than the catalog ships
 
 **The multi-app behaviour is covered permanently, because the logic is pure.** The reorder

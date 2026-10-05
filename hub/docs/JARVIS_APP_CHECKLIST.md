@@ -19,7 +19,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Apps** — `P25.39` the reminders app, read-only first · `M18` the lists app *(in progress)* · `P25.41` the todo app
+- **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
 
 ---
 
@@ -299,7 +299,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **M15.6** The session sheet — `session` behind a tap on any upcoming or history card, in **`M14.10`'s `BottomDrawer`**, rebased onto rather than rebuilt. **One response shape, not two**: a class that has not happened returns the same object with everything unlogged, which is how *nothing logged yet* is told from *logged, nothing recorded* — so nothing branches on "upcoming". The heading is carried from the tapped row rather than the answer, so the drawer names the session before the payload lands instead of blanking and jumping *(after `M15.5`, rebased onto `M14.10`)*
 - [x] **B9** Agent declares `fitness` and answers its five entries *(Track B)* — **merged to `jarvis-agent`'s `main`** and registered in `gateway/apps/specs.py`. So `M15` had a contract to *read* rather than propose, and `docs/plans/archive/FITNESS_APP_PLAN.md` in that repo is its source of truth
 - [x] **B10** Agent carries the plan-independent year, and the two streak corrections *(Track B)* — **merged to `jarvis-agent`'s `main` and deployed to prod.** `dashboard` returns top-level `total_year`/`marks` counting all completed training (`P25.35`); the streak counts back from *last* week, so an unfinished week no longer reads as a broken run; and each week is judged against the target **in force during that week**, via a new `plan_target_history` table — the durable fix rather than freezing a number at the moment a goal changes, so raising a goal never rewrites whether an elapsed week counted. **This was `M15`'s one hard gate and it is gone**
-- [~] **M18** The collections app — the fourth app on the grid, behind the already-drawn `lists` icon (`ic_app_lists`), and **the first that writes**: two `GET` entries (`home`, `collection`) and three `POST` (`update_item`, `quick_add`, `delete_item`). *(Was `P25.40`.)* Reasoning in ARCH §9, Stage 25. Mock: `Jarvis Collections.dc.html`
+- [x] **M18** The collections app — the fourth app on the grid, behind the already-drawn `lists` icon (`ic_app_lists`), and **the first that writes**: two `GET` entries (`home`, `collection`) and three `POST` (`update_item`, `quick_add`, `delete_item`). *(Was `P25.40`.)* Reasoning in ARCH §9, Stage 25. Mock: `Jarvis Collections.dc.html`. **The invariants that outlived the bin are in [apps.md](design/apps.md), under *The collections app, as the fourth one*** — and the first write's own rules under *Writes ride the same relay*. **The bin's plan file is deleted** — the commits are the record.
   - [x] **M18.1** The tile appears and home is real — the catalog entry, the DTO, the collection rows, archived behind a toggle, the shared failure states, and `fake_agent`'s collections fixture covering every schema shape
   - [x] **M18.2** The collection screen, read-only — one screen driven by the schema: tabs, the tag filter, section headings, the fields a row carries *(after `M18.1`)*
   - [x] **M18.3** The detail sheet, read-only *(after `M18.2`)*
