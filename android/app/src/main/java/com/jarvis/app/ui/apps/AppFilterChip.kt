@@ -18,13 +18,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CHIP_SHAPE = RoundedCornerShape(percent = 50)
 private val CHIP_TARGET_HEIGHT = 48.dp
+private const val LIFT_SHADOW_ALPHA = 0.5f
 
 /**
  * A one-word chip in a row of them, drawn selected or not.
@@ -33,6 +36,10 @@ private val CHIP_TARGET_HEIGHT = 48.dp
  * shorter, so the press feedback is put back on the pill by hand — left on the box it would
  * paint the target's rectangle instead of the control. What *selected* means is the
  * caller's: a day's open description, or the filter currently applied.
+ *
+ * [elevation] lifts the pill with a soft shadow, for a chip that floats over content rather than
+ * sitting in a row of its own. It is drawn from the pill's own shape — never the target's
+ * rectangle — and zero, the default, draws nothing.
  */
 @Composable
 fun AppFilterChip(
@@ -40,6 +47,7 @@ fun AppFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    elevation: Dp = 0.dp,
 ) {
     val colors = LocalJarvisColors.current
     val interactions = remember { MutableInteractionSource() }
@@ -63,7 +71,19 @@ fun AppFilterChip(
             },
             maxLines = 1,
             modifier = Modifier
+                .then(
+                    if (elevation > 0.dp) {
+                        val shadow = MaterialTheme.colorScheme.onBackground.copy(alpha = LIFT_SHADOW_ALPHA)
+                        Modifier.shadow(elevation, CHIP_SHAPE, clip = false, ambientColor = shadow, spotColor = shadow)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clip(CHIP_SHAPE)
+                // Under a lifted chip the page colour goes first, so the layer that carries the
+                // shadow is opaque: a selected chip's own fill is translucent, and a translucent
+                // layer derives its shadow from the label's alpha, which ghosts the text.
+                .then(if (elevation > 0.dp) Modifier.background(MaterialTheme.colorScheme.background) else Modifier)
                 .background(if (selected) colors.chipBackground else MaterialTheme.colorScheme.surface)
                 .border(
                     1.dp,
