@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -23,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.JarvisColors
@@ -40,6 +43,13 @@ import com.jarvis.app.ui.theme.JarvisColors
  * the default here paints a 48dp rectangle around a 30dp pill — the same blob the height
  * rule exists to prevent, appearing only on press. The interaction source is shared so
  * the box still owns the gesture, while `indication` renders on the clipped shape.
+ *
+ * [maxTextWidth] caps the label to one line with an ellipsis, for text that is not the pill's
+ * own to bound — a host name the agent supplied. [trailingText] is drawn after the label and is
+ * never the part that gets cut: it is measured first, so a cap shortens the label and leaves it
+ * showing. Both default to the pill's plain behaviour. The capped label is a weighted child, so
+ * the pill needs a parent with a bounded width: in an unbounded row (a horizontal scroll, a
+ * `LazyRow`) the label collapses.
  */
 @Composable
 fun CompactPill(
@@ -49,6 +59,8 @@ fun CompactPill(
     modifier: Modifier = Modifier,
     contentColor: Color = colors.textSecondary,
     @DrawableRes trailingIcon: Int? = null,
+    trailingText: String? = null,
+    maxTextWidth: Dp = Dp.Unspecified,
 ) {
     val interactions = remember { MutableInteractionSource() }
 
@@ -73,12 +85,25 @@ fun CompactPill(
                 // carry whitespace the letters do not, so equal padding reads lopsided.
                 .padding(start = 13.dp, top = 7.dp, end = if (trailingIcon == null) 13.dp else 9.dp, bottom = 7.dp),
         ) {
+            val capped = maxTextWidth != Dp.Unspecified
             Text(
                 text = text,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = contentColor,
+                maxLines = if (capped) 1 else Int.MAX_VALUE,
+                overflow = if (capped) TextOverflow.Ellipsis else TextOverflow.Clip,
+                modifier = if (capped) Modifier.weight(1f, fill = false).widthIn(max = maxTextWidth) else Modifier,
             )
+            if (trailingText != null) {
+                Text(
+                    text = trailingText,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
             if (trailingIcon != null) {
                 Icon(
                     painter = painterResource(trailingIcon),
