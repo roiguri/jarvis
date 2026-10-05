@@ -4,6 +4,7 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.CollectionSchemaDto
 import com.jarvis.app.data.apps.CollectionSummaryDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
@@ -304,6 +305,9 @@ private class RoutedClient(
     /** When set, a write waits on it before answering, so a test can hold one in flight. */
     var writeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** When set, a collection read waits on it before answering, so reads can be held in flight. */
+    var collectionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T> post(
         baseUrl: String,
@@ -330,6 +334,7 @@ private class RoutedClient(
         deserializer: DeserializationStrategy<T>,
     ): NetworkOutcome<T> {
         calls += entryId to params
+        if (entryId == "collection") collectionGate?.await()
         val queue = if (entryId == "home") home else collection
         val index = taken.getOrDefault(entryId, 0)
         taken[entryId] = index + 1
@@ -1556,5 +1561,330 @@ class CollectionsWriteTest {
 
         assertEquals(true, addedAppliesTo(event, openCollectionId = 1))
         assertEquals(false, addedAppliesTo(event, openCollectionId = 2))
+    }
+
+    // ---- deleting
+
+    @Suppress("UNCHECKED_CAST")
+    private fun deleted(id: Int) = NetworkOutcome.Success(ItemDeletedDto(id)) as NetworkOutcome<Any>
+
+    private fun Rig.openSheet(itemId: Int) {
+        model.openItem(itemId)
+    }
+
+    @Test
+    fun `delete asks first, keep goes back, and nothing is sent`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(deleted(1))))
+        r.openSheet(1)
+
+        r.model.askDelete()
+        assertEquals(true, r.model.open.value?.confirmingDelete)
+        r.model.keepItem()
+
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        assertEquals(1, r.model.open.value?.itemId)
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r.client.posts)
+    }
+
+    @Test
+    fun `closing the sheet or opening another item resets the confirmation`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"), item(2, "open"))), listOf(deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.closeItem()
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+
+        r.openSheet(1)
+        r.model.askDelete()
+        r.model.openItem(2)
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        assertEquals(2, r.model.open.value?.itemId)
+    }
+
+    @Test
+    fun `back from the confirmation closes the sheet and the confirmation with it`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.back()
+
+        assertNull(r.model.open.value?.itemId)
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+    }
+
+    @Test
+    fun `there is nothing to ask about with no sheet open, in an archived collection, or without the confirmation`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(deleted(1))))
+        r.model.askDelete()
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        r.openSheet(1)
+        r.model.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r.client.posts)
+
+        val archived = opened(rig(listOf(detail(true, item(1, "open"))), listOf(deleted(1))))
+        archived.model.openItem(1)
+        archived.model.askDelete()
+        assertEquals(false, archived.model.open.value?.confirmingDelete)
+    }
+
+    @Test
+    fun `a confirmed delete sends only the item id`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false)), listOf(deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        val (entry, params) = r.client.posts.single()
+        assertEquals("delete_item", entry)
+        assertEquals(mapOf("item_id" to "1"), params)
+    }
+
+    @Test
+    fun `a success closes the sheet, re-reads, says what went, offers no undo and hides nothing afterwards`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"), item(2, "open")), detail(false, item(2, "open"))), listOf(deleted(1))))
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+        val homeBefore = r.client.calls.count { it.first == "home" }
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        assertNull(r.model.open.value?.itemId)
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        assertEquals(listOf(WriteMessage("Deleted “item 1”", undo = null)), messages)
+        assertEquals(2, r.client.calls.count { it.first == "collection" })
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(listOf(2), (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.map { it.itemId })
+        assertEquals(emptySet<Int>(), r.model.gone.value)
+        assertEquals(emptySet<Int>(), r.model.deleting.value)
+    }
+
+    @Test
+    fun `a landed delete whose re-read fails is hidden until a fresh answer, then the overlay goes`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open"), item(2, "open")), NetworkOutcome.Timeout, detail(false, item(2, "done"))),
+                listOf(deleted(1), updated(2, "done")),
+            ),
+        )
+        r.openSheet(1)
+        r.model.askDelete()
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        // The list still says item 1 exists; the overlay is what leaves it out.
+        assertEquals(true, (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.any { it.itemId == 1 })
+        assertEquals(setOf(1), r.model.gone.value)
+
+        r.model.toggleItem(2)
+        advanceUntilIdle()
+
+        assertEquals(emptySet<Int>(), r.model.gone.value)
+    }
+
+    @Test
+    fun `leaving the collection drops the overlay`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), NetworkOutcome.Timeout), listOf(deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+        r.model.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(setOf(1), r.model.gone.value)
+
+        r.model.closeCollection()
+
+        assertEquals(emptySet<Int>(), r.model.gone.value)
+    }
+
+    @Test
+    fun `a failed delete hides nothing and says why, with the sheet open and the confirmation reset`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(NetworkOutcome.Offline)))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Couldn't delete — You are offline."), errors)
+        assertEquals(emptySet<Int>(), r.model.gone.value)
+        assertEquals(1, r.model.open.value?.itemId)
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        assertEquals(emptySet<Int>(), r.model.deleting.value)
+    }
+
+    @Test
+    fun `a refused delete shows the agent's sentence and keeps the sheet`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(refused("invalid_request", "`Packing` is archived."))))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(listOf("`Packing` is archived."), errors)
+        assertEquals(1, r.model.open.value?.itemId)
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+    }
+
+    @Test
+    fun `an item already deleted elsewhere is treated as gone, closed, hidden and re-read`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open"), item(2, "open")), detail(false, item(2, "open"))),
+                listOf(refused("not_found", "No item 1.", 404)),
+            ),
+        )
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+        r.openSheet(1)
+        r.model.askDelete()
+
+        r.model.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(listOf("That item was already deleted."), errors)
+        assertNull(r.model.open.value?.itemId)
+        assertEquals(2, r.client.calls.count { it.first == "collection" })
+    }
+
+    @Test
+    fun `a second delete while one is in flight is ignored, and the buttons read as busy`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false)), listOf(deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+
+        r.model.confirmDelete()
+        runCurrent()
+        assertEquals(setOf(1), r.model.deleting.value)
+        r.model.confirmDelete()
+        r.model.askDelete()
+        runCurrent()
+
+        assertEquals(1, r.client.posts.size)
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a delete in flight blocks status writes on that item`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false)), listOf(deleted(1), updated(1, "done"))))
+        r.openSheet(1)
+        r.model.askDelete()
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+        r.model.confirmDelete()
+        runCurrent()
+
+        r.model.toggleItem(1)
+        r.model.setStatus(1, "done")
+        runCurrent()
+
+        assertEquals(listOf("delete_item"), r.client.posts.map { it.first })
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a status write in flight blocks the delete question and a confirmed delete`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"), deleted(1))))
+        r.openSheet(1)
+        r.model.askDelete()
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+        r.model.toggleItem(1)
+        runCurrent()
+
+        r.model.confirmDelete()
+        r.model.keepItem()
+        r.model.askDelete()
+        runCurrent()
+
+        assertEquals(listOf("update_item"), r.client.posts.map { it.first })
+        assertEquals(false, r.model.open.value?.confirmingDelete)
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a stale re-read that started before a delete landed does not bring the item back`() = runTest {
+        val r = opened(
+            rig(
+                listOf(
+                    detail(false, item(1, "open"), item(2, "open")),
+                    detail(false, item(1, "open"), item(2, "done")),
+                    NetworkOutcome.Timeout,
+                ),
+                listOf(updated(2, "done"), deleted(1)),
+            ),
+        )
+        r.client.collectionGate = kotlinx.coroutines.CompletableDeferred()
+        // Item 2's write lands and its re-read starts, held in flight.
+        r.model.toggleItem(2)
+        runCurrent()
+        // Item 1 is deleted while that read is still out; its own re-read is held too.
+        r.model.openItem(1)
+        r.model.askDelete()
+        r.model.confirmDelete()
+        runCurrent()
+
+        r.client.collectionGate!!.complete(Unit)
+        advanceUntilIdle()
+
+        // The first read still lists item 1, and the second failed: only the overlay hides it.
+        assertEquals(true, (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.any { it.itemId == 1 })
+        assertEquals(setOf(1), r.model.gone.value)
+    }
+
+    @Test
+    fun `a stale re-read does not clear the overlay of a status write that landed after it started`() = runTest {
+        val r = opened(
+            rig(
+                listOf(
+                    detail(false, item(1, "open"), item(2, "open")),
+                    detail(false, item(1, "done"), item(2, "open")),
+                    NetworkOutcome.Timeout,
+                ),
+                listOf(updated(1, "done"), updated(2, "done")),
+            ),
+        )
+        r.client.collectionGate = kotlinx.coroutines.CompletableDeferred()
+        r.model.toggleItem(1)
+        runCurrent()
+        r.model.toggleItem(2)
+        runCurrent()
+
+        r.client.collectionGate!!.complete(Unit)
+        advanceUntilIdle()
+
+        // Item 1's write landed before the first read began, so that answer covers it; item 2's
+        // landed after, and the first read still says open.
+        assertEquals(mapOf(2 to "done"), r.model.pending.value)
+        assertEquals("open", r.statusOf(2))
+    }
+
+    @Test
+    fun `a re-read that starts after the landing does clear the overlay`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))),
+                listOf(updated(1, "done")),
+            ),
+        )
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+        assertEquals("done", r.statusOf(1))
     }
 }

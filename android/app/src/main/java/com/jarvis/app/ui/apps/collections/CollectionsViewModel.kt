@@ -8,6 +8,7 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
+import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
@@ -82,6 +83,8 @@ data class OpenCollection(
     val state: CollectionUiState,
     val itemId: Int? = null,
     val filters: CollectionFilters = CollectionFilters(),
+    /** Whether the open item's sheet is asking "delete this?". Belongs to that item, and to no other. */
+    val confirmingDelete: Boolean = false,
 )
 
 /**
@@ -144,6 +147,19 @@ class CollectionsViewModel(
     /** What to tell the reader about writes that did not land. */
     val errors: Flow<String> = _errors.receiveAsFlow()
 
+    private val _deleting = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** Items with a delete in flight; the sheet disables both its buttons for them. */
+    val deleting: StateFlow<Set<Int>> = _deleting.asStateFlow()
+
+    private val _gone = MutableStateFlow<Set<Int>>(emptySet())
+
+    /**
+     * Items the agent has deleted that the loaded answer may still list, because the re-read after
+     * the delete has not landed. The screen leaves them out; a fresh answer clears this.
+     */
+    val gone: StateFlow<Set<Int>> = _gone.asStateFlow()
+
     private val _adding = MutableStateFlow(false)
 
     /** Whether an add is in flight. Another add is ignored until it answers. */
@@ -163,6 +179,15 @@ class CollectionsViewModel(
     private var fetchSeq = 0L
     private var appliedSeq = 0L
 
+    /**
+     * When each landed write or delete took effect, as the [fetchSeq] then current. An overlay is
+     * only redundant once an answer from a re-read that **started after** that moment is applied:
+     * a re-read already in flight when the write landed can still describe the old state, and
+     * letting it clear the overlay would put the item back where it was — for good if the write's
+     * own re-read then fails.
+     */
+    private val landedAt = mutableMapOf<Int, Long>()
+
     init {
         load()
     }
@@ -177,7 +202,8 @@ class CollectionsViewModel(
         val current = _open.value ?: return
         val loaded = current.state as? CollectionUiState.Loaded ?: return
         if (loaded.detail.items.none { it.itemId == itemId }) return
-        _open.value = current.copy(itemId = itemId)
+        // A confirmation is for the item it was asked about: another item starts with none.
+        _open.value = current.copy(itemId = itemId, confirmingDelete = false)
     }
 
     /** Picks one section ([NO_SECTION_KEY] for the items with none), or every section for null. */
@@ -261,7 +287,7 @@ class CollectionsViewModel(
         if (loaded.detail.collection.archived) return
         val item = loadedItem(itemId) ?: return
         val previous = _pending.value[itemId] ?: item.status ?: return
-        if (previous == status || itemId in _writing.value) return
+        if (previous == status || busyWith(itemId) || itemId in _gone.value) return
         startWrite(
             itemId = itemId,
             status = status,
@@ -297,6 +323,7 @@ class CollectionsViewModel(
                         // The write has landed, so the item takes another; its overlay stays in
                         // [pending] until the re-read below, or a later one, shows the new state.
                         _writing.value = _writing.value - itemId
+                        landedAt[itemId] = fetchSeq
                         if (collectionId != null) refetchOpen(collectionId)
                         refreshHome()
                         if (kind != WriteKind.Undo && previous != null) {
@@ -335,9 +362,16 @@ class CollectionsViewModel(
         endLinger(itemId)
     }
 
-    /** A fresh answer for the collection has arrived: every landed write's overlay is now redundant. */
-    private fun clearLanded() {
-        _pending.value = _pending.value.filterKeys { it in _writing.value }
+    /**
+     * A fresh answer for the collection has been applied. [answerSeq] is when its read started: an
+     * overlay is dropped only if its write landed before that. Null, for leaving the collection,
+     * drops every one that is not still in flight.
+     */
+    private fun clearLanded(answerSeq: Long?) {
+        fun covered(id: Int) = answerSeq == null || (landedAt[id] ?: Long.MIN_VALUE) < answerSeq
+        _pending.value = _pending.value.filterKeys { it in _writing.value || !covered(it) }
+        _gone.value = _gone.value.filterTo(mutableSetOf()) { !covered(it) }
+        landedAt.keys.removeAll { covered(it) && it !in _pending.value && it !in _gone.value }
     }
 
     /**
@@ -484,7 +518,7 @@ class CollectionsViewModel(
         val current = _open.value ?: return true
         if (current.id != id || seq < appliedSeq) return true
         appliedSeq = seq
-        clearLanded()
+        clearLanded(seq)
         val itemId = current.itemId?.takeIf { shown ->
             next is CollectionUiState.Loaded && next.detail.items.any { it.itemId == shown }
         }
@@ -493,7 +527,91 @@ class CollectionsViewModel(
     }
 
     fun closeItem() {
-        _open.value = _open.value?.copy(itemId = null)
+        _open.value = _open.value?.copy(itemId = null, confirmingDelete = false)
+    }
+
+    /** The sheet's Delete item: asks for confirmation, when this item can be deleted now. */
+    fun askDelete() {
+        val current = _open.value ?: return
+        val itemId = current.itemId ?: return
+        val loaded = current.state as? CollectionUiState.Loaded ?: return
+        if (loaded.detail.collection.archived || busyWith(itemId)) return
+        _open.value = current.copy(confirmingDelete = true)
+    }
+
+    /** Keep: back to the plain footer, nothing deleted. */
+    fun keepItem() {
+        _open.value = _open.value?.copy(confirmingDelete = false)
+    }
+
+    /** An item with a status write or a delete in flight takes no other write — see [deleteItem]. */
+    private fun busyWith(itemId: Int): Boolean = itemId in _writing.value || itemId in _deleting.value
+
+    /**
+     * The sheet's confirmed Delete. **One write per item, whichever kind**: a delete in flight
+     * blocks status taps on that item and the status write in flight blocks the delete, rather
+     * than racing — a status landing on an item the same moment it is deleted would answer
+     * `not_found` for a write the reader thought they had made.
+     *
+     * Nothing is hidden until the agent says the item is gone. Then it is **hidden by an overlay
+     * until a fresh answer arrives**, so a failed re-read never leaves something the agent has
+     * deleted on screen, and — the other half — a delete that failed hides nothing that still
+     * exists. A landed delete says what went and carries no Undo: `quick_add` takes a title and a
+     * section and nothing else, so it could not give the item back with its notes, fields and
+     * status, and an Undo that restored something different would be worse than none.
+     *
+     * `not_found` means the item was already gone (deleted in chat), which is what the reader
+     * wanted: it closes and hides the same way and says so. Any other failure keeps the sheet open
+     * with the confirmation reset, so it can be tried again.
+     */
+    fun confirmDelete() {
+        val current = _open.value ?: return
+        val itemId = current.itemId ?: return
+        if (!current.confirmingDelete || busyWith(itemId)) return
+        val loaded = current.state as? CollectionUiState.Loaded ?: return
+        if (loaded.detail.collection.archived) return
+        val title = loadedItem(itemId)?.title ?: return
+        val collectionId = current.id
+
+        _deleting.value = _deleting.value + itemId
+        viewModelScope.launch {
+            try {
+                when (val result = sendDelete(itemId)) {
+                    is WriteResult.Done, WriteResult.Gone -> {
+                        _deleting.value = _deleting.value - itemId
+                        _gone.value = _gone.value + itemId
+                        landedAt[itemId] = fetchSeq
+                        closeItem()
+                        refetchOpen(collectionId)
+                        refreshHome()
+                        if (result is WriteResult.Done) {
+                            _messages.trySend(WriteMessage("Deleted “$title”"))
+                        } else {
+                            deleteFailureMessage(result)?.let { _errors.trySend(it) }
+                        }
+                    }
+                    else -> {
+                        keepItem()
+                        deleteFailureMessage(result)?.let { _errors.trySend(it) }
+                    }
+                }
+            } finally {
+                _deleting.value = _deleting.value - itemId
+            }
+        }
+    }
+
+    private suspend fun sendDelete(itemId: Int): WriteResult {
+        val session = sessionRepository.currentSession() ?: return WriteResult.Failed("You are not signed in.")
+        val outcome = queryClient.post(
+            baseUrl = session.connection.baseUrl,
+            token = session.token,
+            ns = ns,
+            entryId = ENTRY_DELETE_ITEM,
+            params = mapOf(PARAM_ITEM_ID to itemId.toString()),
+            deserializer = ItemDeletedDto.serializer(),
+        )
+        return toDeleteResult(outcome)
     }
 
     /**
@@ -510,7 +628,7 @@ class CollectionsViewModel(
         collectionJob?.cancel()
         _open.value = null
         // The overlay belongs to the collection on screen and does not outlive it.
-        clearLanded()
+        clearLanded(null)
         refreshHome()
     }
 
@@ -559,7 +677,8 @@ class CollectionsViewModel(
     ) {
         collectionJob?.cancel()
         // Any silent re-read started before this one is older than what is about to be asked.
-        appliedSeq = ++fetchSeq
+        val loadSeq = ++fetchSeq
+        appliedSeq = loadSeq
         _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
         collectionJob = viewModelScope.launch {
             val session = sessionRepository.currentSession()
@@ -579,7 +698,7 @@ class CollectionsViewModel(
             // A sheet is kept through a failure so a retry can reopen it, but an answer that no
             // longer has its item closes it: the sheet would otherwise be drawing stale data.
             val keep = if (next is CollectionUiState.Loaded && next.detail.items.none { it.itemId == itemId }) null else itemId
-            if (next is CollectionUiState.Loaded || next is CollectionUiState.Gone) clearLanded()
+            if (next is CollectionUiState.Loaded || next is CollectionUiState.Gone) clearLanded(loadSeq)
             _open.value = OpenCollection(id, name, next, keep, _open.value?.filters ?: filters)
             // The list on screen behind it is what sent us here and it is now known to be stale.
             if (next is CollectionUiState.Gone) refreshHome()
@@ -614,6 +733,7 @@ class CollectionsViewModel(
         const val ENTRY_COLLECTION = "collection"
         const val ENTRY_UPDATE_ITEM = "update_item"
         const val ENTRY_QUICK_ADD = "quick_add"
+        const val ENTRY_DELETE_ITEM = "delete_item"
         const val PARAM_TITLE = "title"
         const val PARAM_SECTION = "section"
         const val PARAM_COLLECTION_ID = "collection_id"

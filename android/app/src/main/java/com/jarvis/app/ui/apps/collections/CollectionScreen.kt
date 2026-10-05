@@ -92,6 +92,12 @@ fun CollectionBody(
     adding: Boolean,
     added: Flow<AddedItem>,
     onAddItem: (title: String, section: String?) -> Unit,
+    writing: Set<Int>,
+    deleting: Set<Int>,
+    gone: Set<Int>,
+    onAskDelete: () -> Unit,
+    onKeepItem: () -> Unit,
+    onConfirmDelete: () -> Unit,
 ) {
     when (val state = open.state) {
         CollectionUiState.Loading -> CollectionNotice(AppNotice.Loading, onRetry)
@@ -100,7 +106,7 @@ fun CollectionBody(
         CollectionUiState.Gone -> CollectionGone(onBackToHome)
         is CollectionUiState.Loaded -> CollectionRows(
             id = open.id,
-            detail = state.detail,
+            answer = state.detail,
             itemId = open.itemId,
             filters = open.filters,
             onOpenItem = onOpenItem,
@@ -118,6 +124,13 @@ fun CollectionBody(
             adding = adding,
             added = added,
             onAddItem = onAddItem,
+            confirmingDelete = open.confirmingDelete,
+            writing = writing,
+            deleting = deleting,
+            gone = gone,
+            onAskDelete = onAskDelete,
+            onKeepItem = onKeepItem,
+            onConfirmDelete = onConfirmDelete,
         )
     }
 }
@@ -162,7 +175,7 @@ private fun CollectionGone(onBackToHome: () -> Unit) {
 @Composable
 private fun CollectionRows(
     id: Int,
-    detail: CollectionDetailDto,
+    answer: CollectionDetailDto,
     itemId: Int?,
     filters: CollectionFilters,
     onOpenItem: (Int) -> Unit,
@@ -180,8 +193,20 @@ private fun CollectionRows(
     adding: Boolean,
     added: Flow<AddedItem>,
     onAddItem: (title: String, section: String?) -> Unit,
+    confirmingDelete: Boolean,
+    writing: Set<Int>,
+    deleting: Set<Int>,
+    gone: Set<Int>,
+    onAskDelete: () -> Unit,
+    onKeepItem: () -> Unit,
+    onConfirmDelete: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
+    // What the agent has deleted is left out until a fresh answer says so itself: a landed delete
+    // whose re-read failed must not leave the item standing.
+    val detail = remember(answer, gone) {
+        if (gone.isEmpty()) answer else answer.copy(items = answer.items.filter { it.itemId !in gone })
+    }
     // Where you are reading, not what was loaded, so they survive rotation. Keyed to the
     // collection, like the filters the model holds.
     var tabIndex by rememberSaveable(id) { mutableIntStateOf(TAB_OPEN) }
@@ -446,7 +471,13 @@ private fun CollectionRows(
                 itemSheet(detail.collection, item, today = today, pendingStatus = pending[item.itemId])
             },
             toast = toast,
+            confirmingDelete = confirmingDelete,
+            busy = item.itemId in writing || item.itemId in deleting,
+            deleting = item.itemId in deleting,
             onSetStatus = { onSetStatus(item.itemId, it) },
+            onAskDelete = onAskDelete,
+            onKeep = onKeepItem,
+            onConfirmDelete = onConfirmDelete,
             onDismiss = onCloseItem,
         )
     }

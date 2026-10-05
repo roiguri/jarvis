@@ -94,6 +94,8 @@ fun CollectionsApp(args: AppScreenArgs) {
     val pending by vm.pending.collectAsStateWithLifecycle()
     val lingering by vm.lingering.collectAsStateWithLifecycle()
     val adding by vm.adding.collectAsStateWithLifecycle()
+    val deleting by vm.deleting.collectAsStateWithLifecycle()
+    val gone by vm.gone.collectAsStateWithLifecycle()
 
     // One toast at a time, for every write. It is drawn on the page, or inside the item sheet
     // while that is open, since the sheet is a window above the page.
@@ -104,9 +106,9 @@ fun CollectionsApp(args: AppScreenArgs) {
     var undoItem by remember { mutableStateOf<Int?>(null) }
     val writing by vm.writing.collectAsStateWithLifecycle()
     // Keyed on the toast too, so a toast that arrives later is checked the moment it does.
-    LaunchedEffect(open == null, writing, toast.current?.id) {
+    LaunchedEffect(open == null, writing, deleting, gone, toast.current?.id) {
         val shown = toast.current ?: return@LaunchedEffect
-        if (shown.action != null && !undoCanAct(undoItem, writing, collectionOpen = open != null)) {
+        if (shown.action != null && !undoCanAct(undoItem, writing, collectionOpen = open != null, deleting = deleting, gone = gone)) {
             toast.dismiss(shown.id)
         }
     }
@@ -158,7 +160,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     unreadCount = args.unreadCount,
                 )
             } else {
-                val loaded = (current.state as? CollectionUiState.Loaded)?.detail?.collection
+                val detail = (current.state as? CollectionUiState.Loaded)?.detail
+                // The same items the rows and tabs are drawn from, deleted ones left out.
+                val loaded = detail?.let { headerWithout(it, gone) }
                 AppHeader(
                     icon = args.icon,
                     name = loaded?.name ?: current.name.ifEmpty { args.name },
@@ -199,6 +203,12 @@ fun CollectionsApp(args: AppScreenArgs) {
                     adding = adding,
                     added = vm.added,
                     onAddItem = vm::addItem,
+                    writing = writing,
+                    deleting = deleting,
+                    gone = gone,
+                    onAskDelete = vm::askDelete,
+                    onKeepItem = vm::keepItem,
+                    onConfirmDelete = vm::confirmDelete,
                 )
             } else {
                 when (val home = state) {

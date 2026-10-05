@@ -122,3 +122,7 @@ data class CollectionItemDto(
  */
 @Serializable
 data class ItemResponseDto(val item: CollectionItemDto)
+
+/** What `delete_item` answers with: the id of the item that is gone. */
+@Serializable
+data class ItemDeletedDto(val deleted: Int)

@@ -46,6 +46,11 @@ data class ItemSheet(
     val fields: List<SheetField>,
     val notes: String?,
     val archived: Boolean,
+    /**
+     * The question the delete confirmation asks, or null where there is no delete to offer — an
+     * archived collection is read-only.
+     */
+    val deleteQuestion: String?,
 )
 
 /** Said under a sheet whose status can be changed here: everything else about the item cannot. */
@@ -75,14 +80,18 @@ fun itemMeta(item: CollectionItemDto, now: Instant = Instant.now()): String {
     return listOfNotNull(added, edited).joinToString(" · ").replaceFirstChar { it.uppercase() }
 }
 
-/**
- * [pendingStatus] is a status write still on its way: the buttons draw it as current, over the
- * answer, so a tap answers at once and a write that fails simply stops being drawn.
- */
+/** What the delete confirmation asks, naming both the item and where it lives. */
+fun deleteQuestion(title: String, collectionName: String): String =
+    "Delete “$title” from $collectionName? This can't be undone."
+
 /** The line under the sheet: what can and cannot be edited here. */
 fun sheetEditHint(sheet: ItemSheet): String =
     if (sheet.editor != null) SHEET_EDIT_HINT_STATUS else SHEET_EDIT_HINT
 
+/**
+ * [pendingStatus] is a status write still on its way: the buttons draw it as current, over the
+ * answer, so a tap answers at once and a write that fails simply stops being drawn.
+ */
 fun itemSheet(
     header: CollectionHeaderDto,
     item: CollectionItemDto,
@@ -131,5 +140,6 @@ fun itemSheet(
         fields = fields,
         notes = item.notes?.takeIf { it.isNotBlank() },
         archived = header.archived,
+        deleteQuestion = if (header.archived) null else deleteQuestion(item.title, header.name),
     )
 }

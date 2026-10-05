@@ -161,6 +161,18 @@ class ItemSheetTest {
     }
 
     @Test
+    fun `a live collection offers delete with a question naming the item and the collection`() {
+        val sheet = itemSheet(header(status = openDone), item(), NOW, TODAY)
+
+        assertEquals("Delete “Armchair” from Shopping? This can't be undone.", sheet.deleteQuestion)
+    }
+
+    @Test
+    fun `an archived collection offers no delete`() {
+        assertNull(itemSheet(header(status = openDone, archived = true), item(), NOW, TODAY).deleteQuestion)
+    }
+
+    @Test
     fun `no status means neither buttons nor a chip`() {
         val sheet = itemSheet(header(status = null), item(), NOW, TODAY)
 

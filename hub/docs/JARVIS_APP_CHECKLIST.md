@@ -306,7 +306,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **M18.3b** Filter by section and by several tags — found on staging, not in the mock: sections take the single-pick chip row, tags a multi-select sheet *(after `M18.3`)*
   - [x] **M18.4** The first write — `AppQueryClient.post()`, and status from the row's checkbox and the sheet's state buttons *(after `M18.3b`)*
   - [x] **M18.5** Quick-add, into a section where the collection has them *(after `M18.4`)*
-  - [ ] **M18.6** Delete, behind a lightweight confirm *(after `M18.4`)*
+  - [x] **M18.6** Delete, behind a lightweight confirm *(after `M18.4`)*
 - [x] **B11** Agent declares `collections` and answers its five entries *(Track B)* — **in prod before the client opened**, so `M18` reads a written contract rather than proposing one
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
 - [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared

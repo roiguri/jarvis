@@ -641,3 +641,44 @@ class AddSectionTest {
         assertEquals(false, showAddBar(detail(listOf(item(1)), archived = true)))
     }
 }
+
+class HeaderWithoutTest {
+
+    @Test
+    fun `deleted items come off the counts, open ones off the open count`() {
+        val d = detail(listOf(item(1, false), item(2, true), item(3, false)))
+
+        val header = headerWithout(d, setOf(1, 2))
+
+        assertEquals(1, header.itemCount)
+        assertEquals(1, header.openCount)
+    }
+
+    @Test
+    fun `a collection with no status keeps a null open count`() {
+        val d = detail(listOf(item(1, null), item(2, null)), status = null)
+
+        val header = headerWithout(d, setOf(1))
+
+        assertEquals(1, header.itemCount)
+        assertNull(header.openCount)
+    }
+
+    @Test
+    fun `an id the list does not have changes nothing, and nothing gone returns the header as is`() {
+        val d = detail(listOf(item(1, false)))
+
+        assertEquals(d.collection, headerWithout(d, setOf(9)))
+        assertEquals(d.collection, headerWithout(d, emptySet()))
+    }
+
+    @Test
+    fun `the counts never go below zero`() {
+        val d = detail(listOf(item(1, false)))
+
+        val header = headerWithout(d.copy(collection = d.collection.copy(itemCount = 0, openCount = 0)), setOf(1))
+
+        assertEquals(0, header.itemCount)
+        assertEquals(0, header.openCount)
+    }
+}

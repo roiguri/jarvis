@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.collections
 
 import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.SchemaStatusDto
 import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.network.ApiError
@@ -130,7 +131,52 @@ class UndoCanActTest {
     }
 
     @Test
+    fun `it is taken down while its item is being deleted, and once it is gone`() {
+        assertEquals(false, undoCanAct(1, emptySet(), collectionOpen = true, deleting = setOf(1)))
+        assertEquals(false, undoCanAct(1, emptySet(), collectionOpen = true, gone = setOf(1)))
+        assertEquals(true, undoCanAct(1, emptySet(), collectionOpen = true, deleting = setOf(2), gone = setOf(3)))
+    }
+
+    @Test
     fun `it is taken down while its own item has a write in flight`() {
         assertEquals(false, undoCanAct(undoItem = 1, writing = setOf(1), collectionOpen = true))
+    }
+}
+
+class DeleteMessagesTest {
+
+    private fun failure(code: String, message: String = "m") =
+        NetworkOutcome.HttpFailure(if (code == "not_found") 404 else 422, ApiError(code, message))
+
+    @Test
+    fun `a delete answer is the id that is gone`() {
+        assertEquals(WriteResult.Done("", 7), toDeleteResult(NetworkOutcome.Success(ItemDeletedDto(7))))
+    }
+
+    @Test
+    fun `not_found and invalid_request map as they do for any write`() {
+        assertEquals(WriteResult.Gone, toDeleteResult(failure("not_found")))
+        assertEquals(WriteResult.Rejected("Archived."), toDeleteResult(failure("invalid_request", "Archived.")))
+        assertEquals(WriteResult.Failed("You are offline."), toDeleteResult(NetworkOutcome.Offline))
+    }
+
+    @Test
+    fun `each result has the words a delete toast says`() {
+        assertNull(deleteFailureMessage(WriteResult.Done("", 1)))
+        assertEquals("That item was already deleted.", deleteFailureMessage(WriteResult.Gone))
+        assertEquals("Archived.", deleteFailureMessage(WriteResult.Rejected("Archived.")))
+        assertEquals("Couldn't delete — You are offline.", deleteFailureMessage(WriteResult.Failed("You are offline.")))
+    }
+
+    @Test
+    fun `the question names the item and where it lives, and says it cannot be undone`() {
+        assertEquals(
+            "Delete “Passport” from Packing List? This can't be undone.",
+            deleteQuestion("Passport", "Packing List"),
+        )
+        assertEquals(
+            "Delete “כורסה” from רשימת קניות? This can't be undone.",
+            deleteQuestion("כורסה", "רשימת קניות"),
+        )
     }
 }

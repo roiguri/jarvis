@@ -133,8 +133,9 @@ param, built with the JSON encoder and never by joining strings.
 the reply, since a second copy of those rules would drift. **The pending change is drawn *over* the
 loaded data and never into it, and it has exactly two ways to end.** If the write fails, the overlay
 is dropped at once and what was underneath was never touched, so nothing needs undoing. If the write
-lands, **the overlay stays until a fresh answer for the collection arrives** — the re-read after it,
-or any later load — and a failed re-read does not clear it: the loaded answer still describes the old
+lands, **the overlay stays until a fresh answer for the collection arrives that was read after the write
+landed** — the re-read after it, or any later load — and neither a failed re-read nor a read that was already
+in flight when the write landed clears it: the loaded answer still describes the old
 state, and showing the item back where it was while a toast says it moved would be the screen
 contradicting itself. Leaving the collection drops it. **One write per item at a time** while one is
 in flight: a second tap is ignored, not queued, because a queued write is a state the reader never
@@ -151,6 +152,13 @@ collection and home are re-read, and the draft is cleared only when the agent ha
 add loses nothing the reader typed. Only one add is in flight at a time. **Once an add has landed the
 draft clears whatever the re-read does**: a failed re-read is retried once and then reported plainly
 ("Added to X — couldn't refresh the list"), because the item exists and a retype would duplicate it.
+
+**A delete carries no Undo, and a landed one is hidden until a fresh answer.** `quick_add` takes a
+title and a section and nothing else, so it cannot give an item back with its notes, fields and status; an
+Undo that restored something different would be worse than none, and the confirmation before the delete
+is where care belongs. Once the agent says it is gone the item is left out by an overlay until a fresh
+answer read after the delete arrives (an older read can still list it) — a failed re-read must not show a deleted item — and a delete that failed hides nothing.
+One write per item holds across kinds: a delete blocks status writes on that item and the reverse.
 
 **The agent's `not_found` and `invalid_request` are the app's words about the write and are matched on
 the error code, not the status.** `not_found` means the thing was deleted elsewhere — re-read, and say

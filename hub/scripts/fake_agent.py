@@ -3387,6 +3387,8 @@ async def _answer_app_query(
                 body = {"data": detail}
             elif update["entry_id"] == "update_item":
                 body = {"data": _update_collection_item(app_state, params)}
+            elif update["entry_id"] == "delete_item":
+                body = {"data": _delete_collection_item(app_state, params)}
             elif update["entry_id"] == "quick_add":
                 body = {"data": _quick_add_collection_item(app_state, params)}
             else:
@@ -3498,7 +3500,7 @@ def _collection_added(app_state: dict[str, str]) -> list[dict]:
 
 
 def _collection_edits(app_state: dict[str, str]) -> dict[int, dict[str, str]]:
-    """The status edits `update_item` has made this run, by item id."""
+    """The status edits and deletes made this run, by item id."""
     raw = app_state.get("collections_edits", "")
     return {int(k): v for k, v in json.loads(raw).items()} if raw else {}
 
@@ -3518,6 +3520,27 @@ def _spend_armed_failure(app_state: dict[str, str]) -> None:
     if armed:
         app_state["collections_fail"] = ""
         raise _AppError(armed, _ARMED_FAILURES[armed])
+
+
+def _delete_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
+    """Answers `delete_item`: `{"deleted": id}`, or the refusal a real agent would give."""
+    _spend_armed_failure(app_state)
+    raw_id = (params.get("item_id") or "").strip()
+    if not raw_id.isdigit():
+        raise _AppError("invalid_request", "item_id must be a positive integer.")
+    try:
+        deleted, edits = collection_fixtures.delete_item(
+            app_state["collections"],
+            _dropped_collections(app_state),
+            _collection_edits(app_state),
+            _collection_added(app_state),
+            int(raw_id),
+            datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+    except collection_fixtures.FixtureError as exc:
+        raise _AppError(exc.code, exc.message) from exc
+    app_state["collections_edits"] = json.dumps({str(k): v for k, v in edits.items()})
+    return {"deleted": deleted}
 
 
 def _quick_add_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:

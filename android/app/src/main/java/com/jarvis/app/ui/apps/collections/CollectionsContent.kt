@@ -294,3 +294,18 @@ fun showAddSectionPicker(sections: List<String>, draftBlank: Boolean): Boolean =
 
 /** The add bar is for a collection that can be added to: an archived one is read-only. */
 fun showAddBar(detail: CollectionDetailDto): Boolean = !detail.collection.archived
+
+/**
+ * The header's counts without items the agent has deleted but the loaded answer still lists, so
+ * the subtitle agrees with the rows and tabs until a fresh answer says it for itself.
+ */
+fun headerWithout(detail: CollectionDetailDto, gone: Set<Int>): CollectionHeaderDto {
+    val header = detail.collection
+    if (gone.isEmpty()) return header
+    val removed = detail.items.filter { it.itemId in gone }
+    if (removed.isEmpty()) return header
+    return header.copy(
+        itemCount = (header.itemCount - removed.size).coerceAtLeast(0),
+        openCount = header.openCount?.let { (it - removed.count { item -> item.closed != true }).coerceAtLeast(0) },
+    )
+}

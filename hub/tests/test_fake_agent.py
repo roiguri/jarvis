@@ -855,11 +855,13 @@ async def test_home_answers_summaries_sorted_by_name_computed_from_the_data(
     }
 
 
-async def test_the_remaining_collections_write_is_not_answered_yet(agent_client, device_client):
+async def test_a_collections_entry_this_agent_does_not_handle_is_not_found(
+    agent_client, device_client
+):
     async with _running(agent_client):
-        r = await device_client.post("/v1/apps/collections/q/delete_item", params={"item_id": "1"})
+        r = await device_client.post("/v1/apps/collections/q/nonesuch")
     assert r.status_code == 404
-    assert r.json()["error"]["code"] == "not_found"
+    assert r.json()["error"]["code"] == "unknown_entry"
 
 
 async def _update(device_client, item_id, changes):
@@ -1257,3 +1259,96 @@ async def test_an_added_item_can_then_be_ticked_and_state_switching_forgets_it(
         detail = (await _collection(device_client, 6)).json()
     assert ticked.json()["item"]["closed"] is True
     assert detail["items"] == []
+
+
+async def _delete(device_client, item_id):
+    return await device_client.post(
+        "/v1/apps/collections/q/delete_item", params={"item_id": str(item_id)}
+    )
+
+
+async def test_delete_item_removes_it_and_moves_the_counts_and_times(agent_client, device_client):
+    async with _running(agent_client):
+        before = {r["name"]: r for r in await _home(device_client)}
+        r = await _delete(device_client, 10)
+        detail = (await _collection(device_client, 2)).json()
+        after = {r["name"]: r for r in await _home(device_client)}
+
+    assert r.status_code == 200
+    assert r.json() == {"deleted": 10}
+    assert 10 not in [i["item_id"] for i in detail["items"]]
+    assert after["Packing List"]["item_count"] == before["Packing List"]["item_count"] - 1
+    assert after["Packing List"]["open_count"] == before["Packing List"]["open_count"] - 1
+    assert after["Packing List"]["updated_at"] > before["Packing List"]["updated_at"]
+    assert len(detail["items"]) == after["Packing List"]["item_count"]
+
+
+async def test_deleting_an_item_twice_is_not_found_the_second_time(agent_client, device_client):
+    async with _running(agent_client):
+        await _delete(device_client, 10)
+        again = await _delete(device_client, 10)
+    assert again.status_code == 404
+    assert again.json()["error"]["code"] == "not_found"
+
+
+async def test_delete_item_for_an_unknown_item_is_not_found(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _delete(device_client, 9999)
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
+
+
+async def test_delete_item_refuses_an_archived_collection_in_words(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _delete(device_client, 50)
+    assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "invalid_request"
+    assert "archived" in error["message"]
+
+
+async def test_delete_item_with_a_bad_id_is_invalid(agent_client, device_client):
+    async with _running(agent_client):
+        r = await device_client.post(
+            "/v1/apps/collections/q/delete_item", params={"item_id": "abc"}
+        )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "invalid_request"
+
+
+async def test_an_added_item_can_be_deleted_and_its_id_is_not_reused(agent_client, device_client):
+    async with _running(agent_client):
+        first = (await _add(device_client, collection_id=6, title="a")).json()["item"]["item_id"]
+        deleted = await _delete(device_client, first)
+        second = (await _add(device_client, collection_id=6, title="b")).json()["item"]["item_id"]
+        detail = (await _collection(device_client, 6)).json()
+    assert deleted.json() == {"deleted": first}
+    assert second != first
+    assert [i["item_id"] for i in detail["items"]] == [second]
+
+
+async def test_an_armed_failure_fails_delete_item_too_and_state_switching_restores_it(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages",
+            json={
+                **USER_MSG,
+                "client_msg_id": str(uuid.uuid4()),
+                "text": "collections fail internal",
+            },
+        )
+        await _wait_for(
+            device_client,
+            lambda items: next(
+                (m for m in items if m["role"] == "assistant" and "will fail" in m["text"]), None
+            ),
+        )
+        failed = await _delete(device_client, 10)
+        worked = await _delete(device_client, 10)
+        await _set_collections_state(device_client, "normal")
+        detail = (await _collection(device_client, 2)).json()
+    assert failed.status_code >= 500
+    assert worked.status_code == 200
+    assert 10 in [i["item_id"] for i in detail["items"]]

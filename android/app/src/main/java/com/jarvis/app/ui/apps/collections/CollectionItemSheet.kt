@@ -2,6 +2,7 @@ package com.jarvis.app.ui.apps.collections
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,21 +64,36 @@ private val CONTENT_DIRECTION = TextStyle(textDirection = TextDirection.Content)
 fun CollectionItemSheet(
     sheet: ItemSheet,
     toast: ActionToastState,
+    confirmingDelete: Boolean,
+    busy: Boolean,
+    deleting: Boolean,
     onSetStatus: (String) -> Unit,
+    onAskDelete: () -> Unit,
+    onKeep: () -> Unit,
+    onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BottomDrawer(title = sheet.title, subtitle = sheet.kicker, onDismiss = onDismiss) {
         // The drawer is a window of its own, above the page, so a toast on the page would sit
         // under its scrim. This one is drawn inside it and is the only one shown while it is open.
         Box(modifier = Modifier.weight(1f, fill = false)) {
-            SheetContent(sheet, onSetStatus)
+            SheetContent(sheet, confirmingDelete, busy, deleting, onSetStatus, onAskDelete, onKeep, onConfirmDelete)
             ActionToastHost(toast, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
     }
 }
 
 @Composable
-private fun SheetContent(sheet: ItemSheet, onSetStatus: (String) -> Unit) {
+private fun SheetContent(
+    sheet: ItemSheet,
+    confirmingDelete: Boolean,
+    busy: Boolean,
+    deleting: Boolean,
+    onSetStatus: (String) -> Unit,
+    onAskDelete: () -> Unit,
+    onKeep: () -> Unit,
+    onConfirmDelete: () -> Unit,
+) {
     val colors = LocalJarvisColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -95,7 +113,7 @@ private fun SheetContent(sheet: ItemSheet, onSetStatus: (String) -> Unit) {
         sheet.editor?.let { editor ->
             Column {
                 SheetLabel("Status")
-                StatusButtons(editor, onSetStatus)
+                StatusButtons(editor, enabled = !deleting, onSetStatus = onSetStatus)
                 editor.hint?.let { hint ->
                     Text(
                         text = hint,
@@ -126,6 +144,20 @@ private fun SheetContent(sheet: ItemSheet, onSetStatus: (String) -> Unit) {
             }
         }
         Text(text = sheetEditHint(sheet), fontSize = 12.sp, lineHeight = 17.sp, color = colors.textTertiary)
+        sheet.deleteQuestion?.let { question ->
+            HorizontalDivider(color = colors.borderDivider)
+            if (confirmingDelete) {
+                DeleteConfirm(question, deleting, busy, onKeep, onConfirmDelete)
+            } else {
+                SheetButton(
+                    label = "Delete item",
+                    tone = ButtonTone.DestructiveOutline,
+                    enabled = !busy,
+                    onClick = onAskDelete,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         if (sheet.archived) {
             HorizontalDivider(color = colors.borderDivider)
             Text(
@@ -146,7 +178,7 @@ private fun SheetContent(sheet: ItemSheet, onSetStatus: (String) -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusButtons(editor: StatusEditor, onSetStatus: (String) -> Unit) {
+private fun StatusButtons(editor: StatusEditor, enabled: Boolean, onSetStatus: (String) -> Unit) {
     val colors = LocalJarvisColors.current
     val accent = MaterialTheme.colorScheme.primary
     FlowRow(
@@ -160,6 +192,10 @@ private fun StatusButtons(editor: StatusEditor, onSetStatus: (String) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    // Dimmed, like the delete buttons, while a delete of this item is in flight:
+                    // a status tap would be ignored, and a control that quietly does nothing reads
+                    // as broken.
+                    .alpha(if (enabled) 1f else DISABLED_BUTTON_ALPHA)
                     .clip(shape)
                     .background(if (option.current) accent else MaterialTheme.colorScheme.background)
                     .border(1.dp, if (option.current) accent else colors.borderField, shape)
@@ -167,6 +203,7 @@ private fun StatusButtons(editor: StatusEditor, onSetStatus: (String) -> Unit) {
                     // tap does nothing, since it is already what the item is.
                     .selectable(
                         selected = option.current,
+                        enabled = enabled,
                         role = Role.RadioButton,
                         onClick = { if (!option.current) onSetStatus(option.name) },
                     )
@@ -284,3 +321,93 @@ private fun ValueCell(value: SheetValue, colors: JarvisColors, modifier: Modifie
         }
     }
 }
+
+/**
+ * The delete question in place of the button, with Keep and Delete beneath it. In the sheet's own
+ * footer rather than a dialog: a second modal over a modal sheet is heavier than the question
+ * deserves, and the item it is about stays in view above it. Both buttons are disabled while the
+ * delete is in flight, and Delete also while another write on the item is.
+ */
+@Composable
+private fun DeleteConfirm(
+    question: String,
+    deleting: Boolean,
+    busy: Boolean,
+    onKeep: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = question,
+            style = CONTENT_DIRECTION,
+            fontSize = 13.5.sp,
+            lineHeight = 20.sp,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SheetButton(
+                label = "Keep",
+                tone = ButtonTone.Outline,
+                enabled = !deleting,
+                onClick = onKeep,
+                modifier = Modifier.weight(1f),
+            )
+            SheetButton(
+                label = "Delete",
+                tone = ButtonTone.Destructive,
+                enabled = !busy,
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private enum class ButtonTone { Outline, DestructiveOutline, Destructive }
+
+/**
+ * A full-width button for the sheet's footer. At least 48 dp tall, so the drawn shape is itself
+ * the touch target and its ripple sits on it. The red is the theme's error pair, not a literal.
+ * Nothing shared fits: the app's primary button is accent-filled and has no outlined or
+ * destructive form.
+ */
+@Composable
+private fun SheetButton(
+    label: String,
+    tone: ButtonTone,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    val (fill, border, text) = when (tone) {
+        ButtonTone.Outline -> Triple(scheme.surface, colors.borderField, colors.iconPrimary)
+        ButtonTone.DestructiveOutline ->
+            Triple(Color.Transparent, scheme.error.copy(alpha = 0.3f), scheme.error)
+        ButtonTone.Destructive -> Triple(scheme.error, scheme.error, scheme.onError)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else DISABLED_BUTTON_ALPHA)
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, border, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = text,
+        )
+    }
+}
+
+private const val DISABLED_BUTTON_ALPHA = 0.5f

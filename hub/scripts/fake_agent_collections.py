@@ -365,12 +365,20 @@ def _live(
             order = collection.setdefault("section_order", [])
             if item["section"] and item["section"] not in order:
                 order.append(item["section"])
+        kept = []
         for item in collection["items"]:
             edit = edits.get(item["item_id"])
+            if edit and "deleted" in edit:
+                # A delete is an edit with no status: the item is gone from the copy, and the
+                # collection is stamped as changed at that moment.
+                collection["updated_at"] = max(collection["updated_at"], edit["deleted"])
+                continue
             if edit:
                 item["status"] = edit["status"]
                 item["updated_at"] = edit["updated_at"]
                 collection["updated_at"] = max(collection["updated_at"], edit["updated_at"])
+            kept.append(item)
+        collection["items"] = kept
         live.append(collection)
     return live
 
@@ -549,3 +557,34 @@ def quick_add(
         if c["collection_id"] == collection["collection_id"]
     )
     return {**item, "closed": _closed(shown, item)}, new_added
+
+
+def delete_item(
+    state: str,
+    dropped: frozenset[int],
+    edits: Edits,
+    added: Added,
+    item_id: int,
+    now: str,
+) -> tuple[int, Edits]:
+    """Deletes one item the way the agent's `delete_item` does: gone for good, and `{"deleted": id}`.
+
+    Returns the id and the edits to remember. `not_found` for an item that is not there — which
+    includes one already deleted — and `invalid_request` for an archived collection, in words.
+    """
+    collection = next(
+        (
+            c
+            for c in _live(state, dropped, edits, added)
+            if any(i["item_id"] == item_id for i in c["items"])
+        ),
+        None,
+    )
+    if collection is None:
+        raise FixtureError("not_found", f"No item {item_id}.")
+    if collection["archived"]:
+        raise FixtureError(
+            "invalid_request",
+            f"`{collection['name']}` is archived, so its items cannot be deleted.",
+        )
+    return item_id, {**edits, item_id: {"deleted": now}}

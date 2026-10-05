@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.apps.collections
 
+import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.model.protocolJson
 import com.jarvis.app.data.network.NetworkOutcome
@@ -40,8 +41,15 @@ private const val CODE_AGENT_TIMEOUT = "agent_timeout"
  * its code rather than the HTTP status, since the hub answers 404 and 422 for its own
  * unknown-entry and validation refusals too, and those are not a deleted item or a refused edit.
  */
-fun toWriteResult(outcome: NetworkOutcome<ItemResponseDto>): WriteResult = when (outcome) {
-    is NetworkOutcome.Success -> WriteResult.Done(outcome.body.item.status.orEmpty(), outcome.body.item.itemId)
+fun toWriteResult(outcome: NetworkOutcome<ItemResponseDto>): WriteResult =
+    mapWrite(outcome) { WriteResult.Done(it.item.status.orEmpty(), it.item.itemId) }
+
+/** The same mapping for `delete_item`, whose answer is only the id that is gone. */
+fun toDeleteResult(outcome: NetworkOutcome<ItemDeletedDto>): WriteResult =
+    mapWrite(outcome) { WriteResult.Done(status = "", itemId = it.deleted) }
+
+private fun <T> mapWrite(outcome: NetworkOutcome<T>, done: (T) -> WriteResult): WriteResult = when (outcome) {
+    is NetworkOutcome.Success -> done(outcome.body)
     NetworkOutcome.Timeout -> WriteResult.Failed("Jarvis didn't answer in time.")
     is NetworkOutcome.HttpFailure -> {
         val error = outcome.error
@@ -55,6 +63,17 @@ fun toWriteResult(outcome: NetworkOutcome<ItemResponseDto>): WriteResult = when 
     NetworkOutcome.Offline -> WriteResult.Failed("You are offline.")
     NetworkOutcome.Unreachable -> WriteResult.Failed("Jarvis is unreachable.")
     NetworkOutcome.UnexpectedBody -> WriteResult.Failed("Jarvis sent something this app could not read.")
+}
+
+/**
+ * What a toast says about a delete that did not land. `not_found` here is not a failure to
+ * report so much as the answer the reader wanted — the item is gone — said in those words.
+ */
+fun deleteFailureMessage(result: WriteResult): String? = when (result) {
+    is WriteResult.Done -> null
+    WriteResult.Gone -> "That item was already deleted."
+    is WriteResult.Rejected -> result.message
+    is WriteResult.Failed -> "Couldn't delete — ${result.reason}"
 }
 
 /**
@@ -79,8 +98,14 @@ data class UndoStatus(val itemId: Int, val status: String)
 
 /**
  * Whether the Undo on a toast can still do something. It cannot once the collection it belongs
- * to is left, and it would be ignored while its item has another write in flight — so the
- * button is taken down in both cases rather than left on screen doing nothing.
+ * to is left, and it would be ignored while its item has another write in flight — or is being
+ * deleted, or already is: there is nothing left to put back — so the button is taken down in all cases rather than left on screen doing nothing.
  */
-fun undoCanAct(undoItem: Int?, writing: Set<Int>, collectionOpen: Boolean): Boolean =
-    collectionOpen && undoItem !in writing
+fun undoCanAct(
+    undoItem: Int?,
+    writing: Set<Int>,
+    collectionOpen: Boolean,
+    deleting: Set<Int> = emptySet(),
+    gone: Set<Int> = emptySet(),
+): Boolean =
+    collectionOpen && undoItem !in writing && undoItem !in deleting && undoItem !in gone
