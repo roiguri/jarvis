@@ -29,10 +29,10 @@ private val DEFAULT_CONTENT_PADDING = PaddingValues(horizontal = 14.dp, vertical
 private val DIVIDER_HEIGHT = 28.dp
 
 /**
- * A horizontal, single-select strip that scrolls its selection into view — the day strip's
- * mechanics today, the wishlist's filter strip's later, sharing this scaffold rather than each
- * reimplementing scroll-to-selection. What differs between the two — a day chip marks *where
- * you are*, a filter chip marks *what you're excluding* — is entirely [chip]'s to draw; this
+ * A horizontal, single-select strip that scrolls its selection into view — shared by every strip
+ * of chips (a day rail, a filter row, a section picker) rather than each reimplementing
+ * scroll-to-selection. What differs between them — a day chip marks *where you are*, a filter
+ * chip marks *what you're excluding* — is entirely [chip]'s to draw; this
  * file never looks at what it is rendering.
  *
  * [leading] is pinned at the head and **does not scroll with the items**, which is the whole point
