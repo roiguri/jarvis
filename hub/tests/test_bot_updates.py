@@ -290,6 +290,62 @@ async def test_a_cancelled_poll_still_lets_fetch_and_ack_finish_and_ack_once(db_
     conn.close()
 
 
+async def test_a_poll_cancelled_before_its_worker_starts_does_not_wait_for_a_worker_that_never_runs(
+    db_path, monkeypatch
+):
+    """The hang this closes. Cancelling the awaiting task also cancels the future the
+    threadpool will resolve, and a worker that has not yet picked the job up then skips it —
+    `done` is never set, and waiting for it never ends. Modelled directly, without timing:
+    a threadpool that never runs the job at all.
+
+    The job, run late — as a worker that dequeued it just as the cancel landed — must also
+    leave `conn` alone, since nobody is waiting on it any more."""
+    db.init_db(db_path)
+    conn = db.connect(db_path)
+    captured = []
+    touched = []
+    dispatched = asyncio.Event()
+
+    async def never_runs(func):
+        captured.append(func)
+        dispatched.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("jarvis_app_backend.routes.bot.run_in_threadpool", never_runs)
+    monkeypatch.setattr(bot_db, "fetch_and_ack", lambda conn, offset: touched.append(offset))
+
+    loop = asyncio.get_running_loop()
+    task = asyncio.create_task(_fetch_and_ack_uncancellable(conn, 1, loop))
+    try:
+        # Bounded waits throughout, never `wait_for` on the task itself: on a timeout that cancels
+        # the task, and a regressed handler swallows the cancel and `wait_for` then waits for it
+        # forever — turning the failure this test exists to report into a hang.
+        waiter = asyncio.ensure_future(dispatched.wait())
+        ready, _ = await asyncio.wait({waiter}, timeout=2.0)
+        waiter.cancel()
+        assert waiter in ready, "the poll never dispatched its job"
+
+        task.cancel()
+        finished, _ = await asyncio.wait({task}, timeout=2.0)
+        stuck = task not in finished
+
+        # The worker arriving after the fact. Besides being what the test checks, it is what lets
+        # a regressed handler finish, so the failure is reported here and not at teardown.
+        captured[0]()
+        if stuck:
+            await asyncio.wait({task}, timeout=2.0)
+
+        assert not stuck, (
+            "a poll cancelled before its worker started waited on a worker that never ran"
+        )
+        assert task.cancelled()
+        assert touched == [], "a worker that arrived after the cancel used the connection"
+    finally:
+        if not task.done():
+            task.cancel()
+        conn.close()
+
+
 # ------------------------------------------------- the waiter (UpdateNotifier)
 
 
