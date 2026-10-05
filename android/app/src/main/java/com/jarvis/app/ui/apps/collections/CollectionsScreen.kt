@@ -93,6 +93,7 @@ fun CollectionsApp(args: AppScreenArgs) {
     val open by vm.open.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
     val lingering by vm.lingering.collectAsStateWithLifecycle()
+    val adding by vm.adding.collectAsStateWithLifecycle()
 
     // One toast at a time, for every write. It is drawn on the page, or inside the item sheet
     // while that is open, since the sheet is a window above the page.
@@ -195,6 +196,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     toast = toast,
                     onToggleItem = vm::toggleItem,
                     onSetStatus = vm::setStatus,
+                    adding = adding,
+                    added = vm.added,
+                    onAddItem = vm::addItem,
                 )
             } else {
                 when (val home = state) {
@@ -225,9 +229,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     }
                 }
             }
-            // Last, so it draws over the list. Inside the item sheet's own window while that is
-            // open, so only one of the two is ever shown.
-            if (current?.itemId == null) {
+            // Last, so it draws over the list. A loaded collection hosts its own, above its add bar,
+            // and the item sheet its own inside its window, so this one serves the rest.
+            if (current?.itemId == null && current?.state !is CollectionUiState.Loaded) {
                 ActionToastHost(toast, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
             }
         }

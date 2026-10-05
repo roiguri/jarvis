@@ -240,7 +240,7 @@ private fun emptyText(
     tab == CollectionTab.Closed -> "Nothing $closedName yet."
     tab == CollectionTab.Open && detail.items.isNotEmpty() -> "All clear — everything here is $closedName."
     detail.collection.archived -> "This collection is empty."
-    else -> "Nothing here yet. Ask Jarvis in chat to add the first one."
+    else -> "Nothing here yet. Add the first one below, or ask Jarvis in chat."
 }
 
 /**
@@ -252,3 +252,45 @@ fun collectionSubtitle(header: CollectionHeaderDto, now: Instant = Instant.now()
     val ago = formatAgo(header.updatedAt, now).takeIf { it.isNotEmpty() }?.let { " · updated $it" }.orEmpty()
     return (if (header.archived) "Archived · " else "") + count + ago
 }
+
+/** One chip in the add bar's section picker. A null [key] is "None". */
+data class AddSectionChoice(val key: String?, val label: String, val selected: Boolean)
+
+/** The sections an item can be added to: those the collection's items use, in arrival order. */
+fun addableSections(detail: CollectionDetailDto): List<String> =
+    if (!detail.collection.schema.sections) {
+        emptyList()
+    } else {
+        detail.items.mapNotNull { it.section?.takeIf(String::isNotBlank) }.distinct()
+    }
+
+/**
+ * Which section a new item goes in, or null for none.
+ *
+ * What the reader chose wins ([NO_SECTION_KEY] being an explicit "None"); with no choice, the
+ * section the list is filtered to is the natural default, since an item added there then shows
+ * where it was added. **A choice lives only as long as the draft it was made for**: the caller
+ * passes none once the draft is blank, so the next draft starts from the default again. **A choice for a section the collection no longer has resets to none**
+ * rather than being sent: the agent would create the section, which is not what a stale chip
+ * meant.
+ */
+fun resolveAddSection(sections: List<String>, chosen: String?, filterSection: String?): String? = when {
+    chosen == NO_SECTION_KEY -> null
+    chosen != null -> chosen.takeIf { it in sections }
+    else -> filterSection?.takeIf { it in sections }
+}
+
+/** The picker's chips: every section, then "None", the [resolved] one selected. */
+fun addSectionChoices(sections: List<String>, resolved: String?): List<AddSectionChoice> =
+    sections.map { AddSectionChoice(it, it, selected = it == resolved) } +
+        AddSectionChoice(null, "None", selected = resolved == null)
+
+/**
+ * Whether the picker row shows: where there are sections to pick from, and only while a draft
+ * is being written. Deleting the text takes the row away with it.
+ */
+fun showAddSectionPicker(sections: List<String>, draftBlank: Boolean): Boolean =
+    sections.isNotEmpty() && !draftBlank
+
+/** The add bar is for a collection that can be added to: an archived one is read-only. */
+fun showAddBar(detail: CollectionDetailDto): Boolean = !detail.collection.archived

@@ -1,6 +1,6 @@
 package com.jarvis.app.ui.apps.collections
 
-import com.jarvis.app.data.apps.UpdateItemResponseDto
+import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.model.protocolJson
 import com.jarvis.app.data.network.NetworkOutcome
 import kotlinx.serialization.json.JsonObject
@@ -16,8 +16,8 @@ fun statusChanges(status: String): String =
 
 /** What one `update_item` answer means for the screen. */
 sealed interface WriteResult {
-    /** The agent made the change; [status] is what it says the item now is. */
-    data class Done(val status: String) : WriteResult
+    /** The agent made the change; [status] is what it says the item now is, [itemId] which item. */
+    data class Done(val status: String, val itemId: Int) : WriteResult
 
     /** The item, or its collection, no longer exists — deleted in chat since the list was read. */
     data object Gone : WriteResult
@@ -40,8 +40,8 @@ private const val CODE_AGENT_TIMEOUT = "agent_timeout"
  * its code rather than the HTTP status, since the hub answers 404 and 422 for its own
  * unknown-entry and validation refusals too, and those are not a deleted item or a refused edit.
  */
-fun toWriteResult(outcome: NetworkOutcome<UpdateItemResponseDto>): WriteResult = when (outcome) {
-    is NetworkOutcome.Success -> WriteResult.Done(outcome.body.item.status.orEmpty())
+fun toWriteResult(outcome: NetworkOutcome<ItemResponseDto>): WriteResult = when (outcome) {
+    is NetworkOutcome.Success -> WriteResult.Done(outcome.body.item.status.orEmpty(), outcome.body.item.itemId)
     NetworkOutcome.Timeout -> WriteResult.Failed("Jarvis didn't answer in time.")
     is NetworkOutcome.HttpFailure -> {
         val error = outcome.error
@@ -57,10 +57,13 @@ fun toWriteResult(outcome: NetworkOutcome<UpdateItemResponseDto>): WriteResult =
     NetworkOutcome.UnexpectedBody -> WriteResult.Failed("Jarvis sent something this app could not read.")
 }
 
-/** What a toast says about a write that did not land. */
-fun failureMessage(result: WriteResult): String? = when (result) {
+/**
+ * What a toast says about a write that did not land. [gone] names what `not_found` means for
+ * the write: the item for an edit, the collection for an add.
+ */
+fun failureMessage(result: WriteResult, gone: String = "item"): String? = when (result) {
     is WriteResult.Done -> null
-    WriteResult.Gone -> "That item is gone."
+    WriteResult.Gone -> "That $gone is gone."
     is WriteResult.Rejected -> result.message
     is WriteResult.Failed -> "Couldn't save — ${result.reason}"
 }

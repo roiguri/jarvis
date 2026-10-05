@@ -473,9 +473,9 @@ class EmptyTextTest {
 
     @Test
     fun `a collection with nothing in it asks for the first one in chat`() {
-        assertEquals("Nothing here yet. Ask Jarvis in chat to add the first one.", text(emptyList()))
+        assertEquals("Nothing here yet. Add the first one below, or ask Jarvis in chat.", text(emptyList()))
         assertEquals(
-            "Nothing here yet. Ask Jarvis in chat to add the first one.",
+            "Nothing here yet. Add the first one below, or ask Jarvis in chat.",
             text(emptyList(), status = null),
         )
     }
@@ -558,5 +558,86 @@ class LingerTest {
 
         assertEquals("Open · 2", content.openLabel)
         assertEquals("Done · 1", content.closedLabel)
+    }
+}
+
+class AddSectionTest {
+
+    private val sections = listOf("Docs", "Clothes")
+
+    @Test
+    fun `the sections to add to are those the items use, in arrival order`() {
+        val items = listOf(item(1, section = "Docs"), item(2), item(3, section = "Clothes"), item(4, section = "Docs"))
+
+        assertEquals(sections, addableSections(detail(items, sections = true)))
+    }
+
+    @Test
+    fun `a collection without sections has none to add to`() {
+        assertEquals(emptyList<String>(), addableSections(detail(listOf(item(1, section = "Docs")))))
+    }
+
+    @Test
+    fun `with no choice the section the list is filtered to is the default, else none`() {
+        assertEquals("Clothes", resolveAddSection(sections, chosen = null, filterSection = "Clothes"))
+        assertNull(resolveAddSection(sections, chosen = null, filterSection = null))
+        assertNull(resolveAddSection(sections, chosen = null, filterSection = NO_SECTION_KEY))
+        assertNull(resolveAddSection(sections, chosen = null, filterSection = "Gone"))
+    }
+
+    @Test
+    fun `a choice beats the filter, and none is a choice`() {
+        assertEquals("Docs", resolveAddSection(sections, chosen = "Docs", filterSection = "Clothes"))
+        assertNull(resolveAddSection(sections, chosen = NO_SECTION_KEY, filterSection = "Clothes"))
+    }
+
+    @Test
+    fun `a chosen section that has left the payload resets to none`() {
+        assertNull(resolveAddSection(sections, chosen = "Toiletries", filterSection = "Clothes"))
+    }
+
+    @Test
+    fun `the chips are every section then None, the resolved one selected`() {
+        assertEquals(
+            listOf(
+                AddSectionChoice("Docs", "Docs", false),
+                AddSectionChoice("Clothes", "Clothes", true),
+                AddSectionChoice(null, "None", false),
+            ),
+            addSectionChoices(sections, "Clothes"),
+        )
+        assertEquals(listOf(false, false, true), addSectionChoices(sections, null).map { it.selected })
+    }
+
+    @Test
+    fun `the picker shows only while there is a draft`() {
+        assertEquals(true, showAddSectionPicker(sections, draftBlank = false))
+        assertEquals(false, showAddSectionPicker(sections, draftBlank = true))
+    }
+
+    @Test
+    fun `the picker never shows where there are no sections`() {
+        assertEquals(false, showAddSectionPicker(emptyList(), draftBlank = false))
+        assertEquals(false, showAddSectionPicker(emptyList(), draftBlank = true))
+    }
+
+    @Test
+    fun `once the draft is blank a manual choice no longer counts, so the filter section applies again`() {
+        // The caller passes no choice for a blank draft: the filter's section is the default.
+        assertEquals("Clothes", resolveAddSection(sections, chosen = null, filterSection = "Clothes"))
+        // While a draft is being written, the manual choice beats the filter.
+        assertEquals("Docs", resolveAddSection(sections, chosen = "Docs", filterSection = "Clothes"))
+    }
+
+    @Test
+    fun `an explicit None made during a draft is a manual choice, forgotten the same way`() {
+        assertNull(resolveAddSection(sections, chosen = NO_SECTION_KEY, filterSection = "Clothes"))
+        assertEquals("Clothes", resolveAddSection(sections, chosen = null, filterSection = "Clothes"))
+    }
+
+    @Test
+    fun `the bar is for live collections only`() {
+        assertEquals(true, showAddBar(detail(listOf(item(1)))))
+        assertEquals(false, showAddBar(detail(listOf(item(1)), archived = true)))
     }
 }

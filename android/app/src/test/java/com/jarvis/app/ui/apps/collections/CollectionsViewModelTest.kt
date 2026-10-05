@@ -8,7 +8,7 @@ import com.jarvis.app.data.apps.CollectionSchemaDto
 import com.jarvis.app.data.apps.CollectionSummaryDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
 import com.jarvis.app.data.apps.SchemaStatusDto
-import com.jarvis.app.data.apps.UpdateItemResponseDto
+import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
@@ -777,7 +777,7 @@ class CollectionsWriteTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun updated(id: Int, status: String) =
-        NetworkOutcome.Success(UpdateItemResponseDto(item(id, status))) as NetworkOutcome<Any>
+        NetworkOutcome.Success(ItemResponseDto(item(id, status))) as NetworkOutcome<Any>
 
     private fun refused(code: String, message: String, status: Int = 422) =
         NetworkOutcome.HttpFailure(status, ApiError(code, message)) as NetworkOutcome<Any>
@@ -840,8 +840,8 @@ class CollectionsWriteTest {
             rig(
                 listOf(readingDetail(readItem(1, "unread")), readingDetail(readItem(1, "read")), readingDetail(readItem(1, "unread"))),
                 listOf(
-                    NetworkOutcome.Success(UpdateItemResponseDto(readItem(1, "read"))) as NetworkOutcome<Any>,
-                    NetworkOutcome.Success(UpdateItemResponseDto(readItem(1, "unread"))) as NetworkOutcome<Any>,
+                    NetworkOutcome.Success(ItemResponseDto(readItem(1, "read"))) as NetworkOutcome<Any>,
+                    NetworkOutcome.Success(ItemResponseDto(readItem(1, "unread"))) as NetworkOutcome<Any>,
                 ),
             ),
         )
@@ -1270,5 +1270,291 @@ class CollectionsWriteTest {
         advanceUntilIdle()
 
         assertNull(r.model.open.value?.itemId)
+    }
+
+    // ---- adding
+
+    @Suppress("UNCHECKED_CAST")
+    private fun sectioned(sections: Boolean, archived: Boolean = false, vararg items: CollectionItemDto) =
+        NetworkOutcome.Success(
+            CollectionDetailDto(
+                CollectionHeaderDto(
+                    name = "Packing",
+                    archived = archived,
+                    schema = CollectionSchemaDto(
+                        status = SchemaStatusDto(listOf("open", "done"), listOf("done")),
+                        sections = sections,
+                    ),
+                ),
+                items.toList(),
+            ),
+        ) as NetworkOutcome<Any>
+
+    private fun sectionItem(id: Int, section: String?) =
+        CollectionItemDto(itemId = id, title = "item $id", section = section, status = "open", closed = false)
+
+    private fun Rig.params() = client.posts.map { it.second }
+
+    @Test
+    fun `an add sends the trimmed title and no section when none is picked`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true)), listOf(updated(9, "open"))))
+
+        r.model.addItem("  Passport  ", null)
+        advanceUntilIdle()
+
+        val (entry, params) = r.client.posts.single()
+        assertEquals("quick_add", entry)
+        assertEquals(mapOf("collection_id" to "1", "title" to "Passport"), params)
+    }
+
+    @Test
+    fun `a picked section is sent in a sectioned collection`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true)), listOf(updated(9, "open"))))
+
+        r.model.addItem("Passport", "Docs")
+        advanceUntilIdle()
+
+        assertEquals("Docs", r.params().single()["section"])
+    }
+
+    @Test
+    fun `a section is never sent for a collection without sections`() = runTest {
+        val r = opened(rig(listOf(sectioned(false, false, sectionItem(1, null)), sectioned(false)), listOf(updated(9, "open"))))
+
+        r.model.addItem("Passport", "Docs")
+        advanceUntilIdle()
+
+        assertEquals(setOf("collection_id", "title"), r.params().single().keys)
+    }
+
+    @Test
+    fun `a blank title, an archived collection and nothing open send nothing`() = runTest {
+        val live = opened(rig(listOf(sectioned(false, false, sectionItem(1, null))), listOf(updated(9, "open"))))
+        live.model.addItem("   ", null)
+        live.model.addItem("", null)
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), live.client.posts)
+
+        val archived = opened(rig(listOf(sectioned(false, true, sectionItem(1, null))), listOf(updated(9, "open"))))
+        archived.model.addItem("x", null)
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), archived.client.posts)
+
+        live.model.closeCollection()
+        live.model.addItem("x", null)
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), live.client.posts)
+    }
+
+    @Test
+    fun `a second add while one is in flight is ignored, then the next works`() = runTest {
+        val r = opened(rig(listOf(sectioned(false, false, sectionItem(1, null)), sectioned(false)), listOf(updated(9, "open"), updated(10, "open"))))
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+
+        r.model.addItem("one", null)
+        runCurrent()
+        assertEquals(true, r.model.adding.value)
+        r.model.addItem("two", null)
+        r.model.addItem("one", null)
+        runCurrent()
+        assertEquals(1, r.client.posts.size)
+
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(false, r.model.adding.value)
+        r.model.addItem("two", null)
+        advanceUntilIdle()
+        assertEquals(2, r.client.posts.size)
+    }
+
+    @Test
+    fun `a success re-reads the collection and home, says where it went and announces the new item`() = runTest {
+        val r = opened(
+            rig(
+                listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true, false, sectionItem(1, "Docs"), sectionItem(9, "Docs"))),
+                listOf(updated(9, "open")),
+            ),
+        )
+        val messages = mutableListOf<WriteMessage>()
+        val added = mutableListOf<AddedItem>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.added.collect { added += it } }
+        val homeBefore = r.client.calls.count { it.first == "home" }
+
+        r.model.addItem("Passport", "Docs")
+        advanceUntilIdle()
+
+        assertEquals(listOf(AddedItem(9, collectionId = 1, listRefreshed = true)), added)
+        assertEquals(listOf(WriteMessage("Added to Docs")), messages)
+        assertEquals(2, r.client.calls.count { it.first == "collection" })
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(false, r.model.adding.value)
+        assertEquals(true, (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.any { it.itemId == 9 })
+    }
+
+    @Test
+    fun `an add with no section says it went to the collection, with no undo`() = runTest {
+        val r = opened(rig(listOf(sectioned(false, false, sectionItem(1, null)), sectioned(false)), listOf(updated(9, "open"))))
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+
+        assertEquals(listOf(WriteMessage("Added to Packing", undo = null)), messages)
+    }
+
+    @Test
+    fun `a success takes off the filters the new item would not pass`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true)), listOf(updated(9, "open"))))
+        r.model.pickSection("Clothes")
+        r.model.toggleTag("a")
+
+        r.model.addItem("Umbrella", "Docs")
+        advanceUntilIdle()
+
+        assertEquals(CollectionFilters(), r.model.open.value?.filters)
+    }
+
+    @Test
+    fun `a section filter the new item matches is kept, and tags always go`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true)), listOf(updated(9, "open"))))
+        r.model.pickSection("Docs")
+        r.model.toggleTag("a")
+
+        r.model.addItem("Umbrella", "Docs")
+        advanceUntilIdle()
+
+        assertEquals(CollectionFilters(section = "Docs"), r.model.open.value?.filters)
+    }
+
+    @Test
+    fun `an add with no section keeps a No section filter only`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, null)), sectioned(true)), listOf(updated(9, "open"))))
+        r.model.pickSection(NO_SECTION_KEY)
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+
+        assertEquals(CollectionFilters(section = NO_SECTION_KEY), r.model.open.value?.filters)
+    }
+
+    @Test
+    fun `a refused add shows the agent's words and announces nothing, so the draft stays`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs"))), listOf(refused("invalid_request", "`title` is required."))))
+        val errors = mutableListOf<String>()
+        val added = mutableListOf<AddedItem>()
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.added.collect { added += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+
+        assertEquals(listOf("`title` is required."), errors)
+        assertEquals(emptyList<AddedItem>(), added)
+        assertEquals(emptyList<WriteMessage>(), messages)
+        assertEquals(false, r.model.adding.value)
+    }
+
+    @Test
+    fun `an add to a collection that is gone re-reads it and says the collection is gone`() = runTest {
+        val r = opened(
+            rig(
+                listOf(sectioned(true, false, sectionItem(1, "Docs")), NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1.")) as NetworkOutcome<Any>),
+                listOf(refused("not_found", "No collection 1.", 404)),
+            ),
+        )
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+
+        assertEquals(listOf("That collection is gone."), errors)
+        assertEquals(CollectionUiState.Gone, r.model.open.value?.state)
+    }
+
+    @Test
+    fun `any other failure is a generic couldn't save with its reason, and the add can be tried again`() = runTest {
+        val r = opened(rig(listOf(sectioned(false, false, sectionItem(1, null)), sectioned(false)), listOf(NetworkOutcome.Offline, updated(9, "open"))))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+        assertEquals(listOf("Couldn't save — You are offline."), errors)
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+        assertEquals(2, r.client.posts.size)
+    }
+
+    @Test
+    fun `a landed add whose re-read fails twice still clears the draft and says so plainly, with no flash`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "Docs")), NetworkOutcome.Timeout), listOf(updated(9, "open"))))
+        r.model.pickSection("Docs")
+        r.model.toggleTag("a")
+        val messages = mutableListOf<WriteMessage>()
+        val added = mutableListOf<AddedItem>()
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.added.collect { added += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.addItem("Passport", "Docs")
+        advanceUntilIdle()
+
+        // One re-read after the add, and one retry.
+        assertEquals(3, r.client.calls.count { it.first == "collection" })
+        assertEquals(listOf(AddedItem(9, 1, listRefreshed = false)), added)
+        assertEquals(listOf(WriteMessage("Added to Docs — couldn't refresh the list")), messages)
+        assertEquals(emptyList<String>(), errors)
+        // The list was not refreshed, so the filters are left as they were.
+        assertEquals(CollectionFilters("Docs", listOf("a")), r.model.open.value?.filters)
+        assertEquals(false, r.model.adding.value)
+    }
+
+    @Test
+    fun `a re-read that fails once is retried, and then the add reads as an ordinary success`() = runTest {
+        val r = opened(
+            rig(
+                listOf(sectioned(false, false, sectionItem(1, null)), NetworkOutcome.Timeout, sectioned(false, false, sectionItem(1, null), sectionItem(9, null))),
+                listOf(updated(9, "open")),
+            ),
+        )
+        val messages = mutableListOf<WriteMessage>()
+        val added = mutableListOf<AddedItem>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.added.collect { added += it } }
+
+        r.model.addItem("x", null)
+        advanceUntilIdle()
+
+        assertEquals(3, r.client.calls.count { it.first == "collection" })
+        assertEquals(listOf(AddedItem(9, 1, listRefreshed = true)), added)
+        assertEquals(listOf(WriteMessage("Added to Packing")), messages)
+        assertEquals(true, (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.any { it.itemId == 9 })
+    }
+
+    @Test
+    fun `the section and the collection are named exactly as the agent has them`() = runTest {
+        val r = opened(rig(listOf(sectioned(true, false, sectionItem(1, "iOS")), sectioned(true)), listOf(updated(9, "open"))))
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.addItem("x", "iOS")
+        advanceUntilIdle()
+
+        assertEquals(listOf(WriteMessage("Added to iOS")), messages)
+    }
+
+    @Test
+    fun `an add that landed after the collection was left is not for the next one`() {
+        val event = AddedItem(itemId = 9, collectionId = 1, listRefreshed = true)
+
+        assertEquals(true, addedAppliesTo(event, openCollectionId = 1))
+        assertEquals(false, addedAppliesTo(event, openCollectionId = 2))
     }
 }

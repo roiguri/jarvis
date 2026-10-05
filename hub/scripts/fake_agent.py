@@ -3372,18 +3372,23 @@ async def _answer_app_query(
             state = app_state["collections"]
             dropped = _dropped_collections(app_state)
             edits = _collection_edits(app_state)
+            added = _collection_added(app_state)
             if update["entry_id"] == "home":
-                body = {"data": collection_fixtures.home(state, dropped, edits)}
+                body = {"data": collection_fixtures.home(state, dropped, edits, added)}
             elif update["entry_id"] == "collection":
                 raw_id = (params.get("collection_id") or "").strip()
                 if not raw_id.isdigit():
                     raise _AppError("invalid_request", "collection_id must be a positive integer.")
-                detail = collection_fixtures.collection_detail(state, dropped, int(raw_id), edits)
+                detail = collection_fixtures.collection_detail(
+                    state, dropped, int(raw_id), edits, added
+                )
                 if detail is None:
                     raise _AppError("not_found", f"No collection {raw_id}")
                 body = {"data": detail}
             elif update["entry_id"] == "update_item":
                 body = {"data": _update_collection_item(app_state, params)}
+            elif update["entry_id"] == "quick_add":
+                body = {"data": _quick_add_collection_item(app_state, params)}
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
@@ -3486,6 +3491,12 @@ def _dropped_collections(app_state: dict[str, str]) -> frozenset[int]:
     return frozenset(int(part) for part in raw.split(",") if part)
 
 
+def _collection_added(app_state: dict[str, str]) -> list[dict]:
+    """The items `quick_add` has created this run, each with its `collection_id`."""
+    raw = app_state.get("collections_added", "")
+    return json.loads(raw) if raw else []
+
+
 def _collection_edits(app_state: dict[str, str]) -> dict[int, dict[str, str]]:
     """The status edits `update_item` has made this run, by item id."""
     raw = app_state.get("collections_edits", "")
@@ -3500,16 +3511,36 @@ _ARMED_FAILURES = {
 }
 
 
-def _update_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
-    """Answers `update_item`: `{item}`, or the refusal a real agent would give.
-
-    A failure armed with `collections fail <code>` is spent by the next write, whatever it is,
-    so each error toast can be provoked once from the phone and the app left working after.
-    """
+def _spend_armed_failure(app_state: dict[str, str]) -> None:
+    """A failure armed with `collections fail <code>` is spent by the next write, whatever it is,
+    so each error toast can be provoked once from the phone and the app left working after."""
     armed = app_state.get("collections_fail", "")
     if armed:
         app_state["collections_fail"] = ""
         raise _AppError(armed, _ARMED_FAILURES[armed])
+
+
+def _quick_add_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
+    """Answers `quick_add`: `{item}`, or the refusal a real agent would give."""
+    _spend_armed_failure(app_state)
+    try:
+        item, added = collection_fixtures.quick_add(
+            app_state["collections"],
+            _dropped_collections(app_state),
+            _collection_edits(app_state),
+            _collection_added(app_state),
+            params,
+            datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+    except collection_fixtures.FixtureError as exc:
+        raise _AppError(exc.code, exc.message) from exc
+    app_state["collections_added"] = json.dumps(added)
+    return {"item": item}
+
+
+def _update_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
+    """Answers `update_item`: `{item}`, or the refusal a real agent would give."""
+    _spend_armed_failure(app_state)
     raw_id = (params.get("item_id") or "").strip()
     if not raw_id.isdigit():
         raise _AppError("invalid_request", "item_id must be a positive integer.")
@@ -3521,6 +3552,7 @@ def _update_collection_item(app_state: dict[str, str], params: dict[str, str]) -
             int(raw_id),
             params.get("changes", ""),
             datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            _collection_added(app_state),
         )
     except collection_fixtures.FixtureError as exc:
         raise _AppError(exc.code, exc.message) from exc
@@ -3596,6 +3628,7 @@ async def _run_turn(
         # Switching state also brings back anything `collections drop` removed.
         app_state["collections_dropped"] = ""
         app_state["collections_edits"] = ""
+        app_state["collections_added"] = ""
         app_state["collections_fail"] = ""
         if think_delay:
             await asyncio.sleep(think_delay)

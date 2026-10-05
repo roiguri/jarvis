@@ -8,7 +8,7 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
-import com.jarvis.app.data.apps.UpdateItemResponseDto
+import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.Job
@@ -57,6 +57,17 @@ sealed interface CollectionUiState {
      */
     data object Gone : CollectionUiState
 }
+
+/** An item the agent has just created, by id: what the screen scrolls to and flashes. */
+data class AddedItem(
+    val itemId: Int,
+    val collectionId: Int,
+    /** False when the add landed but the list could not be re-read, so the item is not on screen to find. */
+    val listRefreshed: Boolean,
+)
+
+/** An added item is for the collection it was added to: one that arrives after leaving it is not. */
+fun addedAppliesTo(event: AddedItem, openCollectionId: Int): Boolean = event.collectionId == openCollectionId
 
 /**
  * The collection being looked at. [name] is what home already knew it as, so the header can
@@ -132,6 +143,16 @@ class CollectionsViewModel(
 
     /** What to tell the reader about writes that did not land. */
     val errors: Flow<String> = _errors.receiveAsFlow()
+
+    private val _adding = MutableStateFlow(false)
+
+    /** Whether an add is in flight. Another add is ignored until it answers. */
+    val adding: StateFlow<Boolean> = _adding.asStateFlow()
+
+    private val _added = Channel<AddedItem>(Channel.BUFFERED)
+
+    /** An item the agent has just created, said once its collection has been re-read. */
+    val added: Flow<AddedItem> = _added.receiveAsFlow()
 
     private var inFlight: Job? = null
     private var collectionJob: Job? = null
@@ -319,6 +340,91 @@ class CollectionsViewModel(
         _pending.value = _pending.value.filterKeys { it in _writing.value }
     }
 
+    /**
+     * Adds an item to the open collection. [section] is sent only when one is chosen **and** the
+     * collection has sections: the agent refuses a section on one that does not, so the check is
+     * here as well as in the picker. Nothing is inserted locally: the collection is re-read, and
+     * the new item arrives with the agent's own position, status and times.
+     *
+     * One add at a time — a second submit while one is in flight is ignored, since a repeated
+     * Enter would otherwise create the same item twice. A failure says why and leaves the draft
+     * with the caller; only a success is announced through [added], which is when it should clear.
+     *
+     * The confirmation carries no Undo: taking an add back is a delete, and that is its own
+     * confirmed action, not one tap on a toast.
+     */
+    fun addItem(title: String, section: String?) {
+        val current = _open.value ?: return
+        val loaded = current.state as? CollectionUiState.Loaded ?: return
+        if (loaded.detail.collection.archived) return
+        val trimmed = title.trim()
+        if (trimmed.isEmpty() || _adding.value) return
+        val sent = section?.takeIf { it.isNotBlank() && loaded.detail.collection.schema.sections }
+        val collectionId = current.id
+        val collectionName = loaded.detail.collection.name.ifEmpty { current.name }
+
+        _adding.value = true
+        viewModelScope.launch {
+            try {
+                when (val result = sendAdd(collectionId, trimmed, sent)) {
+                    is WriteResult.Done -> {
+                        // The add has landed, so a retype would make a duplicate: whatever happens
+                        // to the re-read, the draft clears and the reader is told it went in.
+                        val refreshed = refetchOpen(collectionId) || refetchOpen(collectionId)
+                        refreshHome()
+                        if (refreshed) showNewItem(collectionId, sent)
+                        _added.trySend(AddedItem(result.itemId, collectionId, refreshed))
+                        val where = sent ?: collectionName
+                        _messages.trySend(
+                            WriteMessage(if (refreshed) "Added to $where" else "Added to $where — couldn't refresh the list"),
+                        )
+                    }
+                    WriteResult.Gone -> {
+                        refetchOpen(collectionId)
+                        refreshHome()
+                        failureMessage(result, gone = "collection")?.let { _errors.trySend(it) }
+                    }
+                    else -> failureMessage(result, gone = "collection")?.let { _errors.trySend(it) }
+                }
+            } finally {
+                _adding.value = false
+            }
+        }
+    }
+
+    /**
+     * Takes off any filter the new item would not pass, so that adding never ends with the item
+     * hidden: a new item carries no tags, and sits in [section] (or none).
+     */
+    private fun showNewItem(collectionId: Int, section: String?) {
+        val current = _open.value?.takeIf { it.id == collectionId } ?: return
+        val where = section ?: NO_SECTION_KEY
+        val filters = current.filters
+        _open.value = current.copy(
+            filters = CollectionFilters(
+                section = filters.section?.takeIf { it == where },
+                tags = emptyList(),
+            ),
+        )
+    }
+
+    private suspend fun sendAdd(collectionId: Int, title: String, section: String?): WriteResult {
+        val session = sessionRepository.currentSession() ?: return WriteResult.Failed("You are not signed in.")
+        val outcome = queryClient.post(
+            baseUrl = session.connection.baseUrl,
+            token = session.token,
+            ns = ns,
+            entryId = ENTRY_QUICK_ADD,
+            params = buildMap {
+                put(PARAM_COLLECTION_ID, collectionId.toString())
+                put(PARAM_TITLE, title)
+                if (section != null) put(PARAM_SECTION, section)
+            },
+            deserializer = ItemResponseDto.serializer(),
+        )
+        return toWriteResult(outcome)
+    }
+
     private fun successText(kind: WriteKind, asked: String, answered: String, closing: Boolean): String = when (kind) {
         // The agent's own words for the states, so the toast names where the item went.
         WriteKind.Check -> if (closing) "Marked $asked" else "Moved back to $asked"
@@ -336,7 +442,7 @@ class CollectionsViewModel(
                 PARAM_ITEM_ID to itemId.toString(),
                 PARAM_CHANGES to statusChanges(status),
             ),
-            deserializer = UpdateItemResponseDto.serializer(),
+            deserializer = ItemResponseDto.serializer(),
         )
         return toWriteResult(outcome)
     }
@@ -357,10 +463,11 @@ class CollectionsViewModel(
 
     /**
      * Re-reads the open collection **without blanking it**. Only an answer changes anything: a
-     * failed re-read leaves what is on screen, the same call [refreshHome] makes.
+     * failed re-read leaves what is on screen, the same call [refreshHome] makes. Returns whether
+     * an answer arrived.
      */
-    private suspend fun refetchOpen(id: Int) {
-        val session = sessionRepository.currentSession() ?: return
+    private suspend fun refetchOpen(id: Int): Boolean {
+        val session = sessionRepository.currentSession() ?: return false
         val seq = ++fetchSeq
         val outcome = queryClient.get(
             baseUrl = session.connection.baseUrl,
@@ -371,15 +478,18 @@ class CollectionsViewModel(
             deserializer = CollectionDetailDto.serializer(),
         )
         val next = toCollectionUiState(outcome)
-        if (next !is CollectionUiState.Loaded && next !is CollectionUiState.Gone) return
-        val current = _open.value ?: return
-        if (current.id != id || seq < appliedSeq) return
+        if (next !is CollectionUiState.Loaded && next !is CollectionUiState.Gone) return false
+        // An answer was had, which is all a caller asking "did the re-read work" needs — even if
+        // the collection was left, or a newer answer got there first, and this one is not applied.
+        val current = _open.value ?: return true
+        if (current.id != id || seq < appliedSeq) return true
         appliedSeq = seq
         clearLanded()
         val itemId = current.itemId?.takeIf { shown ->
             next is CollectionUiState.Loaded && next.detail.items.any { it.itemId == shown }
         }
         _open.value = current.copy(state = next, itemId = itemId)
+        return true
     }
 
     fun closeItem() {
@@ -503,6 +613,9 @@ class CollectionsViewModel(
         const val ENTRY_HOME = "home"
         const val ENTRY_COLLECTION = "collection"
         const val ENTRY_UPDATE_ITEM = "update_item"
+        const val ENTRY_QUICK_ADD = "quick_add"
+        const val PARAM_TITLE = "title"
+        const val PARAM_SECTION = "section"
         const val PARAM_COLLECTION_ID = "collection_id"
         const val PARAM_ITEM_ID = "item_id"
         const val PARAM_CHANGES = "changes"

@@ -334,12 +334,21 @@ class FixtureError(Exception):
 
 Edits = dict[int, dict[str, str]]
 
+# Items `quick_add` has created this run, each with the `collection_id` it was added to.
+Added = list[dict[str, Any]]
 
-def _live(state: str, dropped: frozenset[int], edits: Edits | None = None) -> list[dict[str, Any]]:
-    """The collections this state holds, minus the dropped, with every status edit applied.
+
+def _live(
+    state: str,
+    dropped: frozenset[int],
+    edits: Edits | None = None,
+    added: Added | None = None,
+) -> list[dict[str, Any]]:
+    """The collections this state holds, minus the dropped, with every added item and status
+    edit applied.
 
     Copies rather than mutates: the fixture data is module-level and shared by every run in the
-    process, and an edit belongs to the run that made it.
+    process, and a change belongs to the run that made it.
     """
     edits = edits or {}
     live = []
@@ -347,6 +356,15 @@ def _live(state: str, dropped: frozenset[int], edits: Edits | None = None) -> li
         if original["collection_id"] in dropped:
             continue
         collection = copy.deepcopy(original)
+        for new in added or []:
+            if new["collection_id"] != collection["collection_id"]:
+                continue
+            item = {k: v for k, v in new.items() if k != "collection_id"}
+            collection["items"].append(item)
+            collection["updated_at"] = max(collection["updated_at"], item["updated_at"])
+            order = collection.setdefault("section_order", [])
+            if item["section"] and item["section"] not in order:
+                order.append(item["section"])
         for item in collection["items"]:
             edit = edits.get(item["item_id"])
             if edit:
@@ -358,10 +376,13 @@ def _live(state: str, dropped: frozenset[int], edits: Edits | None = None) -> li
 
 
 def home(
-    state: str, dropped: frozenset[int] = frozenset(), edits: Edits | None = None
+    state: str,
+    dropped: frozenset[int] = frozenset(),
+    edits: Edits | None = None,
+    added: Added | None = None,
 ) -> dict[str, Any]:
     """Every collection's summary, sorted by name as the agent sorts them."""
-    collections = _live(state, dropped, edits)
+    collections = _live(state, dropped, edits, added)
     return {
         "collections": [
             _summary(c) for c in sorted(collections, key=lambda c: c["name"].casefold())
@@ -383,11 +404,16 @@ def _display_order(collection: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def collection_detail(
-    state: str, dropped: frozenset[int], collection_id: int, edits: Edits | None = None
+    state: str,
+    dropped: frozenset[int],
+    collection_id: int,
+    edits: Edits | None = None,
+    added: Added | None = None,
 ) -> dict[str, Any] | None:
     """One collection's summary, schema and items in display order, or None when it is gone."""
     found = next(
-        (c for c in _live(state, dropped, edits) if c["collection_id"] == collection_id), None
+        (c for c in _live(state, dropped, edits, added) if c["collection_id"] == collection_id),
+        None,
     )
     if found is None:
         return None
@@ -404,6 +430,7 @@ def update_item(
     item_id: int,
     changes_json: str,
     now: str,
+    added: Added | None = None,
 ) -> tuple[dict[str, Any], Edits]:
     """Applies a `changes` object to one item, as the agent's `update_item` does for status.
 
@@ -428,7 +455,7 @@ def update_item(
     collection = next(
         (
             c
-            for c in _live(state, dropped, edits)
+            for c in _live(state, dropped, edits, added)
             if any(i["item_id"] == item_id for i in c["items"])
         ),
         None,
@@ -455,8 +482,70 @@ def update_item(
     new_edits = {**edits, item_id: {"status": wanted, "updated_at": now}}
     updated = next(
         c
-        for c in _live(state, dropped, new_edits)
+        for c in _live(state, dropped, new_edits, added)
         if c["collection_id"] == collection["collection_id"]
     )
     item = next(i for i in updated["items"] if i["item_id"] == item_id)
     return {**item, "closed": _closed(updated, item)}, new_edits
+
+
+def quick_add(
+    state: str,
+    dropped: frozenset[int],
+    edits: Edits,
+    added: Added,
+    params: dict[str, str],
+    now: str,
+) -> tuple[dict[str, Any], Added]:
+    """Creates an item the way the agent's `quick_add` does, or refuses in its words.
+
+    The status is the collection's first open state (none, with no status); the position is the
+    end of the section it lands in; `updated_at` is stamped on the item and so on the collection.
+    A section is refused on a collection that has none and accepted on one that has — including a
+    name no item uses yet, which is how a section comes to exist. Returns the item as it now stands
+    and the added items to remember.
+    """
+    raw_id = (params.get("collection_id") or "").strip()
+    if not raw_id.isdigit():
+        raise FixtureError("invalid_request", "`collection_id` must be a positive integer.")
+    collection = next(
+        (c for c in _live(state, dropped, edits, added) if c["collection_id"] == int(raw_id)),
+        None,
+    )
+    if collection is None:
+        raise FixtureError("not_found", f"No collection {raw_id}.")
+    if collection["archived"]:
+        raise FixtureError(
+            "invalid_request", f"`{collection['name']}` is archived, so items cannot be added."
+        )
+    title = (params.get("title") or "").strip()
+    if not title:
+        raise FixtureError("invalid_request", "`title` is required.")
+    section = (params.get("section") or "").strip() or None
+    if section is not None and not collection["schema"]["sections"]:
+        raise FixtureError(
+            "invalid_request",
+            f"`{collection['name']}` has no sections, so `section` is not allowed.",
+        )
+
+    status = collection["schema"]["status"]
+    first_open = (
+        next((s for s in status["states"] if s not in status["closed"]), status["states"][0])
+        if status
+        else None
+    )
+    every_id = [i["item_id"] for c in STATES["normal"] for i in c["items"]]
+    every_id += [a["item_id"] for a in added]
+    position = 1 + max(
+        (i["position"] for i in collection["items"] if (i["section"] or None) == section),
+        default=0,
+    )
+    item = _item(max(every_id, default=0) + 1, title, position, status=first_open, section=section)
+    item["created_at"] = item["updated_at"] = now
+    new_added = [*added, {"collection_id": collection["collection_id"], **item}]
+    shown = next(
+        c
+        for c in _live(state, dropped, edits, new_added)
+        if c["collection_id"] == collection["collection_id"]
+    )
+    return {**item, "closed": _closed(shown, item)}, new_added

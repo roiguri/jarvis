@@ -2,7 +2,7 @@ package com.jarvis.app.ui.apps.collections
 
 import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.SchemaStatusDto
-import com.jarvis.app.data.apps.UpdateItemResponseDto
+import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
 import kotlinx.serialization.json.Json
@@ -35,9 +35,9 @@ class WriteResultTest {
 
     @Test
     fun `an answer reports the status the agent says the item has`() {
-        val done = NetworkOutcome.Success(UpdateItemResponseDto(CollectionItemDto(itemId = 1, status = "done")))
+        val done = NetworkOutcome.Success(ItemResponseDto(CollectionItemDto(itemId = 1, status = "done")))
 
-        assertEquals(WriteResult.Done("done"), toWriteResult(done))
+        assertEquals(WriteResult.Done("done", 1), toWriteResult(done))
     }
 
     @Test
@@ -79,7 +79,7 @@ class WriteResultTest {
 
     @Test
     fun `each result has the words the toast says`() {
-        assertNull(failureMessage(WriteResult.Done("done")))
+        assertNull(failureMessage(WriteResult.Done("done", 1)))
         assertEquals("That item is gone.", failureMessage(WriteResult.Gone))
         assertEquals("Not a status.", failureMessage(WriteResult.Rejected("Not a status.")))
         assertEquals("Couldn't save — You are offline.", failureMessage(WriteResult.Failed("You are offline.")))

@@ -116,8 +116,9 @@ data class CollectionItemDto(
 )
 
 /**
- * What `update_item` answers with: the item as it now stands. Its [item]'s status is what the
- * agent says the item is, which is what the confirmation names — never what was asked for.
+ * What `update_item` and `quick_add` answer with: the item as it now stands. Its [item]'s status
+ * is what the agent says the item is, which is what a confirmation names — never what was asked
+ * for — and its id is how a new item is found in the re-read list.
  */
 @Serializable
-data class UpdateItemResponseDto(val item: CollectionItemDto)
+data class ItemResponseDto(val item: CollectionItemDto)

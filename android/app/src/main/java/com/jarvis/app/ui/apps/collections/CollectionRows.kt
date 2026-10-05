@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.apps.collections
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -23,13 +26,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -50,6 +56,8 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val LINK_MAX_WIDTH = 150.dp
 private const val LINGER_ALPHA = 0.55f
+private const val FLASH_ALPHA = 0.10f
+private const val FLASH_FADE_MILLIS = 600
 private val CHECK_BOX_SIZE = 22.dp
 private val CHECK_TARGET = 48.dp
 private val CHECK_RIPPLE = 20.dp
@@ -115,6 +123,8 @@ fun GroupCard(
     struckOf: (CollectionItemDto) -> Boolean,
     checkOf: (CollectionItemDto) -> RowCheck?,
     dimmedOf: (CollectionItemDto) -> Boolean,
+    flashedId: Int?,
+    flash: FlashTarget,
     onOpen: (CollectionItemDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -141,6 +151,8 @@ fun GroupCard(
                 struck = struckOf(item),
                 check = checkOf(item),
                 dimmed = dimmedOf(item),
+                flashed = item.itemId == flashedId,
+                flash = flash,
                 onClick = { onOpen(item) },
             )
         }
@@ -163,9 +175,14 @@ private fun ItemRow(
     struck: Boolean,
     check: RowCheck?,
     dimmed: Boolean,
+    flashed: Boolean,
+    flash: FlashTarget,
     onClick: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
+    // A row just added is washed with the accent for a moment, so it can be found in the list.
+    val wash by animateFloatAsState(if (flashed) FLASH_ALPHA else 0f, tween(FLASH_FADE_MILLIS), label = "rowFlash")
+    val flashColor = MaterialTheme.colorScheme.primary
     // The first line's height at the current font scale, which the checkbox is centred on.
     val lineHeight = with(LocalDensity.current) { TITLE_LINE_HEIGHT.toDp() }
     val verticalPadding = if (check != null) checkRowPadding(lineHeight) else ROW_PADDING
@@ -173,6 +190,16 @@ private fun ItemRow(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (flashed) {
+                    Modifier
+                        .bringIntoViewRequester(flash.requester)
+                        .onSizeChanged { flash.rowHeightPx = it.height }
+                } else {
+                    Modifier
+                },
+            )
+            .drawBehind { drawRect(flashColor.copy(alpha = wash)) }
             .alpha(if (dimmed) LINGER_ALPHA else 1f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

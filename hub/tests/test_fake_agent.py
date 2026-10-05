@@ -855,7 +855,7 @@ async def test_home_answers_summaries_sorted_by_name_computed_from_the_data(
     }
 
 
-async def test_the_other_collections_writes_are_not_answered_yet(agent_client, device_client):
+async def test_the_remaining_collections_write_is_not_answered_yet(agent_client, device_client):
     async with _running(agent_client):
         r = await device_client.post("/v1/apps/collections/q/delete_item", params={"item_id": "1"})
     assert r.status_code == 404
@@ -1109,3 +1109,151 @@ async def test_a_two_state_status_that_is_not_open_and_done_can_be_ticked(
     assert [i["closed"] for i in detail["items"]] == [False, True, False]
     assert r.json()["item"]["closed"] is True
     assert after["collection"]["open_count"] == detail["collection"]["open_count"] - 1
+
+
+async def _add(device_client, **params):
+    return await device_client.post(
+        "/v1/apps/collections/q/quick_add", params={k: str(v) for k, v in params.items()}
+    )
+
+
+async def test_quick_add_creates_an_item_at_the_end_with_the_first_open_state(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        before = {r["name"]: r for r in await _home(device_client)}
+        r = await _add(device_client, collection_id=6, title="  Learn to juggle  ")
+        detail = (await _collection(device_client, 6)).json()
+        after = {r["name"]: r for r in await _home(device_client)}
+
+    assert r.status_code == 200
+    item = r.json()["item"]
+    assert item["title"] == "Learn to juggle"
+    assert (item["status"], item["closed"], item["section"], item["position"]) == (
+        "open",
+        False,
+        None,
+        1,
+    )
+    assert item["created_at"] == item["updated_at"]
+    assert [i["item_id"] for i in detail["items"]] == [item["item_id"]]
+    assert after["Someday"]["item_count"] == before["Someday"]["item_count"] + 1
+    assert after["Someday"]["open_count"] == before["Someday"]["open_count"] + 1
+    assert after["Someday"]["updated_at"] > before["Someday"]["updated_at"]
+
+
+async def test_quick_add_uses_the_first_open_state_of_a_custom_status(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _add(device_client, collection_id=4, title="New idea")
+    assert r.json()["item"]["status"] == "queued"
+
+
+async def test_quick_add_to_a_collection_with_no_status_leaves_status_null(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        r = await _add(device_client, collection_id=3, title="2020 Vouvray")
+    item = r.json()["item"]
+    assert (item["status"], item["closed"]) == (None, None)
+
+
+async def test_quick_add_into_a_section_lands_at_that_sections_end(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _add(device_client, collection_id=2, title="Umbrella", section="Clothes")
+        detail = (await _collection(device_client, 2)).json()
+
+    item = r.json()["item"]
+    assert (item["section"], item["position"]) == ("Clothes", 3)
+    clothes = [i["title"] for i in detail["items"] if i["section"] == "Clothes"]
+    assert clothes[-1] == "Umbrella"
+
+
+async def test_quick_add_without_a_section_on_a_sectioned_collection_lands_unsectioned(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        r = await _add(device_client, collection_id=2, title="Sunglasses")
+        detail = (await _collection(device_client, 2)).json()
+
+    assert r.json()["item"]["section"] is None
+    assert detail["items"][-1]["title"] == "Sunglasses"
+
+
+async def test_quick_add_accepts_a_new_section_and_orders_it_after_the_rest(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        await _add(device_client, collection_id=2, title="Toothbrush", section="Toiletries")
+        detail = (await _collection(device_client, 2)).json()
+
+    sections = [i["section"] for i in detail["items"] if i["section"]]
+    assert sections[-1] == "Toiletries"
+    assert sections.index("Toiletries") > sections.index("Clothes")
+
+
+async def test_quick_add_ids_never_repeat(agent_client, device_client):
+    async with _running(agent_client):
+        a = (await _add(device_client, collection_id=6, title="a")).json()["item"]["item_id"]
+        b = (await _add(device_client, collection_id=6, title="b")).json()["item"]["item_id"]
+    assert a != b
+
+
+@pytest.mark.parametrize(
+    ("params", "code", "status", "fragment"),
+    [
+        ({"collection_id": 6, "title": "   "}, "invalid_request", 422, "`title` is required"),
+        ({"collection_id": 6}, "invalid_request", 422, "`title` is required"),
+        (
+            {"collection_id": 6, "title": "x", "section": "Anything"},
+            "invalid_request",
+            422,
+            "no sections",
+        ),
+        ({"collection_id": 7, "title": "x"}, "invalid_request", 422, "archived"),
+        ({"collection_id": 999, "title": "x"}, "not_found", 404, "No collection"),
+        ({"collection_id": "abc", "title": "x"}, "invalid_request", 422, "positive integer"),
+    ],
+)
+async def test_quick_add_refusals_say_why_in_words(
+    agent_client, device_client, params, code, status, fragment
+):
+    async with _running(agent_client):
+        r = await _add(device_client, **params)
+    assert r.status_code == status
+    error = r.json()["error"]
+    assert error["code"] == code
+    assert fragment in error["message"]
+
+
+async def test_an_armed_failure_fails_quick_add_too(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages",
+            json={
+                **USER_MSG,
+                "client_msg_id": str(uuid.uuid4()),
+                "text": "collections fail invalid_request",
+            },
+        )
+        await _wait_for(
+            device_client,
+            lambda items: next(
+                (m for m in items if m["role"] == "assistant" and "will fail" in m["text"]), None
+            ),
+        )
+        failed = await _add(device_client, collection_id=6, title="x")
+        worked = await _add(device_client, collection_id=6, title="x")
+    assert failed.status_code == 422
+    assert worked.status_code == 200
+
+
+async def test_an_added_item_can_then_be_ticked_and_state_switching_forgets_it(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        item_id = (await _add(device_client, collection_id=6, title="x")).json()["item"]["item_id"]
+        ticked = await _update(device_client, item_id, '{"status": "done"}')
+        await _set_collections_state(device_client, "normal")
+        detail = (await _collection(device_client, 6)).json()
+    assert ticked.json()["item"]["closed"] is True
+    assert detail["items"] == []

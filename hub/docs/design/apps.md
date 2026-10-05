@@ -146,6 +146,12 @@ nothing quietly because the list moved on; if the item is gone it says so like a
 taken down when the collection is left or its item has a write in flight — checked again whenever a
 new toast arrives, not only when those conditions change — so it is only on screen while it can act.
 
+**An add is the same discipline from the screen's own draft:** nothing is inserted locally, the
+collection and home are re-read, and the draft is cleared only when the agent has said yes, so a refused
+add loses nothing the reader typed. Only one add is in flight at a time. **Once an add has landed the
+draft clears whatever the re-read does**: a failed re-read is retried once and then reported plainly
+("Added to X — couldn't refresh the list"), because the item exists and a retype would duplicate it.
+
 **The agent's `not_found` and `invalid_request` are the app's words about the write and are matched on
 the error code, not the status.** `not_found` means the thing was deleted elsewhere — re-read, and say
 so; `invalid_request` carries a sentence written to be shown, so it is shown verbatim; anything else,
