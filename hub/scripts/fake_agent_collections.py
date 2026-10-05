@@ -31,7 +31,6 @@ def _item(
     position: int,
     *,
     status: str | None = None,
-    closed: bool | None = None,
     section: str | None = None,
     notes: str | None = None,
     fields: dict[str, Any] | None = None,
@@ -43,7 +42,6 @@ def _item(
         "notes": notes,
         "section": section,
         "status": status,
-        "closed": closed,
         "fields": fields or {},
         "position": position,
         "created_at": "2026-10-01T09:00:00Z",
@@ -51,13 +49,14 @@ def _item(
     }
 
 
-# Custom states, a url and a money field, sectioned. `closed` is precomputed by the agent
-# and never derived by the client, so it is written out per row.
+# Custom states, a url and a money field, sectioned. `section_order` is the agent's own order
+# of a collection's sections and is not part of any payload.
 _SHOPPING = {
     "collection_id": 1,
     "name": "Shopping",
     "archived": False,
     "updated_at": "2026-10-04T22:05:40Z",
+    "section_order": ["Furniture & Home", "Sport"],
     "schema": {
         "fields": [{"name": "url", "type": "url"}, {"name": "price", "type": "money"}],
         "status": {"states": ["considering", "bought", "dropped"], "closed": ["bought", "dropped"]},
@@ -69,7 +68,6 @@ _SHOPPING = {
             'כורסה (Armchair) - Patton "Suits"',
             1,
             status="considering",
-            closed=False,
             section="Furniture & Home",
             notes="Color: Olive Green (ירוק-זית)\nMeasurements: 74.5W x 77D x 74.5H cm",
             fields={
@@ -82,7 +80,6 @@ _SHOPPING = {
             "Desk lamp",
             2,
             status="bought",
-            closed=True,
             section="Furniture & Home",
             fields={"price": {"amount": 45, "currency": "USD"}},
         ),
@@ -91,11 +88,10 @@ _SHOPPING = {
             "Trail shoes",
             1,
             status="considering",
-            closed=False,
             section="Sport",
             fields={"price": {"amount": 520, "currency": "ILS"}},
         ),
-        _item(4, "Phone case", 1, status="dropped", closed=True),
+        _item(4, "Phone case", 1, status="dropped"),
     ],
 }
 
@@ -105,12 +101,13 @@ _PACKING = {
     "name": "Packing List",
     "archived": False,
     "updated_at": "2026-10-04T18:30:00Z",
+    "section_order": ["Documents", "Clothes"],
     "schema": {"fields": [], "status": _OPEN_DONE, "sections": True},
     "items": [
-        _item(10, "Passport", 1, status="open", closed=False, section="Documents"),
-        _item(11, "Travel insurance printout", 2, status="done", closed=True, section="Documents"),
-        _item(12, "Rain jacket", 1, status="open", closed=False, section="Clothes"),
-        _item(13, "Charger", 1, status="open", closed=False),
+        _item(10, "Passport", 1, status="open", section="Documents"),
+        _item(11, "Travel insurance printout", 2, status="done", section="Documents"),
+        _item(12, "Rain jacket", 1, status="open", section="Clothes"),
+        _item(13, "Charger", 1, status="open"),
     ],
 }
 
@@ -164,8 +161,8 @@ _WATCH = {
         "sections": False,
     },
     "items": [
-        _item(30, "Perfect Days", 1, status="queued", closed=False, fields={"year": 2023}),
-        _item(31, "Past Lives", 2, status="watching", closed=False, fields={"year": 2023}),
+        _item(30, "Perfect Days", 1, status="queued", fields={"year": 2023}),
+        _item(31, "Past Lives", 2, status="watching", fields={"year": 2023}),
     ],
 }
 
@@ -182,10 +179,9 @@ _HEBREW = {
             "חלב שיבולת שועל",
             1,
             status="open",
-            closed=False,
             notes="בלי סוכר\nהמותג הרגיל",
         ),
-        _item(41, "Bread", 2, status="done", closed=True),
+        _item(41, "Bread", 2, status="done"),
     ],
 }
 
@@ -208,8 +204,8 @@ _ARCHIVED = {
     "updated_at": "2026-03-10T10:00:00Z",
     "schema": {"fields": [], "status": _OPEN_DONE, "sections": False},
     "items": [
-        _item(50, "Repaint the shed", 1, status="open", closed=False),
-        _item(51, "Fix the gate", 2, status="done", closed=True),
+        _item(50, "Repaint the shed", 1, status="open"),
+        _item(51, "Fix the gate", 2, status="done"),
     ],
 }
 
@@ -225,6 +221,13 @@ STATES: dict[str, list[dict[str, Any]]] = {
 }
 
 
+def _closed(collection: dict[str, Any], item: dict[str, Any]) -> bool | None:
+    """`closed` is the agent's own answer: whether the item's status is one the schema
+    closes, and null when there is no status at all. The client never derives it."""
+    status = collection["schema"]["status"]
+    return None if status is None else item["status"] in status["closed"]
+
+
 def _summary(collection: dict[str, Any]) -> dict[str, Any]:
     items = collection["items"]
     has_status = collection["schema"]["status"] is not None
@@ -233,17 +236,47 @@ def _summary(collection: dict[str, Any]) -> dict[str, Any]:
         "name": collection["name"],
         "archived": collection["archived"],
         "has_status": has_status,
-        "open_count": sum(1 for it in items if not it["closed"]) if has_status else None,
+        "open_count": sum(1 for it in items if not _closed(collection, it)) if has_status else None,
         "item_count": len(items),
         "updated_at": collection["updated_at"],
     }
 
 
-def home(state: str) -> dict[str, Any]:
+def _live(state: str, dropped: frozenset[int]) -> list[dict[str, Any]]:
+    return [c for c in STATES.get(state, STATES["normal"]) if c["collection_id"] not in dropped]
+
+
+def home(state: str, dropped: frozenset[int] = frozenset()) -> dict[str, Any]:
     """Every collection's summary, sorted by name as the agent sorts them."""
-    collections = STATES.get(state, STATES["normal"])
+    collections = _live(state, dropped)
     return {
         "collections": [
             _summary(c) for c in sorted(collections, key=lambda c: c["name"].casefold())
         ]
+    }
+
+
+def _display_order(collection: dict[str, Any]) -> list[dict[str, Any]]:
+    """By section in the collection's own order with unsectioned rows last, then by position."""
+    order = collection.get("section_order", [])
+    sectioned = collection["schema"]["sections"]
+
+    def key(item: dict[str, Any]) -> tuple[int, int]:
+        section = item["section"] if sectioned else None
+        rank = order.index(section) if section in order else len(order)
+        return (rank if section else len(order) + 1, item["position"])
+
+    return sorted(collection["items"], key=key)
+
+
+def collection_detail(
+    state: str, dropped: frozenset[int], collection_id: int
+) -> dict[str, Any] | None:
+    """One collection's summary, schema and items in display order, or None when it is gone."""
+    found = next((c for c in _live(state, dropped) if c["collection_id"] == collection_id), None)
+    if found is None:
+        return None
+    return {
+        "collection": {**_summary(found), "schema": found["schema"]},
+        "items": [{**it, "closed": _closed(found, it)} for it in _display_order(found)],
     }

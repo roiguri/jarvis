@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.apps.collections
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,16 +18,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,15 +64,15 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp)
 private val ROW_GAP = 9.dp
-private val ROW_RADIUS = 18.dp
-private val ROW_SHAPE = RoundedCornerShape(ROW_RADIUS)
+internal val CARD_RADIUS = 18.dp
+private val ROW_SHAPE = RoundedCornerShape(CARD_RADIUS)
 private val TOGGLE_SHAPE = RoundedCornerShape(16.dp)
 
 /**
- * The collections app's home: every list Jarvis keeps, one card each.
+ * The collections app: its home list, and one collection opened from it.
  *
- * Rows draw no chevron and take no tap, because there is nowhere for a tap to go yet — a card
- * that looks pressable and does nothing would be the screen lying about itself.
+ * The opened collection is the screen's own state rather than a destination — see the app's
+ * ViewModel — so back walks out of it before it leaves the app.
  */
 @Composable
 fun CollectionsApp(args: AppScreenArgs) {
@@ -79,25 +86,47 @@ fun CollectionsApp(args: AppScreenArgs) {
         ),
     )
     val state by vm.state.collectAsStateWithLifecycle()
+    val open by vm.open.collectAsStateWithLifecycle()
 
     // Survives rotation because it is where you were reading, not what was loaded.
     var showArchived by rememberSaveable { mutableStateOf(false) }
+
+    // Which collection is open is the model's, so the platform no longer restores it for us:
+    // saved here and replayed, which is the whole cost of opening it in place.
+    var savedId by rememberSaveable { mutableIntStateOf(NONE) }
+    LaunchedEffect(Unit) { if (savedId != NONE) vm.restore(savedId) }
+    LaunchedEffect(open?.id) { savedId = open?.id ?: NONE }
+
+    // Inside a collection, back walks out to the list instead of leaving the app.
+    BackHandler(enabled = open != null) { vm.closeCollection() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         // The bar consumes the top inset itself — see [AppHeader].
         topBar = {
-            AppHeader(
-                icon = args.icon,
-                name = args.name,
-                // The tagline until there are counts to give; the slot is always drawn, so
-                // the title above it does not move when the answer lands.
-                subtitle = (state as? CollectionsUiState.Loaded)?.let { homeSubtitle(it.home.live) }
-                    ?: args.tagline,
-                onBack = args.onBack,
-                unreadCount = args.unreadCount,
-            )
+            val current = open
+            if (current == null) {
+                AppHeader(
+                    icon = args.icon,
+                    name = args.name,
+                    // The tagline until there are counts to give; the slot is always drawn, so
+                    // the title above it does not move when the answer lands.
+                    subtitle = (state as? CollectionsUiState.Loaded)?.let { homeSubtitle(it.home.live) }
+                        ?: args.tagline,
+                    onBack = args.onBack,
+                    unreadCount = args.unreadCount,
+                )
+            } else {
+                val loaded = (current.state as? CollectionUiState.Loaded)?.detail?.collection
+                AppHeader(
+                    icon = args.icon,
+                    name = loaded?.name ?: current.name.ifEmpty { args.name },
+                    subtitle = loaded?.let { collectionSubtitle(it) }.orEmpty(),
+                    onBack = { vm.closeCollection() },
+                    unreadCount = args.unreadCount,
+                )
+            }
         },
     ) { padding ->
         Box(
@@ -110,35 +139,47 @@ fun CollectionsApp(args: AppScreenArgs) {
                     ),
                 ),
         ) {
-            when (val current = state) {
-                CollectionsUiState.Loading -> CollectionsNotice(AppNotice.Loading, vm::retry)
-                CollectionsUiState.TimedOut -> CollectionsNotice(AppNotice.TimedOut, vm::retry)
-                is CollectionsUiState.Failed ->
-                    CollectionsNotice(AppNotice.Failed(current.message), vm::retry)
+            val current = open
+            if (current != null) {
+                CollectionBody(
+                    open = current,
+                    onRetry = vm::retryCollection,
+                    onBackToHome = { vm.closeCollection() },
+                )
+            } else {
+                when (val home = state) {
+                    CollectionsUiState.Loading -> CollectionsNotice(AppNotice.Loading, vm::retry)
+                    CollectionsUiState.TimedOut -> CollectionsNotice(AppNotice.TimedOut, vm::retry)
+                    is CollectionsUiState.Failed ->
+                        CollectionsNotice(AppNotice.Failed(home.message), vm::retry)
 
-                is CollectionsUiState.Loaded -> {
-                    if (current.home.isEmpty) {
-                        // Loaded and truly empty — the one place "no collections" is said,
-                        // and only because the agent answered with none. No retry: there is
-                        // nothing to go wrong, and asking Jarvis in chat is the way to start one.
-                        ScreenNotice(
-                            title = "No collections yet",
-                            body = "Ask Jarvis in chat to start one.",
-                            onRetry = null,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        CollectionsList(
-                            home = current.home,
-                            showArchived = showArchived,
-                            onToggleArchived = { showArchived = !showArchived },
-                        )
+                    is CollectionsUiState.Loaded -> {
+                        if (home.home.isEmpty) {
+                            // Loaded and truly empty — the one place "no collections" is said,
+                            // and only because the agent answered with none. No retry: there is
+                            // nothing to go wrong, and asking Jarvis in chat is how to start one.
+                            ScreenNotice(
+                                title = "No collections yet",
+                                body = "Ask Jarvis in chat to start one.",
+                                onRetry = null,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            CollectionsList(
+                                home = home.home,
+                                showArchived = showArchived,
+                                onToggleArchived = { showArchived = !showArchived },
+                                onOpen = { vm.openCollection(it.collectionId, it.name) },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private const val NONE = -1
 
 @Composable
 private fun CollectionsNotice(notice: AppNotice, onRetry: () -> Unit) {
@@ -156,6 +197,7 @@ private fun CollectionsList(
     home: CollectionsHome,
     showArchived: Boolean,
     onToggleArchived: () -> Unit,
+    onOpen: (CollectionSummaryDto) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     LazyColumn(
@@ -164,7 +206,7 @@ private fun CollectionsList(
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         items(home.live, key = { "live:${it.collectionId}" }) { collection ->
-            CollectionRow(collection, archived = false)
+            CollectionRow(collection, archived = false, onClick = { onOpen(collection) })
         }
 
         if (home.live.isEmpty()) {
@@ -203,7 +245,7 @@ private fun CollectionsList(
                     )
                 }
                 items(home.archived, key = { "archived:${it.collectionId}" }) { collection ->
-                    CollectionRow(collection, archived = true)
+                    CollectionRow(collection, archived = true, onClick = { onOpen(collection) })
                 }
             }
         }
@@ -214,10 +256,14 @@ private fun CollectionsList(
  * One collection: its name, when it last changed, and how much is in it.
  *
  * An archived one is drawn muted with a dashed edge — read-only is a state of the
- * collection, and the dash is what says "not like the live ones" without a label per row.
+ * collection, and the dash is what says "not like the live ones" without a label per row. Both
+ * open the collection; an archived one just opens read-only.
+ *
+ * The whole card is the touch target and it clears 48 dp on its own content, so there is no
+ * smaller shape to put an invisible box around and the ripple sits on the clipped card.
  */
 @Composable
-private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean) {
+private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean, onClick: () -> Unit) {
     val colors = LocalJarvisColors.current
     val updated = updatedText(collection)
     // The same signal [countText] words the count by, so the text and its styling cannot disagree.
@@ -228,7 +274,7 @@ private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean) {
     val styled = if (archived) {
         shaped
             .background(colors.chipBackground)
-            .dashedBorder(colors.borderGhost, 1.dp, ROW_RADIUS)
+            .dashedBorder(colors.borderGhost, 1.dp, CARD_RADIUS)
     } else {
         shaped
             .background(MaterialTheme.colorScheme.surface)
@@ -237,7 +283,14 @@ private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean) {
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = styled.padding(horizontal = 15.dp, vertical = 13.dp),
+        modifier = styled
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(start = 15.dp, top = 13.dp, end = 10.dp, bottom = 13.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -273,6 +326,13 @@ private fun CollectionRow(collection: CollectionSummaryDto, archived: Boolean) {
             },
             maxLines = 1,
             modifier = Modifier.padding(start = 12.dp),
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            // Decorative: the whole card is the control and its name says where it goes.
+            contentDescription = null,
+            tint = colors.textQuaternary,
+            modifier = Modifier.size(20.dp),
         )
     }
 }

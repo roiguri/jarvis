@@ -855,12 +855,84 @@ async def test_home_answers_summaries_sorted_by_name_computed_from_the_data(
     }
 
 
-async def test_the_other_collections_entries_are_not_answered_yet(agent_client, device_client):
+async def test_the_collections_writes_are_not_answered_yet(agent_client, device_client):
     async with _running(agent_client):
-        r = await device_client.get(
-            "/v1/apps/collections/q/collection", params={"collection_id": "1"}
-        )
+        r = await device_client.post("/v1/apps/collections/q/delete_item", params={"item_id": "1"})
     assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
+
+
+async def _collection(device_client, collection_id):
+    return await device_client.get(
+        "/v1/apps/collections/q/collection", params={"collection_id": str(collection_id)}
+    )
+
+
+async def test_collection_answers_summary_schema_and_items_in_display_order(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        shopping = (await _collection(device_client, 1)).json()
+        packing = (await _collection(device_client, 2)).json()
+        wine = (await _collection(device_client, 3)).json()
+
+    assert set(shopping) == {"collection", "items"}
+    assert shopping["collection"]["schema"]["status"]["closed"] == ["bought", "dropped"]
+    # By section in the collection's own order, unsectioned last, then by position.
+    assert [(i["section"], i["title"]) for i in shopping["items"]] == [
+        ("Furniture & Home", 'כורסה (Armchair) - Patton "Suits"'),
+        ("Furniture & Home", "Desk lamp"),
+        ("Sport", "Trail shoes"),
+        (None, "Phone case"),
+    ]
+    assert [i["title"] for i in packing["items"]] == [
+        "Passport",
+        "Travel insurance printout",
+        "Rain jacket",
+        "Charger",
+    ]
+    # `closed` comes from the schema, and is null across the board with no status.
+    assert [i["closed"] for i in shopping["items"]] == [False, True, False, True]
+    assert wine["collection"]["schema"]["status"] is None
+    assert all(i["status"] is None and i["closed"] is None for i in wine["items"])
+    assert wine["items"][0]["fields"]["tags"] == ["spanish", "oak"]
+
+
+async def test_collection_summary_agrees_with_its_home_row(agent_client, device_client):
+    async with _running(agent_client):
+        rows = {r["collection_id"]: r for r in await _home(device_client)}
+        for collection_id, row in rows.items():
+            detail = (await _collection(device_client, collection_id)).json()
+            summary = {k: v for k, v in detail["collection"].items() if k != "schema"}
+            assert summary == row
+            assert len(detail["items"]) == row["item_count"]
+
+
+async def test_an_unknown_collection_is_not_found(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _collection(device_client, 999)
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
+
+
+async def test_a_dropped_collection_leaves_home_and_answers_not_found(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages",
+            json={**USER_MSG, "client_msg_id": str(uuid.uuid4()), "text": "collections drop 3"},
+        )
+        await _wait_for(
+            device_client,
+            lambda items: next(
+                (m for m in items if m["role"] == "assistant" and "dropped" in m["text"]), None
+            ),
+        )
+        assert 3 not in [r["collection_id"] for r in await _home(device_client)]
+        assert (await _collection(device_client, 3)).status_code == 404
+
+        # Switching the state brings everything back.
+        await _set_collections_state(device_client, "normal")
+        assert 3 in [r["collection_id"] for r in await _home(device_client)]
 
 
 async def test_the_collections_command_switches_what_home_answers(agent_client, device_client):

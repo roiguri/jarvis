@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
@@ -33,11 +34,40 @@ sealed interface CollectionsUiState {
     data class Failed(val message: String) : CollectionsUiState
 }
 
+/** What one opened collection is showing, or why it is not. */
+sealed interface CollectionUiState {
+    data object Loading : CollectionUiState
+
+    data class Loaded(val detail: CollectionDetailDto) : CollectionUiState
+
+    /** The agent never answered. Distinct from [Failed] so the screen can say which. */
+    data object TimedOut : CollectionUiState
+
+    data class Failed(val message: String) : CollectionUiState
+
+    /**
+     * The agent answered that this collection no longer exists — deleted in chat while the
+     * home list on screen was stale. Not a failure: retrying can never bring it back.
+     */
+    data object Gone : CollectionUiState
+}
+
 /**
- * The collections app's home read.
+ * The collection being looked at. [name] is what home already knew it as, so the header can
+ * name it while its own answer is still on the way.
+ */
+data class OpenCollection(val id: Int, val name: String, val state: CollectionUiState)
+
+/**
+ * The collections app's two levels: the home list, and one collection opened from it.
  *
- * Retry is reachable only from the two failure notices, which replace the whole screen, so
- * there is never a loaded list underneath a reload to keep drawing.
+ * **One instance spans both**, the way memory's spans its folders: the home list stays loaded
+ * underneath an opened collection, so walking back out costs no wait. Which collection is open
+ * is query state — opening one issues a load — so it lives here, and the screen replays it
+ * across process death.
+ *
+ * Home's retry is reachable only from the two failure notices, which replace the whole screen,
+ * so a retry never has a loaded list underneath it to keep drawing.
  */
 class CollectionsViewModel(
     private val sessionRepository: SessionRepository,
@@ -48,10 +78,39 @@ class CollectionsViewModel(
     private val _state = MutableStateFlow<CollectionsUiState>(CollectionsUiState.Loading)
     val state: StateFlow<CollectionsUiState> = _state.asStateFlow()
 
+    private val _open = MutableStateFlow<OpenCollection?>(null)
+    val open: StateFlow<OpenCollection?> = _open.asStateFlow()
+
     private var inFlight: Job? = null
+    private var collectionJob: Job? = null
+    private var refreshJob: Job? = null
 
     init {
         load()
+    }
+
+    /** Opens [id], called [name] on the list it was tapped from. */
+    fun openCollection(id: Int, name: String) {
+        loadCollection(id, name)
+    }
+
+    /** Back to the list. A no-op when nothing is open. */
+    fun closeCollection() {
+        if (_open.value == null) return
+        collectionJob?.cancel()
+        _open.value = null
+        refreshHome()
+    }
+
+    fun retryCollection() {
+        val current = _open.value ?: return
+        if (current.state is CollectionUiState.Loading) return
+        loadCollection(current.id, current.name)
+    }
+
+    /** Re-enters a collection the screen remembered across process death. */
+    fun restore(id: Int) {
+        if (_open.value?.id != id) loadCollection(id, name = "")
     }
 
     fun retry() {
@@ -80,8 +139,57 @@ class CollectionsViewModel(
         }
     }
 
+    private fun loadCollection(id: Int, name: String) {
+        collectionJob?.cancel()
+        _open.value = OpenCollection(id, name, CollectionUiState.Loading)
+        collectionJob = viewModelScope.launch {
+            val session = sessionRepository.currentSession()
+            if (session == null) {
+                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."))
+                return@launch
+            }
+            val outcome = queryClient.get(
+                baseUrl = session.connection.baseUrl,
+                token = session.token,
+                ns = ns,
+                entryId = ENTRY_COLLECTION,
+                params = mapOf(PARAM_COLLECTION_ID to id.toString()),
+                deserializer = CollectionDetailDto.serializer(),
+            )
+            val next = toCollectionUiState(outcome)
+            _open.value = OpenCollection(id, name, next)
+            // The list on screen behind it is what sent us here and it is now known to be stale.
+            if (next is CollectionUiState.Gone) refreshHome()
+        }
+    }
+
+    /**
+     * Re-reads home **without ever blanking it**: the loaded list stays on screen while the
+     * answer is on the way, and a refresh that fails changes nothing. The list was true a
+     * moment ago and a failed re-read does not make it false, so replacing it with an error
+     * would be the screen reporting less than it knows.
+     */
+    private fun refreshHome() {
+        if (_state.value !is CollectionsUiState.Loaded) return
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val session = sessionRepository.currentSession() ?: return@launch
+            val outcome = queryClient.get(
+                baseUrl = session.connection.baseUrl,
+                token = session.token,
+                ns = ns,
+                entryId = ENTRY_HOME,
+                params = emptyMap(),
+                deserializer = CollectionsHomeDto.serializer(),
+            )
+            if (outcome is NetworkOutcome.Success) _state.value = toCollectionsUiState(outcome)
+        }
+    }
+
     companion object {
         const val ENTRY_HOME = "home"
+        const val ENTRY_COLLECTION = "collection"
+        const val PARAM_COLLECTION_ID = "collection_id"
 
         fun factory(
             sessionRepository: SessionRepository,
@@ -94,6 +202,27 @@ class CollectionsViewModel(
 }
 
 private const val CODE_AGENT_TIMEOUT = "agent_timeout"
+private const val CODE_NOT_FOUND = "not_found"
+
+/** Maps one relayed `collection` answer onto what its screen shows. A pure function, like the home one. */
+fun toCollectionUiState(outcome: NetworkOutcome<CollectionDetailDto>): CollectionUiState =
+    when (outcome) {
+        is NetworkOutcome.Success -> CollectionUiState.Loaded(outcome.body)
+        NetworkOutcome.Timeout -> CollectionUiState.TimedOut
+        is NetworkOutcome.HttpFailure -> when (outcome.error?.code) {
+            CODE_AGENT_TIMEOUT -> CollectionUiState.TimedOut
+            // Matched on the agent's code rather than the 404 status: the hub answers 404 for
+            // its own unknown app and entry too, and those are not a deleted collection.
+            CODE_NOT_FOUND -> CollectionUiState.Gone
+            else -> CollectionUiState.Failed(
+                outcome.error?.message ?: "Jarvis could not read this collection.",
+            )
+        }
+        NetworkOutcome.Offline -> CollectionUiState.Failed("You are offline.")
+        NetworkOutcome.Unreachable -> CollectionUiState.Failed("Jarvis is unreachable.")
+        NetworkOutcome.UnexpectedBody ->
+            CollectionUiState.Failed("Jarvis sent something this app could not read.")
+    }
 
 /**
  * Maps one relayed answer onto what the screen shows. A pure function, not a method, so it

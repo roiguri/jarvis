@@ -1,6 +1,8 @@
 package com.jarvis.app.ui.apps.collections
 
 import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.CollectionDetailDto
+import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionSummaryDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
 import com.jarvis.app.data.auth.SignInResult
@@ -21,6 +23,7 @@ import kotlinx.serialization.DeserializationStrategy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -221,5 +224,242 @@ class CollectionsViewModelTest {
 
         assertTrue(model.state.value is CollectionsUiState.Failed)
         assertTrue(client.calls.isEmpty())
+    }
+}
+
+class CollectionUiStateMappingTest {
+
+    private val detail = CollectionDetailDto(CollectionHeaderDto(name = "Shopping"))
+
+    @Test
+    fun `an answer becomes a loaded collection`() {
+        assertEquals(CollectionUiState.Loaded(detail), toCollectionUiState(NetworkOutcome.Success(detail)))
+    }
+
+    @Test
+    fun `the agent's not_found is a gone collection, not a failure`() {
+        val gone = toCollectionUiState(
+            NetworkOutcome.HttpFailure(404, ApiError(code = "not_found", message = "No collection 3")),
+        )
+
+        assertEquals(CollectionUiState.Gone, gone)
+    }
+
+    @Test
+    fun `the hub's own 404s are failures, since they are not a deleted collection`() {
+        val unknownEntry = toCollectionUiState(
+            NetworkOutcome.HttpFailure(404, ApiError(code = "unknown_entry", message = "No such entry.")),
+        )
+
+        assertEquals(CollectionUiState.Failed("No such entry."), unknownEntry)
+    }
+
+    @Test
+    fun `both flavours of silence are timed out, and the rest fail with a message`() {
+        assertEquals(CollectionUiState.TimedOut, toCollectionUiState(NetworkOutcome.Timeout))
+        assertEquals(
+            CollectionUiState.TimedOut,
+            toCollectionUiState(NetworkOutcome.HttpFailure(504, ApiError("agent_timeout", "No answer."))),
+        )
+        assertEquals(CollectionUiState.Failed("You are offline."), toCollectionUiState(NetworkOutcome.Offline))
+        assertEquals(CollectionUiState.Failed("Jarvis is unreachable."), toCollectionUiState(NetworkOutcome.Unreachable))
+        assertEquals(
+            CollectionUiState.Failed("Jarvis could not read this collection."),
+            toCollectionUiState(NetworkOutcome.HttpFailure(500, null)),
+        )
+        assertTrue(toCollectionUiState(NetworkOutcome.UnexpectedBody) is CollectionUiState.Failed)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CollectionsNavigationTest {
+
+    @Before
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class FakeSession(private val session: ActiveSession?) : SessionRepository {
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
+        override suspend fun signIn(
+            baseUrl: String,
+            username: String,
+            password: String,
+            deviceName: String,
+        ): SignInResult = throw NotImplementedError()
+
+        override suspend fun signOut() = Unit
+    }
+
+    /** Answers each entry from its own queue, repeating the last answer once a queue runs dry. */
+    private class RoutedClient(
+        val home: MutableList<NetworkOutcome<Any>>,
+        val collection: MutableList<NetworkOutcome<Any>> = mutableListOf(),
+    ) : AppQueryClient {
+        val calls = mutableListOf<Pair<String, Map<String, String>>>()
+        private val taken = mutableMapOf<String, Int>()
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> get(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> {
+            calls += entryId to params
+            val queue = if (entryId == "home") home else collection
+            val index = taken.getOrDefault(entryId, 0)
+            taken[entryId] = index + 1
+            return queue[minOf(index, queue.lastIndex)] as NetworkOutcome<T>
+        }
+    }
+
+    private val session = ActiveSession(
+        connection = Connection(
+            baseUrl = "https://jarvis.example.com",
+            userId = "alex",
+            displayName = "Alex",
+            deviceId = "d_1",
+        ),
+        token = "tok",
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun home(vararg names: String) = NetworkOutcome.Success(
+        CollectionsHomeDto(
+            names.mapIndexed { i, n -> CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z") },
+        ),
+    ) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun detail(name: String) =
+        NetworkOutcome.Success(CollectionDetailDto(CollectionHeaderDto(name = name))) as NetworkOutcome<Any>
+
+    private fun vm(client: RoutedClient) = CollectionsViewModel(FakeSession(session), client, ns = "collections")
+
+    private fun gone() = NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1")) as NetworkOutcome<Any>
+
+    @Test
+    fun `opening a collection asks for it by id and shows the name home knew until it lands`() = runTest {
+        val client = RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping")))
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        assertEquals(OpenCollection(1, "Shopping", CollectionUiState.Loading), model.open.value)
+
+        advanceUntilIdle()
+        assertEquals("collection" to mapOf("collection_id" to "1"), client.calls.last())
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
+    }
+
+    @Test
+    fun `coming back refreshes home without ever blanking it`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping"), home("Shopping", "Wine")),
+            collection = mutableListOf(detail("Shopping")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+
+        val seen = mutableListOf<CollectionsUiState>()
+        model.closeCollection()
+        seen += model.state.value
+        advanceUntilIdle()
+        seen += model.state.value
+
+        // Home was loaded the moment we came back, and was never Loading in between.
+        assertTrue(seen.all { it is CollectionsUiState.Loaded })
+        assertEquals(2, (model.state.value as CollectionsUiState.Loaded).home.live.size)
+        assertNull(model.open.value)
+    }
+
+    @Test
+    fun `a refresh that fails keeps the list it had`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping"), NetworkOutcome.Timeout),
+            collection = mutableListOf(detail("Shopping")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        val before = model.state.value
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+
+        model.closeCollection()
+        advanceUntilIdle()
+
+        assertEquals(before, model.state.value)
+    }
+
+    @Test
+    fun `closing with nothing open changes nothing and asks for nothing`() = runTest {
+        val client = RoutedClient(mutableListOf(home("Shopping")))
+        val model = vm(client)
+        advanceUntilIdle()
+        val before = model.state.value
+
+        model.closeCollection()
+        advanceUntilIdle()
+
+        assertNull(model.open.value)
+        assertEquals(before, model.state.value)
+        assertEquals(1, client.calls.size)
+    }
+
+    @Test
+    fun `a collection deleted in chat is gone, and home is re-read`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping", "Wine"), home("Wine")),
+            collection = mutableListOf(gone()),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+
+        assertEquals(CollectionUiState.Gone, model.open.value?.state)
+        val live = (model.state.value as CollectionsUiState.Loaded).home.live
+        assertEquals(listOf("Wine"), live.map { it.name })
+    }
+
+    @Test
+    fun `retry asks again after silence and can recover`() = runTest {
+        val client = RoutedClient(
+            home = mutableListOf(home("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Timeout, detail("Shopping")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+        assertEquals(CollectionUiState.TimedOut, model.open.value?.state)
+
+        model.retryCollection()
+        advanceUntilIdle()
+
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
+    }
+
+    @Test
+    fun `restore reopens a remembered collection once, and not when it is already open`() = runTest {
+        val client = RoutedClient(mutableListOf(home("Shopping")), mutableListOf(detail("Shopping")))
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.restore(7)
+        advanceUntilIdle()
+        model.restore(7)
+        advanceUntilIdle()
+
+        assertEquals(1, client.calls.count { it.first == "collection" })
+        assertEquals(7, model.open.value?.id)
     }
 }

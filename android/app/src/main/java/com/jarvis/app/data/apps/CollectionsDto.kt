@@ -2,6 +2,7 @@ package com.jarvis.app.data.apps
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * What the collections app's `home` answers with. **These shapes belong to the agent, not the
@@ -33,4 +34,80 @@ data class CollectionSummaryDto(
     @SerialName("open_count") val openCount: Int? = null,
     @SerialName("item_count") val itemCount: Int = 0,
     @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/**
+ * What `collection` answers with: one collection's header and schema, and its items **in
+ * display order** — by section (unsectioned last), then position. The client groups that order
+ * and never re-sorts it.
+ */
+@Serializable
+data class CollectionDetailDto(
+    val collection: CollectionHeaderDto,
+    val items: List<CollectionItemDto> = emptyList(),
+)
+
+/**
+ * The summary again, plus the schema. [openCount] follows the same rule as
+ * [CollectionSummaryDto.openCount]: null exactly when there is no status.
+ */
+@Serializable
+data class CollectionHeaderDto(
+    val name: String = "",
+    val archived: Boolean = false,
+    @SerialName("open_count") val openCount: Int? = null,
+    @SerialName("item_count") val itemCount: Int = 0,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    val schema: CollectionSchemaDto = CollectionSchemaDto(),
+)
+
+/**
+ * What a collection's rows are made of. [status] is null when there is none, and then every
+ * item's status and closed flag are null too. [sections] says whether items are grouped.
+ */
+@Serializable
+data class CollectionSchemaDto(
+    val fields: List<SchemaFieldDto> = emptyList(),
+    val status: SchemaStatusDto? = null,
+    val sections: Boolean = false,
+)
+
+/**
+ * One declared field. [type] is an open string — `text`, `url`, `number`, `money`, `date`,
+ * `rating`, `choice`, `tags` today — so a type this build has never heard of decodes fine and
+ * is simply not drawn.
+ */
+@Serializable
+data class SchemaFieldDto(
+    val name: String,
+    val type: String,
+)
+
+/**
+ * The states an item can be in, in the order the agent declares them, and which of them count
+ * as closed. [closed] may be empty — a collection that tracks a state without ever finishing.
+ */
+@Serializable
+data class SchemaStatusDto(
+    val states: List<String> = emptyList(),
+    val closed: List<String> = emptyList(),
+)
+
+/**
+ * One row. **[closed] is the agent's own precomputed answer and is never derived** from
+ * [status] here; it is null exactly when the collection has no status.
+ *
+ * [fields] holds only fields that have a value, each as the raw JSON the agent sent. Decoding a
+ * value needs the schema's declared type for its key, which an item does not carry, so it is
+ * done per field by `decodeFieldValue` — and a value that does not fit its type costs the row
+ * that one chip, never the whole answer.
+ */
+@Serializable
+data class CollectionItemDto(
+    @SerialName("item_id") val itemId: Int,
+    val title: String = "",
+    val section: String? = null,
+    val status: String? = null,
+    val closed: Boolean? = null,
+    val fields: Map<String, JsonElement> = emptyMap(),
 )

@@ -19,7 +19,7 @@ the reply arrive together whether or not the hub is correct, so the gap a real
 turn creates is the only thing that makes the tick observable — raise it with
 `--think-delay` for a slow-turn demo.
 
-App queries (memory's `list`/`read`, travel's `tile`, fitness's five, collections' `home`) are
+App queries (memory's `list`/`read`, travel's `tile`, fitness's five, collections' `home` and `collection`) are
 answered on path and are instant by default, which is its own problem: a screen's loading
 state — the one place a client's honesty about "the agent hasn't answered yet"
 actually shows — flashes past too fast to look at. `--query-delay` adds the
@@ -3365,10 +3365,20 @@ async def _answer_app_query(
             else:
                 raise _AppError("not_found", f"No such entry: {entry}")
         elif update["ns"] == "collections":
-            # Only `home` is answered; the other four entries are declared (the contract
-            # lists them) but answer like any entry this agent has no handler for.
+            # `home` and `collection` are answered; the three writes are declared (the
+            # contract lists them) but answer like any entry this agent has no handler for.
+            state = app_state["collections"]
+            dropped = _dropped_collections(app_state)
             if update["entry_id"] == "home":
-                body = {"data": collection_fixtures.home(app_state["collections"])}
+                body = {"data": collection_fixtures.home(state, dropped)}
+            elif update["entry_id"] == "collection":
+                raw_id = (params.get("collection_id") or "").strip()
+                if not raw_id.isdigit():
+                    raise _AppError("invalid_request", "collection_id must be a positive integer.")
+                detail = collection_fixtures.collection_detail(state, dropped, int(raw_id))
+                if detail is None:
+                    raise _AppError("not_found", f"No collection {raw_id}")
+                body = {"data": detail}
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
@@ -3465,6 +3475,26 @@ def _fitness_tile_name(text: str) -> str | None:
     return name if name in fitness.STATES else None
 
 
+def _dropped_collections(app_state: dict[str, str]) -> frozenset[int]:
+    """The ids `collections drop <id>` has removed since the state was last switched."""
+    raw = app_state.get("collections_dropped", "")
+    return frozenset(int(part) for part in raw.split(",") if part)
+
+
+def _collections_drop_id(text: str, app_state: dict[str, str]) -> int | None:
+    """If `text` is `collections drop <id>` naming a collection the current state still has,
+    that id; else None. Dropping one is how a stale home on the phone is made to hit
+    `not_found` on tap: the list on screen still shows it, and the agent no longer does."""
+    parts = text.split()
+    if len(parts) != 3 or parts[0].lower() != "collections" or parts[1].lower() != "drop":
+        return None
+    if not parts[2].isdigit():
+        return None
+    wanted = int(parts[2])
+    live = collection_fixtures.home(app_state["collections"], _dropped_collections(app_state))
+    return wanted if any(c["collection_id"] == wanted for c in live["collections"]) else None
+
+
 def _collections_state_name(text: str) -> str | None:
     """The `collections <state>` counterpart of [_travel_trip_name], over
     [fake_agent_collections.STATES]."""
@@ -3508,9 +3538,21 @@ async def _run_turn(
     collections_name = _collections_state_name(text)
     if collections_name is not None:
         app_state["collections"] = collections_name
+        # Switching state also brings back anything `collections drop` removed.
+        app_state["collections_dropped"] = ""
         if think_delay:
             await asyncio.sleep(think_delay)
         await _bot_send(client, {"text": f"Collections state set to: {collections_name}"})
+        return
+
+    dropped_id = _collections_drop_id(text, app_state)
+    if dropped_id is not None:
+        app_state["collections_dropped"] = ",".join(
+            str(i) for i in sorted(_dropped_collections(app_state) | {dropped_id})
+        )
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"Collection {dropped_id} dropped"})
         return
 
     seed_n = _seed_count(text)
@@ -3812,7 +3854,12 @@ async def run(
     # Which `TRAVEL_TRIPS` fixture `tile` answers with. A dict, mutated in place, for
     # the same reason `pending` is: the turn consumer writes it and the query
     # consumer reads it, and threading it explicitly avoids a module-level global.
-    app_state: dict[str, str] = {"trip": "before", "fitness": "full", "collections": "normal"}
+    app_state: dict[str, str] = {
+        "trip": "before",
+        "fitness": "full",
+        "collections": "normal",
+        "collections_dropped": "",
+    }
     fetcher = asyncio.create_task(_fetch_loop(client, queue, app_queue, stop))
     consumer = asyncio.create_task(_consume_loop(client, queue, think_delay, pending, app_state))
     app_consumer = asyncio.create_task(_app_query_loop(client, app_queue, app_state, query_delay))

@@ -31,7 +31,7 @@ fun countText(collection: CollectionSummaryDto): String {
     return if (open != null) "$open open" else itemsText(collection.itemCount)
 }
 
-private fun itemsText(count: Int): String = if (count == 1) "1 item" else "$count items"
+internal fun itemsText(count: Int): String = if (count == 1) "1 item" else "$count items"
 
 /** `Updated 3 h ago`, or empty when the timestamp is missing or unreadable. */
 fun updatedText(collection: CollectionSummaryDto, now: Instant = Instant.now()): String =
