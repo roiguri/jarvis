@@ -20,6 +20,33 @@ class ActionToastTest {
     }
 
     @Test
+    fun `an error stays as long as a toast with an action, with or without one`() {
+        val state = ActionToastState()
+
+        state.show("Couldn't save", isError = true)
+        assertEquals(4_200L, state.current!!.displayMillis)
+
+        state.show("Couldn't save", ToastAction("Retry") {}, isError = true)
+        assertEquals(4_200L, state.current!!.displayMillis)
+    }
+
+    @Test
+    fun `a toast is not an error unless it says so`() {
+        val state = ActionToastState()
+
+        state.show("Pinned")
+        assertEquals(false, state.current!!.isError)
+        assertEquals(2_000L, state.current!!.displayMillis)
+
+        state.show("Unpinned", ToastAction("Undo") {})
+        assertEquals(false, state.current!!.isError)
+        assertEquals(4_200L, state.current!!.displayMillis)
+
+        state.show("Couldn't save", isError = true)
+        assertEquals(true, state.current!!.isError)
+    }
+
+    @Test
     fun `a newer toast replaces the current one, and the old timer cannot take it down`() {
         val state = ActionToastState()
         state.show("first")

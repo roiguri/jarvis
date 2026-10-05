@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,14 +52,23 @@ private val RISE = 6.dp
 private val PILL_MIN_HEIGHT = 44.dp
 private val ACTION_DRAWN_HEIGHT = 36.dp
 private val ACTION_TARGET = 48.dp
+private val ERROR_MARK_SIZE = 18.dp
 
 /** The one button a toast may carry: [label] and what tapping it does. */
 class ToastAction(val label: String, val onClick: () -> Unit)
 
 /** One toast. [id] is what tells a newer toast from the one a timer was started for. */
-class ActionToast internal constructor(val id: Long, val message: String, val action: ToastAction?) {
-    /** How long it stays up: longer when there is something to press. */
-    val displayMillis: Long get() = if (action != null) ACTION_MILLIS else PLAIN_MILLIS
+class ActionToast internal constructor(
+    val id: Long,
+    val message: String,
+    val action: ToastAction?,
+    val isError: Boolean = false,
+) {
+    /**
+     * How long it stays up: longer when there is something to press, and equally long for an
+     * error, whose sentence says why and needs the time to be read.
+     */
+    val displayMillis: Long get() = if (action != null || isError) ACTION_MILLIS else PLAIN_MILLIS
 }
 
 /**
@@ -72,8 +83,9 @@ class ActionToastState {
 
     private var lastId = 0L
 
-    fun show(message: String, action: ToastAction? = null) {
-        current = ActionToast(++lastId, message, action)
+    /** [isError] draws a leading mark and holds the toast as long as one with an action. */
+    fun show(message: String, action: ToastAction? = null, isError: Boolean = false) {
+        current = ActionToast(++lastId, message, action, isError)
     }
 
     fun dismiss(id: Long) {
@@ -148,6 +160,7 @@ fun ActionToastHost(state: ActionToastState, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (content.isError) ErrorMark()
             Text(
                 text = content.message,
                 modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp),
@@ -159,6 +172,30 @@ fun ActionToastHost(state: ActionToastState, modifier: Modifier = Modifier) {
                 ToastActionButton(label = action.label, onClick = { state.perform(content.id) })
             }
         }
+    }
+}
+
+/**
+ * The error toast's leading mark: a filled circle with an exclamation point. Decorative — the
+ * message beside it already says it failed, so it has no description for a screen reader to
+ * speak as "exclamation".
+ */
+@Composable
+private fun ErrorMark() {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(ERROR_MARK_SIZE)
+            .background(scheme.error, CircleShape)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "!",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            color = scheme.onError,
+        )
     }
 }
 
