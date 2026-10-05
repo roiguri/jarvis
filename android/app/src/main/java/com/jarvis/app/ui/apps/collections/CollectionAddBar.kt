@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val BAR_SHAPE = RoundedCornerShape(24.dp)
+private val FIELD_INSET = 10.dp
 private val BAR_ELEVATION = 8.dp
 private val BUTTON_ELEVATION = 4.dp
 private const val SHADOW_ALPHA = 0.5f
@@ -119,6 +121,7 @@ fun AddItemBar(
             lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = TextStyle(
                 textDirection = TextDirection.Content,
+                textAlign = TextAlign.Start,
                 fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onSurface,
             ),
@@ -128,13 +131,20 @@ fun AddItemBar(
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focus)
-                .padding(horizontal = 2.dp, vertical = 8.dp),
+                // The same inset on both sides, so text keeps its distance from the plus and from
+                // the Add button alike, whichever way it runs and whether or not Add is showing. The
+                // plus sits in a 36 dp box with an 18 dp glyph, which is about this much clear space.
+                .padding(horizontal = FIELD_INSET, vertical = 8.dp),
             decorator = { inner ->
-                Box {
+                // Full width, with the minimum passed down: the field's own text area then spans the
+                // whole space beside the plus and the Add button, and "start" resolves against what
+                // is typed — the left edge for Latin, the right for Hebrew. Left to wrap its text,
+                // the area is only as wide as the text and sits at the left whichever way it reads.
+                Box(modifier = Modifier.fillMaxWidth(), propagateMinConstraints = true) {
                     if (state.text.isEmpty()) {
                         Text(
                             text = "Add to $collectionName",
-                            style = TextStyle(textDirection = TextDirection.Content),
+                            style = TextStyle(textDirection = TextDirection.Content, textAlign = TextAlign.Start),
                             fontSize = 16.sp,
                             color = colors.textTertiary,
                             maxLines = 1,
