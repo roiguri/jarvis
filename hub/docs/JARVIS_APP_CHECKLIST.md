@@ -304,7 +304,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **M18.2** The collection screen, read-only — one screen driven by the schema: tabs, the tag filter, section headings, the fields a row carries *(after `M18.1`)*
   - [x] **M18.3** The detail sheet, read-only *(after `M18.2`)*
   - [x] **M18.3b** Filter by section and by several tags — found on staging, not in the mock: sections take the single-pick chip row, tags a multi-select sheet *(after `M18.3`)*
-  - [ ] **M18.4** The first write — `AppQueryClient.post()`, and status from the row's checkbox and the sheet's state buttons *(after `M18.3b`)*
+  - [x] **M18.4** The first write — `AppQueryClient.post()`, and status from the row's checkbox and the sheet's state buttons *(after `M18.3b`)*
   - [ ] **M18.5** Quick-add, into a section where the collection has them *(after `M18.4`)*
   - [ ] **M18.6** Delete, behind a lightweight confirm *(after `M18.4`)*
 - [x] **B11** Agent declares `collections` and answers its five entries *(Track B)* — **in prod before the client opened**, so `M18` reads a written contract rather than proposing one

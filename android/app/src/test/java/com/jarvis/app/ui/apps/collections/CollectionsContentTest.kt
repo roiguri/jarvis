@@ -515,3 +515,48 @@ class CollectionSubtitleTest {
         assertEquals("2 items", collectionSubtitle(header(null, 2, updatedAt = "someday"), now))
     }
 }
+
+class LingerTest {
+
+    private val items = listOf(item(1, false), item(2, true), item(3, false))
+    private val plain = detail(items)
+
+    private fun ids(content: CollectionContent) = content.groups.flatMap { it.items }.map { it.itemId }
+
+    @Test
+    fun `an item just ticked stays in the Open tab it left, among the rest`() {
+        // Item 2 was open a moment ago and is closed now.
+        val content = buildContent(plain, CollectionTab.Open, NONE, lingering = mapOf(2 to false))
+
+        assertEquals(listOf(1, 2, 3), ids(content))
+    }
+
+    @Test
+    fun `it is already in the Closed tab, where it arrived`() {
+        val content = buildContent(plain, CollectionTab.Closed, NONE, lingering = mapOf(2 to false))
+
+        assertEquals(listOf(2), ids(content))
+    }
+
+    @Test
+    fun `an item just reopened stays in the Closed tab it left`() {
+        // Item 1 was closed a moment ago and is open now.
+        val content = buildContent(plain, CollectionTab.Closed, NONE, lingering = mapOf(1 to true))
+
+        assertEquals(listOf(1, 2), ids(content))
+    }
+
+    @Test
+    fun `without lingering the tabs are exactly the agent's flags`() {
+        assertEquals(listOf(1, 3), ids(buildContent(plain, CollectionTab.Open, NONE)))
+        assertEquals(listOf(2), ids(buildContent(plain, CollectionTab.Closed, NONE)))
+    }
+
+    @Test
+    fun `the tab counts never include a lingering item twice`() {
+        val content = buildContent(plain, CollectionTab.Open, NONE, lingering = mapOf(2 to false))
+
+        assertEquals("Open · 2", content.openLabel)
+        assertEquals("Done · 1", content.closedLabel)
+    }
+}

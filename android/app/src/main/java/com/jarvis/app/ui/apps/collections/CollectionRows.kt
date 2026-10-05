@@ -3,16 +3,22 @@ package com.jarvis.app.ui.apps.collections
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -20,15 +26,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +49,16 @@ import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val LINK_MAX_WIDTH = 150.dp
+private const val LINGER_ALPHA = 0.55f
+private val CHECK_BOX_SIZE = 22.dp
+private val CHECK_TARGET = 48.dp
+private val CHECK_RIPPLE = 20.dp
+
+
+/** The title's line height. The checkbox is centred on a box this tall, whatever the font scale. */
+private val TITLE_LINE_HEIGHT = 20.sp
+private val ROW_PADDING = 12.dp
+private val CHECK_SHAPE = RoundedCornerShape(7.dp)
 private val ROW_START = 13.dp
 private val ROW_END = 10.dp
 private val CHIP_SHAPE = RoundedCornerShape(percent = 50)
@@ -78,6 +99,13 @@ fun GroupHeading(heading: String, count: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The checkbox a row draws. [checked] is what to show, which can be a write still on its way;
+ * [enabled] is false where the collection cannot be edited, and the box is then drawn but takes
+ * no touch.
+ */
+data class RowCheck(val checked: Boolean, val enabled: Boolean, val onToggle: () -> Unit)
+
 /** One group's rows as a single card, divided by hairlines. */
 @Composable
 fun GroupCard(
@@ -85,6 +113,8 @@ fun GroupCard(
     extrasOf: (CollectionItemDto) -> RowExtras,
     mutedOf: (CollectionItemDto) -> Boolean,
     struckOf: (CollectionItemDto) -> Boolean,
+    checkOf: (CollectionItemDto) -> RowCheck?,
+    dimmedOf: (CollectionItemDto) -> Boolean,
     onOpen: (CollectionItemDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -109,6 +139,8 @@ fun GroupCard(
                 extras = extrasOf(item),
                 muted = mutedOf(item),
                 struck = struckOf(item),
+                check = checkOf(item),
+                dimmed = dimmedOf(item),
                 onClick = { onOpen(item) },
             )
         }
@@ -129,28 +161,43 @@ private fun ItemRow(
     extras: RowExtras,
     muted: Boolean,
     struck: Boolean,
+    check: RowCheck?,
+    dimmed: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = LocalJarvisColors.current
+    // The first line's height at the current font scale, which the checkbox is centred on.
+    val lineHeight = with(LocalDensity.current) { TITLE_LINE_HEIGHT.toDp() }
+    val verticalPadding = if (check != null) checkRowPadding(lineHeight) else ROW_PADDING
     Row(
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (dimmed) LINGER_ALPHA else 1f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(),
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(start = ROW_START, end = ROW_END, top = 12.dp, bottom = 12.dp),
+            // The checkbox's own target brings the row's start inset with it, and its overhang
+            // above and below the first line is covered by the vertical padding.
+            .padding(
+                start = if (check != null) 0.dp else ROW_START,
+                end = ROW_END,
+                top = verticalPadding,
+                bottom = verticalPadding,
+            ),
     ) {
+        if (check != null) ItemCheckbox(check, lineHeight)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.title,
-                style = CONTENT_DIRECTION,
+                // With a checkbox beside it the glyphs are centred in the line box, so the box
+                // centred on that line sits level with the text and not with its ascent.
+                style = if (check != null) CHECKED_TITLE else CONTENT_DIRECTION,
                 fontSize = 15.sp,
-                lineHeight = 20.sp,
+                lineHeight = TITLE_LINE_HEIGHT,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.2).sp,
                 color = if (muted) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
@@ -169,7 +216,7 @@ private fun ItemRow(
                 letterSpacing = (-0.2).sp,
                 color = if (muted) colors.textSecondary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 1.dp),
+                modifier = Modifier.padding(start = 10.dp, top = 1.dp),
             )
         }
     }
@@ -305,3 +352,87 @@ internal fun LinkChip(chip: RowChip.Link, colors: JarvisColors) {
         maxTextWidth = LINK_MAX_WIDTH,
     )
 }
+
+/**
+ * The row's checkbox: a [CHECK_BOX_SIZE] drawn box inside a [CHECK_TARGET] touch box.
+ *
+ * **Both halves of the rule, as a pair.** The target is the invisible box around the drawn one,
+ * with no indication of its own; the press is drawn on the drawn box from the same interaction
+ * source, as a circle, so it neither paints the target's rectangle at rest nor on press. The
+ * target reports only the title's first line height and overhangs it — centred on that line,
+ * so the box sits beside line one however many the title has — so the row is not made 48 dp
+ * taller to hold a control 22 dp tall — the same arrangement `SegmentedSwitch` uses, and it
+ * likewise must not sit under a parent that clips its overhang. The press takes no part in
+ * the row's own tap, which opens the sheet.
+ */
+@Composable
+private fun ItemCheckbox(check: RowCheck, lineHeight: Dp) {
+    val colors = LocalJarvisColors.current
+    val interactions = remember { MutableInteractionSource() }
+    val checked = check.checked
+    val accent = MaterialTheme.colorScheme.primary
+    val fill = when {
+        !checked -> Color.Transparent
+        check.enabled -> accent
+        else -> colors.textQuaternary
+    }
+    val outline = if (check.enabled) colors.textQuaternary else colors.borderCard
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val line = lineHeight.roundToPx()
+                layout(placeable.width, line) { placeable.place(0, checkTargetTop(placeable.height, line)) }
+            }
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                enabled = check.enabled,
+                role = Role.Checkbox,
+                onClick = check.onToggle,
+            )
+            .size(CHECK_TARGET),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(CHECK_BOX_SIZE)
+                .indication(interactions, ripple(bounded = false, radius = CHECK_RIPPLE))
+                .clip(CHECK_SHAPE)
+                .background(fill)
+                .then(if (checked) Modifier else Modifier.border(2.dp, outline, CHECK_SHAPE)),
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    // Decorative: the state is carried by the checkbox's own semantics.
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The text style of a title that has a checkbox beside it: glyphs centred in the line box. */
+private val CHECKED_TITLE = TextStyle(
+    textDirection = TextDirection.Content,
+    lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None),
+)
+
+/**
+ * Where the touch target's top edge sits relative to the first line's top: negative, so the target
+ * overhangs the line equally above and below and its centre — the drawn box's centre — is the
+ * line's centre.
+ */
+internal fun checkTargetTop(targetPx: Int, linePx: Int): Int = (linePx - targetPx) / 2
+
+/**
+ * The row's vertical padding when it has a checkbox: at least the usual, and at least the
+ * target's overhang beyond the first line, so the card's clip never cuts a target. A taller line
+ * (a larger font) needs less.
+ */
+internal fun checkRowPadding(lineHeight: Dp): Dp = maxOf(ROW_PADDING, (CHECK_TARGET - lineHeight) / 2)

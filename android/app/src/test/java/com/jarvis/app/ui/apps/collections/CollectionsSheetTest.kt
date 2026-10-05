@@ -103,19 +103,80 @@ class ItemSheetTest {
         assertNull(itemSheet(header(), item(notes = "  \n "), NOW, TODAY).notes)
     }
 
-    @Test
-    fun `the status chip appears only with a status`() {
-        val shopping = SchemaStatusDto(listOf("considering", "bought"), listOf("bought"))
+    private val openDone = SchemaStatusDto(listOf("open", "done"), listOf("done"))
+    private val shopping = SchemaStatusDto(listOf("considering", "bought", "dropped"), listOf("bought", "dropped"))
 
+    @Test
+    fun `a live collection with a status gets a button per state, the current one marked`() {
+        val sheet = itemSheet(header(status = shopping), item(status = "bought"), NOW, TODAY)
+
+        assertNull(sheet.status)
         assertEquals(
-            StateLabel("Bought", StateTone.Positive),
-            itemSheet(header(status = shopping), item(status = "bought"), NOW, TODAY).status,
+            listOf(
+                StateOption("considering", "Considering", false),
+                StateOption("bought", "Bought", true),
+                StateOption("dropped", "Dropped", false),
+            ),
+            sheet.editor?.states,
+        )
+    }
+
+    @Test
+    fun `a write still on its way is drawn as the current state`() {
+        val sheet = itemSheet(header(status = openDone), item(status = "open"), NOW, TODAY, pendingStatus = "done")
+
+        assertEquals(listOf("Open" to false, "Done" to true), sheet.editor?.states?.map { it.label to it.current })
+    }
+
+    @Test
+    fun `the hint names the closed states and the tab they leave`() {
+        assertEquals(
+            "Bought / Dropped moves it out of Considering.",
+            itemSheet(header(status = shopping), item(status = "bought"), NOW, TODAY).editor?.hint,
         )
         assertEquals(
-            StateLabel("Open", StateTone.Neutral),
-            itemSheet(header(status = SchemaStatusDto(listOf("open", "done"), listOf("done"))), item(status = "open"), NOW, TODAY).status,
+            "Done moves it out of Open.",
+            itemSheet(header(status = openDone), item(status = "open"), NOW, TODAY).editor?.hint,
         )
-        assertNull(itemSheet(header(status = null), item(status = null), NOW, TODAY).status)
+        val unread = SchemaStatusDto(listOf("unread", "read"), listOf("read"))
+        assertEquals(
+            "Read moves it out of Unread.",
+            itemSheet(header(status = unread), item(status = "unread"), NOW, TODAY).editor?.hint,
+        )
+    }
+
+    @Test
+    fun `no hint when nothing closes`() {
+        val none = SchemaStatusDto(listOf("raw", "ready"), emptyList())
+
+        assertNull(itemSheet(header(status = none), item(status = "raw"), NOW, TODAY).editor?.hint)
+    }
+
+    @Test
+    fun `an archived collection keeps the read-only chip and has no buttons`() {
+        val sheet = itemSheet(header(status = openDone, archived = true), item(status = "done"), NOW, TODAY)
+
+        assertNull(sheet.editor)
+        assertEquals(StateLabel("Done", StateTone.Positive), sheet.status)
+    }
+
+    @Test
+    fun `no status means neither buttons nor a chip`() {
+        val sheet = itemSheet(header(status = null), item(), NOW, TODAY)
+
+        assertNull(sheet.editor)
+        assertNull(sheet.status)
+    }
+
+    @Test
+    fun `the footer says status is editable here only where it is`() {
+        val live = itemSheet(header(status = openDone), item(status = "open"), NOW, TODAY)
+        val archived = itemSheet(header(status = openDone, archived = true), item(status = "open"), NOW, TODAY)
+        val plain = itemSheet(header(status = null), item(), NOW, TODAY)
+
+        assertEquals("Fields, notes and section are edited in chat — just tell Jarvis.", sheetEditHint(live))
+        assertEquals("Edits happen in chat — just tell Jarvis.", sheetEditHint(archived))
+        assertEquals("Edits happen in chat — just tell Jarvis.", sheetEditHint(plain))
     }
 
     @Test

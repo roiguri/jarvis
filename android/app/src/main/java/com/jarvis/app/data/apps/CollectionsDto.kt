@@ -114,3 +114,10 @@ data class CollectionItemDto(
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
 )
+
+/**
+ * What `update_item` answers with: the item as it now stands. Its [item]'s status is what the
+ * agent says the item is, which is what the confirmation names — never what was asked for.
+ */
+@Serializable
+data class UpdateItemResponseDto(val item: CollectionItemDto)

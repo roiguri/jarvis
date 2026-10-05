@@ -33,11 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.CollectionDetailDto
+import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.ui.apps.AppChipStrip
 import com.jarvis.app.ui.apps.AppFilterChip
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ActionToastState
 import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -64,6 +66,11 @@ fun CollectionBody(
     onToggleTag: (String) -> Unit,
     onClearTags: () -> Unit,
     onClearFilters: () -> Unit,
+    pending: Map<Int, String>,
+    lingering: Map<Int, Boolean>,
+    toast: ActionToastState,
+    onToggleItem: (Int) -> Unit,
+    onSetStatus: (Int, String) -> Unit,
 ) {
     when (val state = open.state) {
         CollectionUiState.Loading -> CollectionNotice(AppNotice.Loading, onRetry)
@@ -81,6 +88,11 @@ fun CollectionBody(
             onToggleTag = onToggleTag,
             onClearTags = onClearTags,
             onClearFilters = onClearFilters,
+            pending = pending,
+            lingering = lingering,
+            toast = toast,
+            onToggleItem = onToggleItem,
+            onSetStatus = onSetStatus,
         )
     }
 }
@@ -134,6 +146,11 @@ private fun CollectionRows(
     onToggleTag: (String) -> Unit,
     onClearTags: () -> Unit,
     onClearFilters: () -> Unit,
+    pending: Map<Int, String>,
+    lingering: Map<Int, Boolean>,
+    toast: ActionToastState,
+    onToggleItem: (Int) -> Unit,
+    onSetStatus: (Int, String) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     // Where you are reading, not what was loaded, so they survive rotation. Keyed to the
@@ -141,13 +158,24 @@ private fun CollectionRows(
     var tabIndex by rememberSaveable(id) { mutableIntStateOf(TAB_OPEN) }
     var showTags by rememberSaveable(id) { mutableStateOf(false) }
 
-    val content = remember(detail, tabIndex, filters) {
-        buildContent(detail, if (tabIndex == TAB_CLOSED) CollectionTab.Closed else CollectionTab.Open, filters)
+    val content = remember(detail, tabIndex, filters, lingering) {
+        buildContent(
+            detail,
+            if (tabIndex == TAB_CLOSED) CollectionTab.Closed else CollectionTab.Open,
+            filters,
+            lingering,
+        )
     }
     val chosenTags = remember(filters) { filters.tags.toSet() }
     val today = remember { LocalDate.now() }
     val schema = detail.collection.schema
-    val openDone = isOpenDone(schema.status)
+    val twoState = isTwoState(schema.status)
+    val checkMode = checkboxMode(schema.status, detail.collection.archived)
+    // Closed as the screen should draw it: a write still on its way shows as already done, over
+    // an answer that has not changed, so it needs no undoing if the write fails.
+    val closedShown = { item: CollectionItemDto ->
+        pending[item.itemId]?.let { it in schema.status?.closed.orEmpty() } ?: (item.closed == true)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (detail.collection.archived) ArchivedBanner()
@@ -216,11 +244,26 @@ private fun CollectionRows(
                     GroupCard(
                         items = group.items,
                         extrasOf = { rowExtras(schema, it, today, chosenTags) },
-                        // The closed rows of a plain open/done list are struck through, which a
+                        // The closed rows of a two-state list are struck through, which a
                         // custom state's would not be: there "closed" is a place, not a chore
                         // done. In the Closed tab everything is closed, so only ink dims.
-                        mutedOf = { it.closed == true && (openDone || content.tab == CollectionTab.Closed) },
-                        struckOf = { it.closed == true && openDone },
+                        mutedOf = { closedShown(it) && (twoState || content.tab == CollectionTab.Closed) },
+                        struckOf = { closedShown(it) && twoState },
+                        // Only a two-state list is ticked from the row: any other status is
+                        // set from the sheet, where every state is named. On an archived one the
+                        // box is drawn and does nothing.
+                        checkOf = { item ->
+                            if (checkMode == CheckboxMode.None) {
+                                null
+                            } else {
+                                RowCheck(
+                                    checked = closedShown(item),
+                                    enabled = checkMode == CheckboxMode.Enabled,
+                                    onToggle = { onToggleItem(item.itemId) },
+                                )
+                            }
+                        },
+                        dimmedOf = { it.itemId in lingering },
                         onOpen = { onOpenItem(it.itemId) },
                     )
                 }
@@ -263,7 +306,11 @@ private fun CollectionRows(
     // the latest answer, so an item that is gone from it draws nothing rather than stale data.
     detail.items.firstOrNull { it.itemId == itemId }?.let { item ->
         CollectionItemSheet(
-            sheet = remember(detail, item) { itemSheet(detail.collection, item, today = today) },
+            sheet = remember(detail, item, pending[item.itemId]) {
+                itemSheet(detail.collection, item, today = today, pendingStatus = pending[item.itemId])
+            },
+            toast = toast,
+            onSetStatus = { onSetStatus(item.itemId, it) },
             onDismiss = onCloseItem,
         )
     }

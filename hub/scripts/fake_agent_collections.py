@@ -20,6 +20,8 @@ taken from the clock so a screen reads the same on every run.
 
 from __future__ import annotations
 
+import copy
+import json
 from typing import Any
 
 _OPEN_DONE = {"states": ["open", "done"], "closed": ["done"]}
@@ -239,6 +241,31 @@ _HEBREW = {
     ],
 }
 
+# A two-state status that is not open/done: one open state and one closed, so its rows are ticked
+# from the list and named for the states it has.
+_READING = {
+    "collection_id": 8,
+    "name": "Reading Queue",
+    "archived": False,
+    "updated_at": "2026-10-03T19:00:00Z",
+    "schema": {
+        "fields": [{"name": "url", "type": "url"}],
+        "status": {"states": ["unread", "read"], "closed": ["read"]},
+        "sections": False,
+    },
+    "items": [
+        _item(
+            60,
+            "Piranesi",
+            1,
+            status="unread",
+            fields={"url": "https://example.com/piranesi"},
+        ),
+        _item(61, "The Remains of the Day", 2, status="read"),
+        _item(62, "ספר החיים", 3, status="unread"),
+    ],
+}
+
 # Legitimately empty: a collection with a status and no rows has an open count of zero,
 # which is not the same as having no status.
 _EMPTY = {
@@ -263,7 +290,7 @@ _ARCHIVED = {
     ],
 }
 
-_ALL = [_SHOPPING, _PACKING, _WINE, _WATCH, _HEBREW, _EMPTY, _ARCHIVED]
+_ALL = [_SHOPPING, _PACKING, _WINE, _WATCH, _HEBREW, _READING, _EMPTY, _ARCHIVED]
 
 # What `home` answers with, by the name the `collections <state>` chat command switches to.
 STATES: dict[str, list[dict[str, Any]]] = {
@@ -296,13 +323,45 @@ def _summary(collection: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _live(state: str, dropped: frozenset[int]) -> list[dict[str, Any]]:
-    return [c for c in STATES.get(state, STATES["normal"]) if c["collection_id"] not in dropped]
+class FixtureError(Exception):
+    """A refusal the real agent would word the same way: a code and a sentence to read."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
-def home(state: str, dropped: frozenset[int] = frozenset()) -> dict[str, Any]:
+Edits = dict[int, dict[str, str]]
+
+
+def _live(state: str, dropped: frozenset[int], edits: Edits | None = None) -> list[dict[str, Any]]:
+    """The collections this state holds, minus the dropped, with every status edit applied.
+
+    Copies rather than mutates: the fixture data is module-level and shared by every run in the
+    process, and an edit belongs to the run that made it.
+    """
+    edits = edits or {}
+    live = []
+    for original in STATES.get(state, STATES["normal"]):
+        if original["collection_id"] in dropped:
+            continue
+        collection = copy.deepcopy(original)
+        for item in collection["items"]:
+            edit = edits.get(item["item_id"])
+            if edit:
+                item["status"] = edit["status"]
+                item["updated_at"] = edit["updated_at"]
+                collection["updated_at"] = max(collection["updated_at"], edit["updated_at"])
+        live.append(collection)
+    return live
+
+
+def home(
+    state: str, dropped: frozenset[int] = frozenset(), edits: Edits | None = None
+) -> dict[str, Any]:
     """Every collection's summary, sorted by name as the agent sorts them."""
-    collections = _live(state, dropped)
+    collections = _live(state, dropped, edits)
     return {
         "collections": [
             _summary(c) for c in sorted(collections, key=lambda c: c["name"].casefold())
@@ -324,13 +383,80 @@ def _display_order(collection: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def collection_detail(
-    state: str, dropped: frozenset[int], collection_id: int
+    state: str, dropped: frozenset[int], collection_id: int, edits: Edits | None = None
 ) -> dict[str, Any] | None:
     """One collection's summary, schema and items in display order, or None when it is gone."""
-    found = next((c for c in _live(state, dropped) if c["collection_id"] == collection_id), None)
+    found = next(
+        (c for c in _live(state, dropped, edits) if c["collection_id"] == collection_id), None
+    )
     if found is None:
         return None
     return {
         "collection": {**_summary(found), "schema": found["schema"]},
         "items": [{**it, "closed": _closed(found, it)} for it in _display_order(found)],
     }
+
+
+def update_item(
+    state: str,
+    dropped: frozenset[int],
+    edits: Edits,
+    item_id: int,
+    changes_json: str,
+    now: str,
+) -> tuple[dict[str, Any], Edits]:
+    """Applies a `changes` object to one item, as the agent's `update_item` does for status.
+
+    Returns the item as it now stands and the edits to remember. Refusals carry the agent's own
+    codes: `not_found` for an item that is not there, `invalid_request` for anything the change
+    itself gets wrong, worded to be read. Only `status` is understood — the sheet that calls this
+    changes nothing else.
+    """
+    try:
+        changes = json.loads(changes_json)
+    except (TypeError, ValueError) as exc:
+        raise FixtureError("invalid_request", "`changes` must be a JSON object.") from exc
+    if not isinstance(changes, dict) or not changes:
+        raise FixtureError("invalid_request", "`changes` must be a non-empty JSON object.")
+    unsupported = sorted(set(changes) - {"status"})
+    if unsupported:
+        raise FixtureError(
+            "invalid_request",
+            f"This agent can only change `status` here, not {', '.join(unsupported)}.",
+        )
+
+    collection = next(
+        (
+            c
+            for c in _live(state, dropped, edits)
+            if any(i["item_id"] == item_id for i in c["items"])
+        ),
+        None,
+    )
+    if collection is None:
+        raise FixtureError("not_found", f"No item {item_id}.")
+    if collection["archived"]:
+        raise FixtureError(
+            "invalid_request",
+            f"`{collection['name']}` is archived, so its items cannot be changed.",
+        )
+    status = collection["schema"]["status"]
+    if status is None:
+        raise FixtureError("invalid_request", f"`{collection['name']}` has no status to change.")
+    wanted = changes["status"]
+    if wanted not in status["states"]:
+        raise FixtureError(
+            "invalid_request",
+            f"`{wanted}` is not a status of `{collection['name']}`; choose one of: "
+            + ", ".join(status["states"])
+            + ".",
+        )
+
+    new_edits = {**edits, item_id: {"status": wanted, "updated_at": now}}
+    updated = next(
+        c
+        for c in _live(state, dropped, new_edits)
+        if c["collection_id"] == collection["collection_id"]
+    )
+    item = next(i for i in updated["items"] if i["item_id"] == item_id)
+    return {**item, "closed": _closed(updated, item)}, new_edits

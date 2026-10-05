@@ -121,6 +121,37 @@ envelope there would be a field nothing reads (§7c).
 `null`, `0`, `[]` or `{}` is indistinguishable from an absent `data` by truthiness; the
 exactly-one-of check reads `model_fields_set`.
 
+## Writes ride the same relay
+
+**An app write is a `POST` whose params travel in the query string, exactly as a read's do, with an
+empty body.** The hub collects an entry's params from the query string whatever its verb, so a body
+would be silently ignored; a structured value, such as a set of changes, is one serialised string
+param, built with the JSON encoder and never by joining strings.
+
+**A write is never trusted to have changed local state: the client re-reads.** What the agent owns
+— an item's closed flag, its place in the order, the counts on the home list — is not rebuilt from
+the reply, since a second copy of those rules would drift. **The pending change is drawn *over* the
+loaded data and never into it, and it has exactly two ways to end.** If the write fails, the overlay
+is dropped at once and what was underneath was never touched, so nothing needs undoing. If the write
+lands, **the overlay stays until a fresh answer for the collection arrives** — the re-read after it,
+or any later load — and a failed re-read does not clear it: the loaded answer still describes the old
+state, and showing the item back where it was while a toast says it moved would be the screen
+contradicting itself. Leaving the collection drops it. **One write per item at a time** while one is
+in flight: a second tap is ignored, not queued, because a queued write is a state the reader never
+chose. A landed write waiting for its re-read takes the next tap from what is drawn, and if that next write
+fails the overlay goes back to the landed write's state rather than to nothing.
+
+**An undo is a write from what its toast captured, never from the loaded list**, so it cannot do
+nothing quietly because the list moved on; if the item is gone it says so like any write. Its button is
+taken down when the collection is left or its item has a write in flight — checked again whenever a
+new toast arrives, not only when those conditions change — so it is only on screen while it can act.
+
+**The agent's `not_found` and `invalid_request` are the app's words about the write and are matched on
+the error code, not the status.** `not_found` means the thing was deleted elsewhere — re-read, and say
+so; `invalid_request` carries a sentence written to be shown, so it is shown verbatim; anything else,
+including every hub-owned refusal that shares those statuses, is a generic "couldn't save" with its
+reason.
+
 ## Two invariants that are easy to destroy by accident
 
 **A relayed param value is hostile, and the agent is the only thing standing between it and

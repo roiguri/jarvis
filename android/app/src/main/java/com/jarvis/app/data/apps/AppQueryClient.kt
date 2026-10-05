@@ -5,6 +5,7 @@ import com.jarvis.app.data.network.NetworkOutcome
 import kotlinx.serialization.DeserializationStrategy
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Asks an app a question, through the hub, and waits for the agent's answer.
@@ -16,6 +17,21 @@ import okhttp3.Request
  */
 interface AppQueryClient {
     suspend fun <T> get(
+        baseUrl: String,
+        token: String,
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): NetworkOutcome<T>
+
+    /**
+     * Asks an app to change something. **The parameters ride the query string exactly as a
+     * read's do, and the body is empty**: the hub collects an entry's params from the query
+     * string whatever its verb, so a body would be silently ignored. A structured value, such
+     * as a set of changes, is one serialised string param.
+     */
+    suspend fun <T> post(
         baseUrl: String,
         token: String,
         ns: String,
@@ -35,18 +51,39 @@ class AppQueryClientImpl(private val http: JsonHttp) : AppQueryClient {
         params: Map<String, String>,
         deserializer: DeserializationStrategy<T>,
     ): NetworkOutcome<T> {
+        val request = request(baseUrl, token, ns, entryId, params).get().build()
+        return http.send(request, deserializer, slowCallTimeoutMs = QUERY_CALL_TIMEOUT_MS)
+    }
+
+    override suspend fun <T> post(
+        baseUrl: String,
+        token: String,
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): NetworkOutcome<T> {
+        // OkHttp refuses a POST with no body at all, so the body is present and empty.
+        val request = request(baseUrl, token, ns, entryId, params)
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        return http.send(request, deserializer, slowCallTimeoutMs = QUERY_CALL_TIMEOUT_MS)
+    }
+
+    private fun request(
+        baseUrl: String,
+        token: String,
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+    ): Request.Builder {
         val url = (baseUrl.trimEnd('/') + "/v1/apps/$ns/q/$entryId").toHttpUrl()
             .newBuilder()
             .apply { params.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
-
-        val request = Request.Builder()
+        return Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-
-        return http.send(request, deserializer, slowCallTimeoutMs = QUERY_CALL_TIMEOUT_MS)
     }
 
     private companion object {

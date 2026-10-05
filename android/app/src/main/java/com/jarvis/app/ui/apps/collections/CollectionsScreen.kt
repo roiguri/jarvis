@@ -58,9 +58,13 @@ import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
+import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.components.ToastAction
 import com.jarvis.app.ui.components.dashedBorder
+import com.jarvis.app.ui.components.rememberActionToastState
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.launch
 
 private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp)
 private val ROW_GAP = 9.dp
@@ -87,6 +91,36 @@ fun CollectionsApp(args: AppScreenArgs) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val open by vm.open.collectAsStateWithLifecycle()
+    val pending by vm.pending.collectAsStateWithLifecycle()
+    val lingering by vm.lingering.collectAsStateWithLifecycle()
+
+    // One toast at a time, for every write. It is drawn on the page, or inside the item sheet
+    // while that is open, since the sheet is a window above the page.
+    val toast = rememberActionToastState()
+    // The item whose Undo the toast on screen carries, so the button can be taken down the moment
+    // it could not act: when that item has another write in flight, and when the collection it
+    // belongs to is left.
+    var undoItem by remember { mutableStateOf<Int?>(null) }
+    val writing by vm.writing.collectAsStateWithLifecycle()
+    // Keyed on the toast too, so a toast that arrives later is checked the moment it does.
+    LaunchedEffect(open == null, writing, toast.current?.id) {
+        val shown = toast.current ?: return@LaunchedEffect
+        if (shown.action != null && !undoCanAct(undoItem, writing, collectionOpen = open != null)) {
+            toast.dismiss(shown.id)
+        }
+    }
+    LaunchedEffect(vm) {
+        launch {
+            vm.messages.collect { message ->
+                undoItem = message.undo?.itemId
+                toast.show(
+                    message.text,
+                    message.undo?.let { undo -> ToastAction("Undo") { vm.undo(undo) } },
+                )
+            }
+        }
+        launch { vm.errors.collect { toast.show(it, isError = true) } }
+    }
 
     // Survives rotation because it is where you were reading, not what was loaded.
     var showArchived by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +190,11 @@ fun CollectionsApp(args: AppScreenArgs) {
                     onToggleTag = vm::toggleTag,
                     onClearTags = vm::clearTags,
                     onClearFilters = vm::clearFilters,
+                    pending = pending,
+                    lingering = lingering,
+                    toast = toast,
+                    onToggleItem = vm::toggleItem,
+                    onSetStatus = vm::setStatus,
                 )
             } else {
                 when (val home = state) {
@@ -185,6 +224,11 @@ fun CollectionsApp(args: AppScreenArgs) {
                         }
                     }
                 }
+            }
+            // Last, so it draws over the list. Inside the item sheet's own window while that is
+            // open, so only one of the two is ever shown.
+            if (current?.itemId == null) {
+                ActionToastHost(toast, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
             }
         }
     }

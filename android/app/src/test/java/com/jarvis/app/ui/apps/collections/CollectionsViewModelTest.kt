@@ -4,8 +4,11 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.CollectionSchemaDto
 import com.jarvis.app.data.apps.CollectionSummaryDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
+import com.jarvis.app.data.apps.SchemaStatusDto
+import com.jarvis.app.data.apps.UpdateItemResponseDto
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
@@ -15,9 +18,14 @@ import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.DeserializationStrategy
@@ -126,6 +134,15 @@ class CollectionsViewModelTest {
     }
 
     private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
+        override suspend fun <T> post(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> = throw NotImplementedError()
+
         val calls = mutableListOf<Pair<String, Map<String, String>>>()
         private var index = 0
 
@@ -272,6 +289,54 @@ class CollectionUiStateMappingTest {
     }
 }
 
+/** Answers each entry from its own queue, repeating the last answer once a queue runs dry. */
+private class RoutedClient(
+    val home: MutableList<NetworkOutcome<Any>>,
+    val collection: MutableList<NetworkOutcome<Any>> = mutableListOf(),
+    val writes: MutableList<NetworkOutcome<Any>> = mutableListOf(),
+) : AppQueryClient {
+    val calls = mutableListOf<Pair<String, Map<String, String>>>()
+    private val taken = mutableMapOf<String, Int>()
+
+    /** Every write asked for, in order. */
+    val posts = mutableListOf<Pair<String, Map<String, String>>>()
+
+    /** When set, a write waits on it before answering, so a test can hold one in flight. */
+    var writeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T> post(
+        baseUrl: String,
+        token: String,
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): NetworkOutcome<T> {
+        posts += entryId to params
+        writeGate?.await()
+        val index = taken.getOrDefault("post", 0)
+        taken["post"] = index + 1
+        return writes[minOf(index, writes.lastIndex)] as NetworkOutcome<T>
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T> get(
+        baseUrl: String,
+        token: String,
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): NetworkOutcome<T> {
+        calls += entryId to params
+        val queue = if (entryId == "home") home else collection
+        val index = taken.getOrDefault(entryId, 0)
+        taken[entryId] = index + 1
+        return queue[minOf(index, queue.lastIndex)] as NetworkOutcome<T>
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CollectionsNavigationTest {
 
@@ -292,31 +357,6 @@ class CollectionsNavigationTest {
         ): SignInResult = throw NotImplementedError()
 
         override suspend fun signOut() = Unit
-    }
-
-    /** Answers each entry from its own queue, repeating the last answer once a queue runs dry. */
-    private class RoutedClient(
-        val home: MutableList<NetworkOutcome<Any>>,
-        val collection: MutableList<NetworkOutcome<Any>> = mutableListOf(),
-    ) : AppQueryClient {
-        val calls = mutableListOf<Pair<String, Map<String, String>>>()
-        private val taken = mutableMapOf<String, Int>()
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> get(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> {
-            calls += entryId to params
-            val queue = if (entryId == "home") home else collection
-            val index = taken.getOrDefault(entryId, 0)
-            taken[entryId] = index + 1
-            return queue[minOf(index, queue.lastIndex)] as NetworkOutcome<T>
-        }
     }
 
     private val session = ActiveSession(
@@ -661,5 +701,574 @@ class CollectionsNavigationTest {
         model.toggleTag("a")
 
         assertNull(model.open.value)
+    }
+
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CollectionsWriteTest {
+
+    @Before
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class FakeSession(private val session: ActiveSession?) : SessionRepository {
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
+        override suspend fun signIn(
+            baseUrl: String,
+            username: String,
+            password: String,
+            deviceName: String,
+        ): SignInResult = throw NotImplementedError()
+
+        override suspend fun signOut() = Unit
+    }
+
+    private val session = ActiveSession(
+        connection = Connection(
+            baseUrl = "https://jarvis.example.com",
+            userId = "alex",
+            displayName = "Alex",
+            deviceId = "d_1",
+        ),
+        token = "tok",
+    )
+
+    private fun item(id: Int, status: String) = CollectionItemDto(
+        itemId = id,
+        title = "item $id",
+        status = status,
+        closed = status == "done",
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun detail(archived: Boolean = false, vararg items: CollectionItemDto) = NetworkOutcome.Success(
+        CollectionDetailDto(
+            CollectionHeaderDto(
+                name = "Packing",
+                archived = archived,
+                schema = CollectionSchemaDto(status = SchemaStatusDto(listOf("open", "done"), listOf("done"))),
+            ),
+            items.toList(),
+        ),
+    ) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun readingDetail(vararg items: CollectionItemDto) = NetworkOutcome.Success(
+        CollectionDetailDto(
+            CollectionHeaderDto(
+                name = "Reading",
+                schema = CollectionSchemaDto(status = SchemaStatusDto(listOf("unread", "read"), listOf("read"))),
+            ),
+            items.toList(),
+        ),
+    ) as NetworkOutcome<Any>
+
+    private fun readItem(id: Int, status: String) =
+        CollectionItemDto(itemId = id, title = "book $id", status = status, closed = status == "read")
+
+    @Suppress("UNCHECKED_CAST")
+    private fun home() = NetworkOutcome.Success(
+        CollectionsHomeDto(listOf(CollectionSummaryDto(1, "Packing", false, 2, 2, "2026-10-04T22:05:40Z"))),
+    ) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun updated(id: Int, status: String) =
+        NetworkOutcome.Success(UpdateItemResponseDto(item(id, status))) as NetworkOutcome<Any>
+
+    private fun refused(code: String, message: String, status: Int = 422) =
+        NetworkOutcome.HttpFailure(status, ApiError(code, message)) as NetworkOutcome<Any>
+
+    private class Rig(val model: CollectionsViewModel, val client: RoutedClient)
+
+    private fun TestScope.rig(
+        collection: List<NetworkOutcome<Any>>,
+        writes: List<NetworkOutcome<Any>>,
+    ): Rig {
+        val client = RoutedClient(mutableListOf(home()), collection.toMutableList(), writes.toMutableList())
+        val model = CollectionsViewModel(FakeSession(session), client, ns = "collections")
+        return Rig(model, client)
+    }
+
+    private suspend fun TestScope.opened(rig: Rig): Rig {
+        advanceUntilIdle()
+        rig.model.openCollection(1, "Packing")
+        advanceUntilIdle()
+        return rig
+    }
+
+    private fun Rig.statusOf(id: Int) =
+        ((model.open.value?.state as CollectionUiState.Loaded).detail.items.first { it.itemId == id }).status
+
+    @Test
+    fun `a tick writes done with the changes encoded as one JSON string`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        val (entry, params) = r.client.posts.single()
+        assertEquals("update_item", entry)
+        assertEquals("1", params["item_id"])
+        assertEquals("""{"status":"done"}""", params["changes"])
+        assertEquals(setOf("item_id", "changes"), params.keys)
+    }
+
+    @Test
+    fun `a write that lands re-reads the collection and home, then says what happened with an undo`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        val homeBefore = r.client.calls.count { it.first == "home" }
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals("done", r.statusOf(1))
+        assertEquals(2, r.client.calls.count { it.first == "collection" })
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(listOf(WriteMessage("Marked done", UndoStatus(1, "open"))), messages)
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+    }
+
+    @Test
+    fun `a tick on a two-state list that is not open and done writes its own states and names them`() = runTest {
+        val r = opened(
+            rig(
+                listOf(readingDetail(readItem(1, "unread")), readingDetail(readItem(1, "read")), readingDetail(readItem(1, "unread"))),
+                listOf(
+                    NetworkOutcome.Success(UpdateItemResponseDto(readItem(1, "read"))) as NetworkOutcome<Any>,
+                    NetworkOutcome.Success(UpdateItemResponseDto(readItem(1, "unread"))) as NetworkOutcome<Any>,
+                ),
+            ),
+        )
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("""{"status":"read"}""", """{"status":"unread"}"""),
+            r.client.posts.map { it.second["changes"] },
+        )
+        assertEquals(listOf("Marked read", "Moved back to unread"), messages.map { it.text })
+    }
+
+    @Test
+    fun `a tick does nothing in a list that is not two-state`() = runTest {
+        // Three states, so there is no single place a tick could mean.
+        val three = NetworkOutcome.Success(
+            CollectionDetailDto(
+                CollectionHeaderDto(
+                    name = "Packing",
+                    schema = CollectionSchemaDto(status = SchemaStatusDto(listOf("a", "b", "done"), listOf("done"))),
+                ),
+                listOf(CollectionItemDto(itemId = 1, title = "x", status = "a", closed = false)),
+            ),
+        ) as NetworkOutcome<Any>
+        val r3 = opened(rig(listOf(three), listOf(updated(1, "done"))))
+
+        r3.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r3.client.posts)
+    }
+
+    @Test
+    fun `ticking a done item reopens it`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "done")), detail(false, item(1, "open"))), listOf(updated(1, "open"))))
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals("""{"status":"open"}""", r.client.posts.single().second["changes"])
+        assertEquals(listOf(WriteMessage("Moved back to open", UndoStatus(1, "done"))), messages)
+    }
+
+    @Test
+    fun `a sheet button names the state the agent says the item is in`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+
+        r.model.setStatus(1, "done")
+        advanceUntilIdle()
+
+        assertEquals(listOf(WriteMessage("Moved to Done", UndoStatus(1, "open"))), messages)
+    }
+
+    @Test
+    fun `undo writes the previous status back and says nothing when it works`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), detail(false, item(1, "done")), detail(false, item(1, "open"))),
+                listOf(updated(1, "done"), updated(1, "open")),
+            ),
+        )
+        val messages = mutableListOf<WriteMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        r.model.undo(messages.single().undo!!)
+        advanceUntilIdle()
+
+        assertEquals("""{"status":"open"}""", r.client.posts.last().second["changes"])
+        assertEquals("open", r.statusOf(1))
+        assertEquals(1, messages.size)
+    }
+
+    @Test
+    fun `a write that is not answered leaves the list alone, clears the pending state and says why`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(NetworkOutcome.Timeout)))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.toggleItem(1)
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+        advanceUntilIdle()
+
+        assertEquals("open", r.statusOf(1))
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+        assertEquals(emptyMap<Int, Boolean>(), r.model.lingering.value)
+        assertEquals(listOf("Couldn't save — Jarvis didn't answer in time."), errors)
+        assertEquals(1, r.client.calls.count { it.first == "collection" })
+    }
+
+    @Test
+    fun `not_found refetches and says the item is gone`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), detail(false)),
+                listOf(refused("not_found", "No item 1.", 404)),
+            ),
+        )
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf("That item is gone."), errors)
+        assertEquals(2, r.client.calls.count { it.first == "collection" })
+        assertEquals(emptyList<CollectionItemDto>(), (r.model.open.value?.state as CollectionUiState.Loaded).detail.items)
+    }
+
+    @Test
+    fun `invalid_request shows the agent's own words`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(refused("invalid_request", "`x` is not a status here."))))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf("`x` is not a status here."), errors)
+    }
+
+    @Test
+    fun `anything else is a generic couldn't save with its reason`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(NetworkOutcome.Offline)))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf("Couldn't save — You are offline."), errors)
+    }
+
+    @Test
+    fun `a tap while that item has a write in flight is ignored, not queued`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+
+        r.model.toggleItem(1)
+        runCurrent()
+        r.model.toggleItem(1)
+        r.model.setStatus(1, "open")
+        runCurrent()
+
+        assertEquals(1, r.client.posts.size)
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, r.client.posts.size)
+    }
+
+    @Test
+    fun `different items write independently`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open"), item(2, "open")), detail(false, item(1, "done"), item(2, "done"))),
+                listOf(updated(1, "done"), updated(2, "done")),
+            ),
+        )
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+
+        r.model.toggleItem(1)
+        r.model.toggleItem(2)
+        runCurrent()
+
+        assertEquals(setOf(1, 2), r.model.pending.value.keys)
+        assertEquals(2, r.client.posts.size)
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+    }
+
+    @Test
+    fun `a tick lingers for 1300 ms in the tab it left, then lets go`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+
+        r.model.toggleItem(1)
+        runCurrent()
+        assertEquals(mapOf(1 to false), r.model.lingering.value)
+
+        advanceTimeBy(CollectionsViewModel.LINGER_MILLIS - 1)
+        runCurrent()
+        assertEquals(mapOf(1 to false), r.model.lingering.value)
+
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(emptyMap<Int, Boolean>(), r.model.lingering.value)
+    }
+
+    @Test
+    fun `a sheet write does not linger`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+
+        r.model.setStatus(1, "done")
+        runCurrent()
+
+        assertEquals(emptyMap<Int, Boolean>(), r.model.lingering.value)
+    }
+
+    @Test
+    fun `an archived collection takes no write`() = runTest {
+        val r = opened(rig(listOf(detail(true, item(1, "open"))), listOf(updated(1, "done"))))
+
+        r.model.toggleItem(1)
+        r.model.setStatus(1, "done")
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r.client.posts)
+    }
+
+    @Test
+    fun `asking for the status an item already has writes nothing`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(updated(1, "open"))))
+
+        r.model.setStatus(1, "open")
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r.client.posts)
+    }
+
+    @Test
+    fun `a write for an item the list does not have writes nothing`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(updated(1, "done"))))
+
+        r.model.toggleItem(99)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), r.client.posts)
+    }
+
+    @Test
+    fun `the re-read after a write never blanks the collection`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        val seen = mutableListOf<CollectionUiState?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.open.collect { seen += it?.state } }
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(true, seen.all { it is CollectionUiState.Loaded })
+    }
+
+    @Test
+    fun `a landed write whose re-read fails stays drawn as written`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), NetworkOutcome.Timeout), listOf(updated(1, "done"))))
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        // The list still says open, because the re-read failed; the overlay is what says done.
+        assertEquals("open", r.statusOf(1))
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+        assertEquals(emptySet<Int>(), r.model.writing.value)
+        assertEquals(true, r.model.open.value?.state is CollectionUiState.Loaded)
+    }
+
+    @Test
+    fun `the overlay of a landed write clears when a later re-read succeeds, with the row correct`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open"), item(2, "open")), NetworkOutcome.Timeout, detail(false, item(1, "done"), item(2, "done"))),
+                listOf(updated(1, "done"), updated(2, "done")),
+            ),
+        )
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+
+        r.model.toggleItem(2)
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+        assertEquals("done", r.statusOf(1))
+        assertEquals("done", r.statusOf(2))
+    }
+
+    @Test
+    fun `a landed write's overlay does not outlive the collection`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), NetworkOutcome.Timeout), listOf(updated(1, "done"))))
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+
+        r.model.closeCollection()
+
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+    }
+
+    @Test
+    fun `a landed write waiting for its re-read takes the next tap from what is drawn`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), NetworkOutcome.Timeout, detail(false, item(1, "open"))),
+                listOf(updated(1, "done"), updated(1, "open")),
+            ),
+        )
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        // Drawn as done, so this tap reopens it rather than closing it a second time.
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf("""{"status":"done"}""", """{"status":"open"}"""), r.client.posts.map { it.second["changes"] })
+    }
+
+    @Test
+    fun `a failed second write puts back the landed first write's overlay, not nothing`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), NetworkOutcome.Timeout),
+                listOf(updated(1, "done"), NetworkOutcome.Offline),
+            ),
+        )
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+
+        // Drawn as done, so this tap asks to reopen it — and fails.
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(mapOf(1 to "done"), r.model.pending.value)
+        assertEquals(emptySet<Int>(), r.model.writing.value)
+    }
+
+    @Test
+    fun `a failed write drops its overlay at once and the list was never touched`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(NetworkOutcome.Offline)))
+
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+        assertEquals("open", r.statusOf(1))
+    }
+
+    @Test
+    fun `undo posts from what the toast captured even when nothing is open`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"))), listOf(updated(7, "open"))))
+        r.model.closeCollection()
+
+        r.model.undo(UndoStatus(7, "open"))
+        advanceUntilIdle()
+
+        assertEquals("""{"status":"open"}""", r.client.posts.single().second["changes"])
+        assertEquals("7", r.client.posts.single().second["item_id"])
+    }
+
+    @Test
+    fun `undo posts for an item the loaded list no longer has, and says so when it is gone`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "open"))), listOf(refused("not_found", "No item 9.", 404))))
+        val errors = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.errors.collect { errors += it } }
+
+        r.model.undo(UndoStatus(9, "open"))
+        advanceUntilIdle()
+
+        assertEquals(1, r.client.posts.size)
+        assertEquals(listOf("That item is gone."), errors)
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+    }
+
+    @Test
+    fun `undo is ignored while its item has a write in flight`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        r.client.writeGate = kotlinx.coroutines.CompletableDeferred()
+        r.model.toggleItem(1)
+        runCurrent()
+
+        r.model.undo(UndoStatus(1, "open"))
+        runCurrent()
+
+        assertEquals(1, r.client.posts.size)
+        r.client.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `undo works from the overlay too, and puts the item back in the list`() = runTest {
+        val r = opened(
+            rig(
+                listOf(detail(false, item(1, "open")), detail(false, item(1, "done")), detail(false, item(1, "open"))),
+                listOf(updated(1, "done"), updated(1, "open")),
+            ),
+        )
+        r.model.toggleItem(1)
+        advanceUntilIdle()
+
+        r.model.undo(UndoStatus(1, "open"))
+        assertEquals(mapOf(1 to "open"), r.model.pending.value)
+        advanceUntilIdle()
+
+        assertEquals("open", r.statusOf(1))
+        assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+    }
+
+    @Test
+    fun `the sheet stays open across a write when its item is still in the re-read`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
+        r.model.openItem(1)
+
+        r.model.setStatus(1, "done")
+        advanceUntilIdle()
+
+        assertEquals(1, r.model.open.value?.itemId)
+        assertEquals("done", r.statusOf(1))
+    }
+
+    @Test
+    fun `the sheet closes when its item is gone from the re-read after a write`() = runTest {
+        val r = opened(rig(listOf(detail(false, item(1, "open"), item(2, "open")), detail(false, item(2, "open"))), listOf(updated(1, "done"))))
+        r.model.openItem(1)
+
+        r.model.setStatus(1, "done")
+        advanceUntilIdle()
+
+        assertNull(r.model.open.value?.itemId)
     }
 }

@@ -340,11 +340,13 @@ class RowExtrasTest {
     }
 
     @Test
-    fun `a custom state gets a label and the open-done pair does not`() {
+    fun `a state label is for lists that are not two-state`() {
         assertEquals(StateLabel("Considering", StateTone.Neutral), rowExtras(shopping, item("considering", emptyMap()), today, emptySet()).state)
 
         val openDone = shopping.copy(status = SchemaStatusDto(listOf("open", "done"), listOf("done")))
         assertNull(rowExtras(openDone, item("open", emptyMap()), today, emptySet()).state)
+        val unreadRead = shopping.copy(status = SchemaStatusDto(listOf("unread", "read"), listOf("read")))
+        assertNull(rowExtras(unreadRead, item("unread", emptyMap()), today, emptySet()).state)
     }
 }
 
@@ -378,10 +380,29 @@ class StateToneTest {
     }
 
     @Test
-    fun `only exactly open and done is the open-done pair`() {
-        assertEquals(true, isOpenDone(SchemaStatusDto(listOf("open", "done"), listOf("done"))))
-        assertEquals(false, isOpenDone(SchemaStatusDto(listOf("open", "done", "later"), listOf("done"))))
-        assertEquals(false, isOpenDone(SchemaStatusDto(listOf("open", "done"), emptyList())))
-        assertEquals(false, isOpenDone(null))
+    fun `a status with one open and one closed state is two-state, whatever they are called`() {
+        assertEquals(true, isTwoState(SchemaStatusDto(listOf("open", "done"), listOf("done"))))
+        assertEquals(true, isTwoState(SchemaStatusDto(listOf("unread", "read"), listOf("read"))))
+        assertEquals(true, isTwoState(SchemaStatusDto(listOf("todo", "done"), listOf("done"))))
+        assertEquals(true, isTwoState(SchemaStatusDto(listOf("done", "todo"), listOf("done"))))
+    }
+
+    @Test
+    fun `anything else is not two-state`() {
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("open", "done", "later"), listOf("done"))))
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("a", "b", "c"), listOf("b", "c"))))
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("open", "done"), emptyList())))
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("open", "done"), listOf("open", "done"))))
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("open", "done"), listOf("gone"))))
+        assertEquals(false, isTwoState(SchemaStatusDto(listOf("only"), listOf("only"))))
+        assertEquals(false, isTwoState(null))
+    }
+
+    @Test
+    fun `a two-state list names its open and its closed state`() {
+        val read = SchemaStatusDto(listOf("read", "unread"), listOf("read"))
+
+        assertEquals("unread", openState(read))
+        assertEquals("read", closedState(read))
     }
 }

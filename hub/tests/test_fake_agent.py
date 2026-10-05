@@ -855,11 +855,106 @@ async def test_home_answers_summaries_sorted_by_name_computed_from_the_data(
     }
 
 
-async def test_the_collections_writes_are_not_answered_yet(agent_client, device_client):
+async def test_the_other_collections_writes_are_not_answered_yet(agent_client, device_client):
     async with _running(agent_client):
         r = await device_client.post("/v1/apps/collections/q/delete_item", params={"item_id": "1"})
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "not_found"
+
+
+async def _update(device_client, item_id, changes):
+    return await device_client.post(
+        "/v1/apps/collections/q/update_item",
+        params={"item_id": str(item_id), "changes": changes},
+    )
+
+
+async def test_update_item_changes_status_and_recomputes_closed_and_the_counts(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        before = {r["name"]: r for r in await _home(device_client)}
+        r = await _update(device_client, 10, '{"status": "done"}')
+        after = {r["name"]: r for r in await _home(device_client)}
+        detail = (await _collection(device_client, 2)).json()
+
+    assert r.status_code == 200
+    item = r.json()["item"]
+    assert (item["item_id"], item["status"], item["closed"]) == (10, "done", True)
+    # The answer, the detail and home all agree, and the times moved.
+    assert next(i for i in detail["items"] if i["item_id"] == 10)["status"] == "done"
+    assert after["Packing List"]["open_count"] == before["Packing List"]["open_count"] - 1
+    assert after["Packing List"]["updated_at"] > before["Packing List"]["updated_at"]
+    assert item["updated_at"] > item["created_at"]
+
+
+async def test_update_item_can_take_a_status_back(agent_client, device_client):
+    async with _running(agent_client):
+        await _update(device_client, 11, '{"status": "open"}')
+        r = await _update(device_client, 11, '{"status": "done"}')
+    assert r.json()["item"]["closed"] is True
+
+
+async def test_update_item_not_found_for_an_unknown_item(agent_client, device_client):
+    async with _running(agent_client):
+        r = await _update(device_client, 9999, '{"status": "done"}')
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "not_found"
+
+
+@pytest.mark.parametrize(
+    ("item_id", "changes", "fragment"),
+    [
+        (10, '{"status": "frozen"}', "choose one of"),
+        (10, "not json", "JSON object"),
+        (10, "[1, 2]", "JSON object"),
+        (10, "{}", "non-empty"),
+        (10, '{"title": "x"}', "only change `status`"),
+        (50, '{"status": "done"}', "archived"),
+        (20, '{"status": "done"}', "no status"),
+    ],
+)
+async def test_update_item_invalid_request_says_why_in_words(
+    agent_client, device_client, item_id, changes, fragment
+):
+    async with _running(agent_client):
+        r = await _update(device_client, item_id, changes)
+    assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "invalid_request"
+    assert fragment in error["message"]
+
+
+async def test_an_armed_failure_fails_the_next_write_only(agent_client, device_client):
+    async with _running(agent_client):
+        await device_client.post(
+            "/v1/messages",
+            json={
+                **USER_MSG,
+                "client_msg_id": str(uuid.uuid4()),
+                "text": "collections fail not_found",
+            },
+        )
+        await _wait_for(
+            device_client,
+            lambda items: next(
+                (m for m in items if m["role"] == "assistant" and "will fail" in m["text"]), None
+            ),
+        )
+        failed = await _update(device_client, 10, '{"status": "done"}')
+        worked = await _update(device_client, 10, '{"status": "done"}')
+
+    assert failed.status_code == 404
+    assert failed.json()["error"]["code"] == "not_found"
+    assert worked.status_code == 200
+
+
+async def test_switching_state_forgets_edits(agent_client, device_client):
+    async with _running(agent_client):
+        await _update(device_client, 10, '{"status": "done"}')
+        await _set_collections_state(device_client, "normal")
+        detail = (await _collection(device_client, 2)).json()
+    assert next(i for i in detail["items"] if i["item_id"] == 10)["status"] == "open"
 
 
 async def _collection(device_client, collection_id):
@@ -954,6 +1049,14 @@ def test_every_fixture_collection_covers_a_shape_the_screens_need():
     assert any(s is None for s in statuses)
     assert any(s is not None and s["closed"] == [] for s in statuses)
     assert any(s is not None and s["closed"] == ["done"] for s in statuses)
+    # A two-state status that is not open/done, so the widened checkbox has a list to be seen on.
+    assert any(
+        s is not None
+        and len(s["states"]) == 2
+        and len(s["closed"]) == 1
+        and s["states"] != ["open", "done"]
+        for s in statuses
+    )
     assert any(c["schema"]["sections"] for c in all_collections)
     assert any(not c["items"] for c in all_collections)
     assert any(c["archived"] for c in all_collections)
@@ -991,3 +1094,18 @@ def test_a_sectioned_collection_has_tags_that_dead_end_so_both_filters_can_be_tr
     )
     sections = {it["section"] for it in packing["items"]}
     assert None in sections and len(sections - {None}) >= 2
+
+
+async def test_a_two_state_status_that_is_not_open_and_done_can_be_ticked(
+    agent_client, device_client
+):
+    async with _running(agent_client):
+        detail = (await _collection(device_client, 8)).json()
+        status = detail["collection"]["schema"]["status"]
+        r = await _update(device_client, 60, '{"status": "read"}')
+        after = (await _collection(device_client, 8)).json()
+
+    assert status == {"states": ["unread", "read"], "closed": ["read"]}
+    assert [i["closed"] for i in detail["items"]] == [False, True, False]
+    assert r.json()["item"]["closed"] is True
+    assert after["collection"]["open_count"] == detail["collection"]["open_count"] - 1

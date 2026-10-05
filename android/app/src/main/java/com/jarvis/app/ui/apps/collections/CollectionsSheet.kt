@@ -24,6 +24,15 @@ sealed interface SheetValue {
 
 data class SheetField(val label: String, val value: SheetValue)
 
+/** One state's button. [current] is the item's status as the sheet should draw it. */
+data class StateOption(val name: String, val label: String, val current: Boolean)
+
+/**
+ * The status as buttons: one per state, in the order the agent declares them. [hint] says what
+ * the closed states do to where the item is listed, and is null when nothing closes.
+ */
+data class StatusEditor(val states: List<StateOption>, val hint: String?)
+
 /**
  * Everything an item's sheet says, worked out ahead of drawing it. [status] is null for a
  * collection with no status; [notes] is null when the item has none.
@@ -33,12 +42,16 @@ data class ItemSheet(
     val title: String,
     val meta: String,
     val status: StateLabel?,
+    val editor: StatusEditor?,
     val fields: List<SheetField>,
     val notes: String?,
     val archived: Boolean,
 )
 
-/** Said under every sheet: nothing here edits an item, so the way to is named. */
+/** Said under a sheet whose status can be changed here: everything else about the item cannot. */
+const val SHEET_EDIT_HINT_STATUS = "Fields, notes and section are edited in chat — just tell Jarvis."
+
+/** Said under a sheet with nothing editable on it: no status, or an archived collection. */
 const val SHEET_EDIT_HINT = "Edits happen in chat — just tell Jarvis."
 
 /** Said in place of controls on an archived collection's sheet. */
@@ -62,11 +75,20 @@ fun itemMeta(item: CollectionItemDto, now: Instant = Instant.now()): String {
     return listOfNotNull(added, edited).joinToString(" · ").replaceFirstChar { it.uppercase() }
 }
 
+/**
+ * [pendingStatus] is a status write still on its way: the buttons draw it as current, over the
+ * answer, so a tap answers at once and a write that fails simply stops being drawn.
+ */
+/** The line under the sheet: what can and cannot be edited here. */
+fun sheetEditHint(sheet: ItemSheet): String =
+    if (sheet.editor != null) SHEET_EDIT_HINT_STATUS else SHEET_EDIT_HINT
+
 fun itemSheet(
     header: CollectionHeaderDto,
     item: CollectionItemDto,
     now: Instant = Instant.now(),
     today: LocalDate = LocalDate.now(),
+    pendingStatus: String? = null,
 ): ItemSheet {
     val schema = header.schema
     val status = schema.status
@@ -88,8 +110,21 @@ fun itemSheet(
         kicker = itemKicker(header.name, schema.sections, item.section),
         title = item.title,
         meta = itemMeta(item, now),
-        status = if (status != null && item.status != null) {
+        // Read-only only where it cannot be changed: an archived collection's status is a chip.
+        status = if (status != null && item.status != null && header.archived) {
             StateLabel(item.status.replaceFirstChar { it.uppercase() }, stateTone(status, item.status))
+        } else {
+            null
+        },
+        editor = if (status != null && item.status != null && !header.archived) {
+            val current = pendingStatus ?: item.status
+            StatusEditor(
+                states = status.states.map { StateOption(it, it.replaceFirstChar { c -> c.uppercase() }, it == current) },
+                hint = status.closed.takeIf { it.isNotEmpty() }?.let { closed ->
+                    closed.joinToString(" / ") { it.replaceFirstChar { c -> c.uppercase() } } +
+                        " moves it out of ${openName(status)}."
+                },
+            )
         } else {
             null
         },

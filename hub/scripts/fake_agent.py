@@ -65,10 +65,12 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import json
 import os
 import signal
 import sys
 import time
+from datetime import UTC, datetime
 
 import fake_agent_collections as collection_fixtures
 import fake_agent_fitness as fitness
@@ -3369,16 +3371,19 @@ async def _answer_app_query(
             # contract lists them) but answer like any entry this agent has no handler for.
             state = app_state["collections"]
             dropped = _dropped_collections(app_state)
+            edits = _collection_edits(app_state)
             if update["entry_id"] == "home":
-                body = {"data": collection_fixtures.home(state, dropped)}
+                body = {"data": collection_fixtures.home(state, dropped, edits)}
             elif update["entry_id"] == "collection":
                 raw_id = (params.get("collection_id") or "").strip()
                 if not raw_id.isdigit():
                     raise _AppError("invalid_request", "collection_id must be a positive integer.")
-                detail = collection_fixtures.collection_detail(state, dropped, int(raw_id))
+                detail = collection_fixtures.collection_detail(state, dropped, int(raw_id), edits)
                 if detail is None:
                     raise _AppError("not_found", f"No collection {raw_id}")
                 body = {"data": detail}
+            elif update["entry_id"] == "update_item":
+                body = {"data": _update_collection_item(app_state, params)}
             else:
                 raise _AppError("not_found", f"No such entry: {update['entry_id']}")
         else:
@@ -3481,6 +3486,56 @@ def _dropped_collections(app_state: dict[str, str]) -> frozenset[int]:
     return frozenset(int(part) for part in raw.split(",") if part)
 
 
+def _collection_edits(app_state: dict[str, str]) -> dict[int, dict[str, str]]:
+    """The status edits `update_item` has made this run, by item id."""
+    raw = app_state.get("collections_edits", "")
+    return {int(k): v for k, v in json.loads(raw).items()} if raw else {}
+
+
+# What `collections fail <code>` can arm, and the sentence each failure carries.
+_ARMED_FAILURES = {
+    "not_found": "No item here: it may have been deleted in chat.",
+    "invalid_request": "The agent refused that change.",
+    "internal": "The agent hit an internal error.",
+}
+
+
+def _update_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
+    """Answers `update_item`: `{item}`, or the refusal a real agent would give.
+
+    A failure armed with `collections fail <code>` is spent by the next write, whatever it is,
+    so each error toast can be provoked once from the phone and the app left working after.
+    """
+    armed = app_state.get("collections_fail", "")
+    if armed:
+        app_state["collections_fail"] = ""
+        raise _AppError(armed, _ARMED_FAILURES[armed])
+    raw_id = (params.get("item_id") or "").strip()
+    if not raw_id.isdigit():
+        raise _AppError("invalid_request", "item_id must be a positive integer.")
+    try:
+        item, edits = collection_fixtures.update_item(
+            app_state["collections"],
+            _dropped_collections(app_state),
+            _collection_edits(app_state),
+            int(raw_id),
+            params.get("changes", ""),
+            datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+    except collection_fixtures.FixtureError as exc:
+        raise _AppError(exc.code, exc.message) from exc
+    app_state["collections_edits"] = json.dumps({str(k): v for k, v in edits.items()})
+    return {"item": item}
+
+
+def _collections_fail_code(text: str) -> str | None:
+    """If `text` is `collections fail <code>` naming a failure that can be armed, that code."""
+    parts = text.split()
+    if len(parts) != 3 or parts[0].lower() != "collections" or parts[1].lower() != "fail":
+        return None
+    return parts[2].lower() if parts[2].lower() in _ARMED_FAILURES else None
+
+
 def _collections_drop_id(text: str, app_state: dict[str, str]) -> int | None:
     """If `text` is `collections drop <id>` naming a collection the current state still has,
     that id; else None. Dropping one is how a stale home on the phone is made to hit
@@ -3540,9 +3595,19 @@ async def _run_turn(
         app_state["collections"] = collections_name
         # Switching state also brings back anything `collections drop` removed.
         app_state["collections_dropped"] = ""
+        app_state["collections_edits"] = ""
+        app_state["collections_fail"] = ""
         if think_delay:
             await asyncio.sleep(think_delay)
         await _bot_send(client, {"text": f"Collections state set to: {collections_name}"})
+        return
+
+    fail_code = _collections_fail_code(text)
+    if fail_code is not None:
+        app_state["collections_fail"] = fail_code
+        if think_delay:
+            await asyncio.sleep(think_delay)
+        await _bot_send(client, {"text": f"The next collections write will fail with: {fail_code}"})
         return
 
     dropped_id = _collections_drop_id(text, app_state)

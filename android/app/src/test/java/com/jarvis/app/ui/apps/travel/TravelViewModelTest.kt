@@ -226,6 +226,15 @@ class TravelViewModelTest {
     }
 
     private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
+        override suspend fun <T> post(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> = throw NotImplementedError()
+
         val calls = mutableListOf<Pair<String, Map<String, String>>>()
         private var index = 0
 

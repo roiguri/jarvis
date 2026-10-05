@@ -178,9 +178,20 @@ data class RowExtras(
     val chips: List<RowChip>,
 )
 
-/** The plain open/done pair, whose rows are told apart by a check rather than a label. */
-fun isOpenDone(status: SchemaStatusDto?): Boolean =
-    status != null && status.states == listOf("open", "done") && status.closed == listOf("done")
+/**
+ * A status with exactly two states, one open and one closed — open/done, unread/read, todo/done.
+ * Such a list is ticked from its rows and its closed rows are struck through; its rows carry no
+ * state label, since the check says it. Anything else (several open or several closed states,
+ * or none closed) is told apart by a label and changed from the sheet.
+ */
+fun isTwoState(status: SchemaStatusDto?): Boolean =
+    status != null && status.states.size == 2 && status.closed.size == 1 && status.closed.single() in status.states
+
+/** The state a two-state list's rows start in. */
+fun openState(status: SchemaStatusDto): String = status.states.first { it !in status.closed }
+
+/** The state a tick writes in a two-state list. */
+fun closedState(status: SchemaStatusDto): String = status.closed.single()
 
 /**
  * Where [name] sits on the way to closed: a closed state is positive; the first state is where
@@ -206,7 +217,7 @@ fun rowExtras(
     activeTags: Set<String>,
 ): RowExtras {
     val status = schema.status
-    val state = if (status != null && !isOpenDone(status) && item.status != null) {
+    val state = if (status != null && !isTwoState(status) && item.status != null) {
         StateLabel(item.status.replaceFirstChar { it.uppercase() }, stateTone(status, item.status))
     } else {
         null

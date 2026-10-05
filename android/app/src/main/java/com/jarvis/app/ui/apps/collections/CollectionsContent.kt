@@ -3,6 +3,7 @@ package com.jarvis.app.ui.apps.collections
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.SchemaStatusDto
 import com.jarvis.app.ui.apps.formatAgo
 import java.time.Instant
 
@@ -72,25 +73,44 @@ fun hasTabs(detail: CollectionDetailDto): Boolean =
  * `Done` where exactly one state closes an item, `Closed` where several do — a tab named after
  * one state is clearer than a generic one, and a generic one is truer than naming one of many.
  */
-fun closedLabel(detail: CollectionDetailDto): String {
-    val closed = detail.collection.schema.status?.closed.orEmpty()
-    return if (closed.size == 1) closed.single().replaceFirstChar { it.uppercase() } else "Closed"
-}
+fun closedLabel(detail: CollectionDetailDto): String = closedName(detail.collection.schema.status)
 
 /**
  * `Unread` where exactly one state is not closed, `Open` where there are several — the same
  * rule as [closedLabel], so the two tabs name themselves alike.
  */
-fun openLabel(detail: CollectionDetailDto): String {
-    val status = detail.collection.schema.status ?: return "Open"
+fun openLabel(detail: CollectionDetailDto): String = openName(detail.collection.schema.status)
+
+fun closedName(status: SchemaStatusDto?): String {
+    val closed = status?.closed.orEmpty()
+    return if (closed.size == 1) closed.single().replaceFirstChar { it.uppercase() } else "Closed"
+}
+
+fun openName(status: SchemaStatusDto?): String {
+    if (status == null) return "Open"
     val open = status.states.filter { it !in status.closed }
     return if (open.size == 1) open.single().replaceFirstChar { it.uppercase() } else "Open"
+}
+
+/** Whether a row draws a checkbox, and whether it responds. */
+enum class CheckboxMode { None, Enabled, Disabled }
+
+/**
+ * A row is ticked only in a two-state list (see [isTwoState]): any other status has more than
+ * two places to go and is set from the sheet, where each is named. On an archived collection the box is drawn
+ * and takes no touch, so the list reads the same as a live one but visibly cannot be edited.
+ */
+fun checkboxMode(status: SchemaStatusDto?, archived: Boolean): CheckboxMode = when {
+    !isTwoState(status) -> CheckboxMode.None
+    archived -> CheckboxMode.Disabled
+    else -> CheckboxMode.Enabled
 }
 
 fun buildContent(
     detail: CollectionDetailDto,
     requestedTab: CollectionTab,
     filters: CollectionFilters,
+    lingering: Map<Int, Boolean> = emptyMap(),
 ): CollectionContent {
     val schema = detail.collection.schema
     val tabs = hasTabs(detail)
@@ -103,10 +123,12 @@ fun buildContent(
     // The agent's own flag, never derived from the status name.
     val items = detail.items
     val closedCount = items.count { it.closed == true }
+    // An item a checkbox has just moved stays in the tab it left while it lingers, so the tick
+    // reads as a row settling rather than vanishing. [lingering] maps it to whether it was closed.
     val inTab = when (tab) {
         CollectionTab.All -> items
-        CollectionTab.Open -> items.filter { it.closed != true }
-        CollectionTab.Closed -> items.filter { it.closed == true }
+        CollectionTab.Open -> items.filter { it.closed != true || lingering[it.itemId] == false }
+        CollectionTab.Closed -> items.filter { it.closed == true || lingering[it.itemId] == true }
     }
 
     val sectioned = schema.sections

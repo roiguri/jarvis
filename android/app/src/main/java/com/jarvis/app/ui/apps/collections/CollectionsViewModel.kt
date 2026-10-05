@@ -6,13 +6,19 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CollectionDetailDto
+import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
+import com.jarvis.app.data.apps.UpdateItemResponseDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -90,9 +96,51 @@ class CollectionsViewModel(
     private val _open = MutableStateFlow<OpenCollection?>(null)
     val open: StateFlow<OpenCollection?> = _open.asStateFlow()
 
+    /**
+     * The status each recently written item should be drawn in, over the loaded answer and never
+     * into it. An entry is put there when a write starts. **If the write fails the entry goes back
+     * to what it was before that write** — gone, or an earlier landed write's state — and nothing
+     * else needs undoing, since the answer underneath was never touched. **If
+     * it lands, it stays until a fresh answer for the collection arrives** — the re-read after the
+     * write, or any later load or retry — because until then the loaded answer still describes
+     * the old state, and dropping the entry on a failed re-read would show the item back where it
+     * was while a toast says it moved. Leaving the collection drops it too.
+     */
+    private val _pending = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val pending: StateFlow<Map<Int, String>> = _pending.asStateFlow()
+
+    /**
+     * Items with a write in flight, which take no second write. A landed write that is still
+     * waiting for its re-read is in [pending] but no longer here, so it can be written again.
+     */
+    private val _writing = MutableStateFlow<Set<Int>>(emptySet())
+    val writing: StateFlow<Set<Int>> = _writing.asStateFlow()
+
+    /**
+     * Items a checkbox has just moved, by whether they were closed beforehand, held in the tab
+     * they left for [LINGER_MILLIS] so a tick does not read as a row vanishing.
+     */
+    private val _lingering = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
+    val lingering: StateFlow<Map<Int, Boolean>> = _lingering.asStateFlow()
+
+    private val _messages = Channel<WriteMessage>(Channel.BUFFERED)
+
+    /** What to tell the reader about writes that landed. Failures are told through [errors]. */
+    val messages: Flow<WriteMessage> = _messages.receiveAsFlow()
+
+    private val _errors = Channel<String>(Channel.BUFFERED)
+
+    /** What to tell the reader about writes that did not land. */
+    val errors: Flow<String> = _errors.receiveAsFlow()
+
     private var inFlight: Job? = null
     private var collectionJob: Job? = null
     private var refreshJob: Job? = null
+    private val lingerJobs = mutableMapOf<Int, Job>()
+
+    /** Orders re-reads of the open collection, so an older answer never lands over a newer one. */
+    private var fetchSeq = 0L
+    private var appliedSeq = 0L
 
     init {
         load()
@@ -134,6 +182,206 @@ class CollectionsViewModel(
         _open.value = current.copy(filters = change(current.filters))
     }
 
+    /** The checkbox on a row of a two-state list: a closed item goes back to open, any other closes. */
+    fun toggleItem(itemId: Int) {
+        val item = loadedItem(itemId) ?: return
+        val status = (_open.value?.state as? CollectionUiState.Loaded)?.detail?.collection?.schema?.status
+        if (!isTwoState(status) || status == null) return
+        // From what is drawn, which can be a landed write the loaded answer has not caught up with.
+        val shown = _pending.value[itemId] ?: item.status
+        val closing = shown !in status.closed
+        writeStatus(itemId, if (closing) closedState(status) else openState(status), WriteKind.Check, closing)
+    }
+
+    /** One of the sheet's state buttons. */
+    fun setStatus(itemId: Int, status: String) {
+        writeStatus(itemId, status, WriteKind.Sheet, closing = false)
+    }
+
+    /**
+     * Takes a status write back, from the item and status the toast captured. **It does not
+     * consult the loaded list**: the list can have moved on, or been left, since the toast was
+     * shown, and an undo that quietly did nothing would be worse than one that says the item is
+     * gone. Says nothing when it works — the list moving is the answer — and takes no second
+     * write for an item that has one in flight.
+     */
+    fun undo(undo: UndoStatus) {
+        if (undo.itemId in _writing.value) return
+        startWrite(
+            itemId = undo.itemId,
+            status = undo.status,
+            kind = WriteKind.Undo,
+            previous = null,
+            closing = false,
+            collectionId = _open.value?.id,
+            wasClosed = null,
+        )
+    }
+
+    private enum class WriteKind { Check, Sheet, Undo }
+
+    private fun loadedItem(itemId: Int): CollectionItemDto? =
+        ((_open.value?.state as? CollectionUiState.Loaded)?.detail?.items)?.firstOrNull { it.itemId == itemId }
+
+    /**
+     * **One write per item at a time.** A tap on an item that has one in flight is ignored, not
+     * queued: queued, a fast second tap would send "open" behind "done" and leave the item in a
+     * state the reader saw flicker through but never chose; ignored, the first tap simply
+     * finishes and the next one is a fresh decision. Different items write independently.
+     *
+     * **Nothing is shown as changed until the agent has said so**, then the open collection is
+     * re-read rather than patched from the reply: the agent owns an item's closed flag, its
+     * place in the order and the counts, and rebuilding any of them here would be a second,
+     * drifting copy of its rules.
+     */
+    private fun writeStatus(itemId: Int, status: String, kind: WriteKind, closing: Boolean) {
+        val current = _open.value ?: return
+        val loaded = current.state as? CollectionUiState.Loaded ?: return
+        if (loaded.detail.collection.archived) return
+        val item = loadedItem(itemId) ?: return
+        val previous = _pending.value[itemId] ?: item.status ?: return
+        if (previous == status || itemId in _writing.value) return
+        startWrite(
+            itemId = itemId,
+            status = status,
+            kind = kind,
+            previous = previous,
+            closing = closing,
+            collectionId = current.id,
+            wasClosed = if (kind == WriteKind.Check) !closing else null,
+        )
+    }
+
+    private fun startWrite(
+        itemId: Int,
+        status: String,
+        kind: WriteKind,
+        previous: String?,
+        closing: Boolean,
+        collectionId: Int?,
+        wasClosed: Boolean?,
+    ) {
+        // What was drawn before this write, which a failure puts back: an earlier write that has
+        // landed and is waiting for its re-read is still the truth, and erasing it would show the
+        // row reverting against that write's toast.
+        val before = _pending.value[itemId]
+        _writing.value = _writing.value + itemId
+        _pending.value = _pending.value + (itemId to status)
+        if (wasClosed != null) startLinger(itemId, wasClosed)
+
+        viewModelScope.launch {
+            try {
+                when (val result = sendStatus(itemId, status)) {
+                    is WriteResult.Done -> {
+                        // The write has landed, so the item takes another; its overlay stays in
+                        // [pending] until the re-read below, or a later one, shows the new state.
+                        _writing.value = _writing.value - itemId
+                        if (collectionId != null) refetchOpen(collectionId)
+                        refreshHome()
+                        if (kind != WriteKind.Undo && previous != null) {
+                            _messages.trySend(
+                                WriteMessage(
+                                    text = successText(kind, status, result.status, closing),
+                                    undo = UndoStatus(itemId, previous),
+                                ),
+                            )
+                        }
+                    }
+                    WriteResult.Gone -> {
+                        dropWrite(itemId, before)
+                        if (collectionId != null) refetchOpen(collectionId)
+                        refreshHome()
+                        failureMessage(result)?.let { _errors.trySend(it) }
+                    }
+                    else -> {
+                        dropWrite(itemId, before)
+                        failureMessage(result)?.let { _errors.trySend(it) }
+                    }
+                }
+            } finally {
+                _writing.value = _writing.value - itemId
+            }
+        }
+    }
+
+    /**
+     * A write that did not land: nothing was changed, so its linger goes and the overlay returns to
+     * what it was before the write, which is nothing unless an earlier write is still waiting.
+     */
+    private fun dropWrite(itemId: Int, before: String?) {
+        _writing.value = _writing.value - itemId
+        _pending.value = if (before == null) _pending.value - itemId else _pending.value + (itemId to before)
+        endLinger(itemId)
+    }
+
+    /** A fresh answer for the collection has arrived: every landed write's overlay is now redundant. */
+    private fun clearLanded() {
+        _pending.value = _pending.value.filterKeys { it in _writing.value }
+    }
+
+    private fun successText(kind: WriteKind, asked: String, answered: String, closing: Boolean): String = when (kind) {
+        // The agent's own words for the states, so the toast names where the item went.
+        WriteKind.Check -> if (closing) "Marked $asked" else "Moved back to $asked"
+        else -> "Moved to ${answered.ifEmpty { asked }.replaceFirstChar { it.uppercase() }}"
+    }
+
+    private suspend fun sendStatus(itemId: Int, status: String): WriteResult {
+        val session = sessionRepository.currentSession() ?: return WriteResult.Failed("You are not signed in.")
+        val outcome = queryClient.post(
+            baseUrl = session.connection.baseUrl,
+            token = session.token,
+            ns = ns,
+            entryId = ENTRY_UPDATE_ITEM,
+            params = mapOf(
+                PARAM_ITEM_ID to itemId.toString(),
+                PARAM_CHANGES to statusChanges(status),
+            ),
+            deserializer = UpdateItemResponseDto.serializer(),
+        )
+        return toWriteResult(outcome)
+    }
+
+    private fun startLinger(itemId: Int, wasClosed: Boolean) {
+        _lingering.value = _lingering.value + (itemId to wasClosed)
+        lingerJobs.remove(itemId)?.cancel()
+        lingerJobs[itemId] = viewModelScope.launch {
+            delay(LINGER_MILLIS)
+            _lingering.value = _lingering.value - itemId
+        }
+    }
+
+    private fun endLinger(itemId: Int) {
+        lingerJobs.remove(itemId)?.cancel()
+        _lingering.value = _lingering.value - itemId
+    }
+
+    /**
+     * Re-reads the open collection **without blanking it**. Only an answer changes anything: a
+     * failed re-read leaves what is on screen, the same call [refreshHome] makes.
+     */
+    private suspend fun refetchOpen(id: Int) {
+        val session = sessionRepository.currentSession() ?: return
+        val seq = ++fetchSeq
+        val outcome = queryClient.get(
+            baseUrl = session.connection.baseUrl,
+            token = session.token,
+            ns = ns,
+            entryId = ENTRY_COLLECTION,
+            params = mapOf(PARAM_COLLECTION_ID to id.toString()),
+            deserializer = CollectionDetailDto.serializer(),
+        )
+        val next = toCollectionUiState(outcome)
+        if (next !is CollectionUiState.Loaded && next !is CollectionUiState.Gone) return
+        val current = _open.value ?: return
+        if (current.id != id || seq < appliedSeq) return
+        appliedSeq = seq
+        clearLanded()
+        val itemId = current.itemId?.takeIf { shown ->
+            next is CollectionUiState.Loaded && next.detail.items.any { it.itemId == shown }
+        }
+        _open.value = current.copy(state = next, itemId = itemId)
+    }
+
     fun closeItem() {
         _open.value = _open.value?.copy(itemId = null)
     }
@@ -151,6 +399,8 @@ class CollectionsViewModel(
         if (_open.value == null) return
         collectionJob?.cancel()
         _open.value = null
+        // The overlay belongs to the collection on screen and does not outlive it.
+        clearLanded()
         refreshHome()
     }
 
@@ -198,6 +448,8 @@ class CollectionsViewModel(
         filters: CollectionFilters = CollectionFilters(),
     ) {
         collectionJob?.cancel()
+        // Any silent re-read started before this one is older than what is about to be asked.
+        appliedSeq = ++fetchSeq
         _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
         collectionJob = viewModelScope.launch {
             val session = sessionRepository.currentSession()
@@ -217,6 +469,7 @@ class CollectionsViewModel(
             // A sheet is kept through a failure so a retry can reopen it, but an answer that no
             // longer has its item closes it: the sheet would otherwise be drawing stale data.
             val keep = if (next is CollectionUiState.Loaded && next.detail.items.none { it.itemId == itemId }) null else itemId
+            if (next is CollectionUiState.Loaded || next is CollectionUiState.Gone) clearLanded()
             _open.value = OpenCollection(id, name, next, keep, _open.value?.filters ?: filters)
             // The list on screen behind it is what sent us here and it is now known to be stale.
             if (next is CollectionUiState.Gone) refreshHome()
@@ -249,7 +502,13 @@ class CollectionsViewModel(
     companion object {
         const val ENTRY_HOME = "home"
         const val ENTRY_COLLECTION = "collection"
+        const val ENTRY_UPDATE_ITEM = "update_item"
         const val PARAM_COLLECTION_ID = "collection_id"
+        const val PARAM_ITEM_ID = "item_id"
+        const val PARAM_CHANGES = "changes"
+
+        /** How long a ticked row stays where it was before it moves tabs. */
+        const val LINGER_MILLIS = 1_300L
 
         fun factory(
             sessionRepository: SessionRepository,
