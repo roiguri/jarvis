@@ -121,6 +121,51 @@ envelope there would be a field nothing reads (§7c).
 `null`, `0`, `[]` or `{}` is indistinguishable from an absent `data` by truthiness; the
 exactly-one-of check reads `model_fields_set`.
 
+## Writes ride the same relay
+
+**An app write is a `POST` whose params travel in the query string, exactly as a read's do, with an
+empty body.** The hub collects an entry's params from the query string whatever its verb, so a body
+would be silently ignored; a structured value, such as a set of changes, is one serialised string
+param, built with the JSON encoder and never by joining strings.
+
+**A write is never trusted to have changed local state: the client re-reads.** What the agent owns
+— an item's closed flag, its place in the order, the counts on the home list — is not rebuilt from
+the reply, since a second copy of those rules would drift. **The pending change is drawn *over* the
+loaded data and never into it, and it has exactly two ways to end.** If the write fails, the overlay
+is dropped at once and what was underneath was never touched, so nothing needs undoing. If the write
+lands, **the overlay stays until a fresh answer for the collection arrives that was read after the write
+landed** — the re-read after it, or any later load — and neither a failed re-read nor a read that was already
+in flight when the write landed clears it: the loaded answer still describes the old
+state, and showing the item back where it was while a toast says it moved would be the screen
+contradicting itself. Leaving the collection drops it. **One write per item at a time** while one is
+in flight: a second tap is ignored, not queued, because a queued write is a state the reader never
+chose. A landed write waiting for its re-read takes the next tap from what is drawn, and if that next write
+fails the overlay goes back to the landed write's state rather than to nothing.
+
+**An undo is a write from what its toast captured, never from the loaded list**, so it cannot do
+nothing quietly because the list moved on; if the item is gone it says so like any write. Its button is
+taken down when the collection is left or its item has a write in flight — checked again whenever a
+new toast arrives, not only when those conditions change — so it is only on screen while it can act.
+
+**An add is the same discipline from the screen's own draft:** nothing is inserted locally, the
+collection and home are re-read, and the draft is cleared only when the agent has said yes, so a refused
+add loses nothing the reader typed. Only one add is in flight at a time. **Once an add has landed the
+draft clears whatever the re-read does**: a failed re-read is retried once and then reported plainly
+("Added to X — couldn't refresh the list"), because the item exists and a retype would duplicate it.
+
+**A delete carries no Undo, and a landed one is hidden until a fresh answer.** `quick_add` takes a
+title and a section and nothing else, so it cannot give an item back with its notes, fields and status; an
+Undo that restored something different would be worse than none, and the confirmation before the delete
+is where care belongs. Once the agent says it is gone the item is left out by an overlay until a fresh
+answer read after the delete arrives (an older read can still list it) — a failed re-read must not show a deleted item — and a delete that failed hides nothing.
+One write per item holds across kinds: a delete blocks status writes on that item and the reverse.
+
+**The agent's `not_found` and `invalid_request` are the app's words about the write and are matched on
+the error code, not the status.** `not_found` means the thing was deleted elsewhere — re-read, and say
+so; `invalid_request` carries a sentence written to be shown, so it is shown verbatim; anything else,
+including every hub-owned refusal that shares those statuses, is a generic "couldn't save" with its
+reason.
+
 ## Two invariants that are easy to destroy by accident
 
 **A relayed param value is hostile, and the agent is the only thing standing between it and
@@ -162,11 +207,11 @@ backend/jarvis_app_backend/
 android/…/ui/apps/
   AppCatalog.kt                      ns -> {icon, tagline, footer, screen}   ← the one line
   AppsGrid.kt · AppsEditMode.kt · AppOrder.kt · AppHeader.kt · AppIcons.kt   app-agnostic chrome
-  AppNotice.kt · AppPill.kt          shared app chrome — see the two-layer test below
-  memory/ · travel/                  ← the one folder, per app
+  AppChipStrip.kt · AppFilterChip.kt · AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
+  memory/ · travel/ · fitness/ · collections/   ← the one folder, per app
 android/…/data/apps/
   AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
-  MemoryDto.kt · TravelDto.kt        ← each app's payload shapes
+  MemoryDto.kt · TravelDto.kt · FitnessDto.kt · CollectionsDto.kt   ← each app's payload shapes
 ```
 
 **The DTO file is a departure from "one folder", and it is recorded rather than hidden.** The app's
@@ -200,7 +245,7 @@ went wrong.**
 - **`ui/apps/` takes app chrome on a second caller's evidence, never on the first's** — `CompactPill`
   and the state notices, both promoted because *two* apps wanted them. App chrome is not generic; it
   is a convention shared between apps, and one app's convention is just that app's. This is the test
-  `TravelChipStrip` was kept local by — the date rail, the wishlist filters and the day tags are
+  the date strip (then `TravelChipStrip`, now `AppChipStrip`) was kept local by — the date rail, the wishlist filters and the day tags are
   three callers inside **one** app, which is evidence it is well factored, not that it is shared.
 
 **The rule arrived by being got wrong three times**, each recorded as its own exception before anyone
@@ -380,6 +425,47 @@ calendar months would lead to blank screens forever (§7b). They page the trip's
 and are absent on a trip whose weeks already fit. A day inside a drawn week but outside the trip is
 dimmed and inert, **including one the payload carries as `outside_window`**: the itinerary filters
 those out entirely, and a cell claiming one would be the two lenses contradicting each other.
+
+## The collections app, as the fourth one
+
+**One generic screen, driven by the schema; there are no per-collection screens.** Fields, status and
+sections come from the payload, so a collection the owner invents in chat draws without a client
+release. **A field type this build does not know, or a value that does not fit its declared type, drops
+that one chip** — never the row, never the answer: the values are agent-relayed and nothing validates
+them on the way through.
+
+**The payload owns order, `closed` and the counts, and the client never re-sorts or derives.** Home
+arrives sorted by name and items in display order; sections are consecutive runs of that order, never
+merged or sorted; a tab is the agent's own `closed` flag, never a guess from a status name.
+
+**One rule decides the checkbox, the strikethrough on closed rows and the absent state label: a status
+with exactly two states, one open and one closed**, whatever they are called. Every other status keeps
+its label on the row and changes only from the sheet's buttons, where each state is named. **A tab is
+named for its single open or closed state** (`Unread · 3` / `Read · 5`) and otherwise `Open` / `Closed`,
+and exists only where something can close.
+
+**Sections take the single-pick chip row; tags are a multi-select sheet.** A second chip row that
+allowed several picks would look identical to one that allows one and say nothing about the difference.
+Chosen tags narrow — an item must carry all of them — and a tag that would leave nothing is disabled, a
+chosen one never is, so it can always be taken back. Filters survive the Open/Closed switch, and one that
+empties the list is named and offered a clear. The reasoning is in §9.
+
+**A link is drawn only when OkHttp parses it as `http` or `https`, and it opens the canonical form that
+was validated, not the original string** — the parser is more forgiving than the hand-off to the system,
+and what is opened must be what was checked. The chip shows the host with an ellipsis cap and the arrow
+kept, or `Link` when there is none: never the raw address.
+
+**The add bar floats over the list, which scrolls behind it, with nothing drawn or reserved around it.**
+It and its section picker are measured first and the list is composed with their exact height as its
+bottom padding in the same pass, so a picker that appears never leaves the last row a frame short. **A
+section picked by hand lives only as long as its draft**; with none, the section the list is filtered to
+is the default, and a pick for a section that has left the payload resets to none. The picker shows only
+while there is a draft.
+
+**Neither an add nor a delete carries an Undo** — a delete cannot be given back faithfully, and taking back
+an add *is* a delete; the reasoning is under *Writes ride the same relay*. **An archived collection is
+read-only everywhere**: no add bar, no delete, a disabled checkbox, a read-only chip in place of the
+status buttons.
 
 ## Verifying a list longer than the catalog ships
 

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.TravelPlaceDto
 import com.jarvis.app.data.apps.TravelWishlistGroupDto
 import com.jarvis.app.data.apps.TravelWishlistItemDto
+import com.jarvis.app.ui.apps.AppChipStrip
 import com.jarvis.app.ui.components.TabRail
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -303,7 +304,7 @@ fun TravelWishlist(groups: List<TravelWishlistGroupDto>, modifier: Modifier = Mo
                 },
             )
         }
-        TravelChipStrip(
+        AppChipStrip(
             items = filters,
             selectedIndex = selected,
             gap = 6.dp,

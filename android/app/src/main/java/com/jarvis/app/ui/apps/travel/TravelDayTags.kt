@@ -1,32 +1,14 @@
 package com.jarvis.app.ui.apps.travel
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.TravelTagDto
-import com.jarvis.app.ui.theme.LocalJarvisColors
-
-private val CHIP_SHAPE = RoundedCornerShape(percent = 50)
+import com.jarvis.app.ui.apps.AppChipStrip
+import com.jarvis.app.ui.apps.AppFilterChip
 
 /**
  * The tag whose description is showing, given what was last tapped — or null for none.
@@ -52,17 +34,6 @@ internal fun openTag(tags: List<TravelTagDto>, selected: Int?): TravelTagDto? =
  */
 internal fun tagSelection(tag: TravelTagDto, selected: Int?): Int? =
     if (tag.notes == null || tag.entryId == selected) null else tag.entryId
-
-/**
- * The invisible box the tap lands on, and the drawn pill inside it.
- *
- * **Both halves of CLAUDE.md's rule, and no exception taken.** The pill is ~22 dp, so the target is
- * an unpainted box around it and the press feedback is moved back onto the clipped shape by hand.
- * The frame's own 29 dp rows *are* a documented exception, and it does not reach here: that one
- * stands on rows sitting flush against each other, so a taller target would swallow a neighbour's
- * taps. A chip's neighbours are beside it, not above and below.
- */
-private val CHIP_TARGET_HEIGHT = 48.dp
 
 private val CHIP_GAP = 6.dp
 
@@ -112,7 +83,7 @@ fun TravelDayTags(
         // already the space below them, and adding to it would sit them high in their strip.
         modifier = modifier.padding(bottom = if (open != null) DESCRIPTION_GAP_BELOW else 0.dp),
     ) {
-        TravelChipStrip(
+        AppChipStrip(
             items = tags,
             // The open tag, so reopening a description scrolls its chip back into view. A tag
             // with none never becomes the selection, so tapping one scrolls nothing — which is
@@ -121,8 +92,10 @@ fun TravelDayTags(
             gap = CHIP_GAP,
             contentPadding = CHIP_STRIP_PADDING,
         ) { tag, _, isSelected ->
-            TagChip(
-                tag = tag,
+            // Selected means *its description is the one showing*, which is why a tag that has
+            // none is never drawn selected however many times it is pressed.
+            AppFilterChip(
+                label = tag.title,
                 selected = isSelected,
                 onClick = { onSelect(tagSelection(tag, selected)) },
             )
@@ -148,47 +121,6 @@ fun TravelDayTags(
                 modifier = Modifier.padding(horizontal = CHIP_ROW_INSET),
             )
         }
-    }
-}
-
-/**
- * One tag. Selected means *its description is the one showing*, which is why a tag that has none is
- * never drawn selected however many times it is pressed.
- */
-@Composable
-private fun TagChip(tag: TravelTagDto, selected: Boolean, onClick: () -> Unit) {
-    val colors = LocalJarvisColors.current
-    val interactions = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
-            .height(CHIP_TARGET_HEIGHT)
-            .wrapContentHeight(Alignment.CenterVertically),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = tag.title,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.1).sp,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onBackground
-            } else {
-                colors.iconPrimary
-            },
-            maxLines = 1,
-            modifier = Modifier
-                .clip(CHIP_SHAPE)
-                .background(if (selected) colors.chipBackground else MaterialTheme.colorScheme.surface)
-                .border(
-                    1.dp,
-                    if (selected) colors.travelUndatedBorder else colors.travelChipBorder,
-                    CHIP_SHAPE,
-                )
-                .indication(interactions, ripple())
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
     }
 }
 

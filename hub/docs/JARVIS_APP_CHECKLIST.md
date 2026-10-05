@@ -19,7 +19,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
-- **Apps** — `P25.39` the reminders app, read-only first · `P25.40` the lists app · `P25.41` the todo app
+- **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
 
 ---
 
@@ -299,12 +299,20 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
   - [x] **M15.6** The session sheet — `session` behind a tap on any upcoming or history card, in **`M14.10`'s `BottomDrawer`**, rebased onto rather than rebuilt. **One response shape, not two**: a class that has not happened returns the same object with everything unlogged, which is how *nothing logged yet* is told from *logged, nothing recorded* — so nothing branches on "upcoming". The heading is carried from the tapped row rather than the answer, so the drawer names the session before the payload lands instead of blanking and jumping *(after `M15.5`, rebased onto `M14.10`)*
 - [x] **B9** Agent declares `fitness` and answers its five entries *(Track B)* — **merged to `jarvis-agent`'s `main`** and registered in `gateway/apps/specs.py`. So `M15` had a contract to *read* rather than propose, and `docs/plans/archive/FITNESS_APP_PLAN.md` in that repo is its source of truth
 - [x] **B10** Agent carries the plan-independent year, and the two streak corrections *(Track B)* — **merged to `jarvis-agent`'s `main` and deployed to prod.** `dashboard` returns top-level `total_year`/`marks` counting all completed training (`P25.35`); the streak counts back from *last* week, so an unfinished week no longer reads as a broken run; and each week is judged against the target **in force during that week**, via a new `plan_target_history` table — the durable fix rather than freezing a number at the moment a goal changes, so raising a goal never rewrites whether an elapsed week counted. **This was `M15`'s one hard gate and it is gone**
+- [x] **M18** The collections app — the fourth app on the grid, behind the already-drawn `lists` icon (`ic_app_lists`), and **the first that writes**: two `GET` entries (`home`, `collection`) and three `POST` (`update_item`, `quick_add`, `delete_item`). *(Was `P25.40`.)* Reasoning in ARCH §9, Stage 25. Mock: `Jarvis Collections.dc.html`. **The invariants that outlived the bin are in [apps.md](design/apps.md), under *The collections app, as the fourth one*** — and the first write's own rules under *Writes ride the same relay*. **The bin's plan file is deleted** — the commits are the record.
+  - [x] **M18.1** The tile appears and home is real — the catalog entry, the DTO, the collection rows, archived behind a toggle, the shared failure states, and `fake_agent`'s collections fixture covering every schema shape
+  - [x] **M18.2** The collection screen, read-only — one screen driven by the schema: tabs, the tag filter, section headings, the fields a row carries *(after `M18.1`)*
+  - [x] **M18.3** The detail sheet, read-only *(after `M18.2`)*
+  - [x] **M18.3b** Filter by section and by several tags — found on staging, not in the mock: sections take the single-pick chip row, tags a multi-select sheet *(after `M18.3`)*
+  - [x] **M18.4** The first write — `AppQueryClient.post()`, and status from the row's checkbox and the sheet's state buttons *(after `M18.3b`)*
+  - [x] **M18.5** Quick-add, into a section where the collection has them *(after `M18.4`)*
+  - [x] **M18.6** Delete, behind a lightweight confirm *(after `M18.4`)*
+- [x] **B11** Agent declares `collections` and answers its five entries *(Track B)* — **in prod before the client opened**, so `M18` reads a written contract rather than proposing one
 - [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
 - [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
 - [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
 - [ ] **P25.39** The reminders app — what the agent will do on its own, read from its scheduler rather than recalled by the model, which can miss one or invent one (§7b): when, the text, whether it repeats. **Read-only first**; cancel goes through chat until `P25.2`'s write path exists. **Open on the agent side:** whether reminders live somewhere listable or only inside the scheduler — that sizes the Track B half
-- [ ] **P25.40** The lists app — behind the grid's already-drawn `lists` icon (`ic_app_lists`). Scope not yet set: opens in Claude Design
-- [ ] **P25.41** The todo app — a separate app from `P25.40`, since todos carry what a plain list does not. No icon drawn yet; scope not yet set: opens in Claude Design
+- [ ] **P25.41** The todo app — a separate app from `M18` (was `P25.40`), since todos carry what a plain list does not. No icon drawn yet; scope not yet set: opens in Claude Design
 - [ ] **P25.42** *Suggestion:* a usage app — token spend and cost by day and by source (chat · heartbeat · reminders), since the agent runs on a per-token API key and self-started turns are where a bill grows unseen. Read-only, an agent-declared app like the others; the agent must first record usage per turn
 
 **Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*

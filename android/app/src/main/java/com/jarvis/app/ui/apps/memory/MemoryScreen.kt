@@ -49,10 +49,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppGlyphIcon
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
 import com.jarvis.app.ui.components.ScreenNotice
-import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -260,23 +261,9 @@ private fun MemoryStateNotice(
     modifier: Modifier = Modifier,
 ) {
     when (state) {
-        MemoryUiState.Loading -> WaitingGlyph(modifier = modifier)
-
-        MemoryUiState.TimedOut -> ScreenNotice(
-            // Never "nothing here": the agent's silence is not an empty folder, and reading
-            // it as one invents a fact about the memory store.
-            title = "Jarvis didn't answer",
-            body = "It may be busy or offline. The files are still there.",
-            onRetry = onRetry,
-            modifier = modifier,
-        )
-
-        is MemoryUiState.Failed -> ScreenNotice(
-            title = "Couldn't open memory",
-            body = state.message,
-            onRetry = onRetry,
-            modifier = modifier,
-        )
+        MemoryUiState.Loading -> MemoryNotice(AppNotice.Loading, onRetry, modifier)
+        MemoryUiState.TimedOut -> MemoryNotice(AppNotice.TimedOut, onRetry, modifier)
+        is MemoryUiState.Failed -> MemoryNotice(AppNotice.Failed(state.message), onRetry, modifier)
 
         // A loaded folder with rows in it draws nothing here — the caller lists them
         // instead. Guarded rather than assumed, so a new caller cannot land rows on a
@@ -290,6 +277,17 @@ private fun MemoryStateNotice(
             )
         }
     }
+}
+
+@Composable
+private fun MemoryNotice(notice: AppNotice, onRetry: () -> Unit, modifier: Modifier) {
+    AppStateNotice(
+        notice = notice,
+        app = "memory",
+        stillThere = "The files are still there.",
+        onRetry = onRetry,
+        modifier = modifier,
+    )
 }
 
 /**

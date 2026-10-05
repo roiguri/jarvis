@@ -24,6 +24,7 @@ import contextlib
 import json
 import logging
 import sqlite3
+import threading
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
@@ -107,8 +108,20 @@ async def _fetch_and_ack_uncancellable(
     """
     done = asyncio.Event()
     outcome: dict[str, object] = {}
+    # Whether the worker has begun, decided under one lock by whichever of the worker and a
+    # cancellation gets there first. A cancelled `await` also cancels the future the threadpool
+    # will resolve, and a worker thread that has not yet picked the job up then *skips it* —
+    # `_run` never executes, so `done` is never set. Waiting on `done` in that case waits forever,
+    # and the hung task takes whatever awaits it with it (a graceful shutdown, a test teardown).
+    # Skipped and started are the two outcomes, and only "started" means `conn` is in use.
+    claim = threading.Lock()
+    state = {"started": False, "stood_down": False}
 
     def _run() -> None:
+        with claim:
+            if state["stood_down"]:
+                return  # cancelled before starting: `conn` is untouched and nobody is waiting
+            state["started"] = True
         try:
             outcome["result"] = bot_db.fetch_and_ack(conn, offset)
         except BaseException as exc:  # re-raised below, once the loop is safe to resume on
@@ -124,14 +137,19 @@ async def _fetch_and_ack_uncancellable(
     try:
         await run_in_threadpool(_run)
     except asyncio.CancelledError:
+        with claim:
+            started = state["started"]
+            if not started:
+                # Never began, and never will: the worker will find this and return.
+                state["stood_down"] = True
         # No timeout here, deliberately: cancelling again — as a graceful
         # shutdown's `.cancel()` does, without then waiting — just repeats
         # this loop rather than giving up, so how long it takes is unbounded,
         # including by ordinary SQLite write-lock contention. Bailing out
-        # early has no safe form: it would hand `conn` back to `auth_conn`'s
-        # `finally` while the worker is still inside it, which is the crash
-        # this function exists to prevent.
-        while not done.is_set():
+        # early has no safe form once the worker has started: it would hand
+        # `conn` back to `auth_conn`'s `finally` while the worker is still
+        # inside it, which is the crash this function exists to prevent.
+        while started and not done.is_set():
             with contextlib.suppress(asyncio.CancelledError):
                 await done.wait()
         raise

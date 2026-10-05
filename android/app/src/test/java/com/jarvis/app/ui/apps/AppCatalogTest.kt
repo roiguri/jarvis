@@ -77,7 +77,7 @@ class AppCatalogTest {
 
     @Test
     fun `every shipped catalog entry carries an icon`() {
-        assertEquals(setOf("memory", "travel", "fitness"), AppCatalog.entries.keys)
+        assertEquals(setOf("memory", "travel", "fitness", "collections"), AppCatalog.entries.keys)
         // An entry with no icon is a half-registered app, which is the thing the one-entry
         // shape exists to make inexpressible — so it is asserted over the whole map rather
         // than app by app, and a new app inherits the check.

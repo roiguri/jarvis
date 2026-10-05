@@ -71,12 +71,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.TravelTripDto
+import com.jarvis.app.ui.apps.AppChipStrip
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
-import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.SegmentedSwitch
-import com.jarvis.app.ui.components.WaitingGlyph
+import com.jarvis.app.ui.components.dashedBorder
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_RADIUS = 20.dp
@@ -305,7 +307,7 @@ private fun Itinerary(
     var untimedOpen by rememberSaveable(day.date) { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TravelChipStrip(
+        AppChipStrip(
             items = days,
             selectedIndex = selectedDay,
             modifier = Modifier.padding(top = 6.dp),
@@ -657,36 +659,28 @@ private fun NoDays(modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * What the screen says when it has no trip data to show — waiting, silence, or failure.
- * `Loaded` draws nothing here; the caller supplies the card instead.
- */
+/** `Loaded` has no notice: the caller supplies the card instead. */
+private fun TravelUiState.notice(): AppNotice? = when (this) {
+    TravelUiState.Loading -> AppNotice.Loading
+    TravelUiState.TimedOut -> AppNotice.TimedOut
+    is TravelUiState.Failed -> AppNotice.Failed(message)
+    is TravelUiState.Loaded -> null
+}
+
 @Composable
 private fun TravelStateNotice(
     state: TravelUiState,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (state) {
-        TravelUiState.Loading -> WaitingGlyph(modifier = modifier)
-
-        TravelUiState.TimedOut -> ScreenNotice(
-            // Never "you have no trip": the agent's silence is not an empty itinerary, and
-            // reading it as one invents a fact about the trip.
-            title = "Jarvis didn't answer",
-            body = "It may be busy or offline. Your trip is still there.",
+    state.notice()?.let {
+        AppStateNotice(
+            notice = it,
+            app = "travel",
+            stillThere = "Your trip is still there.",
             onRetry = onRetry,
             modifier = modifier,
         )
-
-        is TravelUiState.Failed -> ScreenNotice(
-            title = "Couldn't open travel",
-            body = state.message,
-            onRetry = onRetry,
-            modifier = modifier,
-        )
-
-        is TravelUiState.Loaded -> Unit
     }
 }
 
@@ -795,30 +789,12 @@ private fun StatusPill(trip: TravelTripDto, modifier: Modifier = Modifier) {
 }
 
 /**
- * A dashed hairline, since `Modifier.border` draws only solid strokes. The corner radius is
- * read from the pill's own measured size at draw time rather than a fixed value, so it
- * always matches [PILL_SHAPE]'s stadium regardless of how wide the pill's text makes it —
- * the same computation [RoundedCornerShape]'s own `percent` form does. Inset by half the
- * stroke width so the dash sits fully inside the pill's bounds instead of being clipped.
+ * The stadium counterpart of [dashedBorder]: the corner radius is read from the pill's own
+ * measured size at draw time rather than a fixed value, so it always matches [PILL_SHAPE]'s
+ * stadium regardless of how wide the pill's text makes it — the same computation
+ * [RoundedCornerShape]'s own `percent` form does. Inset by half the stroke width so the dash
+ * sits fully inside the pill's bounds instead of being clipped.
  */
-private fun Modifier.dashedBorder(color: Color, width: Dp, radius: Dp): Modifier = drawBehind {
-    val strokeWidthPx = width.toPx()
-    val inset = strokeWidthPx / 2f
-    val r = radius.toPx()
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
-        cornerRadius = CornerRadius(r, r),
-        style = Stroke(
-            width = strokeWidthPx,
-            pathEffect = PathEffect.dashPathEffect(
-                floatArrayOf(PILL_DASH_LENGTH.toPx(), PILL_DASH_GAP.toPx()),
-            ),
-        ),
-    )
-}
-
 private fun Modifier.dashedPillBorder(color: Color, width: Dp): Modifier = drawBehind {
     val strokeWidthPx = width.toPx()
     val inset = strokeWidthPx / 2f

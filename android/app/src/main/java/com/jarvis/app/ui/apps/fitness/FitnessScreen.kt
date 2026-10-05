@@ -50,8 +50,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
-import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.components.SearchField
 import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.components.WaitingGlyph
@@ -125,24 +126,12 @@ fun FitnessApp(args: AppScreenArgs) {
                     // A reload after a successful one keeps the screen it is refreshing; only a
                     // first load has nothing to show behind the spinner.
                     FitnessUiState.Loading -> if (!everLoaded) {
-                        WaitingGlyph(modifier = Modifier.fillMaxSize())
+                        FitnessNotice(AppNotice.Loading, vm::retry)
                     }
 
-                    FitnessUiState.TimedOut -> ScreenNotice(
-                        // Never "you have logged nothing": silence from the agent is not an
-                        // empty training history, and reading it as one invents a fact.
-                        title = "Jarvis didn't answer",
-                        body = "It may be busy or offline. Your training log is still there.",
-                        onRetry = vm::retry,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FitnessUiState.TimedOut -> FitnessNotice(AppNotice.TimedOut, vm::retry)
 
-                    is FitnessUiState.Failed -> ScreenNotice(
-                        title = "Couldn't open fitness",
-                        body = current.message,
-                        onRetry = vm::retry,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    is FitnessUiState.Failed -> FitnessNotice(AppNotice.Failed(current.message), vm::retry)
 
                     is FitnessUiState.Loaded -> FitnessContent(
                         dashboard = current.dashboard,
@@ -154,6 +143,17 @@ fun FitnessApp(args: AppScreenArgs) {
             }
         }
     }
+}
+
+@Composable
+private fun FitnessNotice(notice: AppNotice, onRetry: () -> Unit) {
+    AppStateNotice(
+        notice = notice,
+        app = "fitness",
+        stillThere = "Your training log is still there.",
+        onRetry = onRetry,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -432,7 +432,7 @@ private fun EndOfList(text: String) {
 }
 
 /** A failure inside a section that already has a header above it — so it does not take the
- * whole screen the way [ScreenNotice] does. */
+ * whole screen the way [com.jarvis.app.ui.components.ScreenNotice] does. */
 @Composable
 private fun InlineRetry(message: String, onRetry: () -> Unit) {
     Column(
