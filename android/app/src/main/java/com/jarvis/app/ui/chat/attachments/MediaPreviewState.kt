@@ -188,7 +188,8 @@ internal fun originalPick(state: MediaPreviewState, localId: String): PendingAtt
 /** Opens the editor on the current pick, starting from the spec it was last rendered with. */
 internal fun openPhotoEditor(state: MediaPreviewState): MediaPreviewState {
     val pick = state.picks.getOrNull(state.currentIndex) ?: return state
-    return state.copy(editor = PhotoEditSession(localId = pick.localId, work = state.edits[pick.localId] ?: ImageEdit()))
+    val base = state.edits[pick.localId] ?: ImageEdit()
+    return state.copy(editor = PhotoEditSession(localId = pick.localId, base = base, work = base))
 }
 
 /** Changes the spec being worked on. Ignored while a render is running: what Done is writing is
@@ -200,6 +201,24 @@ internal fun withEditorWork(state: MediaPreviewState, work: ImageEdit): MediaPre
 }
 
 internal fun closePhotoEditor(state: MediaPreviewState): MediaPreviewState = state.copy(editor = null)
+
+/**
+ * Cancel and system Back: with nothing changed the editor just closes; with changes it asks
+ * first, since those changes exist nowhere else. Ignored while Done's render runs.
+ */
+internal fun requestEditorCancel(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    return if (editor.hasChanges) state.copy(editor = editor.copy(discardPending = true)) else closePhotoEditor(state)
+}
+
+/** "Keep editing": drops the question and leaves the editor exactly as it was. */
+internal fun keepEditing(state: MediaPreviewState): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(discardPending = false)) } ?: state
+
+/** Revert: the spec back to the identity. Nothing is written until Done, which then restores the
+ * original rather than rendering a copy of it. */
+internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState = withEditorWork(state, ImageEdit())
 
 /** Done has started its render. */
 internal fun editorSaving(state: MediaPreviewState): MediaPreviewState =

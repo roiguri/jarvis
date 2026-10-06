@@ -21,7 +21,9 @@ data class ImageEdit(val quarterTurns: Int = 0) {
 }
 
 /**
- * The editor while it is open over the preview: which pick it edits and the spec being worked on.
+ * The editor while it is open over the preview: which pick it edits, the spec it opened on
+ * ([base]) and the one being worked on ([work]). Cancel compares the two: leaving with nothing
+ * changed just closes, leaving with changes asks first ([discardPending]).
  * Held on [MediaPreviewState] for the reason the preview itself is: a rotation recreates the
  * screen, and only ViewModel-held state reopens on the same edit.
  *
@@ -31,10 +33,23 @@ data class ImageEdit(val quarterTurns: Int = 0) {
  */
 internal data class PhotoEditSession(
     val localId: String,
+    val base: ImageEdit,
     val work: ImageEdit,
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
-)
+    /** Set while "Discard edits?" is up. On the ViewModel-held state, so a rotation reopens on the
+     * question still asked rather than silently dropping it. */
+    val discardPending: Boolean = false,
+) {
+    val hasChanges: Boolean get() = work != base
+}
+
+/**
+ * The editor's discard-confirm body, naming what would be lost rather than "your changes" — read
+ * against what the editor opened on, so a change already saved by an earlier Done is not listed.
+ */
+internal fun editDiscardBody(base: ImageEdit, work: ImageEdit): String =
+    if (work.quarterTurns != base.quarterTurns) "The rotation won't be kept." else "Your changes to this photo won't be kept."
 
 /**
  * The longest side an edited photo is written at. A ~12 MP phone photo (4000 × 3000) passes

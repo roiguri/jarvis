@@ -2187,7 +2187,10 @@ fun ChatScreen(
                 session = editor,
                 imageLoader = imageLoader,
                 onRotate = viewModel::rotatePhotoEdit,
+                onRevert = viewModel::revertPhotoEdit,
                 onCancel = viewModel::cancelPhotoEdit,
+                onKeepEditing = viewModel::keepPhotoEdit,
+                onDiscardEdits = viewModel::discardPhotoEdit,
                 onDone = viewModel::finishPhotoEdit,
             )
         }

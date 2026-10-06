@@ -65,6 +65,9 @@ import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.keepEditing
+import com.jarvis.app.ui.chat.attachments.requestEditorCancel
+import com.jarvis.app.ui.chat.attachments.revertEditorWork
 import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.PreviewExit
@@ -1846,9 +1849,25 @@ class ChatViewModel internal constructor(
         }
     }
 
-    /** Leaves the editor with nothing changed on the preview. Ignored while Done's render runs. */
+    /** Cancel and system Back: closes the editor, or asks first when there are changes to lose. */
     fun cancelPhotoEdit() {
-        mediaPreviewFlow.update { state -> if (state?.editor?.saving == true) state else state?.let(::closePhotoEditor) }
+        mediaPreviewFlow.update { it?.let(::requestEditorCancel) }
+    }
+
+    /** "Keep editing" on the discard question. */
+    fun keepPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::keepEditing) }
+    }
+
+    /** "Discard" on the discard question: leaves the preview's pick exactly as it was. */
+    fun discardPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::closePhotoEditor) }
+    }
+
+    /** Revert: the working spec back to the identity. Nothing changes on the preview until Done,
+     * which then restores the original rather than rendering a copy of it. */
+    fun revertPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::revertEditorWork) }
     }
 
     /**

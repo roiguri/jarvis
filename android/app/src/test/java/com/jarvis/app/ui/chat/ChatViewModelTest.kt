@@ -697,16 +697,50 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `Cancel leaves the pick as it was`() = runTest {
+    fun `Cancel with changes asks, and Discard leaves the pick as it was`() = runTest {
         openPreviewOn(mediaPick("a"))
         vm.openPhotoEditor()
         vm.rotatePhotoEdit(clockwise = true)
         vm.cancelPhotoEdit()
         settle()
+        assertTrue(vm.mediaPreview.value!!.editor!!.discardPending)
+
+        vm.discardPhotoEdit()
+        settle()
 
         assertNull(vm.mediaPreview.value!!.editor)
         assertEquals(mediaPick("a"), vm.mediaPreview.value!!.picks.single())
         assertTrue(photoEditRenderer.rendered.isEmpty())
+    }
+
+    @Test
+    fun `Keep editing returns to the editor with the changes intact`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        vm.openPhotoEditor()
+        vm.rotatePhotoEdit(clockwise = true)
+        vm.cancelPhotoEdit()
+        vm.keepPhotoEdit()
+        settle()
+
+        val editor = vm.mediaPreview.value!!.editor!!
+        assertFalse(editor.discardPending)
+        assertEquals(ImageEdit(quarterTurns = 1), editor.work)
+    }
+
+    @Test
+    fun `Revert then Done restores the original and deletes the edited copy`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        editCurrent()
+        val copy = vm.mediaPreview.value!!.picks.single()
+
+        vm.openPhotoEditor()
+        vm.revertPhotoEdit()
+        vm.finishPhotoEdit()
+        settle()
+
+        assertEquals(mediaPick("a"), vm.mediaPreview.value!!.picks.single())
+        assertTrue(vm.mediaPreview.value!!.edits.isEmpty())
+        assertEquals(listOf(copy), photoEditRenderer.discarded)
     }
 
     @Test

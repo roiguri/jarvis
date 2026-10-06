@@ -35,7 +35,9 @@ class PhotoEditStateTest {
         val state = openPhotoEditor(mediaPreviewFor(listOf(pick("a"), pick("b")))!!.copy(currentIndex = 1))
         val editor = state.editor!!
         assertEquals("b", editor.localId)
-        assertEquals(ImageEdit(), editor.work)
+        assertEquals(ImageEdit(), editor.base)
+        assertEquals(editor.base, editor.work)
+        assertFalse(editor.hasChanges)
     }
 
     @Test
@@ -100,6 +102,46 @@ class PhotoEditStateTest {
     fun `the spec cannot change while Done is rendering`() {
         val saving = editorSaving(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!))
         assertSame(saving, withEditorWork(saving, turned))
+    }
+
+    @Test
+    fun `cancelling with nothing changed just closes`() {
+        val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        assertNull(requestEditorCancel(opened).editor)
+    }
+
+    @Test
+    fun `cancelling with changes asks first, and keep editing leaves the work as it was`() {
+        val changed = withEditorWork(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!), turned)
+        val asking = requestEditorCancel(changed)
+        assertTrue(asking.editor!!.discardPending)
+        assertEquals(turned, asking.editor!!.work)
+
+        val kept = keepEditing(asking).editor!!
+        assertFalse(kept.discardPending)
+        assertEquals(turned, kept.work)
+    }
+
+    @Test
+    fun `turning back to where the editor opened is not a change`() {
+        val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        val roundTrip = withEditorWork(withEditorWork(opened, turned), ImageEdit())
+        assertNull("nothing to lose, so nothing to ask", requestEditorCancel(roundTrip).editor)
+    }
+
+    @Test
+    fun `revert returns the spec to the identity, which is a change when the photo was already edited`() {
+        val once = applyPhotoEdit(mediaPreviewFor(listOf(pick("a")))!!, "a", turned, edited("a", 1)).state
+        val reverted = revertEditorWork(openPhotoEditor(once))
+        assertEquals(ImageEdit(), reverted.editor!!.work)
+        assertTrue(reverted.editor!!.hasChanges)
+        assertTrue(requestEditorCancel(reverted).editor!!.discardPending)
+    }
+
+    @Test
+    fun `cancel is ignored while Done is rendering`() {
+        val saving = editorSaving(withEditorWork(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!), turned))
+        assertSame(saving, requestEditorCancel(saving))
     }
 
     @Test

@@ -63,6 +63,8 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.components.ConfirmDialog
+import com.jarvis.app.ui.components.TrashGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -90,7 +92,10 @@ internal fun ImageEditorScreen(
     session: PhotoEditSession,
     imageLoader: ImageLoader,
     onRotate: (clockwise: Boolean) -> Unit,
+    onRevert: () -> Unit,
     onCancel: () -> Unit,
+    onKeepEditing: () -> Unit,
+    onDiscardEdits: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -116,6 +121,16 @@ internal fun ImageEditorScreen(
             ) {
                 EditorTextButton(label = "Cancel", color = light, enabled = !session.saving, onClick = onCancel)
                 Spacer(Modifier.weight(1f))
+                // Only when there is something to undo: a Revert that would change nothing is a
+                // control that cannot act (§7b).
+                if (!session.work.isIdentity) {
+                    EditorTextButton(
+                        label = "Revert",
+                        color = light.copy(alpha = 0.7f),
+                        enabled = !session.saving,
+                        onClick = onRevert,
+                    )
+                }
                 EditorDoneButton(saving = session.saving, onClick = onDone)
             }
             if (session.saveFailed) {
@@ -154,6 +169,18 @@ internal fun ImageEditorScreen(
                 }
             }
         }
+    }
+
+    if (session.discardPending) {
+        ConfirmDialog(
+            title = "Discard edits?",
+            body = editDiscardBody(base = session.base, work = session.work),
+            confirmLabel = "Discard",
+            dismissLabel = "Keep editing",
+            onConfirm = onDiscardEdits,
+            onDismiss = onKeepEditing,
+            icon = { tint -> TrashGlyph(tint) },
+        )
     }
 }
 

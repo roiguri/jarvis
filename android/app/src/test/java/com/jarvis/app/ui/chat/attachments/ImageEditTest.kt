@@ -57,6 +57,17 @@ class ImageEditTest {
     }
 
     @Test
+    fun `the editor's discard question names the rotation it would lose`() {
+        assertEquals("The rotation won't be kept.", editDiscardBody(base = ImageEdit(), work = ImageEdit(quarterTurns = 1)))
+    }
+
+    @Test
+    fun `a rotation already saved by an earlier Done is not named as lost`() {
+        val saved = ImageEdit(quarterTurns = 1)
+        assertEquals("Your changes to this photo won't be kept.", editDiscardBody(base = saved, work = saved))
+    }
+
+    @Test
     fun `a photo the provider gave no name keeps none`() {
         assertNull(editedDisplayName(null))
     }
