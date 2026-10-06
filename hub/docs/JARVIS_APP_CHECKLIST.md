@@ -126,14 +126,14 @@ the A7 phase (so it could close) to become the first post-MVP work.
   - [ ] **P14.10** Transcribing voice messages — open question; reasoning in ARCH §9
 
 ## Stage 15 — Attachments & media
-Reasoning for `P15.1`–`P15.5` and `P15.9`: ARCH §9, Stage 15.
+Reasoning for `P15.1`–`P15.6` and `P15.9`: ARCH §9, Stage 15.
 
 - [ ] **P15.1** Widen the attachment mime allowlist — **HEIC puts this on the common photo path**; needs an ARCH §4 amendment, so stop-and-ask
 - [ ] **P15.2** A failed message's images stay stacked instead of collapsing into the grid
 - [x] **P15.3** Add more pictures from the send preview — a `+` and a camera tile on the strip; an open preview is appended to, never replaced
 - [x] **P15.4** The ✕ on a staged image sits off-centre — target placed by hand, press feedback moved back onto the drawn circle with it
 - [x] **P15.5** The fullscreen viewer's overlay chrome is too translucent — widened on glass to the close-X and Save; ARCH §9 carries the reasoning
-- [ ] **P15.6** In-composer image editor — rotate · crop · draw
+- [~] **P15.6** In-composer image editor — rotate · crop · draw, one photo at a time, from the send preview; an edited photo is a new JPEG riding the existing image upload
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** A global media gallery across the thread
 - [x] **P15.9** Pinch-zoom/pan in the pre-send preview — the gesture base is shared with the gallery rather than copied; also fixes the two-finger freeze
