@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,11 +26,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,8 +64,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -84,6 +88,15 @@ private val EDITOR_CONTROLS_HEIGHT = 112.dp
  * not leave the photo a sliver. */
 private val EDITOR_COMPACT_BELOW_HEIGHT = 480.dp
 private val EDITOR_CONTROLS_HEIGHT_COMPACT = 56.dp
+
+/** Beside the photo: the tool rail on one side and the current tool's controls on the other. The
+ * panel is as wide as three 48 dp pens, the widest thing it has to stack. */
+private val EDITOR_RAIL_WIDTH = 72.dp
+private val EDITOR_SIDE_PANEL_WIDTH = 176.dp
+
+/** How a tool's controls are laid out: two rows under the photo, one row under it on a short
+ * screen, or stacked in the panel beside it. */
+private enum class ControlsArrangement { Rows, SingleRow, Stacked }
 
 /**
  * The image editor over the send preview (design "Jarvis Chat - Attachments", the Image editor
@@ -138,7 +151,24 @@ internal fun ImageEditorScreen(
             .pointerInput(Unit) {}
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        val compact = maxHeight < EDITOR_COMPACT_BELOW_HEIGHT
+        // Wider than tall — a phone on its side — the tools move beside the photo, so it keeps
+        // the height. A tall but short window (split screen) keeps the column with compact chrome.
+        val side = maxWidth > maxHeight
+        val compact = !side && maxHeight < EDITOR_COMPACT_BELOW_HEIGHT
+        val controls: @Composable (ControlsArrangement) -> Unit = { arrangement ->
+            ToolControls(
+                session = session,
+                frameAspect = frameAspect,
+                arrangement = arrangement,
+                onRotate = onRotate,
+                onCropAspect = onCropAspect,
+                onResetCrop = onResetCrop,
+                onPenColor = onPenColor,
+                onPenSize = onPenSize,
+                onUndo = onUndoStroke,
+                onRedo = onRedoStroke,
+            )
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -167,86 +197,73 @@ internal fun ImageEditorScreen(
                 )
             }
 
-            // At least 24 dp even when compact: the crop handles' targets reach that far past the
-            // photo's edge, and must stay on screen to be grabbed.
-            EditorStage(
-                painter = painter,
-                intrinsic = intrinsic,
-                session = session,
-                onCrop = onCrop,
-                onStroke = onStroke,
-                edgeRoom = if (compact) 24.dp else 28.dp,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-
-            Box(
-                modifier = Modifier.fillMaxWidth().height(if (compact) EDITOR_CONTROLS_HEIGHT_COMPACT else EDITOR_CONTROLS_HEIGHT),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (session.tool) {
-                    EditorTool.Rotate -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RotateButton(clockwise = false, enabled = !session.saving, onClick = { onRotate(false) })
-                        RotateButton(clockwise = true, enabled = !session.saving, onClick = { onRotate(true) })
+            if (side) {
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .width(EDITOR_RAIL_WIDTH)
+                            .fillMaxHeight()
+                            .padding(start = 8.dp, top = 4.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    ) {
+                        ToolTabs(session = session, onSelectTool = onSelectTool) { Modifier.fillMaxWidth() }
                     }
-                    EditorTool.Crop -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CropAspect.entries.forEach { aspect ->
-                            AspectChip(
-                                label = aspect.label(frameAspect),
-                                description = aspect.description(frameAspect),
-                                selected = session.aspect == aspect,
-                                enabled = frameAspect != null && !session.saving,
-                                onClick = { frameAspect?.let { onCropAspect(aspect, it) } },
-                            )
-                        }
-                        // Always in the row, so the chips never shift when a crop starts or ends;
-                        // disabled — visibly, and to taps — while there is nothing to clear.
-                        EditorTextButton(
-                            label = "Reset",
-                            color = light.copy(alpha = 0.7f),
-                            enabled = !session.saving &&
-                                (session.work.crop != CropRect.FULL || session.aspect != CropAspect.Free),
-                            onClick = onResetCrop,
-                        )
-                    }
-                    EditorTool.Draw -> DrawControls(
+                    // The handles' room: see the portrait stage below.
+                    EditorStage(
+                        painter = painter,
+                        intrinsic = intrinsic,
                         session = session,
-                        compact = compact,
-                        onPenColor = onPenColor,
-                        onPenSize = onPenSize,
-                        onUndo = onUndoStroke,
-                        onRedo = onRedoStroke,
+                        onCrop = onCrop,
+                        onStroke = onStroke,
+                        edgeRoom = 24.dp,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .width(EDITOR_SIDE_PANEL_WIDTH)
+                            .fillMaxHeight()
+                            .padding(end = 8.dp, top = 4.dp, bottom = 8.dp),
+                    ) {
+                        // Scrolls if a short window cannot hold the stack, and is centred when it
+                        // can: a scroll measures its content with no height limit, so the content
+                        // is given the panel's own height as a floor to centre within.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = maxHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            controls(ControlsArrangement.Stacked)
+                        }
+                    }
                 }
-            }
+            } else {
+                // At least 24 dp even when compact: the crop handles' targets reach that far past
+                // the photo's edge, and must stay on screen to be grabbed.
+                EditorStage(
+                    painter = painter,
+                    intrinsic = intrinsic,
+                    session = session,
+                    onCrop = onCrop,
+                    onStroke = onStroke,
+                    edgeRoom = if (compact) 24.dp else 28.dp,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (compact) 4.dp else 14.dp),
-            ) {
-                EditorToolTab(
-                    label = "Rotate",
-                    selected = session.tool == EditorTool.Rotate,
-                    onClick = { onSelectTool(EditorTool.Rotate) },
-                    modifier = Modifier.weight(1f),
-                ) { tint ->
-                    RotateGlyph(clockwise = true, tint = tint, modifier = Modifier.size(22.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(if (compact) EDITOR_CONTROLS_HEIGHT_COMPACT else EDITOR_CONTROLS_HEIGHT),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    controls(if (compact) ControlsArrangement.SingleRow else ControlsArrangement.Rows)
                 }
-                EditorToolTab(
-                    label = "Crop",
-                    selected = session.tool == EditorTool.Crop,
-                    onClick = { onSelectTool(EditorTool.Crop) },
-                    modifier = Modifier.weight(1f),
-                ) { tint ->
-                    CropGlyph(tint = tint, modifier = Modifier.size(22.dp))
-                }
-                EditorToolTab(
-                    label = "Draw",
-                    selected = session.tool == EditorTool.Draw,
-                    onClick = { onSelectTool(EditorTool.Draw) },
-                    modifier = Modifier.weight(1f),
-                ) { tint ->
-                    PencilGlyph(tint = tint, modifier = Modifier.size(22.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (compact) 4.dp else 14.dp),
+                ) {
+                    ToolTabs(session = session, onSelectTool = onSelectTool) { Modifier.weight(1f) }
                 }
             }
         }
@@ -497,58 +514,182 @@ private fun RotateButton(clockwise: Boolean, enabled: Boolean, onClick: () -> Un
 }
 
 /**
- * The Draw tool's controls: the six pens, the three widths, Undo and Redo. Two rows normally; one
- * row on a short screen, where there is room across and none down. Undo and Redo are dimmed and
+ * The Draw tool's controls: the six pens, the three widths, Undo and Redo. Two rows under the
+ * photo; one row on a short screen, where there is room across and none down; stacked beside the
+ * photo, with the pens in two rows of three. Undo and Redo are dimmed and
  * inert with nothing to act on, rather than hidden, so the row does not shift as strokes come and go.
  */
 @Composable
 private fun DrawControls(
     session: PhotoEditSession,
-    compact: Boolean,
+    arrangement: ControlsArrangement,
     onPenColor: (Int) -> Unit,
     onPenSize: (PenSize) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
 ) {
+    val swatch: @Composable (Int) -> Unit = { index ->
+        val color = PEN_COLORS[index]
+        PenSwatch(
+            color = Color(color),
+            label = PEN_NAMES[index],
+            selected = session.penColor == color,
+            onClick = { onPenColor(color) },
+        )
+    }
     val swatches: @Composable () -> Unit = {
+        if (arrangement == ControlsArrangement.Stacked) {
+            // Two rows of three: the panel beside the photo is three pens wide.
+            Column(modifier = Modifier.selectableGroup()) {
+                PEN_COLORS.indices.chunked(3).forEach { row -> Row { row.forEach { swatch(it) } } }
+            }
+        } else {
+            Row(modifier = Modifier.selectableGroup()) { PEN_COLORS.indices.forEach { swatch(it) } }
+        }
+    }
+    val sizes: @Composable () -> Unit = {
         Row(modifier = Modifier.selectableGroup()) {
-            PEN_COLORS.forEachIndexed { index, color ->
-                PenSwatch(
-                    color = Color(color),
-                    label = PEN_NAMES[index],
-                    selected = session.penColor == color,
-                    onClick = { onPenColor(color) },
+            PenSize.entries.forEach { size ->
+                PenSizeButton(size = size, color = Color(session.penColor), selected = session.penSize == size, onClick = { onPenSize(size) })
+            }
+        }
+    }
+    val history: @Composable () -> Unit = {
+        Row {
+            HistoryButton(label = "Undo", enabled = session.work.strokes.isNotEmpty() && !session.saving, onClick = onUndo) { tint ->
+                UndoGlyph(redo = false, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            HistoryButton(label = "Redo", enabled = session.redo.isNotEmpty() && !session.saving, onClick = onRedo) { tint ->
+                UndoGlyph(redo = true, tint = tint, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+    when (arrangement) {
+        ControlsArrangement.SingleRow -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            swatches()
+            sizes()
+            history()
+        }
+        ControlsArrangement.Rows -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            swatches()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                sizes()
+                history()
+            }
+        }
+        ControlsArrangement.Stacked -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            swatches()
+            sizes()
+            history()
+        }
+    }
+}
+
+/** The current tool's controls, laid out for where they sit ([arrangement]). */
+@Composable
+private fun ToolControls(
+    session: PhotoEditSession,
+    frameAspect: Float?,
+    arrangement: ControlsArrangement,
+    onRotate: (clockwise: Boolean) -> Unit,
+    onCropAspect: (aspect: CropAspect, frameAspect: Float) -> Unit,
+    onResetCrop: () -> Unit,
+    onPenColor: (Int) -> Unit,
+    onPenSize: (PenSize) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+) {
+    val light = LocalJarvisColors.current.imageViewerCloseStroke
+    val stacked = arrangement == ControlsArrangement.Stacked
+    when (session.tool) {
+        EditorTool.Rotate -> {
+            val buttons: @Composable () -> Unit = {
+                RotateButton(clockwise = false, enabled = !session.saving, onClick = { onRotate(false) })
+                RotateButton(clockwise = true, enabled = !session.saving, onClick = { onRotate(true) })
+            }
+            if (stacked) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+            }
+        }
+        EditorTool.Crop -> {
+            val items: @Composable () -> Unit = {
+                CropAspect.entries.forEach { aspect ->
+                    AspectChip(
+                        label = aspect.label(frameAspect),
+                        description = aspect.description(frameAspect),
+                        selected = session.aspect == aspect,
+                        enabled = frameAspect != null && !session.saving,
+                        onClick = { frameAspect?.let { onCropAspect(aspect, it) } },
+                    )
+                }
+                // Always shown, so the chips never shift when a crop starts or ends; disabled —
+                // visibly, and to taps — while there is nothing to clear.
+                EditorTextButton(
+                    label = "Reset",
+                    color = light.copy(alpha = 0.7f),
+                    enabled = !session.saving &&
+                        (session.work.crop != CropRect.FULL || session.aspect != CropAspect.Free),
+                    onClick = onResetCrop,
                 )
             }
-        }
-    }
-    val tools: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(modifier = Modifier.selectableGroup()) {
-                PenSize.entries.forEach { size ->
-                    PenSizeButton(size = size, color = Color(session.penColor), selected = session.penSize == size, onClick = { onPenSize(size) })
-                }
-            }
-            Row {
-                HistoryButton(label = "Undo", enabled = session.work.strokes.isNotEmpty() && !session.saving, onClick = onUndo) { tint ->
-                    UndoGlyph(redo = false, tint = tint, modifier = Modifier.size(20.dp))
-                }
-                HistoryButton(label = "Redo", enabled = session.redo.isNotEmpty() && !session.saving, onClick = onRedo) { tint ->
-                    UndoGlyph(redo = true, tint = tint, modifier = Modifier.size(20.dp))
-                }
+            if (stacked) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { items() }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) { items() }
             }
         }
+        EditorTool.Draw -> DrawControls(
+            session = session,
+            arrangement = arrangement,
+            onPenColor = onPenColor,
+            onPenSize = onPenSize,
+            onUndo = onUndo,
+            onRedo = onRedo,
+        )
     }
-    if (compact) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            swatches()
-            tools()
-        }
-    } else {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            swatches()
-            tools()
-        }
+}
+
+/** The three tool tabs, in a row under the photo or a rail beside it; [tabModifier] sizes each. */
+@Composable
+private fun ToolTabs(
+    session: PhotoEditSession,
+    onSelectTool: (EditorTool) -> Unit,
+    tabModifier: () -> Modifier,
+) {
+    EditorToolTab(
+        label = "Rotate",
+        selected = session.tool == EditorTool.Rotate,
+        onClick = { onSelectTool(EditorTool.Rotate) },
+        modifier = tabModifier(),
+    ) { tint ->
+        RotateGlyph(clockwise = true, tint = tint, modifier = Modifier.size(22.dp))
+    }
+    EditorToolTab(
+        label = "Crop",
+        selected = session.tool == EditorTool.Crop,
+        onClick = { onSelectTool(EditorTool.Crop) },
+        modifier = tabModifier(),
+    ) { tint ->
+        CropGlyph(tint = tint, modifier = Modifier.size(22.dp))
+    }
+    EditorToolTab(
+        label = "Draw",
+        selected = session.tool == EditorTool.Draw,
+        onClick = { onSelectTool(EditorTool.Draw) },
+        modifier = tabModifier(),
+    ) { tint ->
+        PencilGlyph(tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
