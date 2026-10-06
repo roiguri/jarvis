@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,6 +103,11 @@ internal fun ImageEditorScreen(
     onCrop: (CropRect) -> Unit,
     onCropAspect: (aspect: CropAspect, frameAspect: Float) -> Unit,
     onResetCrop: () -> Unit,
+    onStroke: (PenStroke) -> Unit,
+    onUndoStroke: () -> Unit,
+    onRedoStroke: () -> Unit,
+    onPenColor: (Int) -> Unit,
+    onPenSize: (PenSize) -> Unit,
     onRevert: () -> Unit,
     onCancel: () -> Unit,
     onKeepEditing: () -> Unit,
@@ -168,6 +174,7 @@ internal fun ImageEditorScreen(
                 intrinsic = intrinsic,
                 session = session,
                 onCrop = onCrop,
+                onStroke = onStroke,
                 edgeRoom = if (compact) 24.dp else 28.dp,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -201,6 +208,14 @@ internal fun ImageEditorScreen(
                             onClick = onResetCrop,
                         )
                     }
+                    EditorTool.Draw -> DrawControls(
+                        session = session,
+                        compact = compact,
+                        onPenColor = onPenColor,
+                        onPenSize = onPenSize,
+                        onUndo = onUndoStroke,
+                        onRedo = onRedoStroke,
+                    )
                 }
             }
 
@@ -224,6 +239,14 @@ internal fun ImageEditorScreen(
                     modifier = Modifier.weight(1f),
                 ) { tint ->
                     CropGlyph(tint = tint, modifier = Modifier.size(22.dp))
+                }
+                EditorToolTab(
+                    label = "Draw",
+                    selected = session.tool == EditorTool.Draw,
+                    onClick = { onSelectTool(EditorTool.Draw) },
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    PencilGlyph(tint = tint, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -254,6 +277,7 @@ private fun EditorStage(
     intrinsic: Size?,
     session: PhotoEditSession,
     onCrop: (CropRect) -> Unit,
+    onStroke: (PenStroke) -> Unit,
     edgeRoom: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -294,17 +318,29 @@ private fun EditorStage(
         val shownW = if (odd) intrinsic.height else intrinsic.width
         val shownH = if (odd) intrinsic.width else intrinsic.height
         val fit = minOf(boxW / shownW, boxH / shownH)
-        Image(
-            painter = painter,
-            contentDescription = "Photo being edited",
-            contentScale = ContentScale.FillBounds,
+        // The upright photo and its strokes turn together as one layer.
+        Box(
             modifier = Modifier
                 .requiredSize(
                     width = with(density) { (intrinsic.width * fit).toDp() },
                     height = with(density) { (intrinsic.height * fit).toDp() },
                 )
                 .graphicsLayer { rotationZ = degrees.value },
-        )
+        ) {
+            Image(
+                painter = painter,
+                contentDescription = "Photo being edited",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
+            )
+            ImageDrawLayer(
+                strokes = session.work.strokes,
+                active = session.tool == EditorTool.Draw && !session.saving,
+                penColor = session.penColor,
+                penSize = session.penSize,
+                onStroke = onStroke,
+            )
+        }
         if (settled) {
             ImageCropOverlay(
                 crop = session.work.crop,
@@ -457,6 +493,170 @@ private fun RotateButton(clockwise: Boolean, enabled: Boolean, onClick: () -> Un
         if (!clockwise) RotateGlyph(clockwise = false, tint = light, modifier = Modifier.size(20.dp))
         Text(text = label, color = light, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         if (clockwise) RotateGlyph(clockwise = true, tint = light, modifier = Modifier.size(20.dp))
+    }
+}
+
+/**
+ * The Draw tool's controls: the six pens, the three widths, Undo and Redo. Two rows normally; one
+ * row on a short screen, where there is room across and none down. Undo and Redo are dimmed and
+ * inert with nothing to act on, rather than hidden, so the row does not shift as strokes come and go.
+ */
+@Composable
+private fun DrawControls(
+    session: PhotoEditSession,
+    compact: Boolean,
+    onPenColor: (Int) -> Unit,
+    onPenSize: (PenSize) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+) {
+    val swatches: @Composable () -> Unit = {
+        Row(modifier = Modifier.selectableGroup()) {
+            PEN_COLORS.forEachIndexed { index, color ->
+                PenSwatch(
+                    color = Color(color),
+                    label = PEN_NAMES[index],
+                    selected = session.penColor == color,
+                    onClick = { onPenColor(color) },
+                )
+            }
+        }
+    }
+    val tools: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(modifier = Modifier.selectableGroup()) {
+                PenSize.entries.forEach { size ->
+                    PenSizeButton(size = size, color = Color(session.penColor), selected = session.penSize == size, onClick = { onPenSize(size) })
+                }
+            }
+            Row {
+                HistoryButton(label = "Undo", enabled = session.work.strokes.isNotEmpty() && !session.saving, onClick = onUndo) { tint ->
+                    UndoGlyph(redo = false, tint = tint, modifier = Modifier.size(20.dp))
+                }
+                HistoryButton(label = "Redo", enabled = session.redo.isNotEmpty() && !session.saving, onClick = onRedo) { tint ->
+                    UndoGlyph(redo = true, tint = tint, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+    if (compact) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            swatches()
+            tools()
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            swatches()
+            tools()
+        }
+    }
+}
+
+private val PEN_NAMES = listOf("Cream", "Ink", "Blue", "Red", "Green", "Ochre")
+
+/** A pen colour: a 28 dp dot in a 48 dp target, ringed when chosen. The ring is drawn on the dot,
+ * so the press is moved there too. */
+@Composable
+private fun PenSwatch(color: Color, label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "$label pen" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (selected) 34.dp else 28.dp)
+                .clip(CircleShape)
+                .indication(interactionSource, ripple())
+                .then(if (selected) Modifier.border(2.dp, colors.imageViewerCloseStroke, CircleShape) else Modifier)
+                .padding(if (selected) 4.dp else 0.dp)
+                .clip(CircleShape)
+                .background(color)
+                // The ink pen is near the scrim's own colour; a hairline keeps it visible.
+                .border(1.dp, colors.imageViewerCloseStroke.copy(alpha = 0.45f), CircleShape),
+        )
+    }
+}
+
+/** A pen width, shown as a dot of that weight in the current colour. */
+@Composable
+private fun PenSizeButton(size: PenSize, color: Color, selected: Boolean, onClick: () -> Unit) {
+    val light = LocalJarvisColors.current.imageViewerCloseStroke
+    val dot = when (size) {
+        PenSize.Small -> 6.dp
+        PenSize.Medium -> 10.dp
+        PenSize.Large -> 16.dp
+    }
+    val label = when (size) {
+        PenSize.Small -> "Thin pen"
+        PenSize.Medium -> "Medium pen"
+        PenSize.Large -> "Thick pen"
+    }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (selected) light.copy(alpha = 0.14f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(dot)
+                .clip(CircleShape)
+                .background(color)
+                .border(1.dp, light.copy(alpha = 0.45f), CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun HistoryButton(label: String, enabled: Boolean, onClick: () -> Unit, glyph: @Composable (Color) -> Unit) {
+    val light = LocalJarvisColors.current.imageViewerCloseStroke
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        glyph(light.copy(alpha = if (enabled) 1f else 0.35f))
+    }
+}
+
+/** A curved arrow back (Undo) or forward (Redo), hand-drawn for the rotate glyph's reason. */
+@Composable
+private fun UndoGlyph(redo: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        val stroke = Stroke(width = 2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        scale(scaleX = if (redo) -1f else 1f, scaleY = 1f) {
+            val head = Path().apply {
+                moveTo(9f * unit, 14f * unit)
+                lineTo(4f * unit, 9f * unit)
+                lineTo(9f * unit, 4f * unit)
+            }
+            drawPath(head, color = tint, style = stroke)
+            val tail = Path().apply {
+                moveTo(4f * unit, 9f * unit)
+                lineTo(15f * unit, 9f * unit)
+                cubicTo(20f * unit, 9f * unit, 20f * unit, 19f * unit, 15f * unit, 19f * unit)
+                lineTo(12f * unit, 19f * unit)
+            }
+            drawPath(tail, color = tint, style = stroke)
+        }
     }
 }
 

@@ -1,5 +1,13 @@
 package com.jarvis.app.ui.chat.attachments
 
+import androidx.compose.ui.graphics.toArgb
+import com.jarvis.app.ui.theme.Accent
+import com.jarvis.app.ui.theme.Background
+import com.jarvis.app.ui.theme.Destructive
+import com.jarvis.app.ui.theme.Ink
+import com.jarvis.app.ui.theme.Success
+import com.jarvis.app.ui.theme.Warning
+
 /**
  * What the editor does to one photo, as a spec rather than as pixels. It is always applied to the
  * pick's **original** bytes, never to a previous edit's output, so editing twice is not a
@@ -8,14 +16,21 @@ package com.jarvis.app.ui.chat.attachments
  *
  * [quarterTurns] is clockwise, normalised to `0..3`. [crop] is a window onto the photo **as
  * turned** — the frame the user sees and drags — so the render rotates first and crops second.
+ * [strokes] are the opposite: held on the **upright** photo, before any turn or crop, so a later
+ * turn or crop carries them along instead of leaving them where the finger was. The render draws
+ * them first, then turns, then crops.
  */
-data class ImageEdit(val quarterTurns: Int = 0, val crop: CropRect = CropRect.FULL) {
+data class ImageEdit(
+    val quarterTurns: Int = 0,
+    val crop: CropRect = CropRect.FULL,
+    val strokes: List<PenStroke> = emptyList(),
+) {
     init {
         require(quarterTurns in 0..3) { "quarterTurns must be normalised to 0..3, was $quarterTurns" }
     }
 
     /** Nothing to render: Done on this restores the original pick rather than writing a copy of it. */
-    val isIdentity: Boolean get() = quarterTurns == 0 && crop == CropRect.FULL
+    val isIdentity: Boolean get() = quarterTurns == 0 && crop == CropRect.FULL && strokes.isEmpty()
 
     /** A quarter turn, carrying the crop with it: the window stays on the same part of the photo. */
     fun rotated(clockwise: Boolean): ImageEdit = copy(
@@ -23,6 +38,20 @@ data class ImageEdit(val quarterTurns: Int = 0, val crop: CropRect = CropRect.FU
         crop = crop.rotated(clockwise),
     )
 }
+
+/**
+ * One freehand line, on the upright photo. [points] are fractions of its width and height (x, y
+ * pairs, flattened); [width] is a fraction of its **shorter** side, so a thick line is equally thick
+ * on a 12 MP original and on the screen it was drawn on. [color] is ARGB.
+ */
+data class PenStroke(val color: Int, val width: Float, val points: List<Float>) {
+    init {
+        require(points.size >= 2 && points.size % 2 == 0) { "a stroke needs at least one (x, y) point" }
+    }
+}
+
+/** The three pen widths, as fractions of the photo's shorter side. */
+internal enum class PenSize(val fraction: Float) { Small(0.012f), Medium(0.024f), Large(0.045f) }
 
 /**
  * A crop window as fractions of the turned photo, so it means the same thing at any display or
@@ -64,7 +93,7 @@ data class CropRect(val left: Float, val top: Float, val width: Float, val heigh
 }
 
 /** The editor's tools, in the order the tool row draws them. */
-internal enum class EditorTool { Rotate, Crop }
+internal enum class EditorTool { Rotate, Crop, Draw }
 
 /** Which part of the crop frame a drag holds. */
 internal enum class CropHandle { Move, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight }
@@ -217,9 +246,22 @@ internal data class PhotoEditSession(
     val tool: EditorTool = EditorTool.Crop,
     /** The ratio a corner drag holds the crop at. */
     val aspect: CropAspect = CropAspect.Free,
+    /** The pen the next stroke is drawn with. */
+    val penColor: Int = PEN_COLORS.first(),
+    val penSize: PenSize = PenSize.Medium,
+    /** Strokes undone and not yet replaced, newest last — what Redo puts back. A new stroke
+     * clears it, because what was undone no longer follows on from what is there. */
+    val redo: List<PenStroke> = emptyList(),
 ) {
     val hasChanges: Boolean get() = work != base
 }
+
+/**
+ * The pen colours, from the palette's own constants rather than the theme: a stroke is burned into
+ * the photo, so it must be the same colour whichever theme it was drawn in. Cream and ink first so
+ * a line shows on any photo.
+ */
+internal val PEN_COLORS: List<Int> = listOf(Background, Ink, Accent, Destructive, Success, Warning).map { it.toArgb() }
 
 /**
  * The editor's discard-confirm body, naming what would be lost rather than "your changes" — read
@@ -233,8 +275,17 @@ internal fun editDiscardBody(base: ImageEdit, work: ImageEdit): String {
         var turnedBase = base.crop
         repeat(Math.floorMod(work.quarterTurns - base.quarterTurns, 4)) { turnedBase = turnedBase.rotated(clockwise = true) }
         if (work.crop != turnedBase) add("crop")
+        // Only new strokes are named. Strokes taken off a photo saved earlier come back on
+        // Discard, so "won't be kept" would say the opposite of what happens; that case falls to
+        // the general line below.
+        val added = work.strokes.size - base.strokes.size
+        if (added > 0 && work.strokes.take(base.strokes.size) == base.strokes) {
+            add(if (added == 1) "drawing" else "$added drawings")
+        }
     }
-    return if (lost.isEmpty()) "Your changes to this photo won't be kept." else "The ${lost.joinToString(" and ")} won't be kept."
+    if (lost.isEmpty()) return "Your changes to this photo won't be kept."
+    val named = if (lost.size == 1) lost.single() else lost.dropLast(1).joinToString(", ") + " and " + lost.last()
+    return "The $named won't be kept."
 }
 
 /**

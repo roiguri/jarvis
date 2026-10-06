@@ -1,5 +1,8 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.ui.chat.attachments.PEN_COLORS
+import com.jarvis.app.ui.chat.attachments.PenSize
+import com.jarvis.app.ui.chat.attachments.PenStroke
 import com.jarvis.app.ui.chat.attachments.ImageEdit
 import android.content.Context
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -725,6 +728,19 @@ class ChatViewModelTest {
         val editor = vm.mediaPreview.value!!.editor!!
         assertFalse(editor.discardPending)
         assertEquals(ImageEdit(quarterTurns = 1), editor.work)
+    }
+
+    @Test
+    fun `a drawn stroke is what Done renders`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        vm.openPhotoEditor()
+        val line = PenStroke(color = PEN_COLORS[1], width = PenSize.Large.fraction, points = listOf(0.1f, 0.1f, 0.9f, 0.9f))
+        vm.addPhotoEditStroke(line)
+        vm.finishPhotoEdit()
+        settle()
+
+        assertEquals(listOf(line), photoEditRenderer.rendered.single().second.strokes)
+        assertEquals(listOf(line), vm.mediaPreview.value!!.edits["a"]!!.strokes)
     }
 
     @Test

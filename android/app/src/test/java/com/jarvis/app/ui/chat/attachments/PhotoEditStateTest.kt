@@ -146,6 +146,60 @@ class PhotoEditStateTest {
         assertSame(saving, withCropAspect(saving, CropAspect.Square, 1f))
     }
 
+    private fun stroke(x: Float) = PenStroke(color = PEN_COLORS[0], width = PenSize.Small.fraction, points = listOf(x, x))
+
+    @Test
+    fun `undo takes the newest stroke and redo puts it back`() {
+        var state = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        state = addEditorStroke(addEditorStroke(state, stroke(0.1f)), stroke(0.2f))
+        state = undoEditorStroke(state)
+        assertEquals(listOf(stroke(0.1f)), state.editor!!.work.strokes)
+        assertEquals(listOf(stroke(0.2f)), state.editor!!.redo)
+
+        state = redoEditorStroke(state)
+        assertEquals(listOf(stroke(0.1f), stroke(0.2f)), state.editor!!.work.strokes)
+        assertTrue(state.editor!!.redo.isEmpty())
+    }
+
+    @Test
+    fun `a new stroke after an undo clears redo`() {
+        var state = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        state = undoEditorStroke(addEditorStroke(state, stroke(0.1f)))
+        state = addEditorStroke(state, stroke(0.3f))
+        assertTrue(state.editor!!.redo.isEmpty())
+        assertSame("nothing to redo", state, redoEditorStroke(state))
+    }
+
+    @Test
+    fun `undo with nothing drawn changes nothing`() {
+        val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        assertSame(opened, undoEditorStroke(opened))
+    }
+
+    @Test
+    fun `revert clears the strokes and what could be redone`() {
+        var state = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        state = undoEditorStroke(addEditorStroke(addEditorStroke(state, stroke(0.1f)), stroke(0.2f)))
+        val reverted = revertEditorWork(state).editor!!
+        assertTrue(reverted.work.strokes.isEmpty())
+        assertTrue(reverted.redo.isEmpty())
+    }
+
+    @Test
+    fun `no stroke lands while Done is rendering`() {
+        val saving = editorSaving(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!))
+        assertSame(saving, addEditorStroke(saving, stroke(0.1f)))
+    }
+
+    @Test
+    fun `the pen keeps its colour and width across both choices`() {
+        var state = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        state = withPen(state, color = PEN_COLORS[2])
+        state = withPen(state, size = PenSize.Large)
+        assertEquals(PEN_COLORS[2], state.editor!!.penColor)
+        assertEquals(PenSize.Large, state.editor!!.penSize)
+    }
+
     @Test
     fun `cancelling with nothing changed just closes`() {
         val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)

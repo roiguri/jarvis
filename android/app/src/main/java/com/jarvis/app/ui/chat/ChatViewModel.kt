@@ -60,9 +60,12 @@ import com.jarvis.app.ui.chat.attachments.CropAspect
 import com.jarvis.app.ui.chat.attachments.CropRect
 import com.jarvis.app.ui.chat.attachments.EditorTool
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
+import com.jarvis.app.ui.chat.attachments.PenSize
+import com.jarvis.app.ui.chat.attachments.PenStroke
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.PreviewExit
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.addEditorStroke
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
 import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
@@ -79,17 +82,20 @@ import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
 import com.jarvis.app.ui.chat.attachments.openPhotoEditor
 import com.jarvis.app.ui.chat.attachments.originalPick
 import com.jarvis.app.ui.chat.attachments.partitionSendable
+import com.jarvis.app.ui.chat.attachments.redoEditorStroke
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.requestEditorCancel
 import com.jarvis.app.ui.chat.attachments.resetEditorCrop
 import com.jarvis.app.ui.chat.attachments.revertEditorWork
+import com.jarvis.app.ui.chat.attachments.undoEditorStroke
 import com.jarvis.app.ui.chat.attachments.withCropAspect
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
 import com.jarvis.app.ui.chat.attachments.withEditorCrop
 import com.jarvis.app.ui.chat.attachments.withEditorTool
 import com.jarvis.app.ui.chat.attachments.withEditorWork
+import com.jarvis.app.ui.chat.attachments.withPen
 import com.jarvis.app.ui.chat.blocks.BlockTapState
 import java.io.File
 import java.time.Instant
@@ -1893,6 +1899,27 @@ class ChatViewModel internal constructor(
 
     fun resetPhotoEditCrop() {
         mediaPreviewFlow.update { it?.let(::resetEditorCrop) }
+    }
+
+    /** A finished stroke, already on the upright photo. */
+    internal fun addPhotoEditStroke(stroke: PenStroke) {
+        mediaPreviewFlow.update { it?.let { state -> addEditorStroke(state, stroke) } }
+    }
+
+    fun undoPhotoEditStroke() {
+        mediaPreviewFlow.update { it?.let(::undoEditorStroke) }
+    }
+
+    fun redoPhotoEditStroke() {
+        mediaPreviewFlow.update { it?.let(::redoEditorStroke) }
+    }
+
+    fun setPhotoEditPenColor(color: Int) {
+        mediaPreviewFlow.update { it?.let { state -> withPen(state, color = color) } }
+    }
+
+    internal fun setPhotoEditPenSize(size: PenSize) {
+        mediaPreviewFlow.update { it?.let { state -> withPen(state, size = size) } }
     }
 
     /**

@@ -218,8 +218,38 @@ internal fun keepEditing(state: MediaPreviewState): MediaPreviewState =
 
 /** Revert: the spec back to the identity. Nothing is written until Done, which then restores the
  * original rather than rendering a copy of it. */
-internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState =
-    withCropAspect(withEditorWork(state, ImageEdit()), CropAspect.Free, frameAspect = 1f)
+internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState {
+    val reverted = withCropAspect(withEditorWork(state, ImageEdit()), CropAspect.Free, frameAspect = 1f)
+    return reverted.editor?.let { reverted.copy(editor = it.copy(redo = emptyList())) } ?: reverted
+}
+
+/** A finished stroke. Clears Redo: what was undone no longer follows on from what is there. */
+internal fun addEditorStroke(state: MediaPreviewState, stroke: PenStroke): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes + stroke), redo = emptyList(), saveFailed = false))
+}
+
+/** Takes the newest stroke off and keeps it for Redo. */
+internal fun undoEditorStroke(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    val last = editor.work.strokes.lastOrNull() ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes.dropLast(1)), redo = editor.redo + last))
+}
+
+/** Puts back the stroke Undo took most recently. */
+internal fun redoEditorStroke(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    val next = editor.redo.lastOrNull() ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes + next), redo = editor.redo.dropLast(1)))
+}
+
+internal fun withPen(state: MediaPreviewState, color: Int? = null, size: PenSize? = null): MediaPreviewState {
+    val editor = state.editor ?: return state
+    return state.copy(editor = editor.copy(penColor = color ?: editor.penColor, penSize = size ?: editor.penSize))
+}
 
 internal fun withEditorTool(state: MediaPreviewState, tool: EditorTool): MediaPreviewState =
     state.editor?.let { state.copy(editor = it.copy(tool = tool)) } ?: state

@@ -264,6 +264,53 @@ class ImageEditTest {
         assertEquals("The rotation won't be kept.", editDiscardBody(base = base, work = base.rotated(clockwise = true)))
     }
 
+    // ---------------------------------------------------------------- draw
+
+    private fun line(vararg xy: Float) = PenStroke(color = PEN_COLORS[3], width = PenSize.Medium.fraction, points = xy.toList())
+
+    @Test
+    fun `a stroke alone makes the spec something to render`() {
+        assertFalse(ImageEdit(strokes = listOf(line(0.1f, 0.1f))).isIdentity)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `a stroke with half a point is refused`() {
+        PenStroke(color = 0, width = 0.01f, points = listOf(0.5f))
+    }
+
+    @Test
+    fun `turning a drawn photo keeps its strokes where they were drawn`() {
+        // Strokes live on the upright photo; the turn is applied at render, not to the points.
+        val drawn = ImageEdit(strokes = listOf(line(0.1f, 0.2f, 0.3f, 0.4f)))
+        assertEquals(drawn.strokes, drawn.rotated(clockwise = true).strokes)
+    }
+
+    @Test
+    fun `the discard question counts new drawings`() {
+        assertEquals("The drawing won't be kept.", editDiscardBody(base = ImageEdit(), work = ImageEdit(strokes = listOf(line(0f, 0f)))))
+        assertEquals(
+            "The 2 drawings won't be kept.",
+            editDiscardBody(base = ImageEdit(), work = ImageEdit(strokes = listOf(line(0f, 0f), line(1f, 1f)))),
+        )
+    }
+
+    @Test
+    fun `strokes undone from an earlier Done are not claimed lost, since Discard brings them back`() {
+        val saved = ImageEdit(strokes = listOf(line(0f, 0f), line(1f, 1f)))
+        assertEquals(
+            "Your changes to this photo won't be kept.",
+            editDiscardBody(base = saved, work = saved.copy(strokes = saved.strokes.take(1))),
+        )
+    }
+
+    @Test
+    fun `three kinds of change are listed with commas and an and`() {
+        assertEquals(
+            "The rotation, crop and drawing won't be kept.",
+            editDiscardBody(base = ImageEdit(), work = ImageEdit(quarterTurns = 1, crop = window, strokes = listOf(line(0f, 0f)))),
+        )
+    }
+
     @Test
     fun `a photo the provider gave no name keeps none`() {
         assertNull(editedDisplayName(null))

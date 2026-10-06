@@ -6,12 +6,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
 import android.net.Uri
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.attachments.CropRect
 import com.jarvis.app.ui.chat.attachments.EDITED_PHOTO_JPEG_QUALITY
 import com.jarvis.app.ui.chat.attachments.EDITED_PHOTO_MAX_EDGE
 import com.jarvis.app.ui.chat.attachments.ImageEdit
+import com.jarvis.app.ui.chat.attachments.PenStroke
 import com.jarvis.app.ui.chat.attachments.editedDisplayName
 import com.jarvis.app.ui.chat.attachments.isAppOwnedFile
 import com.jarvis.app.ui.chat.attachments.localFileFrom
@@ -61,9 +64,13 @@ class EditedPhotoRenderer(
             val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val target = sizeWithinEdge(info.size.width, info.size.height, EDITED_PHOTO_MAX_EDGE)
                 decoder.setTargetSize(target.width, target.height)
-                // A hardware bitmap cannot be transformed or compressed from the CPU.
+                // A hardware bitmap cannot be transformed or compressed from the CPU, and strokes
+                // are drawn straight into this one.
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = edit.strokes.isNotEmpty()
             }
+            // Strokes live on the upright photo, so they go on before the turn and the crop.
+            drawStrokes(decoded, edit.strokes)
             val turned = if (edit.quarterTurns == 0) {
                 decoded
             } else {
@@ -104,6 +111,40 @@ class EditedPhotoRenderer(
     override suspend fun discard(pick: PendingAttachment) {
         if (!isAppOwnedFile(pick.uri)) return
         withContext(ioDispatcher) { localFileFrom(pick.uri).delete() }
+    }
+}
+
+/**
+ * Draws [strokes] into [bitmap], scaling each from fractions of the upright photo. A stroke of one
+ * point — a tap — is a dot, since a path with no length draws nothing.
+ */
+private fun drawStrokes(bitmap: Bitmap, strokes: List<PenStroke>) {
+    if (strokes.isEmpty()) return
+    val canvas = Canvas(bitmap)
+    val shortSide = minOf(bitmap.width, bitmap.height).toFloat()
+    for (stroke in strokes) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stroke.color
+            strokeWidth = stroke.width * shortSide
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val p = stroke.points
+        if (p.size == 2) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(p[0] * bitmap.width, p[1] * bitmap.height, paint.strokeWidth / 2f, paint)
+            continue
+        }
+        val path = Path().apply {
+            moveTo(p[0] * bitmap.width, p[1] * bitmap.height)
+            var i = 2
+            while (i < p.size) {
+                lineTo(p[i] * bitmap.width, p[i + 1] * bitmap.height)
+                i += 2
+            }
+        }
+        canvas.drawPath(path, paint)
     }
 }
 
