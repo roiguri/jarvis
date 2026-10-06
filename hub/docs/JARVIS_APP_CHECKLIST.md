@@ -133,7 +133,7 @@ Reasoning for `P15.1`–`P15.6` and `P15.9`: ARCH §9, Stage 15.
 - [x] **P15.3** Add more pictures from the send preview — a `+` and a camera tile on the strip; an open preview is appended to, never replaced
 - [x] **P15.4** The ✕ on a staged image sits off-centre — target placed by hand, press feedback moved back onto the drawn circle with it
 - [x] **P15.5** The fullscreen viewer's overlay chrome is too translucent — widened on glass to the close-X and Save; ARCH §9 carries the reasoning
-- [~] **P15.6** In-composer image editor — rotate · crop · draw, one photo at a time, from the send preview; an edited photo is a new JPEG riding the existing image upload
+- [x] **P15.6** In-composer image editor — rotate · crop (Free · Original · Square) · draw with undo/redo, one photo at a time from the send preview, side rail in landscape; an edited photo is a new JPEG riding the existing image upload. The shared `ConfirmDialog` was rebuilt as the mock's bottom discard card in the same bin
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** A global media gallery across the thread
 - [x] **P15.9** Pinch-zoom/pan in the pre-send preview — the gesture base is shared with the gallery rather than copied; also fixes the two-finger freeze
