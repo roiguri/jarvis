@@ -1,5 +1,14 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.data.attachments.PhotoEditRenderer
+import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
+import com.jarvis.app.ui.chat.attachments.closePhotoEditor
+import com.jarvis.app.ui.chat.attachments.editedPicks
+import com.jarvis.app.ui.chat.attachments.editorSaveFailed
+import com.jarvis.app.ui.chat.attachments.editorSaving
+import com.jarvis.app.ui.chat.attachments.openPhotoEditor
+import com.jarvis.app.ui.chat.attachments.originalPick
+import com.jarvis.app.ui.chat.attachments.withEditorWork
 import android.os.SystemClock
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -131,6 +140,7 @@ class ChatViewModel internal constructor(
     // dependency back on this ViewModel's own collaborators.
     private val notifiedCursorStore: NotifiedCursorStore,
     private val composerDraft: ComposerDraft,
+    private val photoEditRenderer: PhotoEditRenderer,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -1734,9 +1744,12 @@ class ChatViewModel internal constructor(
      * the caption with it, or the field outlives the screen and the next preview opens holding
      * words the user wrote for a bundle they just emptied. */
     fun removeCurrentMediaPreviewPick() {
-        val lent = mediaPreviewFlow.value?.draftLent == true
+        val before = mediaPreviewFlow.value
+        val lent = before?.draftLent == true
         val caption = captionFieldFlow.value?.text?.toString().orEmpty()
+        val removed = before?.picks?.getOrNull(before.currentIndex)
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
+        if (before != null && removed != null && removed.localId in before.edits) discardEditedCopies(listOf(removed))
         if (mediaPreviewFlow.value == null) {
             captionFieldFlow.value = null
             // Emptying the bundle sends nothing, so it is a discard as far as the draft is concerned.
@@ -1761,6 +1774,7 @@ class ChatViewModel internal constructor(
     fun closeMediaPreview() {
         val lent = mediaPreviewFlow.value?.draftLent == true
         val caption = captionFieldFlow.value?.text?.toString().orEmpty()
+        mediaPreviewFlow.value?.let { discardEditedCopies(editedPicks(it)) }
         dropMediaPreview()
         settleDraft(lent, PreviewExit.Discarded, caption)
     }
@@ -1802,8 +1816,83 @@ class ChatViewModel internal constructor(
         // the text the user is looking at. Sending from anywhere else is how unseen words ship.
         val caption = captionFieldFlow.value?.text?.toString().orEmpty().trim()
         stageAndEnqueue(caption, state.picks)
+        // An edited pick sent its copy; the original it was rendered from is now read by nothing,
+        // and when the app wrote it (a capture, a copied-in share) nothing else will delete it.
+        discardEditedCopies(state.picks.mapNotNull { state.originals[it.localId] })
         dropMediaPreview()
         settleDraft(state.draftLent, PreviewExit.Sent, caption)
+    }
+
+    /**
+     * Deletes app-written bytes nothing will point at again — an edited copy whose pick was
+     * removed or whose preview was discarded, or the original behind an edited pick that was sent.
+     * Never a sent pick's own bytes: they are what the queued bubble draws and what a retried
+     * upload reads. A `content://` original is the renderer's to refuse, not this list's.
+     */
+    private fun discardEditedCopies(picks: List<PendingAttachment>) {
+        if (picks.isEmpty()) return
+        viewModelScope.launch { picks.forEach { photoEditRenderer.discard(it) } }
+    }
+
+    /** The preview's pencil: opens the editor on the current pick. */
+    fun openPhotoEditor() {
+        mediaPreviewFlow.update { it?.let(::openPhotoEditor) }
+    }
+
+    fun rotatePhotoEdit(clockwise: Boolean) {
+        mediaPreviewFlow.update { state ->
+            val editor = state?.editor ?: return@update state
+            withEditorWork(state, editor.work.rotated(clockwise))
+        }
+    }
+
+    /** Leaves the editor with nothing changed on the preview. Ignored while Done's render runs. */
+    fun cancelPhotoEdit() {
+        mediaPreviewFlow.update { state -> if (state?.editor?.saving == true) state else state?.let(::closePhotoEditor) }
+    }
+
+    /**
+     * Done: renders the spec from the pick's **original** and swaps the result in, then deletes the
+     * edited copy it replaced. An identity spec renders nothing and restores the original. A render
+     * that throws keeps the editor open and says so, rather than closing as if it had landed.
+     *
+     * Runs on [viewModelScope] so a rotation mid-render does not lose the result. If the pick left
+     * the preview while the render ran, the new copy is deleted rather than orphaned.
+     */
+    fun finishPhotoEdit() {
+        val state = mediaPreviewFlow.value ?: return
+        val editor = state.editor ?: return
+        if (editor.saving) return
+        val original = originalPick(state, editor.localId) ?: return
+        val edit = editor.work
+        mediaPreviewFlow.update { it?.let(::editorSaving) }
+        viewModelScope.launch {
+            val edited = if (edit.isIdentity) {
+                null
+            } else {
+                try {
+                    photoEditRenderer.render(original, edit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mediaPreviewFlow.update { it?.let(::editorSaveFailed) }
+                    return@launch
+                } catch (e: OutOfMemoryError) {
+                    // Decoding is capped, but a capped photo plus its turned copy is still two
+                    // large bitmaps; running short is a failed edit, not a crash.
+                    mediaPreviewFlow.update { it?.let(::editorSaveFailed) }
+                    return@launch
+                }
+            }
+            val current = mediaPreviewFlow.value
+            if (current == null || current.picks.none { it.localId == editor.localId }) {
+                edited?.let { photoEditRenderer.discard(it) }
+                return@launch
+            }
+            val applied = applyPhotoEdit(current, editor.localId, edit, edited)
+            mediaPreviewFlow.value = applied.state
+            applied.superseded?.let { photoEditRenderer.discard(it) }
+        }
     }
 
     companion object {
@@ -1819,12 +1908,14 @@ class ChatViewModel internal constructor(
             historyEpochStore: HistoryEpochStore,
             notifiedCursorStore: NotifiedCursorStore,
             composerDraft: ComposerDraft,
+            photoEditRenderer: PhotoEditRenderer,
             submitter: MessageSubmitter,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
                     healthApi, historyEpochStore, notifiedCursorStore, composerDraft,
+                    photoEditRenderer = photoEditRenderer,
                     submitter = submitter,
                 )
             }

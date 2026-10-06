@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.ui.chat.attachments.ImageEditorScreen
+import com.jarvis.app.ui.chat.attachments.originalPick
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -2154,6 +2156,7 @@ fun ChatScreen(
             // so neither needed a path of its own for this.
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
+            onEditPhoto = viewModel::openPhotoEditor,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
@@ -2174,6 +2177,19 @@ fun ChatScreen(
                 }
             },
         )
+        // Composed after the preview, so it draws over it and its Back handler wins while open.
+        val editor = previewState.editor
+        val editing = editor?.let { originalPick(previewState, it.localId) }
+        if (editor != null && editing != null) {
+            ImageEditorScreen(
+                original = editing,
+                session = editor,
+                imageLoader = imageLoader,
+                onRotate = viewModel::rotatePhotoEdit,
+                onCancel = viewModel::cancelPhotoEdit,
+                onDone = viewModel::finishPhotoEdit,
+            )
+        }
     }
 
     // The failed-bubble footer's own "Discard" — held in the ViewModel (see its own KDoc) rather

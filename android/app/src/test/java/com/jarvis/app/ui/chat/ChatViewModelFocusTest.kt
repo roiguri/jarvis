@@ -102,6 +102,7 @@ class ChatViewModelFocusTest {
             historyEpochStore = InertEpochStore(),
             notifiedCursorStore = InertCursorStore(),
             composerDraft = testComposerDraft(mainDispatcher),
+            photoEditRenderer = FakePhotoEditRenderer(),
         )
     }
 

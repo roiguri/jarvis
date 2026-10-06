@@ -1,7 +1,10 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.data.attachments.PhotoEditRenderer
 import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.DraftStore
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.chat.attachments.ImageEdit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -44,3 +47,34 @@ internal fun testComposerDraft(
     dispatcher: CoroutineDispatcher,
     store: DraftStore = InMemoryDraftStore(),
 ): ComposerDraft = ComposerDraft(store, CoroutineScope(SupervisorJob() + dispatcher))
+
+/**
+ * A [PhotoEditRenderer] that writes nothing: [render] answers with a pick whose `uri` names the
+ * original and the spec, so a test can see which original an edit was rendered from, and
+ * [discard] records what it was asked to delete. [failNext] makes the next render throw.
+ */
+internal class FakePhotoEditRenderer : PhotoEditRenderer {
+    val rendered = mutableListOf<Pair<PendingAttachment, ImageEdit>>()
+    val discarded = mutableListOf<PendingAttachment>()
+    var failNext = false
+
+    /** Held by a test to keep a render in flight. */
+    var renderGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun render(original: PendingAttachment, edit: ImageEdit): PendingAttachment {
+        renderGate?.await()
+        if (failNext) {
+            failNext = false
+            error("render failed")
+        }
+        rendered += original to edit
+        return original.copy(
+            uri = "file:///cache/edited_images/${original.localId}-${edit.quarterTurns}-${rendered.size}.jpg",
+            mimeType = "image/jpeg",
+        )
+    }
+
+    override suspend fun discard(edited: PendingAttachment) {
+        discarded += edited
+    }
+}

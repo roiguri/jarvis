@@ -217,6 +217,26 @@ an uploaded attachment that a message never links (an abandoned pick, a killed a
 the per-upload size cap is the only bound today, and a reaper is future ops work, not tracked to a
 phase. Both are accepted, and both are recorded here rather than found later as a surprise.
 
+## An edited photo is a copy the app owns, rendered from an original it keeps
+
+The editor never changes a pick's bytes in place. Done renders the spec from the pick's
+**original** into a new JPEG under `edited_images/` (a plain `file://` path, so `isAppOwnedFile`
+is true) and swaps that copy into the same pick — same `localId`, so the carousel, the strip and
+the zoom map never see it move. The original stays on the preview state beside it, and every later
+edit renders from it again; that is what makes a second edit lossless and the identity an exact
+restore rather than a re-encode.
+
+**Who deletes a copy follows from who can still reach it.** A copy that a re-edit or a restore
+supersedes, a pick removed from the preview, and every copy on a discarded preview are deleted at
+once: nothing will ever point at them again, and this cache has no eviction. A **sent** copy is
+kept, for the reason a camera capture is — it is what the queued bubble draws and what a retried
+upload reads — and it then carries the same unbounded-cache debt the section above records. Its
+**original** goes the other way once the send is staged: nothing reads it any more, so when the app
+wrote it (a capture, a copied-in share) it is deleted, and a `content://` original is left to its
+owner. A render that lands after its pick has left the preview deletes its own output rather than
+writing it into a preview that no longer has the slot. JPEG has no alpha, so a transparent source
+is flattened onto white rather than left to encode as black.
+
 ---
 
 # Recording a voice note — invariants

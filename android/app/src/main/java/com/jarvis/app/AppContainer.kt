@@ -1,5 +1,7 @@
 package com.jarvis.app
 
+import com.jarvis.app.data.attachments.EditedPhotoRenderer
+import com.jarvis.app.data.attachments.PhotoEditRenderer
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
@@ -125,6 +127,9 @@ class AppContainer(context: Context) {
     val composerRequests: ComposerRequests by lazy { ComposerRequests() }
 
     val composerDraft: ComposerDraft by lazy { ComposerDraft(DataStoreDraftStore(appContext), appScope) }
+    val photoEditRenderer: PhotoEditRenderer by lazy {
+        EditedPhotoRenderer(appContext.contentResolver, cacheDir = { appContext.cacheDir })
+    }
 
     /** Copies a share's bytes in on [appScope], not a screen's: a share routinely arrives with a
      * rotation or a navigation right behind it, and the copy has to outlive both. */

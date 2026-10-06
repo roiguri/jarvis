@@ -318,6 +318,7 @@ fun JarvisNavHost(
                     container.historyEpochStore,
                     container.notifiedCursorStore,
                     container.composerDraft,
+                    container.photoEditRenderer,
                     container.messageSubmitter,
                 ),
             )

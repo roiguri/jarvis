@@ -1,0 +1,393 @@
+package com.jarvis.app.ui.chat.attachments
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.theme.LocalJarvisColors
+
+private const val ROTATE_ANIMATION_MILLIS = 250
+
+/** Fixed, so switching between a tool's controls never moves the photo above them. */
+private val EDITOR_CONTROLS_HEIGHT = 112.dp
+
+/** A screen shorter than this (a phone on its side) gets the compact chrome below, so the bars do
+ * not leave the photo a sliver. */
+private val EDITOR_COMPACT_BELOW_HEIGHT = 480.dp
+private val EDITOR_CONTROLS_HEIGHT_COMPACT = 56.dp
+
+/**
+ * The image editor over the send preview (design "Jarvis Chat - Attachments", the Image editor
+ * screen): Cancel and Done, the photo on the scrim, and the tool row. It edits [original] — never
+ * a previous edit's output — by drawing [session]'s spec over it; nothing here touches bytes.
+ * Done hands back to the ViewModel, which renders off the main thread.
+ *
+ * Only tools that work are in the row (§7b).
+ */
+@Composable
+internal fun ImageEditorScreen(
+    original: PendingAttachment,
+    session: PhotoEditSession,
+    imageLoader: ImageLoader,
+    onRotate: (clockwise: Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onCancel)
+    val colors = LocalJarvisColors.current
+    val light = colors.imageViewerCloseStroke
+
+    // Drawn over the preview in the same tree, not in a window of its own: without a pointer
+    // handler of its own, a tap on any empty part of this screen would fall through to the
+    // preview's send button, strip or caption underneath.
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.imageViewerScrim)
+            .pointerInput(Unit) {}
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        val compact = maxHeight < EDITOR_COMPACT_BELOW_HEIGHT
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EditorTextButton(label = "Cancel", color = light, enabled = !session.saving, onClick = onCancel)
+                Spacer(Modifier.weight(1f))
+                EditorDoneButton(saving = session.saving, onClick = onDone)
+            }
+            if (session.saveFailed) {
+                Text(
+                    text = "Couldn't save this edit. Try Done again.",
+                    color = light.copy(alpha = 0.75f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 22.dp),
+                )
+            }
+
+            EditorStage(
+                original = original,
+                quarterTurns = session.work.quarterTurns,
+                imageLoader = imageLoader,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(if (compact) 8.dp else 28.dp),
+            )
+
+            Box(
+                modifier = Modifier.fillMaxWidth().height(if (compact) EDITOR_CONTROLS_HEIGHT_COMPACT else EDITOR_CONTROLS_HEIGHT),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RotateButton(clockwise = false, enabled = !session.saving, onClick = { onRotate(false) })
+                    RotateButton(clockwise = true, enabled = !session.saving, onClick = { onRotate(true) })
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (compact) 4.dp else 14.dp),
+            ) {
+                EditorTool(label = "Rotate", selected = true, modifier = Modifier.weight(1f)) { tint ->
+                    RotateGlyph(clockwise = true, tint = tint, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The photo, upright as the spec turns it, fitted into the stage. The turn is animated from the
+ * last drawn angle by the shorter way round, so turning left from 0 goes to -90 rather than
+ * spinning three quarters to 270.
+ */
+@Composable
+private fun EditorStage(
+    original: PendingAttachment,
+    quarterTurns: Int,
+    imageLoader: ImageLoader,
+    modifier: Modifier = Modifier,
+) {
+    val painter = rememberAsyncImagePainter(model = original.uri, imageLoader = imageLoader)
+    val painterState by painter.state.collectAsState()
+    val reducedMotion = rememberReducedMotion()
+
+    var drawnTurns by remember { mutableIntStateOf(quarterTurns) }
+    LaunchedEffect(quarterTurns) {
+        val step = Math.floorMod(quarterTurns - Math.floorMod(drawnTurns, 4), 4)
+        drawnTurns += when (step) {
+            1 -> 1
+            3 -> -1
+            2 -> 2
+            else -> 0
+        }
+    }
+    val degrees by animateFloatAsState(
+        targetValue = drawnTurns * 90f,
+        animationSpec = tween(if (reducedMotion) 0 else ROTATE_ANIMATION_MILLIS),
+        label = "editorRotation",
+    )
+
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val loaded = painterState as? AsyncImagePainter.State.Success
+        val intrinsic = loaded?.painter?.intrinsicSize
+        if (intrinsic == null || intrinsic.width <= 0f || intrinsic.height <= 0f) return@BoxWithConstraints
+        val density = LocalDensity.current
+        val boxW = with(density) { maxWidth.toPx() }
+        val boxH = with(density) { maxHeight.toPx() }
+        val odd = quarterTurns % 2 == 1
+        val shownW = if (odd) intrinsic.height else intrinsic.width
+        val shownH = if (odd) intrinsic.width else intrinsic.height
+        val fit = minOf(boxW / shownW, boxH / shownH)
+        Image(
+            painter = painter,
+            contentDescription = "Photo being edited",
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .requiredSize(
+                    width = with(density) { (intrinsic.width * fit).toDp() },
+                    height = with(density) { (intrinsic.height * fit).toDp() },
+                )
+                .graphicsLayer { rotationZ = degrees },
+        )
+    }
+}
+
+@Composable
+private fun EditorTextButton(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = label, color = color.copy(alpha = if (enabled) 1f else 0.5f), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Done, as an accent pill inside a 48 dp target. The target is the larger box and the press is
+ * drawn on the pill through one shared interaction source — otherwise the ripple paints the
+ * target's rectangle around the pill. While the render runs it shows progress and takes no taps:
+ * a second Done would start a second render of the same edit.
+ */
+@Composable
+private fun EditorDoneButton(saving: Boolean, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = !saving,
+                role = Role.Button,
+                onClickLabel = "Done",
+                onClick = onClick,
+            )
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .indication(interactionSource, ripple())
+                .background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (saving) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Text(
+                    text = "Done",
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RotateButton(clockwise: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalJarvisColors.current
+    val light = colors.imageViewerCloseStroke
+    val label = if (clockwise) "Rotate right" else "Rotate left"
+    Row(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, light, RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!clockwise) RotateGlyph(clockwise = false, tint = light, modifier = Modifier.size(20.dp))
+        Text(text = label, color = light, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (clockwise) RotateGlyph(clockwise = true, tint = light, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** One tool in the bottom row: its glyph over its label, the selected one on a light wash. */
+@Composable
+private fun EditorTool(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    glyph: @Composable (tint: Color) -> Unit,
+) {
+    val light = LocalJarvisColors.current.imageViewerCloseStroke
+    val tint = if (selected) light else light.copy(alpha = 0.55f)
+    Column(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) light.copy(alpha = 0.12f) else Color.Transparent),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        glyph(tint)
+        Text(text = label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * A circular arrow, hand-drawn for the reason the attach sheet's glyphs are: no rotate icon is in
+ * `material-icons-core`. Drawn clockwise and mirrored for the other direction, so the two can
+ * never disagree about their shape.
+ */
+@Composable
+private fun RotateGlyph(clockwise: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        val stroke = Stroke(width = 1.9f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        scale(scaleX = if (clockwise) 1f else -1f, scaleY = 1f) {
+            drawArc(
+                color = tint,
+                startAngle = -40f,
+                sweepAngle = -280f,
+                useCenter = false,
+                topLeft = Offset(4f * unit, 4f * unit),
+                size = Size(16f * unit, 16f * unit),
+                style = stroke,
+            )
+            val head = Path().apply {
+                moveTo(20f * unit, 4f * unit)
+                lineTo(20f * unit, 9f * unit)
+                lineTo(15f * unit, 9f * unit)
+            }
+            drawPath(head, color = tint, style = stroke)
+        }
+    }
+}
+
+/** The preview's pencil, which opens this editor. */
+@Composable
+internal fun EditPhotoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    // The preview's back button's own shape: `minimumInteractiveComponentSize` gives the 42 dp
+    // circle its 48 dp target, and the clip before `clickable` keeps the press on the circle.
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(colors.imageViewerPhotoChromeFill)
+            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Edit photo", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        PencilGlyph(tint = colors.imageViewerCloseStroke, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** A pencil, hand-drawn to match the mock's outline glyph rather than `Icons.Filled.Edit`'s solid one. */
+@Composable
+internal fun PencilGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        val stroke = Stroke(width = 2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val body = Path().apply {
+            moveTo(4f * unit, 20f * unit)
+            lineTo(8f * unit, 20f * unit)
+            lineTo(19f * unit, 9f * unit)
+            lineTo(15f * unit, 5f * unit)
+            lineTo(4f * unit, 16f * unit)
+            close()
+        }
+        drawPath(body, color = tint, style = stroke)
+        drawLine(tint, Offset(13.5f * unit, 6.5f * unit), Offset(17.5f * unit, 10.5f * unit), stroke.width, StrokeCap.Round)
+    }
+}

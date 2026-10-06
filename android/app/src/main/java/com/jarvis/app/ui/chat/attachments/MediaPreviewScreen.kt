@@ -75,6 +75,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -175,6 +178,7 @@ internal fun MediaPreviewScreen(
     onCaptionFocusTaken: () -> Unit,
     onAddPhotos: () -> Unit,
     onCapturePhoto: () -> Unit,
+    onEditPhoto: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -345,6 +349,7 @@ internal fun MediaPreviewScreen(
                 currentIndex = pagerState.currentPage,
                 pickCount = state.picks.size,
                 onBack = onRequestDiscard,
+                onEdit = onEditPhoto,
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
@@ -377,6 +382,7 @@ internal fun MediaPreviewScreen(
                 )
                 PreviewThumbnailStrip(
                     picks = state.picks,
+                    editedIds = state.edits.keys,
                     currentIndex = pagerState.currentPage,
                     imageLoader = imageLoader,
                     listState = thumbnailListState,
@@ -430,6 +436,7 @@ private fun PreviewTopBar(
     currentIndex: Int,
     pickCount: Int,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -463,7 +470,11 @@ private fun PreviewTopBar(
             color = colors.imageViewerCloseStroke.copy(alpha = 0.6f),
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        EditPhotoButton(onClick = onEdit)
     }
 }
 
@@ -502,6 +513,7 @@ private fun PreviewDotsIndicator(count: Int, currentIndex: Int, modifier: Modifi
 @Composable
 private fun PreviewThumbnailStrip(
     picks: List<PendingAttachment>,
+    editedIds: Set<String>,
     currentIndex: Int,
     imageLoader: ImageLoader,
     listState: LazyListState,
@@ -538,6 +550,9 @@ private fun PreviewThumbnailStrip(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                if (pick.localId in editedIds) {
+                    EditedMark(modifier = Modifier.align(Alignment.BottomStart).padding(3.dp))
+                }
                 if (isSelected) {
                     PreviewRemoveBadge(onClick = onRemoveCurrent, modifier = Modifier.align(Alignment.TopEnd))
                 }
@@ -566,6 +581,24 @@ private fun PreviewThumbnailStrip(
                 }
             }
         }
+    }
+}
+
+/** Marks a thumbnail whose photo has been edited. Drawn beside the tile rather than inside it,
+ * for the ✕'s reason: the tile dims when it is not the open slide, and the mark must not. */
+@Composable
+private fun EditedMark(modifier: Modifier = Modifier) {
+    val colors = LocalJarvisColors.current
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(colors.imageViewerScrim)
+            .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
+            .semantics { contentDescription = "Edited" },
+        contentAlignment = Alignment.Center,
+    ) {
+        PencilGlyph(tint = colors.imageViewerCloseStroke, modifier = Modifier.size(10.dp))
     }
 }
 

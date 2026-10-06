@@ -166,6 +166,7 @@ class ChatViewModelRebuiltHubTest {
             historyEpochStore = epochStore,
             notifiedCursorStore = cursorStore,
             composerDraft = testComposerDraft(mainDispatcher),
+            photoEditRenderer = FakePhotoEditRenderer(),
         )
     }
 

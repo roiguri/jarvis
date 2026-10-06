@@ -1,0 +1,113 @@
+package com.jarvis.app.ui.chat.attachments
+
+import com.jarvis.app.data.model.PendingAttachment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The preview's edit bookkeeping: opening the editor, landing an edit, re-editing from the
+ * original, restoring it, and what a removal takes with it. */
+class PhotoEditStateTest {
+
+    private fun pick(localId: String) = PendingAttachment(
+        localId = localId,
+        uri = "content://media/$localId",
+        mimeType = "image/heic",
+        kind = "image",
+        width = 4000,
+        height = 3000,
+    )
+
+    private fun edited(localId: String, n: Int) = pick(localId).copy(
+        uri = "file:///cache/edited_images/$localId-$n.jpg",
+        mimeType = "image/jpeg",
+        width = 3000,
+        height = 4000,
+    )
+
+    private val turned = ImageEdit(quarterTurns = 1)
+
+    @Test
+    fun `the editor opens on the current pick at the identity when it was never edited`() {
+        val state = openPhotoEditor(mediaPreviewFor(listOf(pick("a"), pick("b")))!!.copy(currentIndex = 1))
+        val editor = state.editor!!
+        assertEquals("b", editor.localId)
+        assertEquals(ImageEdit(), editor.work)
+    }
+
+    @Test
+    fun `landing an edit swaps the pick's bytes in place and keeps the original`() {
+        val state = openPhotoEditor(mediaPreviewFor(listOf(pick("a"), pick("b")))!!)
+        val applied = applyPhotoEdit(state, "a", turned, edited("a", 1))
+
+        assertEquals(listOf("a", "b"), applied.state.picks.map { it.localId })
+        assertEquals("file:///cache/edited_images/a-1.jpg", applied.state.picks[0].uri)
+        assertEquals(pick("a"), applied.state.originals["a"])
+        assertEquals(turned, applied.state.edits["a"])
+        assertNull(applied.state.editor)
+        assertNull("a first edit replaces the picker's bytes, which are not ours to delete", applied.superseded)
+    }
+
+    @Test
+    fun `re-editing renders from the original and supersedes the last edited copy`() {
+        val once = applyPhotoEdit(mediaPreviewFor(listOf(pick("a")))!!, "a", turned, edited("a", 1)).state
+        val reopened = openPhotoEditor(once)
+        assertEquals("the editor reopens on the spec the pick was rendered with", turned, reopened.editor!!.work)
+        assertEquals(pick("a"), originalPick(reopened, "a"))
+
+        val twice = applyPhotoEdit(reopened, "a", ImageEdit(quarterTurns = 2), edited("a", 2))
+        assertEquals(pick("a"), twice.state.originals["a"])
+        assertEquals("file:///cache/edited_images/a-1.jpg", twice.superseded?.uri)
+    }
+
+    @Test
+    fun `landing the identity restores the original and forgets the edit`() {
+        val once = applyPhotoEdit(mediaPreviewFor(listOf(pick("a")))!!, "a", turned, edited("a", 1)).state
+        val restored = applyPhotoEdit(openPhotoEditor(once), "a", ImageEdit(), edited = null)
+
+        assertEquals(pick("a"), restored.state.picks.single())
+        assertTrue(restored.state.originals.isEmpty())
+        assertTrue(restored.state.edits.isEmpty())
+        assertEquals("file:///cache/edited_images/a-1.jpg", restored.superseded?.uri)
+    }
+
+    @Test
+    fun `an edit for a pick no longer on the preview changes nothing`() {
+        val state = mediaPreviewFor(listOf(pick("a")))!!
+        val applied = applyPhotoEdit(state, "gone", turned, edited("gone", 1))
+        assertSame(state, applied.state)
+        assertNull(applied.superseded)
+    }
+
+    @Test
+    fun `removing an edited pick drops its original and its spec`() {
+        val once = applyPhotoEdit(mediaPreviewFor(listOf(pick("a"), pick("b")))!!, "a", turned, edited("a", 1)).state
+        val removed = removeCurrentPick(once.copy(currentIndex = 0))!!
+        assertFalse("a" in removed.originals)
+        assertFalse("a" in removed.edits)
+    }
+
+    @Test
+    fun `only edited picks count as edited copies`() {
+        val once = applyPhotoEdit(mediaPreviewFor(listOf(pick("a"), pick("b")))!!, "a", turned, edited("a", 1)).state
+        assertEquals(listOf("file:///cache/edited_images/a-1.jpg"), editedPicks(once).map { it.uri })
+    }
+
+    @Test
+    fun `the spec cannot change while Done is rendering`() {
+        val saving = editorSaving(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!))
+        assertSame(saving, withEditorWork(saving, turned))
+    }
+
+    @Test
+    fun `a failed render keeps the editor open on the same spec and says so`() {
+        val opened = withEditorWork(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!), turned)
+        val failed = editorSaveFailed(editorSaving(opened)).editor!!
+        assertTrue(failed.saveFailed)
+        assertFalse(failed.saving)
+        assertEquals(turned, failed.work)
+    }
+}

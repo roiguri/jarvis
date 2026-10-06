@@ -1,0 +1,121 @@
+package com.jarvis.app.data.attachments
+
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.net.Uri
+import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.ui.chat.attachments.EDITED_PHOTO_JPEG_QUALITY
+import com.jarvis.app.ui.chat.attachments.EDITED_PHOTO_MAX_EDGE
+import com.jarvis.app.ui.chat.attachments.ImageEdit
+import com.jarvis.app.ui.chat.attachments.editedDisplayName
+import com.jarvis.app.ui.chat.attachments.isAppOwnedFile
+import com.jarvis.app.ui.chat.attachments.localFileFrom
+import com.jarvis.app.ui.chat.attachments.localFileUri
+import com.jarvis.app.ui.chat.attachments.sizeWithinEdge
+import com.jarvis.app.ui.chat.attachments.stagedAttachmentFile
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/**
+ * Turns an [ImageEdit] into bytes: renders a pick's original into a new JPEG the app owns, and
+ * deletes an edited copy nothing points at any more. An interface so the preview's orchestration
+ * can be tested without decoding a photo.
+ */
+interface PhotoEditRenderer {
+    /** A pick carrying the rendered copy. Throws if the original cannot be decoded or written. */
+    suspend fun render(original: PendingAttachment, edit: ImageEdit): PendingAttachment
+
+    /** Deletes [pick]'s bytes if this app wrote them — an edited copy, a capture, a copied-in
+     * share. A `content://` pick is somebody else's and is left alone. The caller decides that
+     * nothing points at them any more. */
+    suspend fun discard(pick: PendingAttachment)
+}
+
+/** Where edited copies are written — their own staging bucket (see [stagedAttachmentFile]), so
+ * bytes still sitting in the cache say which path put them there. */
+private const val EDITED_PHOTO_CACHE_DIR = "edited_images"
+
+private const val EDITED_PHOTO_MIME_TYPE = "image/jpeg"
+
+class EditedPhotoRenderer(
+    private val resolver: ContentResolver,
+    private val cacheDir: () -> File,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : PhotoEditRenderer {
+
+    override suspend fun render(original: PendingAttachment, edit: ImageEdit): PendingAttachment =
+        withContext(ioDispatcher) {
+            // `ImageDecoder` applies the EXIF orientation itself, so "upright" here is the same
+            // upright the preview drew; and decoding straight to the capped size is what keeps a
+            // very large source from being held at full resolution even for a moment.
+            val source = ImageDecoder.createSource(resolver, Uri.parse(original.uri))
+            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val target = sizeWithinEdge(info.size.width, info.size.height, EDITED_PHOTO_MAX_EDGE)
+                decoder.setTargetSize(target.width, target.height)
+                // A hardware bitmap cannot be transformed or compressed from the CPU.
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            val turned = if (edit.quarterTurns == 0) {
+                decoded
+            } else {
+                val matrix = Matrix().apply { postRotate(90f * edit.quarterTurns) }
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                    .also { if (it !== decoded) decoded.recycle() }
+            }
+            val output = flattenedForJpeg(turned)
+            val width = output.width
+            val height = output.height
+            val file = stagedAttachmentFile(cacheDir(), EDITED_PHOTO_CACHE_DIR, "${UUID.randomUUID()}.jpg")
+            try {
+                file.outputStream().use { stream ->
+                    check(output.compress(Bitmap.CompressFormat.JPEG, EDITED_PHOTO_JPEG_QUALITY, stream)) {
+                        "JPEG encoder refused the edited photo"
+                    }
+                }
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            } finally {
+                output.recycle()
+            }
+            original.copy(
+                uri = localFileUri(file),
+                mimeType = EDITED_PHOTO_MIME_TYPE,
+                kind = "image",
+                displayName = editedDisplayName(original.displayName),
+                width = width,
+                height = height,
+                sizeBytes = file.length(),
+                uploadedId = null,
+                progress = null,
+            )
+        }
+
+    override suspend fun discard(pick: PendingAttachment) {
+        if (!isAppOwnedFile(pick.uri)) return
+        withContext(ioDispatcher) { localFileFrom(pick.uri).delete() }
+    }
+}
+
+/**
+ * JPEG has no alpha, and the encoder writes a transparent pixel as black — so a PNG with a
+ * transparent background would come back on black. Drawn onto white first instead, the way the
+ * photo looked on any light surface it was viewed on.
+ */
+private fun flattenedForJpeg(bitmap: Bitmap): Bitmap {
+    if (!bitmap.hasAlpha()) return bitmap
+    val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+    Canvas(flat).apply {
+        drawColor(Color.WHITE)
+        drawBitmap(bitmap, 0f, 0f, null)
+    }
+    bitmap.recycle()
+    return flat
+}

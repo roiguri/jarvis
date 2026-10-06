@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.ui.chat.attachments.ImageEdit
 import android.content.Context
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
@@ -90,6 +91,7 @@ class ChatViewModelTest {
     private lateinit var vm: ChatViewModel
     private val draftStore = InMemoryDraftStore()
     private lateinit var composerDraft: ComposerDraft
+    private val photoEditRenderer = FakePhotoEditRenderer()
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "chat-view-model-test-${System.nanoTime()}")
 
     /** [VoiceRecorderTest]'s own fake — no real encoder, so the voice orchestration tests below
@@ -248,6 +250,7 @@ class ChatViewModelTest {
             historyEpochStore = FakeHistoryEpochStore(),
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = composerDraft,
+            photoEditRenderer = photoEditRenderer,
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing
@@ -628,6 +631,149 @@ class ChatViewModelTest {
     }
 
     // -------------------------------------------- the caption has one owner (design/chat.md)
+
+    // ---------------------------------------------------------------- photo editor
+
+    private suspend fun TestScope.openPreviewOn(vararg picks: PendingAttachment) {
+        vm.stage(sharedPhotos("", *picks))
+        settle()
+    }
+
+    private fun TestScope.editCurrent(clockwise: Boolean = true) {
+        vm.openPhotoEditor()
+        vm.rotatePhotoEdit(clockwise)
+        vm.finishPhotoEdit()
+        settle()
+    }
+
+    @Test
+    fun `Done renders the original and swaps the result into the same slot`() = runTest {
+        openPreviewOn(mediaPick("a"), mediaPick("b"))
+        editCurrent()
+
+        val state = vm.mediaPreview.value!!
+        assertNull(state.editor)
+        assertEquals(listOf("a", "b"), state.picks.map { it.localId })
+        assertEquals(mediaPick("a"), photoEditRenderer.rendered.single().first)
+        assertEquals(ImageEdit(quarterTurns = 1), photoEditRenderer.rendered.single().second)
+        assertTrue(state.picks[0].uri.startsWith("file:///cache/edited_images/"))
+    }
+
+    @Test
+    fun `a second edit renders from the original, never from the first edit's output`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        editCurrent()
+        val firstCopy = vm.mediaPreview.value!!.picks.single()
+
+        editCurrent()
+
+        assertEquals(mediaPick("a"), photoEditRenderer.rendered[1].first)
+        assertEquals(ImageEdit(quarterTurns = 2), photoEditRenderer.rendered[1].second)
+        assertEquals(listOf(firstCopy), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `turning back to upright restores the original and deletes the edited copy`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        editCurrent()
+        val copy = vm.mediaPreview.value!!.picks.single()
+
+        editCurrent(clockwise = false)
+
+        assertEquals(mediaPick("a"), vm.mediaPreview.value!!.picks.single())
+        assertEquals("the identity renders nothing", 1, photoEditRenderer.rendered.size)
+        assertEquals(listOf(copy), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `a failed render keeps the editor open and leaves the pick alone`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        photoEditRenderer.failNext = true
+        editCurrent()
+
+        val state = vm.mediaPreview.value!!
+        assertTrue(state.editor!!.saveFailed)
+        assertEquals(mediaPick("a"), state.picks.single())
+    }
+
+    @Test
+    fun `Cancel leaves the pick as it was`() = runTest {
+        openPreviewOn(mediaPick("a"))
+        vm.openPhotoEditor()
+        vm.rotatePhotoEdit(clockwise = true)
+        vm.cancelPhotoEdit()
+        settle()
+
+        assertNull(vm.mediaPreview.value!!.editor)
+        assertEquals(mediaPick("a"), vm.mediaPreview.value!!.picks.single())
+        assertTrue(photoEditRenderer.rendered.isEmpty())
+    }
+
+    @Test
+    fun `discarding the preview deletes its edited copies`() = runTest {
+        openPreviewOn(mediaPick("a"), mediaPick("b"))
+        editCurrent()
+        val copy = vm.mediaPreview.value!!.picks[0]
+
+        vm.closeMediaPreview()
+        settle()
+
+        assertEquals(listOf(copy), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `removing an edited photo deletes its copy, and removing an unedited one deletes nothing`() = runTest {
+        openPreviewOn(mediaPick("a"), mediaPick("b"))
+        editCurrent()
+        val copy = vm.mediaPreview.value!!.picks[0]
+
+        vm.setMediaPreviewIndex(1)
+        vm.removeCurrentMediaPreviewPick()
+        settle()
+        assertTrue(photoEditRenderer.discarded.isEmpty())
+
+        vm.removeCurrentMediaPreviewPick()
+        settle()
+        assertEquals(listOf(copy), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `sending an edited photo sends the edited bytes, keeps them, and lets the original go`() = runTest {
+        openPreviewOn(mediaPick("a"), mediaPick("b"))
+        editCurrent()
+        val copy = vm.mediaPreview.value!!.picks[0]
+
+        vm.sendMediaPreview()
+        settle()
+
+        assertEquals(listOf(copy.uri, "content://media/b"), allRows().single().pendingAttachments.map { it.uri })
+        assertFalse("a sent copy is what the queued bubble draws", copy in photoEditRenderer.discarded)
+        assertEquals(
+            "only the edited pick's original is handed over; the renderer refuses one it does not own",
+            listOf(mediaPick("a")),
+            photoEditRenderer.discarded,
+        )
+    }
+
+    @Test
+    fun `a pick removed while its render runs has the new copy deleted, not swapped in`() = runTest {
+        openPreviewOn(mediaPick("a"), mediaPick("b"))
+        val gate = CompletableDeferred<Unit>()
+        photoEditRenderer.renderGate = gate
+        vm.openPhotoEditor()
+        vm.rotatePhotoEdit(clockwise = true)
+        vm.finishPhotoEdit()
+        settle()
+        // Only reachable by a path that bypasses the open editor; the guard is what keeps a
+        // late render from writing into a preview that no longer has its pick.
+        vm.closeMediaPreview()
+        gate.complete(Unit)
+        settle()
+
+        assertNull(vm.mediaPreview.value)
+        assertEquals(1, photoEditRenderer.discarded.size)
+        assertTrue(photoEditRenderer.discarded.single().uri.startsWith("file:///cache/edited_images/"))
+    }
 
     private fun mediaPick(localId: String) = PendingAttachment(
         localId = localId,
