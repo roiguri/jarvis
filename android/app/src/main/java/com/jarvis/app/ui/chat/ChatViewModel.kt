@@ -1,14 +1,5 @@
 package com.jarvis.app.ui.chat
 
-import com.jarvis.app.data.attachments.PhotoEditRenderer
-import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
-import com.jarvis.app.ui.chat.attachments.closePhotoEditor
-import com.jarvis.app.ui.chat.attachments.editedPicks
-import com.jarvis.app.ui.chat.attachments.editorSaveFailed
-import com.jarvis.app.ui.chat.attachments.editorSaving
-import com.jarvis.app.ui.chat.attachments.openPhotoEditor
-import com.jarvis.app.ui.chat.attachments.originalPick
-import com.jarvis.app.ui.chat.attachments.withEditorWork
 import android.os.SystemClock
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -21,20 +12,21 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
-import androidx.paging.PagingState
-import androidx.paging.PagingSource
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
+import com.jarvis.app.data.attachments.PhotoEditRenderer
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
-import com.jarvis.app.data.chat.WalkOutcome
 import com.jarvis.app.data.chat.HistoryWalk
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.chat.WalkOutcome
 import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
@@ -64,26 +56,47 @@ import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
+import com.jarvis.app.ui.chat.attachments.CropAspect
+import com.jarvis.app.ui.chat.attachments.CropRect
+import com.jarvis.app.ui.chat.attachments.EditorTool
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
-import com.jarvis.app.ui.chat.attachments.keepEditing
-import com.jarvis.app.ui.chat.attachments.requestEditorCancel
-import com.jarvis.app.ui.chat.attachments.revertEditorWork
-import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.PreviewExit
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
-import com.jarvis.app.ui.chat.attachments.localFileUri
-import com.jarvis.app.ui.chat.attachments.partitionSendable
+import com.jarvis.app.ui.chat.attachments.addPicksToPreview
+import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
-import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
+import com.jarvis.app.ui.chat.attachments.closePhotoEditor
+import com.jarvis.app.ui.chat.attachments.draftAfterPreview
+import com.jarvis.app.ui.chat.attachments.editedPicks
+import com.jarvis.app.ui.chat.attachments.editorSaveFailed
+import com.jarvis.app.ui.chat.attachments.editorSaving
+import com.jarvis.app.ui.chat.attachments.keepEditing
+import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import com.jarvis.app.ui.chat.attachments.openPhotoEditor
+import com.jarvis.app.ui.chat.attachments.originalPick
+import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
+import com.jarvis.app.ui.chat.attachments.requestEditorCancel
+import com.jarvis.app.ui.chat.attachments.resetEditorCrop
+import com.jarvis.app.ui.chat.attachments.revertEditorWork
+import com.jarvis.app.ui.chat.attachments.withCropAspect
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
+import com.jarvis.app.ui.chat.attachments.withEditorCrop
+import com.jarvis.app.ui.chat.attachments.withEditorTool
+import com.jarvis.app.ui.chat.attachments.withEditorWork
 import com.jarvis.app.ui.chat.blocks.BlockTapState
+import java.io.File
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -112,12 +125,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.io.File
-import java.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import java.util.UUID
 
 /**
  * The chat thread as a stream of [PagingData], plus the send path.
@@ -1868,6 +1875,24 @@ class ChatViewModel internal constructor(
      * which then restores the original rather than rendering a copy of it. */
     fun revertPhotoEdit() {
         mediaPreviewFlow.update { it?.let(::revertEditorWork) }
+    }
+
+    internal fun selectPhotoEditTool(tool: EditorTool) {
+        mediaPreviewFlow.update { it?.let { state -> withEditorTool(state, tool) } }
+    }
+
+    /** A handle or the frame has moved: [crop] is the window the drag produced. */
+    fun setPhotoEditCrop(crop: CropRect) {
+        mediaPreviewFlow.update { it?.let { state -> withEditorCrop(state, crop) } }
+    }
+
+    /** [frameAspect] is the turned photo's own pixel aspect, which only the screen has measured. */
+    internal fun setPhotoEditCropAspect(aspect: CropAspect, frameAspect: Float) {
+        mediaPreviewFlow.update { it?.let { state -> withCropAspect(state, aspect, frameAspect) } }
+    }
+
+    fun resetPhotoEditCrop() {
+        mediaPreviewFlow.update { it?.let(::resetEditorCrop) }
     }
 
     /**

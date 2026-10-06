@@ -218,7 +218,35 @@ internal fun keepEditing(state: MediaPreviewState): MediaPreviewState =
 
 /** Revert: the spec back to the identity. Nothing is written until Done, which then restores the
  * original rather than rendering a copy of it. */
-internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState = withEditorWork(state, ImageEdit())
+internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState =
+    withCropAspect(withEditorWork(state, ImageEdit()), CropAspect.Free, frameAspect = 1f)
+
+internal fun withEditorTool(state: MediaPreviewState, tool: EditorTool): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(tool = tool)) } ?: state
+
+/** Moves the crop window — what every handle and the frame drag land on. */
+internal fun withEditorCrop(state: MediaPreviewState, crop: CropRect): MediaPreviewState {
+    val editor = state.editor ?: return state
+    return withEditorWork(state, editor.work.copy(crop = crop))
+}
+
+/**
+ * Picks the ratio the frame keeps. A locked ratio shrinks the current window to that ratio around
+ * its centre ([fitWithin]) on the turned photo (pixel aspect [frameAspect]), so choosing Square
+ * visibly squares the crop the user has rather than waiting for the next drag or replacing it.
+ * Free changes nothing but the lock.
+ */
+internal fun withCropAspect(state: MediaPreviewState, aspect: CropAspect, frameAspect: Float): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    val ratio = lockedRatio(aspect, frameAspect)
+    val work = if (ratio == null) editor.work else editor.work.copy(crop = fitWithin(editor.work.crop, ratio, frameAspect))
+    return state.copy(editor = editor.copy(aspect = aspect, work = work, saveFailed = false))
+}
+
+/** Reset: the whole photo, and the lock off. */
+internal fun resetEditorCrop(state: MediaPreviewState): MediaPreviewState =
+    withCropAspect(withEditorCrop(state, CropRect.FULL), CropAspect.Free, frameAspect = 1f)
 
 /** Done has started its render. */
 internal fun editorSaving(state: MediaPreviewState): MediaPreviewState =

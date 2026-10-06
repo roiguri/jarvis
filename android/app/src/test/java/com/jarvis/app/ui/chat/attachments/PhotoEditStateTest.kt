@@ -105,6 +105,48 @@ class PhotoEditStateTest {
     }
 
     @Test
+    fun `the editor opens on Crop with the frame free`() {
+        val editor = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!).editor!!
+        assertEquals(EditorTool.Crop, editor.tool)
+        assertEquals(CropAspect.Free, editor.aspect)
+    }
+
+    @Test
+    fun `choosing Square refits the frame, and Free leaves it where it is`() {
+        val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
+        val square = withCropAspect(opened, CropAspect.Square, frameAspect = 4f / 3f).editor!!
+        assertEquals(CropAspect.Square, square.aspect)
+        assertEquals(fitWithin(CropRect.FULL, 1f, 4f / 3f), square.work.crop)
+
+        val freed = withCropAspect(opened.copy(editor = square), CropAspect.Free, frameAspect = 4f / 3f).editor!!
+        assertEquals(CropAspect.Free, freed.aspect)
+        assertEquals(square.work.crop, freed.work.crop)
+    }
+
+    @Test
+    fun `Reset brings back the whole photo and frees the frame`() {
+        val square = withCropAspect(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!), CropAspect.Square, 4f / 3f)
+        val reset = resetEditorCrop(square).editor!!
+        assertEquals(CropRect.FULL, reset.work.crop)
+        assertEquals(CropAspect.Free, reset.aspect)
+    }
+
+    @Test
+    fun `Revert also frees a locked frame`() {
+        val square = withCropAspect(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!), CropAspect.Square, 4f / 3f)
+        val reverted = revertEditorWork(square).editor!!
+        assertTrue(reverted.work.isIdentity)
+        assertEquals(CropAspect.Free, reverted.aspect)
+    }
+
+    @Test
+    fun `the crop cannot move while Done is rendering`() {
+        val saving = editorSaving(openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!))
+        assertSame(saving, withEditorCrop(saving, CropRect(0f, 0f, 0.5f, 0.5f)))
+        assertSame(saving, withCropAspect(saving, CropAspect.Square, 1f))
+    }
+
+    @Test
     fun `cancelling with nothing changed just closes`() {
         val opened = openPhotoEditor(mediaPreviewFor(listOf(pick("a")))!!)
         assertNull(requestEditorCancel(opened).editor)

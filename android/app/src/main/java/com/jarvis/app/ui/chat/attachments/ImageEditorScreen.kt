@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -52,11 +54,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -91,7 +97,11 @@ internal fun ImageEditorScreen(
     original: PendingAttachment,
     session: PhotoEditSession,
     imageLoader: ImageLoader,
+    onSelectTool: (EditorTool) -> Unit,
     onRotate: (clockwise: Boolean) -> Unit,
+    onCrop: (CropRect) -> Unit,
+    onCropAspect: (aspect: CropAspect, frameAspect: Float) -> Unit,
+    onResetCrop: () -> Unit,
     onRevert: () -> Unit,
     onCancel: () -> Unit,
     onKeepEditing: () -> Unit,
@@ -102,6 +112,15 @@ internal fun ImageEditorScreen(
     BackHandler(onBack = onCancel)
     val colors = LocalJarvisColors.current
     val light = colors.imageViewerCloseStroke
+    val painter = rememberAsyncImagePainter(model = original.uri, imageLoader = imageLoader)
+    val painterState by painter.state.collectAsState()
+    val intrinsic = (painterState as? AsyncImagePainter.State.Success)?.painter?.intrinsicSize
+        ?.takeIf { it.width > 0f && it.height > 0f }
+    // The turned photo's pixel aspect — what Original means, and what a locked corner keeps.
+    // Unknown until the photo has loaded, and the aspect chips wait for it.
+    val frameAspect = intrinsic?.let {
+        if (session.work.quarterTurns % 2 == 1) it.height / it.width else it.width / it.height
+    }
 
     // Drawn over the preview in the same tree, not in a window of its own: without a pointer
     // handler of its own, a tap on any empty part of this screen would fall through to the
@@ -142,20 +161,46 @@ internal fun ImageEditorScreen(
                 )
             }
 
+            // At least 24 dp even when compact: the crop handles' targets reach that far past the
+            // photo's edge, and must stay on screen to be grabbed.
             EditorStage(
-                original = original,
-                quarterTurns = session.work.quarterTurns,
-                imageLoader = imageLoader,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(if (compact) 8.dp else 28.dp),
+                painter = painter,
+                intrinsic = intrinsic,
+                session = session,
+                onCrop = onCrop,
+                edgeRoom = if (compact) 24.dp else 28.dp,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             )
 
             Box(
                 modifier = Modifier.fillMaxWidth().height(if (compact) EDITOR_CONTROLS_HEIGHT_COMPACT else EDITOR_CONTROLS_HEIGHT),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RotateButton(clockwise = false, enabled = !session.saving, onClick = { onRotate(false) })
-                    RotateButton(clockwise = true, enabled = !session.saving, onClick = { onRotate(true) })
+                when (session.tool) {
+                    EditorTool.Rotate -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RotateButton(clockwise = false, enabled = !session.saving, onClick = { onRotate(false) })
+                        RotateButton(clockwise = true, enabled = !session.saving, onClick = { onRotate(true) })
+                    }
+                    EditorTool.Crop -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CropAspect.entries.forEach { aspect ->
+                            AspectChip(
+                                label = aspect.label(frameAspect),
+                                description = aspect.description(frameAspect),
+                                selected = session.aspect == aspect,
+                                enabled = frameAspect != null && !session.saving,
+                                onClick = { frameAspect?.let { onCropAspect(aspect, it) } },
+                            )
+                        }
+                        // Always in the row, so the chips never shift when a crop starts or ends;
+                        // disabled — visibly, and to taps — while there is nothing to clear.
+                        EditorTextButton(
+                            label = "Reset",
+                            color = light.copy(alpha = 0.7f),
+                            enabled = !session.saving &&
+                                (session.work.crop != CropRect.FULL || session.aspect != CropAspect.Free),
+                            onClick = onResetCrop,
+                        )
+                    }
                 }
             }
 
@@ -164,8 +209,21 @@ internal fun ImageEditorScreen(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (compact) 4.dp else 14.dp),
             ) {
-                EditorTool(label = "Rotate", selected = true, modifier = Modifier.weight(1f)) { tint ->
+                EditorToolTab(
+                    label = "Rotate",
+                    selected = session.tool == EditorTool.Rotate,
+                    onClick = { onSelectTool(EditorTool.Rotate) },
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
                     RotateGlyph(clockwise = true, tint = tint, modifier = Modifier.size(22.dp))
+                }
+                EditorToolTab(
+                    label = "Crop",
+                    selected = session.tool == EditorTool.Crop,
+                    onClick = { onSelectTool(EditorTool.Crop) },
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    CropGlyph(tint = tint, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -185,21 +243,22 @@ internal fun ImageEditorScreen(
 }
 
 /**
- * The photo, upright as the spec turns it, fitted into the stage. The turn is animated from the
- * last drawn angle by the shorter way round, so turning left from 0 goes to -90 rather than
- * spinning three quarters to 270.
+ * The photo, upright as the spec turns it, fitted into the stage, with the crop frame over it.
+ * The turn is animated from the last drawn angle by the shorter way round, so turning left from 0
+ * goes to -90 rather than spinning three quarters to 270. The frame is drawn only once the turn
+ * has settled: it belongs to the turned photo, and drawn mid-turn it would sit on neither shape.
  */
 @Composable
 private fun EditorStage(
-    original: PendingAttachment,
-    quarterTurns: Int,
-    imageLoader: ImageLoader,
+    painter: Painter,
+    intrinsic: Size?,
+    session: PhotoEditSession,
+    onCrop: (CropRect) -> Unit,
+    edgeRoom: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val painter = rememberAsyncImagePainter(model = original.uri, imageLoader = imageLoader)
-    val painterState by painter.state.collectAsState()
+    val quarterTurns = session.work.quarterTurns
     val reducedMotion = rememberReducedMotion()
-
     var drawnTurns by remember { mutableIntStateOf(quarterTurns) }
     LaunchedEffect(quarterTurns) {
         val step = Math.floorMod(quarterTurns - Math.floorMod(drawnTurns, 4), 4)
@@ -210,19 +269,27 @@ private fun EditorStage(
             else -> 0
         }
     }
-    val degrees by animateFloatAsState(
+    val degrees = animateFloatAsState(
         targetValue = drawnTurns * 90f,
         animationSpec = tween(if (reducedMotion) 0 else ROTATE_ANIMATION_MILLIS),
         label = "editorRotation",
     )
+    // Settled means the drawn turn has caught up with the spec AND the animation has landed on
+    // it. The first half matters for the one frame after a turn, before the effect above has
+    // moved the target: the spec is already turned while the photo is not. Derived, so the stage
+    // recomposes when this flips, not on every frame of the turn.
+    val settled by remember(quarterTurns) {
+        derivedStateOf { Math.floorMod(drawnTurns, 4) == quarterTurns && degrees.value == drawnTurns * 90f }
+    }
 
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
-        val loaded = painterState as? AsyncImagePainter.State.Success
-        val intrinsic = loaded?.painter?.intrinsicSize
-        if (intrinsic == null || intrinsic.width <= 0f || intrinsic.height <= 0f) return@BoxWithConstraints
+        if (intrinsic == null) return@BoxWithConstraints
         val density = LocalDensity.current
-        val boxW = with(density) { maxWidth.toPx() }
-        val boxH = with(density) { maxHeight.toPx() }
+        // The photo fits inside [edgeRoom] of the stage's edges, but the room stays inside this
+        // box: the crop overlay reaches into it, and a child past its parent's bounds is not
+        // reliably hit-tested — so padding outside the box would leave the handles' outer halves dead.
+        val boxW = with(density) { (maxWidth - edgeRoom * 2).coerceAtLeast(1.dp).toPx() }
+        val boxH = with(density) { (maxHeight - edgeRoom * 2).coerceAtLeast(1.dp).toPx() }
         val odd = quarterTurns % 2 == 1
         val shownW = if (odd) intrinsic.height else intrinsic.width
         val shownH = if (odd) intrinsic.width else intrinsic.height
@@ -236,8 +303,74 @@ private fun EditorStage(
                     width = with(density) { (intrinsic.width * fit).toDp() },
                     height = with(density) { (intrinsic.height * fit).toDp() },
                 )
-                .graphicsLayer { rotationZ = degrees },
+                .graphicsLayer { rotationZ = degrees.value },
         )
+        if (settled) {
+            ImageCropOverlay(
+                crop = session.work.crop,
+                interactive = session.tool == EditorTool.Crop && !session.saving,
+                aspect = session.aspect,
+                frameAspect = shownW / shownH,
+                onCrop = onCrop,
+                modifier = Modifier.requiredSize(
+                    width = with(density) { (shownW * fit).toDp() } + CROP_OVERLAY_MARGIN * 2,
+                    height = with(density) { (shownH * fit).toDp() } + CROP_OVERLAY_MARGIN * 2,
+                ),
+            )
+        }
+    }
+}
+
+/** Original carries the ratio it keeps — "Original" alone read like "undo the crop". */
+private fun CropAspect.label(frameAspect: Float?): String = when (this) {
+    CropAspect.Free -> "Free"
+    CropAspect.Original -> frameAspect?.let { "Original ${ratioLabel(it)}" } ?: "Original"
+    CropAspect.Square -> "Square"
+}
+
+private fun CropAspect.description(frameAspect: Float?): String = when (this) {
+    CropAspect.Free -> "Free crop"
+    CropAspect.Original -> "Keep the photo's own ratio" + (frameAspect?.let { ", ${ratioLabel(it)}" } ?: "")
+    CropAspect.Square -> "Square crop"
+}
+
+/** An aspect choice: a 36 dp pill inside a 48 dp target, the press drawn on the pill. */
+@Composable
+private fun AspectChip(label: String, description: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val light = LocalJarvisColors.current.imageViewerCloseStroke
+    val scrim = LocalJarvisColors.current.imageViewerScrim
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .indication(interactionSource, ripple())
+                .background(if (selected) light else Color.Transparent)
+                .border(1.dp, if (selected) light else light.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = (if (selected) scrim else light).copy(alpha = if (enabled) 1f else 0.5f),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
@@ -327,11 +460,13 @@ private fun RotateButton(clockwise: Boolean, enabled: Boolean, onClick: () -> Un
     }
 }
 
-/** One tool in the bottom row: its glyph over its label, the selected one on a light wash. */
+/** One tool in the bottom row: its glyph over its label, the selected one on a light wash. The
+ * wash is the whole target, so the press is drawn on it. */
 @Composable
-private fun EditorTool(
+private fun EditorToolTab(
     label: String,
     selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     glyph: @Composable (tint: Color) -> Unit,
 ) {
@@ -341,12 +476,34 @@ private fun EditorTool(
         modifier = modifier
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) light.copy(alpha = 0.12f) else Color.Transparent),
+            .background(if (selected) light.copy(alpha = 0.12f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         glyph(tint)
         Text(text = label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Crop marks: two interlocking right angles, hand-drawn for the rotate glyph's reason. */
+@Composable
+private fun CropGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val unit = size.width / 24f
+        val stroke = Stroke(width = 1.9f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val a = Path().apply {
+            moveTo(6f * unit, 2f * unit)
+            lineTo(6f * unit, 18f * unit)
+            lineTo(22f * unit, 18f * unit)
+        }
+        val b = Path().apply {
+            moveTo(2f * unit, 6f * unit)
+            lineTo(18f * unit, 6f * unit)
+            lineTo(18f * unit, 22f * unit)
+        }
+        drawPath(a, color = tint, style = stroke)
+        drawPath(b, color = tint, style = stroke)
     }
 }
 
