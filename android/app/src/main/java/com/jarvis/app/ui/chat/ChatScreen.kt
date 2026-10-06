@@ -134,6 +134,7 @@ import com.jarvis.app.ui.chat.attachments.oversizedPick
 import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.ConfirmDialog
+import com.jarvis.app.ui.components.TrashGlyph
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.ToastAction
@@ -2206,7 +2207,7 @@ fun ChatScreen(
             dismissLabel = "Keep",
             onConfirm = viewModel::confirmMessageDiscard,
             onDismiss = viewModel::cancelMessageDiscard,
-            destructive = true,
+            icon = { tint -> TrashGlyph(tint) },
         )
     }
 }

@@ -168,6 +168,14 @@ internal fun removeCurrentPick(state: MediaPreviewState): MediaPreviewState? {
     )
 }
 
+/** The leave-confirm's title, counting what would be thrown away. */
+internal fun previewDiscardTitle(pickCount: Int): String =
+    if (pickCount == 1) "Discard this photo?" else "Discard $pickCount photos?"
+
+/** The leave-confirm's body: whether the caption goes too, and that nothing has left the phone. */
+internal fun previewDiscardBody(hasCaption: Boolean): String =
+    (if (hasCaption) "Your caption goes too. " else "") + "Nothing here has been sent yet."
+
 /** Every pick on this preview whose bytes are an edited copy the app wrote — what a discard or a
  * removal has to delete, since nothing else will ever point at them again. */
 internal fun editedPicks(state: MediaPreviewState): List<PendingAttachment> =

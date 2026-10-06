@@ -93,6 +93,7 @@ import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
+import com.jarvis.app.ui.components.TrashGlyph
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.launch
@@ -414,13 +415,13 @@ internal fun MediaPreviewScreen(
     // rotation, the same way the rest of this screen's state does.
     if (state.discardPending) {
         ConfirmDialog(
-            title = "Discard attachments?",
-            body = "Leaving now discards your photos and caption.",
+            title = previewDiscardTitle(state.picks.size),
+            body = previewDiscardBody(hasCaption = captionField.text.isNotBlank()),
             confirmLabel = "Discard",
             dismissLabel = "Keep editing",
             onConfirm = onConfirmDiscard,
             onDismiss = onCancelDiscard,
-            destructive = true,
+            icon = { tint -> TrashGlyph(tint) },
         )
     }
 }
