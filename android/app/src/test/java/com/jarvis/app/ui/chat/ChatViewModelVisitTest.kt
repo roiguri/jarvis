@@ -140,6 +140,7 @@ class ChatViewModelVisitTest {
                 override suspend fun reset() = throw NotImplementedError("not exercised: this suite never rebuilds")
             },
             composerDraft = testComposerDraft(mainDispatcher),
+            photoEditRenderer = FakePhotoEditRenderer(),
         )
     }
 

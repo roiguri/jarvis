@@ -165,6 +165,7 @@ class ChatViewModelBlockTapTest {
             historyEpochStore = FakeHistoryEpochStore(),
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = testComposerDraft(mainDispatcher),
+            photoEditRenderer = FakePhotoEditRenderer(),
         )
     }
 

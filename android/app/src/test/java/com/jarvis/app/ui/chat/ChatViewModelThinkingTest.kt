@@ -135,6 +135,7 @@ class ChatViewModelThinkingTest {
             historyEpochStore = FakeHistoryEpochStore(),
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = testComposerDraft(mainDispatcher),
+            photoEditRenderer = FakePhotoEditRenderer(),
         )
     }
 

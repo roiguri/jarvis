@@ -217,6 +217,50 @@ an uploaded attachment that a message never links (an abandoned pick, a killed a
 the per-upload size cap is the only bound today, and a reaper is future ops work, not tracked to a
 phase. Both are accepted, and both are recorded here rather than found later as a surprise.
 
+## An edited photo is a copy the app owns, rendered from an original it keeps
+
+The editor never changes a pick's bytes in place. Done renders the spec from the pick's
+**original** into a new JPEG under `edited_images/` (a plain `file://` path, so `isAppOwnedFile`
+is true) and swaps that copy into the same pick — same `localId`, so the carousel, the strip and
+the zoom map never see it move. The original stays on the preview state beside it, and every later
+edit renders from it again; that is what makes a second edit lossless and the identity an exact
+restore rather than a re-encode.
+
+**Who deletes a copy follows from who can still reach it.** A copy that a re-edit or a restore
+supersedes, a pick removed from the preview, and every copy on a discarded preview are deleted at
+once: nothing will ever point at them again, and this cache has no eviction. A **sent** copy is
+kept, for the reason a camera capture is — it is what the queued bubble draws and what a retried
+upload reads — and it then carries the same unbounded-cache debt the section above records. Its
+**original** goes the other way once the send is staged: nothing reads it any more, so when the app
+wrote it (a capture, a copied-in share) it is deleted, and a `content://` original is left to its
+owner. A render that lands after its pick has left the preview deletes its own output rather than
+writing it into a preview that no longer has the slot. JPEG has no alpha, so a transparent source
+is flattened onto white rather than left to encode as black.
+
+## The editor's spec has three frames, and the render applies them in one order
+
+**Strokes are held on the upright photo, the crop on the turned one.** A stroke is a list of
+fractions of the upright photo, so a later turn or crop carries it along; the crop is a window onto
+the photo *as turned*, because that is the frame the user drags. So the render is fixed at
+**strokes, then turn, then crop**, on the photo decoded at the output cap. A stroke's width is a
+fraction of the shorter side, the same formula on screen and in the render — that equality is what
+"what you drew is what is sent" rests on, and nothing tests it but glass.
+
+**Every crop is built on a 1e-5 grid** (`CropRect.snapped`). Turning a dragged window re-derives two
+sides by subtraction; off the grid, right-then-left lands a float step away, the editor then thinks
+a photo turned away and back has changed, and the discard question names a crop nobody touched.
+Clamps inside the drag math must tolerate a window sitting one grid step past an edge.
+
+**The editor's touches are geometry the platform does for it, and two layouts depend on that.** The
+draw layer lives *inside* the photo's rotating layer, sized to the upright photo: Compose hands a
+transformed layer its touches in its own coordinates, so a finger on the turned photo is already a
+point on the upright one — map it by hand as well and every stroke lands rotated. The crop overlay
+reaches 24 dp past the photo so each handle's 48 dp target is whole, and that reach must stay
+**inside the overlay's parent**: a child past its parent's bounds is not reliably hit-tested, which
+is why the stage keeps its edge room inside its own box rather than as outer padding. And the
+editor is drawn over the preview in the same tree, so its root takes every touch itself — without
+that, a tap on empty editor space reaches the send button underneath.
+
 ---
 
 # Recording a voice note — invariants

@@ -43,6 +43,18 @@ internal data class MediaPreviewState(
      * death leave nothing typed behind. [draftAfterPreview] is what the end does with it.
      */
     val draftLent: Boolean = false,
+    /**
+     * The original of every pick that has been edited, by [PendingAttachment.localId]. An edited
+     * pick keeps its `localId` and swaps only its bytes, so the carousel, the strip and the zoom
+     * map never see it move; this is where the bytes it replaced are kept, because every edit is
+     * rendered from the original rather than from the last output.
+     */
+    val originals: Map<String, PendingAttachment> = emptyMap(),
+    /** The spec each edited pick was rendered with — what the editor reopens on, and what the
+     * strip's edited mark reads. Keyed and cleared together with [originals]. */
+    val edits: Map<String, ImageEdit> = emptyMap(),
+    /** The editor, while it is open over this preview. */
+    val editor: PhotoEditSession? = null,
 )
 
 /** How a preview ended, as far as a draft it borrowed is concerned. */
@@ -145,9 +157,176 @@ internal fun withCurrentIndex(state: MediaPreviewState, index: Int): MediaPrevie
  * shrunken list rather than left pointing past its new end.
  */
 internal fun removeCurrentPick(state: MediaPreviewState): MediaPreviewState? {
+    val removed = state.picks.getOrNull(state.currentIndex)?.localId
     val remaining = state.picks.filterIndexed { index, _ -> index != state.currentIndex }
     if (remaining.isEmpty()) return null
-    return state.copy(picks = remaining, currentIndex = state.currentIndex.coerceIn(0, remaining.lastIndex))
+    return state.copy(
+        picks = remaining,
+        currentIndex = state.currentIndex.coerceIn(0, remaining.lastIndex),
+        originals = state.originals - removed.orEmpty(),
+        edits = state.edits - removed.orEmpty(),
+    )
+}
+
+/** The leave-confirm's title, counting what would be thrown away. */
+internal fun previewDiscardTitle(pickCount: Int): String =
+    if (pickCount == 1) "Discard this photo?" else "Discard $pickCount photos?"
+
+/** The leave-confirm's body: whether the caption goes too, and that nothing has left the phone. */
+internal fun previewDiscardBody(hasCaption: Boolean): String =
+    (if (hasCaption) "Your caption goes too. " else "") + "Nothing here has been sent yet."
+
+/** Every pick on this preview whose bytes are an edited copy the app wrote — what a discard or a
+ * removal has to delete, since nothing else will ever point at them again. */
+internal fun editedPicks(state: MediaPreviewState): List<PendingAttachment> =
+    state.picks.filter { it.localId in state.edits }
+
+/** The pick the editor renders from: its original when it has been edited, itself otherwise. */
+internal fun originalPick(state: MediaPreviewState, localId: String): PendingAttachment? =
+    state.originals[localId] ?: state.picks.firstOrNull { it.localId == localId }
+
+/** Opens the editor on the current pick, starting from the spec it was last rendered with. */
+internal fun openPhotoEditor(state: MediaPreviewState): MediaPreviewState {
+    val pick = state.picks.getOrNull(state.currentIndex) ?: return state
+    val base = state.edits[pick.localId] ?: ImageEdit()
+    return state.copy(editor = PhotoEditSession(localId = pick.localId, base = base, work = base))
+}
+
+/** Changes the spec being worked on. Ignored while a render is running: what Done is writing is
+ * what the user saw when they tapped it, not something changed under it. */
+internal fun withEditorWork(state: MediaPreviewState, work: ImageEdit): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = work, saveFailed = false))
+}
+
+internal fun closePhotoEditor(state: MediaPreviewState): MediaPreviewState = state.copy(editor = null)
+
+/**
+ * Cancel and system Back: with nothing changed the editor just closes; with changes it asks
+ * first, since those changes exist nowhere else. Ignored while Done's render runs.
+ */
+internal fun requestEditorCancel(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    return if (editor.hasChanges) state.copy(editor = editor.copy(discardPending = true)) else closePhotoEditor(state)
+}
+
+/** "Keep editing": drops the question and leaves the editor exactly as it was. */
+internal fun keepEditing(state: MediaPreviewState): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(discardPending = false)) } ?: state
+
+/** Revert: the spec back to the identity. Nothing is written until Done, which then restores the
+ * original rather than rendering a copy of it. */
+internal fun revertEditorWork(state: MediaPreviewState): MediaPreviewState {
+    val reverted = withCropAspect(withEditorWork(state, ImageEdit()), CropAspect.Free, frameAspect = 1f)
+    return reverted.editor?.let { reverted.copy(editor = it.copy(redo = emptyList())) } ?: reverted
+}
+
+/** A finished stroke. Clears Redo: what was undone no longer follows on from what is there. */
+internal fun addEditorStroke(state: MediaPreviewState, stroke: PenStroke): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes + stroke), redo = emptyList(), saveFailed = false))
+}
+
+/** Takes the newest stroke off and keeps it for Redo. */
+internal fun undoEditorStroke(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    val last = editor.work.strokes.lastOrNull() ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes.dropLast(1)), redo = editor.redo + last))
+}
+
+/** Puts back the stroke Undo took most recently. */
+internal fun redoEditorStroke(state: MediaPreviewState): MediaPreviewState {
+    val editor = state.editor ?: return state
+    val next = editor.redo.lastOrNull() ?: return state
+    if (editor.saving) return state
+    return state.copy(editor = editor.copy(work = editor.work.copy(strokes = editor.work.strokes + next), redo = editor.redo.dropLast(1)))
+}
+
+internal fun withPen(state: MediaPreviewState, color: Int? = null, size: PenSize? = null): MediaPreviewState {
+    val editor = state.editor ?: return state
+    return state.copy(editor = editor.copy(penColor = color ?: editor.penColor, penSize = size ?: editor.penSize))
+}
+
+internal fun withEditorTool(state: MediaPreviewState, tool: EditorTool): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(tool = tool)) } ?: state
+
+/** Moves the crop window — what every handle and the frame drag land on. */
+internal fun withEditorCrop(state: MediaPreviewState, crop: CropRect): MediaPreviewState {
+    val editor = state.editor ?: return state
+    return withEditorWork(state, editor.work.copy(crop = crop))
+}
+
+/**
+ * Picks the ratio the frame keeps. A locked ratio shrinks the current window to that ratio around
+ * its centre ([fitWithin]) on the turned photo (pixel aspect [frameAspect]), so choosing Square
+ * visibly squares the crop the user has rather than waiting for the next drag or replacing it.
+ * Free changes nothing but the lock.
+ */
+internal fun withCropAspect(state: MediaPreviewState, aspect: CropAspect, frameAspect: Float): MediaPreviewState {
+    val editor = state.editor ?: return state
+    if (editor.saving) return state
+    val ratio = lockedRatio(aspect, frameAspect)
+    val work = if (ratio == null) editor.work else editor.work.copy(crop = fitWithin(editor.work.crop, ratio, frameAspect))
+    return state.copy(editor = editor.copy(aspect = aspect, work = work, saveFailed = false))
+}
+
+/** Reset: the whole photo, and the lock off. */
+internal fun resetEditorCrop(state: MediaPreviewState): MediaPreviewState =
+    withCropAspect(withEditorCrop(state, CropRect.FULL), CropAspect.Free, frameAspect = 1f)
+
+/** Done has started its render. */
+internal fun editorSaving(state: MediaPreviewState): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(saving = true, saveFailed = false)) } ?: state
+
+/** Done's render threw; the editor stays open on the same spec so the user can try again or leave. */
+internal fun editorSaveFailed(state: MediaPreviewState): MediaPreviewState =
+    state.editor?.let { state.copy(editor = it.copy(saving = false, saveFailed = true)) } ?: state
+
+/**
+ * The result of landing an edit: the new state, and the edited copy it superseded — bytes the app
+ * wrote that nothing points at any more, which the caller deletes.
+ */
+internal data class AppliedPhotoEdit(
+    val state: MediaPreviewState,
+    val superseded: PendingAttachment?,
+)
+
+/**
+ * Lands an edit on the pick [localId] and closes the editor. [edited] is the freshly rendered
+ * copy, or null for an identity [edit] — which restores the original instead of keeping a copy of
+ * it. Returns [state] untouched (and nothing superseded) if the pick is no longer on the preview.
+ */
+internal fun applyPhotoEdit(
+    state: MediaPreviewState,
+    localId: String,
+    edit: ImageEdit,
+    edited: PendingAttachment?,
+): AppliedPhotoEdit {
+    val index = state.picks.indexOfFirst { it.localId == localId }
+    if (index < 0) return AppliedPhotoEdit(state, superseded = null)
+    val current = state.picks[index]
+    val original = state.originals[localId] ?: current
+    val superseded = if (localId in state.edits) current else null
+    val next = if (edit.isIdentity || edited == null) {
+        state.copy(
+            picks = state.picks.toMutableList().also { it[index] = original },
+            originals = state.originals - localId,
+            edits = state.edits - localId,
+            editor = null,
+        )
+    } else {
+        state.copy(
+            picks = state.picks.toMutableList().also { it[index] = edited.copy(localId = localId) },
+            originals = state.originals + (localId to original),
+            edits = state.edits + (localId to edit),
+            editor = null,
+        )
+    }
+    return AppliedPhotoEdit(next, superseded)
 }
 
 /**

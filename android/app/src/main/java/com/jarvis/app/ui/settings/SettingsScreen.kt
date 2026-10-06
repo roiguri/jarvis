@@ -300,7 +300,6 @@ private fun SignOutBar(displayName: String, signingOut: Boolean, onConfirmed: ()
                 onConfirmed()
             },
             onDismiss = { confirming = false },
-            destructive = true,
         )
     }
 }

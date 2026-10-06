@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.ui.chat.attachments.ImageEditorScreen
+import com.jarvis.app.ui.chat.attachments.originalPick
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -132,6 +134,7 @@ import com.jarvis.app.ui.chat.attachments.oversizedPick
 import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.BannerTone
 import com.jarvis.app.ui.components.ConfirmDialog
+import com.jarvis.app.ui.components.TrashGlyph
 import com.jarvis.app.ui.components.InlineBanner
 import com.jarvis.app.ui.components.RetryGlyph
 import com.jarvis.app.ui.components.ToastAction
@@ -2154,6 +2157,7 @@ fun ChatScreen(
             // so neither needed a path of its own for this.
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
+            onEditPhoto = viewModel::openPhotoEditor,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
@@ -2174,6 +2178,31 @@ fun ChatScreen(
                 }
             },
         )
+        // Composed after the preview, so it draws over it and its Back handler wins while open.
+        val editor = previewState.editor
+        val editing = editor?.let { originalPick(previewState, it.localId) }
+        if (editor != null && editing != null) {
+            ImageEditorScreen(
+                original = editing,
+                session = editor,
+                imageLoader = imageLoader,
+                onSelectTool = viewModel::selectPhotoEditTool,
+                onRotate = viewModel::rotatePhotoEdit,
+                onCrop = viewModel::setPhotoEditCrop,
+                onCropAspect = viewModel::setPhotoEditCropAspect,
+                onResetCrop = viewModel::resetPhotoEditCrop,
+                onStroke = viewModel::addPhotoEditStroke,
+                onUndoStroke = viewModel::undoPhotoEditStroke,
+                onRedoStroke = viewModel::redoPhotoEditStroke,
+                onPenColor = viewModel::setPhotoEditPenColor,
+                onPenSize = viewModel::setPhotoEditPenSize,
+                onRevert = viewModel::revertPhotoEdit,
+                onCancel = viewModel::cancelPhotoEdit,
+                onKeepEditing = viewModel::keepPhotoEdit,
+                onDiscardEdits = viewModel::discardPhotoEdit,
+                onDone = viewModel::finishPhotoEdit,
+            )
+        }
     }
 
     // The failed-bubble footer's own "Discard" — held in the ViewModel (see its own KDoc) rather
@@ -2190,7 +2219,7 @@ fun ChatScreen(
             dismissLabel = "Keep",
             onConfirm = viewModel::confirmMessageDiscard,
             onDismiss = viewModel::cancelMessageDiscard,
-            destructive = true,
+            icon = { tint -> TrashGlyph(tint) },
         )
     }
 }

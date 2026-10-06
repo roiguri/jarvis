@@ -12,20 +12,21 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
-import androidx.paging.PagingState
-import androidx.paging.PagingSource
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
+import com.jarvis.app.data.attachments.PhotoEditRenderer
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.Pin
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.chat.CommandsCache
 import com.jarvis.app.data.chat.HistoryApi
-import com.jarvis.app.data.chat.WalkOutcome
 import com.jarvis.app.data.chat.HistoryWalk
 import com.jarvis.app.data.chat.MessageRemoteMediator
+import com.jarvis.app.data.chat.WalkOutcome
 import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.ComposerLanding
 import com.jarvis.app.data.composer.ComposerRequest
@@ -55,23 +56,53 @@ import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderState
 import com.jarvis.app.data.voice.peakBarHeight
 import com.jarvis.app.data.voice.resolveVoiceNoteDurationMs
+import com.jarvis.app.ui.chat.attachments.CropAspect
+import com.jarvis.app.ui.chat.attachments.CropRect
+import com.jarvis.app.ui.chat.attachments.EditorTool
 import com.jarvis.app.ui.chat.attachments.MediaPreviewState
-import com.jarvis.app.ui.chat.attachments.addPicksToPreview
+import com.jarvis.app.ui.chat.attachments.PenSize
+import com.jarvis.app.ui.chat.attachments.PenStroke
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.PreviewExit
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.addEditorStroke
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
-import com.jarvis.app.ui.chat.attachments.localFileUri
-import com.jarvis.app.ui.chat.attachments.partitionSendable
+import com.jarvis.app.ui.chat.attachments.addPicksToPreview
+import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
-import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
+import com.jarvis.app.ui.chat.attachments.closePhotoEditor
+import com.jarvis.app.ui.chat.attachments.draftAfterPreview
+import com.jarvis.app.ui.chat.attachments.editedPicks
+import com.jarvis.app.ui.chat.attachments.editorSaveFailed
+import com.jarvis.app.ui.chat.attachments.editorSaving
+import com.jarvis.app.ui.chat.attachments.keepEditing
+import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import com.jarvis.app.ui.chat.attachments.openPhotoEditor
+import com.jarvis.app.ui.chat.attachments.originalPick
+import com.jarvis.app.ui.chat.attachments.partitionSendable
+import com.jarvis.app.ui.chat.attachments.redoEditorStroke
 import com.jarvis.app.ui.chat.attachments.removeCurrentPick
 import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
+import com.jarvis.app.ui.chat.attachments.requestEditorCancel
+import com.jarvis.app.ui.chat.attachments.resetEditorCrop
+import com.jarvis.app.ui.chat.attachments.revertEditorWork
+import com.jarvis.app.ui.chat.attachments.undoEditorStroke
+import com.jarvis.app.ui.chat.attachments.withCropAspect
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
+import com.jarvis.app.ui.chat.attachments.withEditorCrop
+import com.jarvis.app.ui.chat.attachments.withEditorTool
+import com.jarvis.app.ui.chat.attachments.withEditorWork
+import com.jarvis.app.ui.chat.attachments.withPen
 import com.jarvis.app.ui.chat.blocks.BlockTapState
+import java.io.File
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -100,12 +131,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.io.File
-import java.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import java.util.UUID
 
 /**
  * The chat thread as a stream of [PagingData], plus the send path.
@@ -131,6 +156,7 @@ class ChatViewModel internal constructor(
     // dependency back on this ViewModel's own collaborators.
     private val notifiedCursorStore: NotifiedCursorStore,
     private val composerDraft: ComposerDraft,
+    private val photoEditRenderer: PhotoEditRenderer,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -1734,9 +1760,12 @@ class ChatViewModel internal constructor(
      * the caption with it, or the field outlives the screen and the next preview opens holding
      * words the user wrote for a bundle they just emptied. */
     fun removeCurrentMediaPreviewPick() {
-        val lent = mediaPreviewFlow.value?.draftLent == true
+        val before = mediaPreviewFlow.value
+        val lent = before?.draftLent == true
         val caption = captionFieldFlow.value?.text?.toString().orEmpty()
+        val removed = before?.picks?.getOrNull(before.currentIndex)
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
+        if (before != null && removed != null && removed.localId in before.edits) discardEditedCopies(listOf(removed))
         if (mediaPreviewFlow.value == null) {
             captionFieldFlow.value = null
             // Emptying the bundle sends nothing, so it is a discard as far as the draft is concerned.
@@ -1761,6 +1790,7 @@ class ChatViewModel internal constructor(
     fun closeMediaPreview() {
         val lent = mediaPreviewFlow.value?.draftLent == true
         val caption = captionFieldFlow.value?.text?.toString().orEmpty()
+        mediaPreviewFlow.value?.let { discardEditedCopies(editedPicks(it)) }
         dropMediaPreview()
         settleDraft(lent, PreviewExit.Discarded, caption)
     }
@@ -1802,8 +1832,138 @@ class ChatViewModel internal constructor(
         // the text the user is looking at. Sending from anywhere else is how unseen words ship.
         val caption = captionFieldFlow.value?.text?.toString().orEmpty().trim()
         stageAndEnqueue(caption, state.picks)
+        // An edited pick sent its copy; the original it was rendered from is now read by nothing,
+        // and when the app wrote it (a capture, a copied-in share) nothing else will delete it.
+        discardEditedCopies(state.picks.mapNotNull { state.originals[it.localId] })
         dropMediaPreview()
         settleDraft(state.draftLent, PreviewExit.Sent, caption)
+    }
+
+    /**
+     * Deletes app-written bytes nothing will point at again — an edited copy whose pick was
+     * removed or whose preview was discarded, or the original behind an edited pick that was sent.
+     * Never a sent pick's own bytes: they are what the queued bubble draws and what a retried
+     * upload reads. A `content://` original is the renderer's to refuse, not this list's.
+     */
+    private fun discardEditedCopies(picks: List<PendingAttachment>) {
+        if (picks.isEmpty()) return
+        viewModelScope.launch { picks.forEach { photoEditRenderer.discard(it) } }
+    }
+
+    /** The preview's pencil: opens the editor on the current pick. */
+    fun openPhotoEditor() {
+        mediaPreviewFlow.update { it?.let(::openPhotoEditor) }
+    }
+
+    fun rotatePhotoEdit(clockwise: Boolean) {
+        mediaPreviewFlow.update { state ->
+            val editor = state?.editor ?: return@update state
+            withEditorWork(state, editor.work.rotated(clockwise))
+        }
+    }
+
+    /** Cancel and system Back: closes the editor, or asks first when there are changes to lose. */
+    fun cancelPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::requestEditorCancel) }
+    }
+
+    /** "Keep editing" on the discard question. */
+    fun keepPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::keepEditing) }
+    }
+
+    /** "Discard" on the discard question: leaves the preview's pick exactly as it was. */
+    fun discardPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::closePhotoEditor) }
+    }
+
+    /** Revert: the working spec back to the identity. Nothing changes on the preview until Done,
+     * which then restores the original rather than rendering a copy of it. */
+    fun revertPhotoEdit() {
+        mediaPreviewFlow.update { it?.let(::revertEditorWork) }
+    }
+
+    internal fun selectPhotoEditTool(tool: EditorTool) {
+        mediaPreviewFlow.update { it?.let { state -> withEditorTool(state, tool) } }
+    }
+
+    /** A handle or the frame has moved: [crop] is the window the drag produced. */
+    fun setPhotoEditCrop(crop: CropRect) {
+        mediaPreviewFlow.update { it?.let { state -> withEditorCrop(state, crop) } }
+    }
+
+    /** [frameAspect] is the turned photo's own pixel aspect, which only the screen has measured. */
+    internal fun setPhotoEditCropAspect(aspect: CropAspect, frameAspect: Float) {
+        mediaPreviewFlow.update { it?.let { state -> withCropAspect(state, aspect, frameAspect) } }
+    }
+
+    fun resetPhotoEditCrop() {
+        mediaPreviewFlow.update { it?.let(::resetEditorCrop) }
+    }
+
+    /** A finished stroke, already on the upright photo. */
+    internal fun addPhotoEditStroke(stroke: PenStroke) {
+        mediaPreviewFlow.update { it?.let { state -> addEditorStroke(state, stroke) } }
+    }
+
+    fun undoPhotoEditStroke() {
+        mediaPreviewFlow.update { it?.let(::undoEditorStroke) }
+    }
+
+    fun redoPhotoEditStroke() {
+        mediaPreviewFlow.update { it?.let(::redoEditorStroke) }
+    }
+
+    fun setPhotoEditPenColor(color: Int) {
+        mediaPreviewFlow.update { it?.let { state -> withPen(state, color = color) } }
+    }
+
+    internal fun setPhotoEditPenSize(size: PenSize) {
+        mediaPreviewFlow.update { it?.let { state -> withPen(state, size = size) } }
+    }
+
+    /**
+     * Done: renders the spec from the pick's **original** and swaps the result in, then deletes the
+     * edited copy it replaced. An identity spec renders nothing and restores the original. A render
+     * that throws keeps the editor open and says so, rather than closing as if it had landed.
+     *
+     * Runs on [viewModelScope] so a rotation mid-render does not lose the result. If the pick left
+     * the preview while the render ran, the new copy is deleted rather than orphaned.
+     */
+    fun finishPhotoEdit() {
+        val state = mediaPreviewFlow.value ?: return
+        val editor = state.editor ?: return
+        if (editor.saving) return
+        val original = originalPick(state, editor.localId) ?: return
+        val edit = editor.work
+        mediaPreviewFlow.update { it?.let(::editorSaving) }
+        viewModelScope.launch {
+            val edited = if (edit.isIdentity) {
+                null
+            } else {
+                try {
+                    photoEditRenderer.render(original, edit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mediaPreviewFlow.update { it?.let(::editorSaveFailed) }
+                    return@launch
+                } catch (e: OutOfMemoryError) {
+                    // Decoding is capped, but a capped photo plus its turned copy is still two
+                    // large bitmaps; running short is a failed edit, not a crash.
+                    mediaPreviewFlow.update { it?.let(::editorSaveFailed) }
+                    return@launch
+                }
+            }
+            val current = mediaPreviewFlow.value
+            if (current == null || current.picks.none { it.localId == editor.localId }) {
+                edited?.let { photoEditRenderer.discard(it) }
+                return@launch
+            }
+            val applied = applyPhotoEdit(current, editor.localId, edit, edited)
+            mediaPreviewFlow.value = applied.state
+            applied.superseded?.let { photoEditRenderer.discard(it) }
+        }
     }
 
     companion object {
@@ -1819,12 +1979,14 @@ class ChatViewModel internal constructor(
             historyEpochStore: HistoryEpochStore,
             notifiedCursorStore: NotifiedCursorStore,
             composerDraft: ComposerDraft,
+            photoEditRenderer: PhotoEditRenderer,
             submitter: MessageSubmitter,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
                     healthApi, historyEpochStore, notifiedCursorStore, composerDraft,
+                    photoEditRenderer = photoEditRenderer,
                     submitter = submitter,
                 )
             }

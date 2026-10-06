@@ -21,6 +21,16 @@ class MediaPreviewStateTest {
         height = 100,
     )
 
+    // ---------------------------------------------------------------- leave-confirm wording
+
+    @Test
+    fun `the leave-confirm counts the photos and says whether the caption goes too`() {
+        assertEquals("Discard this photo?", previewDiscardTitle(1))
+        assertEquals("Discard 3 photos?", previewDiscardTitle(3))
+        assertEquals("Nothing here has been sent yet.", previewDiscardBody(hasCaption = false))
+        assertEquals("Your caption goes too. Nothing here has been sent yet.", previewDiscardBody(hasCaption = true))
+    }
+
     // ---------------------------------------------------------------- addPicksToPreview
 
     @Test
