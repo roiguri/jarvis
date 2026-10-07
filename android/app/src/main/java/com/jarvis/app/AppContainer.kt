@@ -128,7 +128,7 @@ class AppContainer(context: Context) {
     val composerRequests: ComposerRequests by lazy { ComposerRequests() }
 
     val composerDraft: ComposerDraft by lazy { ComposerDraft(DataStoreDraftStore(appContext), appScope) }
-    val videoMedia: VideoMedia by lazy { VideoMedia(appContext) }
+    val videoMedia: VideoMedia by lazy { VideoMedia(appContext, cacheDir = { appContext.cacheDir }) }
     val photoEditRenderer: PhotoEditRenderer by lazy {
         EditedPhotoRenderer(appContext.contentResolver, cacheDir = { appContext.cacheDir })
     }

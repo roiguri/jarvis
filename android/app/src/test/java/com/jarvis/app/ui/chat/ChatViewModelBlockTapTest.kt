@@ -166,6 +166,7 @@ class ChatViewModelBlockTapTest {
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = testComposerDraft(mainDispatcher),
             photoEditRenderer = FakePhotoEditRenderer(),
+            videoEditor = FakeVideoEditor(),
         )
     }
 

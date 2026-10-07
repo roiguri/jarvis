@@ -18,6 +18,7 @@ import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.attachments.PhotoEditRenderer
+import com.jarvis.app.data.attachments.VideoEditor
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.Pin
@@ -40,6 +41,7 @@ import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.MessageSubmitter
 import com.jarvis.app.data.outbox.Outbox
@@ -65,21 +67,28 @@ import com.jarvis.app.ui.chat.attachments.PenStroke
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.PreviewExit
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.TrimRange
 import com.jarvis.app.ui.chat.attachments.addEditorStroke
 import com.jarvis.app.ui.chat.attachments.addPickedFiles
 import com.jarvis.app.ui.chat.attachments.addPicksToPreview
 import com.jarvis.app.ui.chat.attachments.applyPhotoEdit
+import com.jarvis.app.ui.chat.attachments.applyTrim
 import com.jarvis.app.ui.chat.attachments.cancelDiscard
 import com.jarvis.app.ui.chat.attachments.captionFocusConsumed
 import com.jarvis.app.ui.chat.attachments.closePhotoEditor
+import com.jarvis.app.ui.chat.attachments.closeTrimEditor
 import com.jarvis.app.ui.chat.attachments.draftAfterPreview
 import com.jarvis.app.ui.chat.attachments.editedPicks
 import com.jarvis.app.ui.chat.attachments.editorSaveFailed
 import com.jarvis.app.ui.chat.attachments.editorSaving
+import com.jarvis.app.ui.chat.attachments.isEdited
+import com.jarvis.app.ui.chat.attachments.isWholeVideo
 import com.jarvis.app.ui.chat.attachments.keepEditing
 import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.mediaPreviewFor
+import com.jarvis.app.ui.chat.attachments.markTrimPrompted
 import com.jarvis.app.ui.chat.attachments.openPhotoEditor
+import com.jarvis.app.ui.chat.attachments.openTrimEditor
 import com.jarvis.app.ui.chat.attachments.originalPick
 import com.jarvis.app.ui.chat.attachments.partitionSendable
 import com.jarvis.app.ui.chat.attachments.redoEditorStroke
@@ -88,7 +97,12 @@ import com.jarvis.app.ui.chat.attachments.removePickedFile
 import com.jarvis.app.ui.chat.attachments.requestDiscard
 import com.jarvis.app.ui.chat.attachments.requestEditorCancel
 import com.jarvis.app.ui.chat.attachments.resetEditorCrop
+import com.jarvis.app.ui.chat.attachments.resetTrimWork
 import com.jarvis.app.ui.chat.attachments.revertEditorWork
+import com.jarvis.app.ui.chat.attachments.trimCutStopped
+import com.jarvis.app.ui.chat.attachments.trimProgress
+import com.jarvis.app.ui.chat.attachments.trimSaveFailed
+import com.jarvis.app.ui.chat.attachments.trimSaving
 import com.jarvis.app.ui.chat.attachments.undoEditorStroke
 import com.jarvis.app.ui.chat.attachments.withCropAspect
 import com.jarvis.app.ui.chat.attachments.withCurrentIndex
@@ -96,6 +110,7 @@ import com.jarvis.app.ui.chat.attachments.withEditorCrop
 import com.jarvis.app.ui.chat.attachments.withEditorTool
 import com.jarvis.app.ui.chat.attachments.withEditorWork
 import com.jarvis.app.ui.chat.attachments.withPen
+import com.jarvis.app.ui.chat.attachments.withTrimWork
 import com.jarvis.app.ui.chat.blocks.BlockTapState
 import java.io.File
 import java.time.Instant
@@ -157,6 +172,7 @@ class ChatViewModel internal constructor(
     private val notifiedCursorStore: NotifiedCursorStore,
     private val composerDraft: ComposerDraft,
     private val photoEditRenderer: PhotoEditRenderer,
+    private val videoEditor: VideoEditor,
     // The two defaults below are exactly production behaviour — real recorder, real IO
     // dispatcher. They exist as parameters, not hardcoded, for the same reason `VoiceRecorder`'s
     // own constructor already takes suppliers instead of resolving them itself: a test needs to
@@ -1090,6 +1106,7 @@ class ChatViewModel internal constructor(
             // [MediaPreviewState.captionFocusPending], and only an opening preview can know it.
             val opening = mediaPreviewFlow.value == null
             val droppedByCap = openMediaPreview(request.attachments, request.text.isNotBlank())
+            promptTrimIfOverCap(request.attachments.dropLast(droppedByCap))
             // Written through the caption's one writer, before the caller offers the request's own
             // words — so a share over a draft reads as the draft, then the share. It never touches
             // `captionFocusPending`: the user is not owed a keyboard for words they already typed.
@@ -1765,7 +1782,7 @@ class ChatViewModel internal constructor(
         val caption = captionFieldFlow.value?.text?.toString().orEmpty()
         val removed = before?.picks?.getOrNull(before.currentIndex)
         mediaPreviewFlow.update { it?.let(::removeCurrentPick) }
-        if (before != null && removed != null && removed.localId in before.edits) discardEditedCopies(listOf(removed))
+        if (before != null && removed != null && isEdited(before, removed.localId)) discardEditedCopies(listOf(removed))
         if (mediaPreviewFlow.value == null) {
             captionFieldFlow.value = null
             // Emptying the bundle sends nothing, so it is a discard as far as the draft is concerned.
@@ -1966,6 +1983,107 @@ class ChatViewModel internal constructor(
         }
     }
 
+    /**
+     * A video too big to send has nothing else to be done with it, so the trim editor opens on it
+     * at once — the first such video in [added], and only once ([MediaPreviewState.trimPrompted]):
+     * backing out of the editor leaves the user on the preview with the reason in front of them.
+     */
+    private fun promptTrimIfOverCap(added: List<PendingAttachment>) {
+        val state = mediaPreviewFlow.value ?: return
+        val over = added.firstOrNull { pick ->
+            isVideoMime(pick.mimeType) && (pick.sizeBytes ?: 0) > ATTACHMENT_MAX_BYTES && pick.localId !in state.trimPrompted
+        } ?: return
+        val index = state.picks.indexOfFirst { it.localId == over.localId }
+        if (index < 0) return
+        mediaPreviewFlow.value = markTrimPrompted(withCurrentIndex(state, index), over.localId)
+        openTrimEditorOn(over.localId)
+    }
+
+    /** The preview's pencil on a video slide. */
+    fun openTrimEditor() {
+        val state = mediaPreviewFlow.value ?: return
+        val pick = state.picks.getOrNull(state.currentIndex) ?: return
+        openTrimEditorOn(pick.localId)
+    }
+
+    /**
+     * Opens the editor on the original. Length and size come from the pick itself, read when it
+     * was picked; a video whose length could not be read cannot be trimmed, and the editor does
+     * not open on it.
+     */
+    private fun openTrimEditorOn(localId: String) {
+        val original = mediaPreviewFlow.value?.let { originalPick(it, localId) } ?: return
+        val totalMs = original.durationMs?.toLong() ?: return
+        val totalBytes = original.sizeBytes ?: return
+        mediaPreviewFlow.update {
+            it?.let { current -> openTrimEditor(current, localId, totalMs, totalBytes, ATTACHMENT_MAX_BYTES) }
+        }
+    }
+
+    /** The cut Done started, while it runs — what Cancel stops. */
+    private var trimJob: Job? = null
+
+    internal fun setTrimRange(range: TrimRange) {
+        mediaPreviewFlow.update { it?.let { state -> withTrimWork(state, range) } }
+    }
+
+    fun resetTrim() {
+        mediaPreviewFlow.update { it?.let { state -> resetTrimWork(state, ATTACHMENT_MAX_BYTES) } }
+    }
+
+    /**
+     * Cancel on the trim editor. While a cut is running it stops the cut and stays in the editor —
+     * a cut that has fallen back to re-encoding everything can take long enough to want out of —
+     * and otherwise closes the editor.
+     */
+    fun cancelTrim() {
+        if (mediaPreviewFlow.value?.trimEditor?.saving == true) {
+            trimJob?.cancel()
+            trimJob = null
+            mediaPreviewFlow.update { it?.let(::trimCutStopped) }
+            return
+        }
+        mediaPreviewFlow.update { it?.let(::closeTrimEditor) }
+    }
+
+    /**
+     * Done on the trim editor: cuts the original to the range, swaps the cut in, and deletes the
+     * cut it replaced — [finishPhotoEdit]'s shape. A range that keeps the whole video cuts nothing
+     * and restores the original; a cut that throws keeps the editor open and says so.
+     */
+    fun finishTrim() {
+        val state = mediaPreviewFlow.value ?: return
+        val session = state.trimEditor ?: return
+        if (session.saving) return
+        val original = originalPick(state, session.localId) ?: return
+        val range = session.work
+        mediaPreviewFlow.update { it?.let(::trimSaving) }
+        trimJob = viewModelScope.launch {
+            val trimmed = if (isWholeVideo(range, session.totalMs)) {
+                null
+            } else {
+                try {
+                    videoEditor.trim(original, range) { progress ->
+                        mediaPreviewFlow.update { it?.let { state -> trimProgress(state, progress) } }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mediaPreviewFlow.update { it?.let(::trimSaveFailed) }
+                    return@launch
+                }
+            }
+            val current = mediaPreviewFlow.value
+            if (current == null || current.picks.none { it.localId == session.localId }) {
+                trimmed?.let { photoEditRenderer.discard(it) }
+                return@launch
+            }
+            val applied = applyTrim(current, session.localId, range, trimmed)
+            mediaPreviewFlow.value = applied.state
+            applied.superseded?.let { photoEditRenderer.discard(it) }
+        }
+    }
+
     companion object {
         fun factory(
             cache: MessageCache,
@@ -1980,6 +2098,7 @@ class ChatViewModel internal constructor(
             notifiedCursorStore: NotifiedCursorStore,
             composerDraft: ComposerDraft,
             photoEditRenderer: PhotoEditRenderer,
+            videoEditor: VideoEditor,
             submitter: MessageSubmitter,
         ) = viewModelFactory {
             initializer {
@@ -1987,6 +2106,7 @@ class ChatViewModel internal constructor(
                     cache, history, session, outbox, eventStream, commandsCache, actionsApi,
                     healthApi, historyEpochStore, notifiedCursorStore, composerDraft,
                     photoEditRenderer = photoEditRenderer,
+                    videoEditor = videoEditor,
                     submitter = submitter,
                 )
             }

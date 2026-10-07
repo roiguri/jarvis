@@ -55,6 +55,14 @@ internal data class MediaPreviewState(
     val edits: Map<String, ImageEdit> = emptyMap(),
     /** The editor, while it is open over this preview. */
     val editor: PhotoEditSession? = null,
+    /** The part each trimmed video keeps — what the trim editor reopens on, and what the strip's
+     * edited mark reads for a video. Keyed and cleared with [originals], like [edits]. */
+    val trims: Map<String, TrimRange> = emptyMap(),
+    /** The trim editor, while it is open over this preview. */
+    val trimEditor: TrimSession? = null,
+    /** Videos the trim editor has already opened on by itself for being over the cap — once, so
+     * backing out of it leaves the user on the preview rather than in a loop. */
+    val trimPrompted: Set<String> = emptySet(),
 )
 
 /** How a preview ended, as far as a draft it borrowed is concerned. */
@@ -165,6 +173,7 @@ internal fun removeCurrentPick(state: MediaPreviewState): MediaPreviewState? {
         currentIndex = state.currentIndex.coerceIn(0, remaining.lastIndex),
         originals = state.originals - removed.orEmpty(),
         edits = state.edits - removed.orEmpty(),
+        trims = state.trims - removed.orEmpty(),
     )
 }
 
@@ -179,7 +188,98 @@ internal fun previewDiscardBody(hasCaption: Boolean): String =
 /** Every pick on this preview whose bytes are an edited copy the app wrote — what a discard or a
  * removal has to delete, since nothing else will ever point at them again. */
 internal fun editedPicks(state: MediaPreviewState): List<PendingAttachment> =
-    state.picks.filter { it.localId in state.edits }
+    state.picks.filter { it.localId in state.edits || it.localId in state.trims }
+
+/** Whether the pick [localId] carries an edit of either kind — what the strip's mark shows. */
+internal fun isEdited(state: MediaPreviewState, localId: String): Boolean = localId in state.edits || localId in state.trims
+
+/**
+ * Opens the trim editor on the current pick — a video — with what was read off its original:
+ * [totalMs] and [totalBytes]. It reopens on the range it was last trimmed to, or
+ * else on the longest stretch that fits [capBytes].
+ */
+internal fun openTrimEditor(
+    state: MediaPreviewState,
+    localId: String,
+    totalMs: Long,
+    totalBytes: Long,
+    capBytes: Long,
+): MediaPreviewState {
+    if (state.picks.none { it.localId == localId }) return state
+    val base = state.trims[localId] ?: initialTrim(totalMs, totalBytes, capBytes)
+    return state.copy(
+        trimEditor = TrimSession(localId, totalMs, totalBytes, base = base, work = base),
+        trimPrompted = state.trimPrompted + localId,
+    )
+}
+
+/** The editor opened on its own for this over-cap video; it will not open by itself again. */
+internal fun markTrimPrompted(state: MediaPreviewState, localId: String): MediaPreviewState =
+    state.copy(trimPrompted = state.trimPrompted + localId)
+
+/** A drag landed: [range] is what [dragTrim] produced. Ignored while Done is cutting. */
+internal fun withTrimWork(state: MediaPreviewState, range: TrimRange): MediaPreviewState {
+    val session = state.trimEditor ?: return state
+    if (session.saving) return state
+    return state.copy(trimEditor = session.copy(work = range, saveFailed = false))
+}
+
+/** Reset: back to the longest stretch that fits, from the start. */
+internal fun resetTrimWork(state: MediaPreviewState, capBytes: Long): MediaPreviewState {
+    val session = state.trimEditor ?: return state
+    return withTrimWork(state, initialTrim(session.totalMs, session.totalBytes, capBytes))
+}
+
+internal fun closeTrimEditor(state: MediaPreviewState): MediaPreviewState = state.copy(trimEditor = null)
+
+internal fun trimSaving(state: MediaPreviewState): MediaPreviewState =
+    state.trimEditor?.let { state.copy(trimEditor = it.copy(saving = true, saveFailed = false, progress = null)) } ?: state
+
+/** How far a running cut has got, 0..1; ignored once it is no longer cutting. */
+internal fun trimProgress(state: MediaPreviewState, progress: Float): MediaPreviewState =
+    state.trimEditor?.takeIf { it.saving }?.let { state.copy(trimEditor = it.copy(progress = progress.coerceIn(0f, 1f))) } ?: state
+
+/** A running cut stopped by Cancel: back to the range as it was, nothing written. */
+internal fun trimCutStopped(state: MediaPreviewState): MediaPreviewState =
+    state.trimEditor?.let { state.copy(trimEditor = it.copy(saving = false, progress = null)) } ?: state
+
+internal fun trimSaveFailed(state: MediaPreviewState): MediaPreviewState =
+    state.trimEditor?.let { state.copy(trimEditor = it.copy(saving = false, saveFailed = true, progress = null)) } ?: state
+
+/**
+ * Lands a trim on the pick [localId] and closes the editor — the video counterpart of
+ * [applyPhotoEdit]. [trimmed] is the freshly cut copy, or null when [range] keeps the whole video,
+ * which restores the original instead of keeping a copy of it. Returns [state] untouched if the
+ * pick is no longer on the preview.
+ */
+internal fun applyTrim(
+    state: MediaPreviewState,
+    localId: String,
+    range: TrimRange,
+    trimmed: PendingAttachment?,
+): AppliedPhotoEdit {
+    val index = state.picks.indexOfFirst { it.localId == localId }
+    if (index < 0) return AppliedPhotoEdit(state, superseded = null)
+    val current = state.picks[index]
+    val original = state.originals[localId] ?: current
+    val superseded = if (localId in state.trims) current else null
+    val next = if (trimmed == null) {
+        state.copy(
+            picks = state.picks.toMutableList().also { it[index] = original },
+            originals = state.originals - localId,
+            trims = state.trims - localId,
+            trimEditor = null,
+        )
+    } else {
+        state.copy(
+            picks = state.picks.toMutableList().also { it[index] = trimmed.copy(localId = localId) },
+            originals = state.originals + (localId to original),
+            trims = state.trims + (localId to range),
+            trimEditor = null,
+        )
+    }
+    return AppliedPhotoEdit(next, superseded)
+}
 
 /** The pick the editor renders from: its original when it has been edited, itself otherwise. */
 internal fun originalPick(state: MediaPreviewState, localId: String): PendingAttachment? =

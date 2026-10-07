@@ -90,6 +90,9 @@ internal fun formatClock(ms: Long): String {
 /** "47.0 MB", the unit the cap is stated in. */
 internal fun formatMegabytes(bytes: Long): String = String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
 
+/** Whether a trim can be planned for [pick]: it needs the length and size read off the file. */
+internal fun canTrim(pick: PendingAttachment): Boolean = pick.durationMs != null && pick.sizeBytes != null
+
 /** A video's aspect from its picked size, upright. */
 internal fun videoAspect(width: Int?, height: Int?): Float =
     if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else FALLBACK_VIDEO_ASPECT
@@ -334,28 +337,59 @@ internal fun SeekLine(positionMs: Long, totalMs: Long, enabled: Boolean, onSeek:
 }
 
 /**
- * Why Send will refuse this video: its length and size against the cap. Tinted with the
- * destructive surface over the dark preview.
+ * Why Send will refuse this video, and the one way forward: its length and size against the cap,
+ * and a Trim button. Tinted with the destructive surface over the dark preview. [onTrim] is null
+ * when the video's length or size could not be read — a trim cannot be planned without them — and
+ * the notice then says so instead of offering a button that would do nothing (§7b).
  */
 @Composable
-internal fun OverCapNotice(durationMs: Int?, sizeBytes: Long?, modifier: Modifier = Modifier) {
+internal fun OverCapNotice(durationMs: Int?, sizeBytes: Long?, onTrim: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
     val light = colors.imageViewerCloseStroke
     val detail = buildString {
         durationMs?.let { append(formatClock(it.toLong())).append(" · ") }
         sizeBytes?.let { append(formatMegabytes(it)).append(" — ") }
-        append("the limit is ").append(ATTACHMENT_MAX_BYTES / (1024 * 1024)).append(" MB.")
+        append("the limit is ").append(ATTACHMENT_MAX_BYTES / (1024 * 1024)).append(" MB. ")
+        append(if (onTrim != null) "Trim to a shorter part." else "This video can't be trimmed here.")
     }
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.error.copy(alpha = 0.22f))
             .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(text = "Too big to send", color = light, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-        Text(text = detail, color = light.copy(alpha = 0.75f), fontSize = 12.5.sp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "Too big to send", color = light, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            Text(text = detail, color = light.copy(alpha = 0.75f), fontSize = 12.5.sp)
+        }
+        if (onTrim != null) {
+            // The target is the 48 dp box and the pill is drawn inside it, so the press is moved
+            // onto the pill through one interaction source.
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onTrim)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Trim",
+                    color = colors.imageViewerScrim,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .indication(interactionSource, ripple())
+                        .background(light)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+        }
     }
 }
 

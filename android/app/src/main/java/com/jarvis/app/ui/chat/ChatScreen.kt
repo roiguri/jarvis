@@ -126,6 +126,7 @@ import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.VideoTrimScreen
 import com.jarvis.app.ui.chat.attachments.refusalMessages
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.coilCacheReader
@@ -2163,6 +2164,7 @@ fun ChatScreen(
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
             onEditPhoto = viewModel::openPhotoEditor,
+            onTrimVideo = viewModel::openTrimEditor,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
@@ -2206,6 +2208,18 @@ fun ChatScreen(
                 onKeepEditing = viewModel::keepPhotoEdit,
                 onDiscardEdits = viewModel::discardPhotoEdit,
                 onDone = viewModel::finishPhotoEdit,
+            )
+        }
+        val trimSession = previewState.trimEditor
+        val trimming = trimSession?.let { originalPick(previewState, it.localId) }
+        if (trimSession != null && trimming != null) {
+            VideoTrimScreen(
+                original = trimming,
+                session = trimSession,
+                onRange = viewModel::setTrimRange,
+                onReset = viewModel::resetTrim,
+                onCancel = viewModel::cancelTrim,
+                onDone = viewModel::finishTrim,
             )
         }
     }

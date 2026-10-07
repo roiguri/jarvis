@@ -167,6 +167,7 @@ class ChatViewModelRebuiltHubTest {
             notifiedCursorStore = cursorStore,
             composerDraft = testComposerDraft(mainDispatcher),
             photoEditRenderer = FakePhotoEditRenderer(),
+            videoEditor = FakeVideoEditor(),
         )
     }
 

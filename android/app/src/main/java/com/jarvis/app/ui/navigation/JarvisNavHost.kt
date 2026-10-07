@@ -321,6 +321,7 @@ fun JarvisNavHost(
                     container.notifiedCursorStore,
                     container.composerDraft,
                     container.photoEditRenderer,
+                    container.videoMedia,
                     container.messageSubmitter,
                 ),
             )

@@ -136,6 +136,7 @@ class ChatViewModelThinkingTest {
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = testComposerDraft(mainDispatcher),
             photoEditRenderer = FakePhotoEditRenderer(),
+            videoEditor = FakeVideoEditor(),
         )
     }
 

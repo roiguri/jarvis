@@ -1,10 +1,12 @@
 package com.jarvis.app.ui.chat
 
 import com.jarvis.app.data.attachments.PhotoEditRenderer
+import com.jarvis.app.data.attachments.VideoEditor
 import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.DraftStore
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.attachments.ImageEdit
+import com.jarvis.app.ui.chat.attachments.TrimRange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -76,5 +78,34 @@ internal class FakePhotoEditRenderer : PhotoEditRenderer {
 
     override suspend fun discard(edited: PendingAttachment) {
         discarded += edited
+    }
+}
+
+/**
+ * A [VideoEditor] that cuts nothing: [trim] answers with a pick naming the original and the range,
+ * so a test can see what was cut from what. [failNext] makes the next cut throw; [hold], when set,
+ * makes a cut report half its progress and then wait on it — a cut still running.
+ */
+internal class FakeVideoEditor : VideoEditor {
+    val trimmed = mutableListOf<Pair<PendingAttachment, TrimRange>>()
+    var failNext = false
+    var hold: CompletableDeferred<Unit>? = null
+
+    override suspend fun trim(original: PendingAttachment, range: TrimRange, onProgress: (Float) -> Unit): PendingAttachment {
+        hold?.let {
+            onProgress(0.5f)
+            it.await()
+        }
+        if (failNext) {
+            failNext = false
+            error("trim failed")
+        }
+        trimmed += original to range
+        return original.copy(
+            uri = "file:///cache/trimmed_videos/${original.localId}-${range.startMs}-${range.endMs}.mp4",
+            mimeType = "video/mp4",
+            sizeBytes = original.sizeBytes?.let { it * range.lengthMs / (original.durationMs ?: 1) },
+            durationMs = range.lengthMs.toInt(),
+        )
     }
 }

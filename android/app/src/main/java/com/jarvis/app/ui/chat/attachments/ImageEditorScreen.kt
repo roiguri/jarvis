@@ -448,7 +448,7 @@ private fun EditorTextButton(label: String, color: Color, enabled: Boolean, onCl
  * a second Done would start a second render of the same edit.
  */
 @Composable
-private fun EditorDoneButton(saving: Boolean, onClick: () -> Unit) {
+internal fun EditorDoneButton(saving: Boolean, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -880,7 +880,7 @@ private fun RotateGlyph(clockwise: Boolean, tint: Color, modifier: Modifier = Mo
 
 /** The preview's pencil, which opens this editor. */
 @Composable
-internal fun EditPhotoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun EditPhotoButton(onClick: () -> Unit, modifier: Modifier = Modifier, onClickLabel: String = "Edit photo") {
     val colors = LocalJarvisColors.current
     // The preview's back button's own shape: `minimumInteractiveComponentSize` gives the 42 dp
     // circle its 48 dp target, and the clip before `clickable` keeps the press on the circle.
@@ -891,7 +891,7 @@ internal fun EditPhotoButton(onClick: () -> Unit, modifier: Modifier = Modifier)
             .clip(CircleShape)
             .background(colors.imageViewerPhotoChromeFill)
             .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "Edit photo", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         PencilGlyph(tint = colors.imageViewerCloseStroke, modifier = Modifier.size(18.dp))

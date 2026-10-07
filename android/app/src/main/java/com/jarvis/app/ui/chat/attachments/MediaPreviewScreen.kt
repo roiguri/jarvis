@@ -183,6 +183,7 @@ internal fun MediaPreviewScreen(
     onAddPhotos: () -> Unit,
     onCapturePhoto: () -> Unit,
     onEditPhoto: () -> Unit,
+    onTrimVideo: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -373,9 +374,15 @@ internal fun MediaPreviewScreen(
                 } else {
                     previewMetaLabel(currentPick?.displayName, pagerState.currentPage, state.picks.size)
                 },
+                editLabel = if (currentIsVideo) "Trim video" else "Edit photo",
                 onBack = onRequestDiscard,
-                // The pencil edits a photo; a video has nothing for it to open.
-                onEdit = if (currentIsVideo) null else onEditPhoto,
+                // One pencil for either kind: a photo opens the editor, a video the trim editor —
+                // and no pencil at all on a video whose length could not be read.
+                onEdit = when {
+                    !currentIsVideo -> onEditPhoto
+                    canTrim(currentPick) -> onTrimVideo
+                    else -> null
+                },
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
@@ -422,17 +429,18 @@ internal fun MediaPreviewScreen(
                     stripWidthPx = thumbnailStripWidthPx,
                     tileSize = PREVIEW_THUMBNAIL_SIZE,
                 )
-                // Says why Send will refuse.
+                // Says why Send will refuse, and offers the one way out — trimming.
                 if (currentIsVideo && (currentPick.sizeBytes ?: 0) > ATTACHMENT_MAX_BYTES) {
                     OverCapNotice(
                         durationMs = currentPick.durationMs,
                         sizeBytes = currentPick.sizeBytes,
+                        onTrim = if (canTrim(currentPick)) onTrimVideo else null,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
                 PreviewThumbnailStrip(
                     picks = state.picks,
-                    editedIds = state.edits.keys,
+                    editedIds = state.edits.keys + state.trims.keys,
                     currentIndex = pagerState.currentPage,
                     imageLoader = imageLoader,
                     listState = thumbnailListState,
@@ -484,6 +492,7 @@ internal fun MediaPreviewScreen(
 @Composable
 private fun PreviewTopBar(
     meta: String,
+    editLabel: String,
     onBack: () -> Unit,
     onEdit: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -523,7 +532,7 @@ private fun PreviewTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (onEdit != null) EditPhotoButton(onClick = onEdit)
+        if (onEdit != null) EditPhotoButton(onClick = onEdit, onClickLabel = editLabel)
     }
 }
 
@@ -607,7 +616,9 @@ private fun PreviewThumbnailStrip(
                     }
                 }
                 if (pick.localId in editedIds) {
-                    EditedMark(modifier = Modifier.align(Alignment.BottomStart).padding(3.dp))
+                    // Top-left on every tile: a video's bottom edge carries its length and the
+                    // top-right carries the ✕, so this is the one corner free on both kinds.
+                    EditedMark(modifier = Modifier.align(Alignment.TopStart).padding(3.dp))
                 }
                 if (isSelected) {
                     PreviewRemoveBadge(onClick = onRemoveCurrent, modifier = Modifier.align(Alignment.TopEnd))
