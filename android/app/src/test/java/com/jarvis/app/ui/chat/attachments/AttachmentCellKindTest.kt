@@ -21,6 +21,12 @@ class AttachmentCellKindTest {
     }
 
     @Test
+    fun `a file whose type is a video is drawn as a video, not a chip`() {
+        val video = Attachment(id = "att_v", kind = "file", mimeType = "video/mp4", size = 1024)
+        assertEquals(AttachmentCellKind.VIDEO, cellKindFor(video))
+    }
+
+    @Test
     fun `audio kind maps to the audio player`() {
         assertEquals(AttachmentCellKind.AUDIO, cellKindFor(attachment("audio")))
     }
@@ -28,5 +34,11 @@ class AttachmentCellKindTest {
     @Test
     fun `an unknown future kind also falls through, never a crash`() {
         assertEquals(AttachmentCellKind.UNSUPPORTED, cellKindFor(attachment("video")))
+    }
+
+    @Test
+    fun `photos and videos are the media a grid and the viewer page through, nothing else`() {
+        val media = AttachmentCellKind.entries.filter(::isMediaCell)
+        assertEquals(listOf(AttachmentCellKind.IMAGE, AttachmentCellKind.VIDEO), media)
     }
 }

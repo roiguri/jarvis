@@ -142,7 +142,7 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  * (which recreates this whole composable) reopens on the same picks, page and caption rather than
  * discarding them.
  *
- * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
+ * A sibling of `Scaffold`, the same structural pattern [FullscreenMediaViewer] already uses: this
  * screen is full-bleed over the whole device, status bar included, and — like the viewer — the
  * photo owns that whole area while the chrome floats **over** it on [ChromeEdgeScrim] bands.
  * Stacked in a column instead, as this screen was first built, every bar's fixed height came out
@@ -197,7 +197,7 @@ internal fun MediaPreviewScreen(
     // both its focus and the keyboard it raised: the preview opens with a keyboard drawn across it,
     // and every key pressed lands in a draft the user can no longer see. `clearFocus()` runs before
     // `hide()` — hiding alone leaves that field focused and the IME reasserts itself, the same order
-    // and the same reason [FullscreenImageViewer] takes.
+    // and the same reason [FullscreenMediaViewer] takes.
     //
     // Claimed once and SAVED, the mirror of the rule [MediaPreviewState.captionFocusPending]
     // follows: a rotation rebuilds this composable, and a plain `remember` would re-run this and
@@ -238,7 +238,7 @@ internal fun MediaPreviewScreen(
         // The pager is the live source of truth for "which page is open" — arrows, thumbnail
         // taps and swipes all resolve through it, and only its SETTLED page (never the live,
         // in-flight one) is reported back to the ViewModel, the same reasoning
-        // `FullscreenImageViewer`'s own `settledPage` effects follow.
+        // `FullscreenMediaViewer`'s own `settledPage` effects follow.
         LaunchedEffect(pagerState.settledPage) {
             onIndexChange(pagerState.settledPage)
         }
@@ -566,7 +566,7 @@ private fun PreviewDotsIndicator(count: Int, currentIndex: Int, modifier: Modifi
 
 /** The bottom thumbnail strip — one [PREVIEW_THUMBNAIL_SIZE] tile per pick, the current tile at
  * full opacity with a border ([thumbnailAlpha] — the same current-vs-rest treatment
- * [FullscreenImageViewer]'s own gallery strip uses) and carrying the ✕ remove badge; tapping any
+ * [FullscreenMediaViewer]'s own gallery strip uses) and carrying the ✕ remove badge; tapping any
  * other tile jumps the pager to it. */
 @Composable
 private fun PreviewThumbnailStrip(

@@ -4,33 +4,34 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 
 /**
- * One image inside a gallery. [attachmentId] is what [FullscreenImageViewer] keys that page's own
- * zoom state on — an image's identity, not its position, is what should own a zoom level, so
- * swiping away and back never bleeds one image's zoom onto another. [imageUrl] rides along rather
- * than being re-derived later, since the cell that produced it already had it
- * (`attachmentUrl(baseUrl, id)` — the same URL Coil loaded inline).
+ * One item inside a gallery — a photo or a video, which the viewer pages through alike.
+ * [attachmentId] is what [FullscreenMediaViewer] keys that page's own zoom state on — an item's
+ * identity, not its position, is what should own a zoom level, so swiping away and back never
+ * bleeds one photo's zoom onto another. [url] rides along rather than being re-derived later,
+ * since the cell that produced it already had it (`attachmentUrl(baseUrl, id)` — the same URL Coil
+ * loaded inline). [isVideo] picks the page: a photo zooms, a video plays.
  *
  * Public, unlike [GalleryTarget] below it: this one crosses into `AttachmentSlot`'s and
- * `MessageRow`'s own public `onImageTap` signatures, so it cannot be more restricted than they
+ * `MessageRow`'s own public `onMediaTap` signatures, so it cannot be more restricted than they
  * are — those two stay public because they are called across packages (`ui.chat` ↔
  * `ui.chat.attachments`).
  */
-data class GalleryImage(val attachmentId: String, val imageUrl: String)
+data class GalleryItem(val attachmentId: String, val url: String, val isVideo: Boolean = false)
 
 /**
  * The gallery the fullscreen viewer is showing, or null when it is closed — hoisted above the
  * message list (`ChatScreen`), not kept per-cell, so a tap on any cell in the thread opens the
- * SAME viewer instance rather than each cell owning a fullscreen state of its own. [images] is
- * the tapped message's own image attachments, in the same order the inline stack renders them;
- * [startIndex] is which one was tapped. A single-image message is just a one-image gallery —
- * there is no separate "single" type, which is what lets the pager's chrome-only-if->1-image rule
- * (`FullscreenImageViewer`) be the only place that distinction is ever made.
+ * SAME viewer instance rather than each cell owning a fullscreen state of its own. [items] is
+ * the tapped message's own photos and videos, in the same order the inline slot renders them;
+ * [startIndex] is which one was tapped. A single-item message is just a one-item gallery —
+ * there is no separate "single" type, which is what lets the pager's chrome-only-if->1-item rule
+ * (`FullscreenMediaViewer`) be the only place that distinction is ever made.
  */
-internal data class GalleryTarget(val images: List<GalleryImage>, val startIndex: Int)
+internal data class GalleryTarget(val items: List<GalleryItem>, val startIndex: Int)
 
 /**
- * [GalleryTarget]'s `rememberSaveable` saver — `startIndex` then each image's id/url pair,
- * flattened into one list. A closed ([target] null) viewer saves nothing at all: `listSaver`
+ * [GalleryTarget]'s `rememberSaveable` saver — `startIndex` then each item's id/url/isVideo
+ * triple, flattened into one list. A closed ([target] null) viewer saves nothing at all: `listSaver`
  * returns `null` for an empty list rather than persisting one, so the closed state is never
  * written to the Bundle — but that is still correct, because a slot with nothing saved restores
  * by falling back to the caller's own `mutableStateOf<GalleryTarget?>(null)` default, the same
@@ -43,7 +44,7 @@ internal val GalleryTargetSaver: Saver<GalleryTarget?, Any> = listSaver(
         if (target == null) {
             emptyList()
         } else {
-            listOf(target.startIndex) + target.images.flatMap { listOf(it.attachmentId, it.imageUrl) }
+            listOf(target.startIndex) + target.items.flatMap { listOf(it.attachmentId, it.url, it.isVideo) }
         }
     },
     restore = { saved ->
@@ -51,8 +52,10 @@ internal val GalleryTargetSaver: Saver<GalleryTarget?, Any> = listSaver(
             null
         } else {
             val startIndex = saved[0] as Int
-            val images = saved.drop(1).chunked(2).map { (id, url) -> GalleryImage(id as String, url as String) }
-            GalleryTarget(images, startIndex)
+            val items = saved.drop(1).chunked(3).map { (id, url, isVideo) ->
+                GalleryItem(id as String, url as String, isVideo as Boolean)
+            }
+            GalleryTarget(items, startIndex)
         }
     },
 )

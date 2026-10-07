@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +68,8 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import com.jarvis.app.data.attachments.AttachmentSaveOutcome
+import com.jarvis.app.data.model.Attachment
+import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.launch
 
@@ -85,10 +88,11 @@ private val SAVE_ICON_SIZE = 18.dp
 private val SAVE_RING_STROKE_WIDTH = 2.dp
 private val THUMBNAIL_SIZE = 44.dp
 private val GALLERY_COUNTER_FONT_SIZE = 14.sp
+private val THUMBNAIL_PLAY_SIZE = 20.dp
 
 /** Every attachment id this viewer instance has actually finished saving — the save button's own
  * memory of "you just did this", never anything a later session or a fresh open of the same
- * gallery inherits (a fresh [FullscreenImageViewer] composition starts this empty again, the same
+ * gallery inherits (a fresh [FullscreenMediaViewer] composition starts this empty again, the same
  * way it starts [pageTransforms] empty). Internal, not private, so its round trip is
  * unit-testable directly, the same way [PageZoomMapSaver] is. */
 internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
@@ -97,10 +101,13 @@ internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
 )
 
 /**
- * The fullscreen viewer over a message's images (design: lightbox `bOpen`/`closeLB` for one
- * image, `lbMulti` for the gallery chrome) — a near-black scrim, each image paged full-bleed
- * behind a floating close-X, and — only once [GalleryTarget.images] holds more than one image —
- * a top-center page counter, prev/next arrows, and a bottom thumbnail strip. A single-image
+ * The fullscreen viewer over a message's photos and videos (design: lightbox `bOpen`/`closeLB`
+ * for one image, `lbMulti` for the gallery chrome) — a near-black scrim, each item paged
+ * full-bleed behind a floating close-X, and — only once [GalleryTarget.items] holds more than one
+ * item — a top-center page counter, prev/next arrows, and a bottom thumbnail strip. A photo page
+ * zooms; a video page plays ([GalleryVideoPage]), with its seek line in the bottom chrome above
+ * the thumbnails. [mediaFor] looks a video's attachment up by id (its length, size and shape);
+ * [downloader] fetches one not on this phone yet. A single-image
  * gallery renders none of the gallery-only chrome: there is nothing to page or pick between, so
  * only the close-X shows (§7b — chrome with nothing to do is a dead affordance).
  *
@@ -116,7 +123,7 @@ internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
  * rather than owned here. The CURRENT PAGE is not separately saved here: `rememberPagerState`
  * carries its own `Saver`, so `pagerState.currentPage` already survives a rotation on its own.
  * What this composable does save is every page's own zoom ([PageZoomMapSaver]), keyed by
- * [GalleryImage.attachmentId] — an index is only ever meaningful relative to one particular
+ * [GalleryItem.attachmentId] — an index is only ever meaningful relative to one particular
  * [target], so keying by the image's own identity is what keeps swiping away and back from
  * bleeding one image's zoom onto another, regardless of how the pages are ordered.
  *
@@ -128,7 +135,7 @@ internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
  * — is zoomed past fit; and, separately, [zoomableImageGestures]'s own detector stops that same
  * page's pan from EATING a fit-scale one-finger drag before the pager ever sees it. The second
  * mechanism has no settled-vs-current distinction to get wrong in the first place: each page's own
- * gesture detector gates on THAT page's own zoom (closed over its own [GalleryImage.attachmentId]
+ * gesture detector gates on THAT page's own zoom (closed over its own [GalleryItem.attachmentId]
  * from the pager's `pageContent` slot), never on which page the pager currently reports as active.
  *
  * Dismiss is exactly two paths: [onDismiss] from the close button, and Android Back via
@@ -136,8 +143,11 @@ internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
  * [VIEWER_MAX_SCALE], pan bounds — is unchanged from the single-image case; see [applyPinch] and
  * [toggleDoubleTapZoom].
  *
+ * While a video is on screen and not playing, the chrome stays up regardless of [overlayVisible]:
+ * paused, downloading or failed, its controls are what the page is for.
+ *
  * The save button joins the same [overlayVisible] fade as the close-X rather than inventing a
- * second piece of chrome, and shows regardless of [target.images]' size — unlike the gallery-only
+ * second piece of chrome, and shows regardless of [target.items]' size — unlike the gallery-only
  * chrome above, a lone image is exactly the case this button exists for. It always has something
  * to do (§7b), so it is never hidden the way an arrow at the end of the gallery is.
  *
@@ -155,11 +165,13 @@ internal val SavedAttachmentIdsSaver: Saver<Set<String>, Any> = listSaver(
  * images — starts every page's own memory of "already saved" over from nothing.
  */
 @Composable
-internal fun FullscreenImageViewer(
+internal fun FullscreenMediaViewer(
     target: GalleryTarget,
     imageLoader: ImageLoader,
+    mediaFor: (attachmentId: String) -> Attachment?,
+    downloader: AttachmentFileDownloader,
     onDismiss: () -> Unit,
-    onSave: suspend (image: GalleryImage, onProgress: (Float?) -> Unit) -> AttachmentSaveOutcome?,
+    onSave: suspend (item: GalleryItem, onProgress: (Float?) -> Unit) -> AttachmentSaveOutcome?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -178,7 +190,7 @@ internal fun FullscreenImageViewer(
         keyboardController?.hide()
     }
 
-    val pagerState = rememberPagerState(initialPage = target.startIndex) { target.images.size }
+    val pagerState = rememberPagerState(initialPage = target.startIndex) { target.items.size }
     val scope = rememberCoroutineScope()
 
     var pageTransforms by rememberSaveable(stateSaver = PageZoomMapSaver) {
@@ -189,7 +201,7 @@ internal fun FullscreenImageViewer(
     // tap actually lands on a new page, and never while the reader is still on the page they just
     // zoomed.
     LaunchedEffect(pagerState.settledPage) {
-        val settledId = target.images.getOrNull(pagerState.settledPage)?.attachmentId
+        val settledId = target.items.getOrNull(pagerState.settledPage)?.attachmentId
         pageTransforms = resetTransformsOnPageChange(pageTransforms, settledId)
     }
     // The pager's own content area — every page is laid out at this same size, so it is measured
@@ -199,6 +211,17 @@ internal fun FullscreenImageViewer(
     // Whether the close-X / counter / arrows / thumbnails are shown — one flag for all of them
     // (see the class KDoc); starts shown, a tap on the image flips it.
     var overlayVisible by rememberSaveable { mutableStateOf(true) }
+
+    // The video on screen, as its page last reported it, and the seek its line last asked for —
+    // both dropped when the pager settles elsewhere, so a seek meant for one video never lands on
+    // the next.
+    var videoState by remember { mutableStateOf<VideoPageState?>(null) }
+    var videoSeek by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    LaunchedEffect(pagerState.settledPage) {
+        val settledId = target.items.getOrNull(pagerState.settledPage)?.attachmentId
+        if (videoState?.attachmentId != settledId) videoState = null
+        if (videoSeek?.first != settledId) videoSeek = null
+    }
 
     // The save button's own state (class KDoc): which attachment (if any) has a save running,
     // its progress, and which attachments have already finished one. `savingAttachmentId`/
@@ -220,14 +243,20 @@ internal fun FullscreenImageViewer(
 
     // This gallery's pages keyed the way its zoom map is keyed, hoisted so the gate below does not
     // rebuild the list on every recomposition a zoom triggers.
-    val pageKeys = remember(target.images) { target.images.map { it.attachmentId } }
+    val pageKeys = remember(target.items) { target.items.map { it.attachmentId } }
 
     /** Whether the gallery-only chrome has anything to do — see the class KDoc. */
-    val isGallery = target.images.size > 1
+    val isGallery = target.items.size > 1
 
     // `settledPage`, not `currentPage` — see `settledPageScale`'s own KDoc for the bug that comes
     // from gating on the live scroll position instead.
     val settledPageScale = settledPageScale(pageKeys, pagerState.settledPage, pageTransforms)
+
+    // The live page, as the chrome reads it (see the save button below for why not `settledPage`).
+    val currentItem = target.items[pagerState.currentPage]
+    val currentVideo = currentItem.takeIf { it.isVideo }
+    val currentVideoState = videoState?.takeIf { it.attachmentId == currentVideo?.attachmentId }
+    val chromeShown = overlayVisible || (currentVideo != null && currentVideoState?.playing != true)
 
     Box(
         modifier = modifier
@@ -237,45 +266,39 @@ internal fun FullscreenImageViewer(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = pagerScrollEnabled(settledPageScale),
-            key = { target.images[it].attachmentId },
+            key = { target.items[it].attachmentId },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = VIEWER_IMAGE_EDGE_INSET)
                 .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) },
         ) { page ->
-            val image = target.images[page]
-            val transform = pageTransforms[image.attachmentId] ?: ImageZoomTransform()
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(VIEWER_IMAGE_CORNER))
-                    // The getters read `pageTransforms` and `viewportSize` fresh on the frame a
-                    // gesture fires, rather than the `transform` captured above — see
-                    // [zoomableImageGestures] for why a captured value would go stale here.
-                    .zoomableImageGestures(
-                        pageKey = image.attachmentId,
-                        viewportSize = { viewportSize },
-                        currentTransform = { pageTransforms[image.attachmentId] ?: ImageZoomTransform() },
-                        onTransformChange = { updated ->
-                            pageTransforms = pageTransforms + (image.attachmentId to updated)
-                        },
-                        onTap = { overlayVisible = toggleOverlayVisible(overlayVisible) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = attachmentImageRequest(LocalPlatformContext.current, image.imageUrl),
-                    contentDescription = "Image attachment",
+            val item = target.items[page]
+            if (item.isVideo) {
+                val attachment = mediaFor(item.attachmentId)
+                if (attachment == null) {
+                    MissingVideoPage(Modifier.fillMaxSize())
+                } else {
+                    GalleryVideoPage(
+                        attachment = attachment,
+                        url = item.url,
+                        downloader = downloader,
+                        isSettledPage = page == pagerState.settledPage,
+                        chromeVisible = chromeShown,
+                        seekToMs = videoSeek?.takeIf { it.first == item.attachmentId }?.second,
+                        onState = { videoState = it },
+                        onTap = { overlayVisible = toggleOverlayVisible(chromeShown) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                ZoomablePhotoPage(
+                    item = item,
                     imageLoader = imageLoader,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = transform.scale
-                            scaleY = transform.scale
-                            translationX = transform.offset.x
-                            translationY = transform.offset.y
-                        },
+                    transform = pageTransforms[item.attachmentId] ?: ImageZoomTransform(),
+                    viewportSize = { viewportSize },
+                    currentTransform = { pageTransforms[item.attachmentId] ?: ImageZoomTransform() },
+                    onTransformChange = { updated -> pageTransforms = pageTransforms + (item.attachmentId to updated) },
+                    onTap = { overlayVisible = toggleOverlayVisible(overlayVisible) },
                 )
             }
         }
@@ -284,7 +307,7 @@ internal fun FullscreenImageViewer(
         // page flips `overlayVisible`; `AnimatedVisibility` both animates the fade and, once
         // hidden, drops this whole subtree from composition so nothing in it is tappable.
         AnimatedVisibility(
-            visible = overlayVisible,
+            visible = chromeShown,
             modifier = Modifier.fillMaxSize(),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -297,7 +320,7 @@ internal fun FullscreenImageViewer(
                 // it grounds — a single-image viewer shows neither, so it would darken a corner of
                 // the photo for nothing.
                 ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
-                if (isGallery) {
+                if (isGallery || currentVideo != null) {
                     ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
                 }
 
@@ -313,16 +336,15 @@ internal fun FullscreenImageViewer(
                 // live page, never `settledPage`: unlike the pager's own drag-vs-zoom gating, there
                 // is no in-flight ambiguity here to protect against, and the button should track a
                 // swipe as it happens the same way the thumbnail strip already does.
-                val currentImage = target.images[pagerState.currentPage]
                 ViewerSaveButton(
-                    affordance = imageSaveAffordance(currentImage.attachmentId, savingAttachmentId, savedAttachmentIds),
+                    affordance = imageSaveAffordance(currentItem.attachmentId, savingAttachmentId, savedAttachmentIds),
                     progress = saveProgress,
                     onClick = {
-                        val attachmentId = currentImage.attachmentId
+                        val attachmentId = currentItem.attachmentId
                         savingAttachmentId = attachmentId
                         saveProgress = null
                         scope.launch {
-                            val outcome = onSave(currentImage) { fraction -> saveProgress = fraction }
+                            val outcome = onSave(currentItem) { fraction -> saveProgress = fraction }
                             savingAttachmentId = null
                             saveProgress = null
                             // Only a genuine success freezes the button on "done" — a failure,
@@ -343,7 +365,7 @@ internal fun FullscreenImageViewer(
                 // Gallery-only chrome — a single-image target renders none of it (class KDoc).
                 if (isGallery) {
                     Text(
-                        text = pageCounterLabel(pagerState.currentPage, target.images.size),
+                        text = pageCounterLabel(pagerState.currentPage, target.items.size),
                         color = colors.imageViewerCloseStroke,
                         fontSize = GALLERY_COUNTER_FONT_SIZE,
                         fontWeight = FontWeight.Bold,
@@ -363,7 +385,7 @@ internal fun FullscreenImageViewer(
                             modifier = Modifier.align(Alignment.CenterStart).arrowEdgeInset(),
                         )
                     }
-                    if (canGoToNextPage(pagerState.currentPage, target.images.size)) {
+                    if (canGoToNextPage(pagerState.currentPage, target.items.size)) {
                         GalleryArrowButton(
                             direction = GalleryArrowDirection.NEXT,
                             onClick = {
@@ -379,19 +401,43 @@ internal fun FullscreenImageViewer(
                         stripWidthPx = thumbnailStripWidthPx,
                         tileSize = THUMBNAIL_SIZE,
                     )
+                }
 
-                    GalleryThumbnailStrip(
-                        images = target.images,
-                        currentPage = pagerState.currentPage,
-                        imageLoader = imageLoader,
-                        listState = thumbnailListState,
-                        onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .safeDrawingPadding()
-                            .padding(vertical = 12.dp)
-                            .onSizeChanged { thumbnailStripWidthPx = it.width },
-                    )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .safeDrawingPadding(),
+                ) {
+                    val total = currentVideo?.let { mediaFor(it.attachmentId)?.durationMs?.toLong() } ?: 0L
+                    if (currentVideo != null) {
+                        SeekLine(
+                            positionMs = currentVideoState?.positionMs ?: 0L,
+                            totalMs = total,
+                            enabled = currentVideoState?.ready == true && total > 0,
+                            onSeek = { to ->
+                                videoState = currentVideoState?.copy(positionMs = to)
+                                videoSeek = currentVideo.attachmentId to to
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = if (isGallery) 0.dp else 16.dp),
+                        )
+                    }
+                    if (isGallery) {
+                        GalleryThumbnailStrip(
+                            items = target.items,
+                            currentPage = pagerState.currentPage,
+                            imageLoader = imageLoader,
+                            mediaFor = mediaFor,
+                            listState = thumbnailListState,
+                            onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(vertical = 12.dp)
+                                .onSizeChanged { thumbnailStripWidthPx = it.width },
+                        )
+                    }
                 }
             }
         }
@@ -567,9 +613,10 @@ internal fun GalleryArrowButton(
  * page — this composable only renders against whatever position it currently holds. */
 @Composable
 private fun GalleryThumbnailStrip(
-    images: List<GalleryImage>,
+    items: List<GalleryItem>,
     currentPage: Int,
     imageLoader: ImageLoader,
+    mediaFor: (attachmentId: String) -> Attachment?,
     listState: LazyListState,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -580,23 +627,73 @@ private fun GalleryThumbnailStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
-        itemsIndexed(images, key = { _, image -> image.attachmentId }) { index, image ->
+        itemsIndexed(items, key = { _, item -> item.attachmentId }) { index, item ->
             MediaThumbnailTile(
                 selected = index == currentPage,
-                onClickLabel = "Image ${index + 1}",
+                onClickLabel = (if (item.isVideo) "Video " else "Image ") + (index + 1),
                 onClick = { onSelect(index) },
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .size(THUMBNAIL_SIZE),
             ) {
-                AsyncImage(
-                    model = attachmentImageRequest(LocalPlatformContext.current, image.imageUrl),
-                    contentDescription = null,
-                    imageLoader = imageLoader,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (item.isVideo) {
+                    mediaFor(item.attachmentId)?.let { SentVideoPoster(it, Modifier.fillMaxSize(), maxEdge = THUMBNAIL_FRAME_EDGE) }
+                    CellPlayDisc(discSize = THUMBNAIL_PLAY_SIZE, modifier = Modifier.align(Alignment.Center))
+                } else {
+                    AsyncImage(
+                        model = attachmentImageRequest(LocalPlatformContext.current, item.url),
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
+    }
+}
+
+/**
+ * A photo's page: fitted, zoomed and panned by its own gestures. The getters read the transform
+ * map and viewport fresh on the frame a gesture fires, rather than the [transform] captured for
+ * drawing — see [zoomableImageGestures] for why a captured value would go stale here.
+ */
+@Composable
+private fun ZoomablePhotoPage(
+    item: GalleryItem,
+    imageLoader: ImageLoader,
+    transform: ImageZoomTransform,
+    viewportSize: () -> Size,
+    currentTransform: () -> ImageZoomTransform,
+    onTransformChange: (ImageZoomTransform) -> Unit,
+    onTap: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(VIEWER_IMAGE_CORNER))
+            .zoomableImageGestures(
+                pageKey = item.attachmentId,
+                viewportSize = viewportSize,
+                currentTransform = currentTransform,
+                onTransformChange = onTransformChange,
+                onTap = onTap,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = attachmentImageRequest(LocalPlatformContext.current, item.url),
+            contentDescription = "Image attachment",
+            imageLoader = imageLoader,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = transform.scale
+                    scaleY = transform.scale
+                    translationX = transform.offset.x
+                    translationY = transform.offset.y
+                },
+        )
     }
 }

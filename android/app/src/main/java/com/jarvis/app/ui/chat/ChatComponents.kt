@@ -61,7 +61,7 @@ import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.UnknownBlock
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
-import com.jarvis.app.ui.chat.attachments.GalleryImage
+import com.jarvis.app.ui.chat.attachments.GalleryItem
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentSlot
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
@@ -209,9 +209,9 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
  * to fetch its bytes: the URL is built client-side (architecture §6) and the loader carries
  * the auth interceptor. [audioPlayback] is threaded down to a voice-note cell the same way —
  * see [AudioPlaybackController]'s own doc for why it lives above this row rather than in it.
- * [onImageTap] opens the fullscreen gallery pager for a tapped image
- * cell, at that image's own position among this message's other images — owned by
- * `ChatScreen`, above this row, so every row's image opens the same viewer instance rather
+ * [onMediaTap] opens the fullscreen gallery pager for a tapped photo or video
+ * cell, at that item's own position among this message's other photos and videos — owned by
+ * `ChatScreen`, above this row, so every row's media opens the same viewer instance rather
  * than each owning one.
  *
  * [pendingAttachments] renders in [attachments]'s place whenever the hub has not (yet, or ever)
@@ -265,7 +265,7 @@ fun MessageRow(
     pendingAttachments: List<PendingAttachment> = emptyList(),
     blocks: List<Block> = emptyList(),
     baseUrl: String? = null,
-    onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
+    onMediaTap: ((items: List<GalleryItem>, startIndex: Int) -> Unit)? = null,
     blockTapState: BlockTapState? = null,
     onBlockTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
     /** Whether the message has an unexpired pin — draws the *Pinned* mark beside the time. */
@@ -375,7 +375,7 @@ fun MessageRow(
                 audioPlayback = audioPlayback,
                 modifier = Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp),
                 isOutbound = isUser,
-                onImageTap = onImageTap,
+                onMediaTap = onMediaTap,
             )
 
             // The queued bubble's own picks — see this function's own KDoc for why this and

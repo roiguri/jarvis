@@ -18,25 +18,25 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 /**
  * The attachment slot in a message container — below `text`, above `blocks` (architecture
  * §5; there are no blocks yet, so this is the bottom of the row for now). Maps each
- * attachment's wire `kind` to its cell via [cellKindFor]: `image` gets the bounded inline
- * cell (a lone image) or the mosaic grid (2+ — see [ImageAttachmentGrid]), `file` gets the
- * named chip, `audio` gets the inline player ([AudioPlayerCell]); any other kind falls
- * through to a plain placeholder.
+ * attachment's wire `kind` to its cell via [cellKindFor]: a photo or a video gets its bounded
+ * inline cell when it is the message's only one, or a tile in the mosaic grid when there are 2+
+ * ([MediaAttachmentGrid]); `file` gets the named chip, `audio` gets the inline player
+ * ([AudioPlayerCell]); any other kind falls through to a plain placeholder.
  *
- * Multiple images render as ONE [ImageAttachmentGrid], not one cell per image: it takes the
- * position of the FIRST image attachment in the message, and every other image is skipped in
- * this loop (already accounted for inside it) — any non-image attachment keeps rendering at its
- * own original position, so a mixed message still reads in wire order everywhere except the
- * images, which read as the single block the grid already is.
+ * A message's photos and videos are ONE media list and render as ONE [MediaAttachmentGrid], not
+ * one cell per item: it takes the position of the FIRST media attachment in the message, and
+ * every other one is skipped in this loop (already accounted for inside it) — any other
+ * attachment keeps rendering at its own original position, so a mixed message still reads in
+ * wire order everywhere except its media, which read as the single block the grid already is.
  *
  * [baseUrl] is null only in the pathological case of a rendered message with no active
  * session — the attachment then has no URL to fetch and falls through to the same
  * placeholder an unsupported kind gets, rather than crashing on a null.
  *
- * [onImageTap], when supplied, opens the fullscreen viewer for the tapped image cell or tile —
- * passed this message's own images (in inline order, resolved to [GalleryImage]s once for every
+ * [onMediaTap], when supplied, opens the fullscreen viewer for the tapped cell or tile — passed
+ * this message's own photos and videos (in inline order, resolved to [GalleryItem]s once for every
  * cell/tile to share) and the tapped one's position among them, so the caller (`ChatScreen`) can
- * open the gallery pager at exactly that image without re-deriving either. Null is a valid,
+ * open the gallery pager at exactly that item without re-deriving either. Null is a valid,
  * working state (see [ImageAttachmentCell]'s own `onTap`): nothing here gets an open-tap affordance.
  *
  * [isOutbound] (this message's own `role == "user"`, from `ChatComponents.MessageRow`) reaches
@@ -56,25 +56,31 @@ fun AttachmentSlot(
     audioPlayback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     isOutbound: Boolean = false,
-    onImageTap: ((images: List<GalleryImage>, startIndex: Int) -> Unit)? = null,
+    onMediaTap: ((items: List<GalleryItem>, startIndex: Int) -> Unit)? = null,
 ) {
     if (attachments.isEmpty()) return
 
-    // Every image attachment in this message, in order, with its resolved URL — the gallery a
-    // tap on any one of this message's image cells/tiles opens, starting at that one's own
-    // position. `imageAttachments` (kept alongside, not re-filtered) is what the grid renders
-    // from — it needs `blurPreview`, which `GalleryImage` deliberately doesn't carry.
-    val imageAttachments = attachments.filter { cellKindFor(it) == AttachmentCellKind.IMAGE }
-    val galleryImages = if (baseUrl == null) {
+    // Every photo and video in this message, in order, with its resolved URL — the gallery a tap
+    // on any one of this message's media cells/tiles opens, starting at that one's own position.
+    // `media` (kept alongside, not re-filtered) is what the grid renders from — it needs
+    // `blurPreview` and a video's length, which `GalleryItem` deliberately doesn't carry.
+    val media = attachments.filter { isMediaCell(cellKindFor(it)) }
+    val galleryItems = if (baseUrl == null) {
         emptyList()
     } else {
-        imageAttachments.map { GalleryImage(it.id, attachmentUrl(baseUrl, it.id)) }
+        media.map { GalleryItem(it.id, attachmentUrl(baseUrl, it.id), isVideo = cellKindFor(it) == AttachmentCellKind.VIDEO) }
     }
-    val useGrid = baseUrl != null && imageAttachments.size > 1
-    val firstImageId = imageAttachments.firstOrNull()?.id
+    val useGrid = baseUrl != null && media.size > 1
+    val firstMediaId = media.firstOrNull()?.id
+    fun openAt(attachment: Attachment): (() -> Unit)? = onMediaTap?.let { tap ->
+        {
+            val index = galleryItems.indexOfFirst { it.attachmentId == attachment.id }
+            tap(galleryItems, clampGalleryStartIndex(index, galleryItems.size))
+        }
+    }
 
     // No `fillMaxWidth()` here — every cell/grid/chip this loop can render is already its own
-    // intrinsic width ([ImageAttachmentCell]'s 226dp, [ImageAttachmentGrid]'s 220dp,
+    // intrinsic width ([ImageAttachmentCell]'s 226dp, [MediaAttachmentGrid]'s 220dp,
     // [FileAttachmentCell]'s `widthIn(max = 290dp)`, none of them relying on this Column being
     // any particular size), so a Column that only wraps its content sizes to whichever of those
     // is present and lets the PARENT `MessageRow` Column's own `horizontalAlignment` place the
@@ -86,31 +92,30 @@ fun AttachmentSlot(
         for (attachment in attachments) {
             val url = baseUrl?.let { attachmentUrl(it, attachment.id) }
             when {
-                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE && useGrid &&
-                    attachment.id == firstImageId ->
-                    ImageAttachmentGrid(
-                        imageAttachments = imageAttachments,
-                        galleryImages = galleryImages,
+                url != null && isMediaCell(cellKindFor(attachment)) && useGrid && attachment.id == firstMediaId ->
+                    MediaAttachmentGrid(
+                        media = media,
+                        galleryItems = galleryItems,
                         imageLoader = imageLoader,
                         isOutbound = isOutbound,
-                        onImageTap = onImageTap,
+                        onMediaTap = onMediaTap,
                     )
-                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE && useGrid ->
+                url != null && isMediaCell(cellKindFor(attachment)) && useGrid ->
                     Unit // folded into the grid above, not a cell of its own
-                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE -> {
-                    val indexInGallery = galleryImages.indexOfFirst { it.attachmentId == attachment.id }
+                url != null && cellKindFor(attachment) == AttachmentCellKind.IMAGE ->
                     ImageAttachmentCell(
                         attachment = attachment,
                         imageUrl = url,
                         imageLoader = imageLoader,
                         isOutbound = isOutbound,
-                        onTap = onImageTap?.let { tap ->
-                            {
-                                tap(galleryImages, clampGalleryStartIndex(indexInGallery, galleryImages.size))
-                            }
-                        },
+                        onTap = openAt(attachment),
                     )
-                }
+                url != null && cellKindFor(attachment) == AttachmentCellKind.VIDEO ->
+                    VideoAttachmentCell(
+                        attachment = attachment,
+                        isOutbound = isOutbound,
+                        onTap = openAt(attachment),
+                    )
                 url != null && cellKindFor(attachment) == AttachmentCellKind.FILE ->
                     FileAttachmentCell(
                         attachment = attachment,

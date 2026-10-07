@@ -19,7 +19,7 @@ import org.junit.Test
  * `ImageZoomStateTest`, the zoom savers in `ZoomableImageTest`, the thumbnail dimming and
  * centring in `MediaThumbnailTileTest` — they follow the functions, which no longer live here.
  */
-class FullscreenImageViewerTest {
+class FullscreenMediaViewerTest {
 
     private val saverScope = SaverScope { true }
 
@@ -172,7 +172,7 @@ class FullscreenImageViewerTest {
     @Test
     fun `GalleryTargetSaver round-trips a single-image target`() {
         val target = GalleryTarget(
-            images = listOf(GalleryImage("att-1", "https://hub.example/v1/attachments/att-1")),
+            items = listOf(GalleryItem("att-1", "https://hub.example/v1/attachments/att-1")),
             startIndex = 0,
         )
         val saved = with(GalleryTargetSaver) { saverScope.save(target) }
@@ -180,12 +180,12 @@ class FullscreenImageViewerTest {
     }
 
     @Test
-    fun `GalleryTargetSaver round-trips a multi-image target at a non-zero start index`() {
+    fun `GalleryTargetSaver round-trips a mixed photo and video target at a non-zero start index`() {
         val target = GalleryTarget(
-            images = listOf(
-                GalleryImage("att-1", "https://hub.example/v1/attachments/att-1"),
-                GalleryImage("att-2", "https://hub.example/v1/attachments/att-2"),
-                GalleryImage("att-3", "https://hub.example/v1/attachments/att-3"),
+            items = listOf(
+                GalleryItem("att-1", "https://hub.example/v1/attachments/att-1"),
+                GalleryItem("att-2", "https://hub.example/v1/attachments/att-2"),
+                GalleryItem("att-3", "https://hub.example/v1/attachments/att-3", isVideo = true),
             ),
             startIndex = 2,
         )
