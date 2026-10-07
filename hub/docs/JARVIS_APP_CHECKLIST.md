@@ -99,11 +99,15 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P11.1** A share arriving while signed out does not survive process death — text is held in memory and lands after sign-in, a stream is refused at intake; persisting either is what stays deferred. Reasoning in ARCH §9, Stage 11
 
 ## Stage 12 — Video playback
-- [~] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
+- [x] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip — **shipped**: picked and shared videos land in the preview, an over-cap video opens a trim editor (Media3 `Transformer`, frame-accurate), and in the thread a message's photos and videos share one grid and one viewer. Verified on glass and on staging. Invariants: **[attachments.md](design/attachments.md)**
 - **Video enhancements** — each needs a re-encode or a hub change; reasoning in ARCH §9, Stage 12
   - [ ] **P12.1** Mute a video before sending it
   - [ ] **P12.2** Raise the 50 MB attachment cap for video *(new)*
+- **Video follow-ups** — gaps found while shipping `M12`; reasoning in ARCH §9, Stage 12
   - [ ] **P12.3** A shared video over the cap opens the trim editor rather than being refused *(new)*
+  - [ ] **P12.4** A bubble's poster stays blurred after its video is downloaded in the viewer *(new)*
+  - [ ] **P12.5** A fast drag in the trim editor queues a frame read for every position it passes *(new)*
+  - [ ] **P12.6** Screen readers: the seek line is not exposed, and the viewer's arrows say "image" on a video *(new)*
 
 ## Stage 13 — Message provenance
 - [ ] **M13** Automated vs authored messages — contract field first, then the UI
