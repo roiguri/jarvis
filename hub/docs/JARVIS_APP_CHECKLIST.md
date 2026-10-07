@@ -20,7 +20,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   stale queued message
 - **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
 - **Reactions** — `D37` reactions on a message
-- **Composer** — `P18.2` basic formatting · `P18.5` links drawn in the composer
+- **Composer** — `P18.5` links drawn in the composer
 - **Commands** — `P18.3` highlight `/commands` · `P18.1` command arguments
 - **Blocks** — `P21.1` card · `P21.2` buttons · `P21.4` the rest of the form vocabulary — scope
   to be settled first: what blocks need beyond card and buttons
@@ -196,7 +196,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
-- [ ] **P18.2** Composer basic formatting — bullets and numbering
+- [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
 - [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work

@@ -466,6 +466,7 @@ internal fun ChatInputBar(
 
                             BasicTextField(
                                 state = state,
+                                inputTransformation = ListContinuationTransformation,
                                 textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 // Grow with the text up to five lines, then scroll inside — the relayout is instant,
