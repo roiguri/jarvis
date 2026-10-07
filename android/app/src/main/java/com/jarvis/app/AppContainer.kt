@@ -2,6 +2,7 @@ package com.jarvis.app
 
 import com.jarvis.app.data.attachments.EditedPhotoRenderer
 import com.jarvis.app.data.attachments.PhotoEditRenderer
+import com.jarvis.app.data.attachments.VideoMedia
 import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
@@ -127,6 +128,7 @@ class AppContainer(context: Context) {
     val composerRequests: ComposerRequests by lazy { ComposerRequests() }
 
     val composerDraft: ComposerDraft by lazy { ComposerDraft(DataStoreDraftStore(appContext), appScope) }
+    val videoMedia: VideoMedia by lazy { VideoMedia(appContext) }
     val photoEditRenderer: PhotoEditRenderer by lazy {
         EditedPhotoRenderer(appContext.contentResolver, cacheDir = { appContext.cacheDir })
     }
@@ -140,6 +142,10 @@ class AppContainer(context: Context) {
             signedIn = { sessionRepository.currentSession() != null },
             requests = composerRequests,
             scope = appScope,
+            describeVideo = { pick ->
+                val video = videoMedia.probe(pick.uri)
+                pick.copy(width = video.width, height = video.height, durationMs = video.durationMs, blurPreview = video.blurPreview)
+            },
         )
     }
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }

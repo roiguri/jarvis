@@ -10,6 +10,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +36,7 @@ import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
+import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
@@ -396,24 +398,26 @@ fun JarvisNavHost(
                     )
                 },
             ) {
-                ChatScreen(
-                    viewModel = vm,
-                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
-                    onOpenSearch = { navController.navigate(Search) },
-                    imageLoader = container.attachmentImageLoader,
-                    fileDownloader = container.attachmentFileDownloader,
-                    audioPlayback = container.audioPlaybackController,
-                    attachmentSaver = container.attachmentSaver,
-                    composerRequests = composerRequests,
-                    navigationIntents = navigationIntents,
-                    onContentReady = onChatContentReady,
-                    onChatForegrounded = { container.notifier.cancelAll() },
-                    // A share landing while the drawer is open used to route out of the menu,
-                    // because the menu was a screen. It is a panel over this one now, so there is
-                    // nothing to navigate away from — and the composer the share just went into is
-                    // behind it until this closes it.
-                    onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
-                )
+                CompositionLocalProvider(LocalVideoMedia provides container.videoMedia) {
+                    ChatScreen(
+                        viewModel = vm,
+                        onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                        onOpenSearch = { navController.navigate(Search) },
+                        imageLoader = container.attachmentImageLoader,
+                        fileDownloader = container.attachmentFileDownloader,
+                        audioPlayback = container.audioPlaybackController,
+                        attachmentSaver = container.attachmentSaver,
+                        composerRequests = composerRequests,
+                        navigationIntents = navigationIntents,
+                        onContentReady = onChatContentReady,
+                        onChatForegrounded = { container.notifier.cancelAll() },
+                        // A share landing while the drawer is open used to route out of the menu,
+                        // because the menu was a screen. It is a panel over this one now, so there is
+                        // nothing to navigate away from — and the composer the share just went into is
+                        // behind it until this closes it.
+                        onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
+                    )
+                }
             }
         }
         composable<Search>(

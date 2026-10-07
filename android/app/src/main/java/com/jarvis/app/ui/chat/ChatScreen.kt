@@ -112,6 +112,7 @@ import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.network.AttachmentFileDownloader
@@ -121,6 +122,7 @@ import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
 import com.jarvis.app.ui.chat.attachments.GalleryImage
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
+import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
@@ -472,7 +474,10 @@ fun ChatScreen(
     // caps the SYSTEM picker's own UI where the device honours it, but a device that falls back to
     // the legacy multi-select picker does not enforce it there — so `capPicks` stays the one place
     // a bundle can never exceed the cap regardless of which picker path the device took.
-    val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
+    val videoMedia = LocalVideoMedia.current
+    val pendingAttachmentFactory = remember(context, videoMedia) {
+        PendingAttachmentFactory(context.contentResolver, probeVideo = videoMedia::probe)
+    }
 
     // Everything a staging attempt turned away, said out loud (§7b). The wording lives in
     // `refusalMessages` rather than here, so a pick and a share refuse in the same words.
@@ -491,7 +496,7 @@ fun ChatScreen(
             // §7b: a dropped pick is said out loud, never silently discarded.
             Toast.makeText(
                 context,
-                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE photos were added",
+                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE were added",
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -508,7 +513,7 @@ fun ChatScreen(
         }
     }
     val onPickPhotos: () -> Unit = {
-        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
 
     // The Camera tile: a capture is a pick like any other once it lands here — it rides the
@@ -2169,7 +2174,7 @@ fun ChatScreen(
                 if (oversized != null) {
                     Toast.makeText(
                         context,
-                        "${oversized.displayName ?: "This photo"} is over the " +
+                        "${oversized.displayName ?: if (isVideoMime(oversized.mimeType)) "This video" else "This photo"} is over the " +
                             "${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
                         Toast.LENGTH_SHORT,
                     ).show()

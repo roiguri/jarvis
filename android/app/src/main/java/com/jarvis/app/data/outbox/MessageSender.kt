@@ -119,13 +119,14 @@ class MessageSender(
     }
 
     /** One part's upload. [blurEncoder] only ever runs for an image pick — a file or a voice note
-     * has nothing for it to decode, and calling it anyway would just decode garbage into null. */
+     * has nothing for it to decode, and calling it anyway would just decode garbage into null. A
+     * video brings its own, made from a frame when it was picked. */
     private suspend fun uploadPart(
         clientMsgId: String,
         active: ActiveSession,
         part: PendingAttachment,
     ): UploadStepOutcome {
-        val blurPreview = if (part.kind == "image") blurEncoder.encode(part.uri) else null
+        val blurPreview = part.blurPreview ?: if (part.kind == "image") blurEncoder.encode(part.uri) else null
         return when (
             val outcome = api.uploadAttachment(
                 baseUrl = active.connection.baseUrl,

@@ -63,6 +63,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -90,7 +91,9 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.TrashGlyph
@@ -258,6 +261,9 @@ internal fun MediaPreviewScreen(
         LaunchedEffect(pagerState.settledPage, pageKeys) {
             pageTransforms = resetTransformsOnPageChange(pageTransforms, pageKeys.getOrNull(pagerState.settledPage))
         }
+        // The playing video slide's position, and a seek asked of it from the bottom stack's line.
+        var slidePlayback by remember { mutableStateOf<SlidePlayback?>(null) }
+        var slideSeek by remember { mutableStateOf<Pair<String, Long>?>(null) }
         // Every page is laid out at this same size, so one measurement serves them all.
         var viewportSize by remember { mutableStateOf(Size.Zero) }
 
@@ -283,6 +289,20 @@ internal fun MediaPreviewScreen(
                 ) { page ->
                     val pickId = state.picks[page].localId
                     val transform = pageTransforms[pickId] ?: ImageZoomTransform()
+                    if (isVideoMime(state.picks[page].mimeType)) {
+                        // A video has no zoom: its slide is the player, and a swipe still pages.
+                        val pageId = state.picks[page].localId
+                        VideoPreviewSlide(
+                            pick = state.picks[page],
+                            isSettledPage = page == pagerState.settledPage,
+                            seekToMs = slideSeek?.takeIf { it.first == pageId }?.second,
+                            onPlayback = { playback ->
+                                slidePlayback = playback ?: slidePlayback?.takeIf { it.localId != pageId }
+                            },
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                        return@HorizontalPager
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -345,12 +365,17 @@ internal fun MediaPreviewScreen(
             ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
             ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
 
+            val currentPick = state.picks.getOrNull(pagerState.currentPage)
+            val currentIsVideo = currentPick != null && isVideoMime(currentPick.mimeType)
             PreviewTopBar(
-                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
-                currentIndex = pagerState.currentPage,
-                pickCount = state.picks.size,
+                meta = if (currentIsVideo) {
+                    previewVideoMetaLabel(currentPick.displayName, currentPick.durationMs, currentPick.sizeBytes, pagerState.currentPage, state.picks.size)
+                } else {
+                    previewMetaLabel(currentPick?.displayName, pagerState.currentPage, state.picks.size)
+                },
                 onBack = onRequestDiscard,
-                onEdit = onEditPhoto,
+                // The pencil edits a photo; a video has nothing for it to open.
+                onEdit = if (currentIsVideo) null else onEditPhoto,
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
@@ -373,6 +398,22 @@ internal fun MediaPreviewScreen(
                     )
                 }
 
+                // The current video's seek line, once it has been played — here rather than on the
+                // video, whose bottom edge a tall clip puts under the strip.
+                val playback = slidePlayback?.takeIf { it.localId == state.picks.getOrNull(pagerState.currentPage)?.localId }
+                if (playback != null) {
+                    SeekLine(
+                        positionMs = playback.positionMs,
+                        totalMs = playback.totalMs,
+                        enabled = true,
+                        onSeek = { to ->
+                            slidePlayback = playback.copy(positionMs = to)
+                            slideSeek = playback.localId to to
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    )
+                }
+
                 val thumbnailListState = rememberLazyListState()
                 var thumbnailStripWidthPx by remember { mutableStateOf(0) }
                 ThumbnailStripFollowsPager(
@@ -381,6 +422,14 @@ internal fun MediaPreviewScreen(
                     stripWidthPx = thumbnailStripWidthPx,
                     tileSize = PREVIEW_THUMBNAIL_SIZE,
                 )
+                // Says why Send will refuse.
+                if (currentIsVideo && (currentPick.sizeBytes ?: 0) > ATTACHMENT_MAX_BYTES) {
+                    OverCapNotice(
+                        durationMs = currentPick.durationMs,
+                        sizeBytes = currentPick.sizeBytes,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 PreviewThumbnailStrip(
                     picks = state.picks,
                     editedIds = state.edits.keys,
@@ -404,6 +453,7 @@ internal fun MediaPreviewScreen(
                     onCaptionFocusTaken = onCaptionFocusTaken,
                     scopeHint = mediaPreviewScopeHint(state.picks.size),
                     sendBadgeCount = state.picks.size,
+                    sendBlocked = oversizedPick(state.picks, ATTACHMENT_MAX_BYTES) != null,
                     onSend = onSend,
                 )
             }
@@ -433,11 +483,9 @@ internal fun MediaPreviewScreen(
  * `safeDrawingPadding()`, pushing an unwanted gap in below it. */
 @Composable
 private fun PreviewTopBar(
-    displayName: String?,
-    currentIndex: Int,
-    pickCount: Int,
+    meta: String,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -467,7 +515,7 @@ private fun PreviewTopBar(
             )
         }
         Text(
-            text = previewMetaLabel(displayName, currentIndex, pickCount),
+            text = meta,
             color = colors.imageViewerCloseStroke.copy(alpha = 0.6f),
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
@@ -475,7 +523,7 @@ private fun PreviewTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        EditPhotoButton(onClick = onEdit)
+        if (onEdit != null) EditPhotoButton(onClick = onEdit)
     }
 }
 
@@ -543,13 +591,20 @@ private fun PreviewThumbnailStrip(
                     onClick = { onSelect(index) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    AsyncImage(
-                        model = pick.uri,
-                        contentDescription = null,
-                        imageLoader = imageLoader,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (isVideoMime(pick.mimeType)) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            VideoFrameImage(uri = pick.uri, modifier = Modifier.fillMaxSize(), maxEdge = THUMBNAIL_FRAME_EDGE)
+                            VideoLengthBar(durationMs = pick.durationMs, modifier = Modifier.align(Alignment.BottomCenter))
+                        }
+                    } else {
+                        AsyncImage(
+                            model = pick.uri,
+                            contentDescription = null,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 if (pick.localId in editedIds) {
                     EditedMark(modifier = Modifier.align(Alignment.BottomStart).padding(3.dp))
@@ -709,6 +764,7 @@ private fun PreviewBottomBar(
     captionFocusPending: Boolean,
     onCaptionFocusTaken: () -> Unit,
     sendBadgeCount: Int,
+    sendBlocked: Boolean,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -726,7 +782,8 @@ private fun PreviewBottomBar(
             onFocusTaken = onCaptionFocusTaken,
             modifier = Modifier.weight(1f),
         )
-        PreviewSendFab(count = sendBadgeCount, onClick = onSend)
+        // Dimmed while a pick is over the cap, but still tappable: the tap is what says why.
+        PreviewSendFab(count = sendBadgeCount, onClick = onSend, modifier = Modifier.alpha(if (sendBlocked) 0.4f else 1f))
     }
 }
 

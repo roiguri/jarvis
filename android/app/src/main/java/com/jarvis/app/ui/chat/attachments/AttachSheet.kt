@@ -42,7 +42,7 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
  * tray wants neither). Dismiss paths are the `+`/`×` toggle, Back, and a tile's own selection —
  * there is no backdrop to tap outside of.
  *
- * One row, three equal tiles — **Photos** (Android Photo Picker, no permission), **Camera**
+ * One row, three equal tiles — **Gallery** (Android Photo Picker — photos and videos, no permission), **Camera**
  * (`CAMERA` + `FileProvider` capture), **Files** (SAF). No section label: with only one row and
  * no second section, a heading would be pure noise. The design's second section ("Do
  * something" — agent-command shortcuts) is deliberately not built: nothing wires those
@@ -71,7 +71,7 @@ fun AttachSheet(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AttachTile(
-            label = "Photos",
+            label = "Gallery",
             modifier = Modifier.weight(1f),
             onClick = { onDismissRequest(); onPickPhotos() },
             icon = { tint -> PhotosGlyph(tint, modifier = Modifier.size(23.dp)) },

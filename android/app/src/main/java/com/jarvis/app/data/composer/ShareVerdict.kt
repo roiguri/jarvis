@@ -2,6 +2,7 @@ package com.jarvis.app.data.composer
 
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
 import com.jarvis.app.ui.chat.attachments.partitionSendable
 
@@ -24,9 +25,10 @@ internal sealed interface ShareVerdict {
 }
 
 /**
- * Which composing surface a shared bundle opens into. Images get the media preview — a carousel
- * with a caption over the photos themselves — and everything else the chip row, which is the same
- * split the Photo Picker and Files already sit on either side of (`docs/design/chat.md`).
+ * Which composing surface a shared bundle opens into. Images and videos get the media preview — a
+ * carousel with a caption over them — and everything else the chip row, which is the same split
+ * the Photo Picker and Files already sit on either side of (`docs/design/chat.md`). A video is a
+ * `file` on the wire but media here, decided by its type (ARCH §5).
  *
  * **Decided from the whole bundle, never per attachment**, because one share becomes one message
  * and a message stages on one surface. A mixture therefore has no correct answer here, and takes
@@ -37,7 +39,7 @@ internal sealed interface ShareVerdict {
  * sender still lands somewhere it can be drawn, instead of trusting a claim it made about itself.
  */
 internal fun shareLanding(accepted: List<PendingAttachment>): ComposerLanding =
-    if (accepted.isNotEmpty() && accepted.all { it.kind == "image" }) {
+    if (accepted.isNotEmpty() && accepted.all { it.kind == "image" || isVideoMime(it.mimeType) }) {
         ComposerLanding.Preview
     } else {
         ComposerLanding.Chips
