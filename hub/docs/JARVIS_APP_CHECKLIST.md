@@ -99,8 +99,11 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P11.1** A share arriving while signed out does not survive process death — text is held in memory and lands after sign-in, a stream is refused at intake; persisting either is what stays deferred. Reasoning in ARCH §9, Stage 11
 
 ## Stage 12 — Video playback
-- [ ] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
-- [ ] **P12.1** Mute a video before sending it
+- [~] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip
+- **Video enhancements** — each needs a re-encode or a hub change; reasoning in ARCH §9, Stage 12
+  - [ ] **P12.1** Mute a video before sending it
+  - [ ] **P12.2** Raise the 50 MB attachment cap for video *(new)*
+  - [ ] **P12.3** A shared video over the cap opens the trim editor rather than being refused *(new)*
 
 ## Stage 13 — Message provenance
 - [ ] **M13** Automated vs authored messages — contract field first, then the UI

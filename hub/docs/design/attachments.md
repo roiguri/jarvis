@@ -261,6 +261,51 @@ is why the stage keeps its edge room inside its own box rather than as outer pad
 editor is drawn over the preview in the same tree, so its root takes every touch itself — without
 that, a tap on empty editor space reaches the send button underneath.
 
+## A video is a `file` the app draws as media, cut and played by Media3
+
+**The type decides, never the kind.** A video stays `kind: "file"` on the wire (ARCH §5); the app
+draws it as media — preview slide, video cell, player — because its mime type is `video/*`, and so
+does the agent's router. One helper (`isVideoMime`) is the rule everywhere the app asks, so a
+caller that tested `kind` instead would quietly put a video back in the chip row.
+
+**A video's passthrough is read when it is picked, not when it uploads.** Size, length and a
+`blur_preview` from a frame come off the file at pick time (and again after a trim), ride the
+`PendingAttachment`, and the upload sends them as they are. That is the opposite of an image,
+whose blur is made at upload so a pick costs nothing — a video needs a frame for its poster the
+moment it is staged anyway, and opening it twice would be the waste.
+
+**The cut starts exactly where the handle is.** `VideoMedia.trim` hands the range to Media3's
+`Transformer` with trim optimisation: the stretch from the start to the next keyframe is
+re-encoded, the rest copied. So the editor never snaps — any frame is a valid start on any video —
+and must not reintroduce keyframe snapping: a lossless copy can only start on a keyframe, a phone
+video can carry as few as two, and that is what made the start handle work on one video and sit
+still on the next. When the optimisation cannot stitch, Media3 re-encodes the whole cut; that can
+take long enough that Done shows the cut's progress, not just a spinner. The size the editor shows
+is an estimate (bytes ∝ duration) held under the cap with a 5% margin; a cut that still lands over
+the cap is refused at send by the same pre-check every pick goes through, never uploaded to fail.
+
+**Playback is ExoPlayer, one per surface, released with it.** The range a trim editor plays is
+held by seeking, not by a clipped media item, so dragging a handle moves the playhead without
+re-preparing the player. The platform `MediaPlayer` is not used for video: it re-anchors its clock
+to the audio once audio starts, which replays a video's first moments on every first play.
+
+**A trimmed video is an app-owned copy, exactly like an edited photo** — `trimmed_videos/`, the
+original kept beside it, every trim cut from the original, superseded and removed cuts deleted, a
+sent cut kept and its app-written original let go. The rules in the edited-photo section above
+apply as written; only the directory differs.
+
+**In the thread a video sits wherever a photo would.** A message's photos and videos are one
+media list, in wire order: two or more make one grid, and a tap on any tile opens one viewer that
+pages through all of them. A video page plays on its own; a photo page zooms. Nothing may give
+video a viewer of its own again — the grid folds everything past its fourth tile behind `+N`, and
+only a viewer that pages through every item reaches what is folded there. A video page downloads
+and builds its player only once it is the page the viewer settles on, so swiping past a video
+neither spends its bytes nor holds a player open.
+
+**Playback is download-first.** A video plays from the attachment cache, where a sent video
+already is (a sent `file` is promoted there on upload); otherwise the player fetches the whole
+file, counting its bytes, before it plays — never a partial stream.
+
 ---
 
 # Recording a voice note — invariants
