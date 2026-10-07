@@ -295,7 +295,9 @@ internal fun MediaPreviewScreen(
                         val pageId = state.picks[page].localId
                         VideoPreviewSlide(
                             pick = state.picks[page],
-                            isSettledPage = page == pagerState.settledPage,
+                            // The editors draw over this screen rather than replacing it, so a slide
+                            // still playing under one would go on playing, sound and all.
+                            isSettledPage = page == pagerState.settledPage && state.trimEditor == null && state.editor == null,
                             seekToMs = slideSeek?.takeIf { it.first == pageId }?.second,
                             onPlayback = { playback ->
                                 slidePlayback = playback ?: slidePlayback?.takeIf { it.localId != pageId }

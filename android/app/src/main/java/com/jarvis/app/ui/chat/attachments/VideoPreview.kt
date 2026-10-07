@@ -104,8 +104,9 @@ internal data class SlidePlayback(val localId: String, val positionMs: Long, val
  * A video's slide in the send preview: its poster until it is played, then the player in place.
  * Its seek line is not drawn here but in the preview's bottom stack ([onPlayback] says where it
  * is, [seekToMs] moves it): drawn on the video, a tall video's bottom edge sits under the strip
- * and the caption. Leaving the slide stops it; the player is only built once the slide is first
- * played, so a bundle of videos does not open a player for each.
+ * and the caption. Leaving the slide stops it, and so does an editor opening over it
+ * ([isSettledPage] false either way); the player is only built once the slide is first played,
+ * so a bundle of videos does not open a player for each.
  */
 @Composable
 internal fun VideoPreviewSlide(
