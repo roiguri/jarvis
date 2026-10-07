@@ -45,6 +45,7 @@ import com.jarvis.app.data.voice.VOICE_NOTE_TICK_MS
 import com.jarvis.app.data.voice.VoiceRecorder
 import com.jarvis.app.data.voice.VoiceRecorderEngine
 import com.jarvis.app.ui.chat.attachments.PickedFile
+import com.jarvis.app.ui.chat.attachments.TrimRange
 import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CompletableDeferred
@@ -95,6 +96,7 @@ class ChatViewModelTest {
     private val draftStore = InMemoryDraftStore()
     private lateinit var composerDraft: ComposerDraft
     private val photoEditRenderer = FakePhotoEditRenderer()
+    private val videoEditor = FakeVideoEditor()
     private val cacheRoot = File(System.getProperty("java.io.tmpdir"), "chat-view-model-test-${System.nanoTime()}")
 
     /** [VoiceRecorderTest]'s own fake — no real encoder, so the voice orchestration tests below
@@ -254,6 +256,7 @@ class ChatViewModelTest {
             notifiedCursorStore = FakeNotifiedCursorStore(),
             composerDraft = composerDraft,
             photoEditRenderer = photoEditRenderer,
+            videoEditor = videoEditor,
             // The fake engine and hand-driven clock are the same reasoning `VoiceRecorderTest`
             // gives its own `recorder()` helper — no real encoder, no real elapsed-time read, so
             // this suite stays a plain JVM/Robolectric test. An `UnconfinedTestDispatcher` sharing
@@ -823,6 +826,124 @@ class ChatViewModelTest {
         assertNull(vm.mediaPreview.value)
         assertEquals(1, photoEditRenderer.discarded.size)
         assertTrue(photoEditRenderer.discarded.single().uri.startsWith("file:///cache/edited_images/"))
+    }
+
+    // ---------------------------------------------------------------- video trim
+
+    private fun videoPick(localId: String, megabytes: Long, seconds: Int) = PendingAttachment(
+        localId = localId,
+        uri = "content://media/$localId",
+        mimeType = "video/mp4",
+        kind = "file",
+        sizeBytes = megabytes * 1024 * 1024,
+        durationMs = seconds * 1000,
+    )
+
+    @Test
+    fun `a video over the cap opens the trim editor on itself, once`() = runTest {
+        openPreviewOn(mediaPick("a"), videoPick("v", megabytes = 148, seconds = 192))
+
+        val state = vm.mediaPreview.value!!
+        assertEquals(1, state.currentIndex)
+        assertEquals("v", state.trimEditor!!.localId)
+        assertEquals(TrimRange(0, 61_621), state.trimEditor!!.work)
+
+        vm.cancelTrim()
+        vm.stage(sharedPhotos("", mediaPick("b")))
+        settle()
+        assertNull("backing out is not asked again", vm.mediaPreview.value!!.trimEditor)
+    }
+
+    @Test
+    fun `a video under the cap does not open the editor by itself`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 18, seconds = 24))
+        assertNull(vm.mediaPreview.value!!.trimEditor)
+    }
+
+    @Test
+    fun `Done cuts the original to the range and swaps the cut in`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 148, seconds = 192))
+        vm.setTrimRange(TrimRange(10_000, 60_000))
+        vm.finishTrim()
+        settle()
+
+        val state = vm.mediaPreview.value!!
+        assertNull(state.trimEditor)
+        assertEquals(videoPick("v", 148, 192) to TrimRange(10_000, 60_000), videoEditor.trimmed.single())
+        assertTrue(state.picks.single().uri.startsWith("file:///cache/trimmed_videos/"))
+        assertEquals(TrimRange(10_000, 60_000), state.trims["v"])
+    }
+
+    @Test
+    fun `a second trim cuts the original again and deletes the first cut`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 148, seconds = 192))
+        vm.finishTrim()
+        settle()
+        val firstCut = vm.mediaPreview.value!!.picks.single()
+
+        vm.openTrimEditor()
+        settle()
+        vm.setTrimRange(TrimRange(30_000, 60_000))
+        vm.finishTrim()
+        settle()
+
+        assertEquals(videoPick("v", 148, 192), videoEditor.trimmed[1].first)
+        assertEquals(listOf(firstCut), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `keeping the whole of a short video cuts nothing`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 18, seconds = 24))
+        vm.openTrimEditor()
+        settle()
+        vm.finishTrim()
+        settle()
+
+        assertTrue(videoEditor.trimmed.isEmpty())
+        assertEquals(videoPick("v", 18, 24), vm.mediaPreview.value!!.picks.single())
+    }
+
+    @Test
+    fun `removing a trimmed video deletes its cut`() = runTest {
+        openPreviewOn(mediaPick("a"), videoPick("v", megabytes = 148, seconds = 192))
+        vm.finishTrim()
+        settle()
+        val cut = vm.mediaPreview.value!!.picks[1]
+
+        vm.setMediaPreviewIndex(1)
+        vm.removeCurrentMediaPreviewPick()
+        settle()
+
+        assertEquals(listOf(cut), photoEditRenderer.discarded)
+    }
+
+    @Test
+    fun `a failed cut keeps the trim editor open and the video as it was`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 148, seconds = 192))
+        videoEditor.failNext = true
+        vm.finishTrim()
+        settle()
+
+        val state = vm.mediaPreview.value!!
+        assertTrue(state.trimEditor!!.saveFailed)
+        assertEquals(videoPick("v", 148, 192), state.picks.single())
+    }
+
+    @Test
+    fun `a running cut shows its progress, and Cancel stops it without closing the editor`() = runTest {
+        openPreviewOn(videoPick("v", megabytes = 148, seconds = 192))
+        videoEditor.hold = CompletableDeferred()
+        vm.finishTrim()
+        settle()
+        assertEquals(0.5f, vm.mediaPreview.value!!.trimEditor!!.progress)
+
+        vm.cancelTrim()
+        settle()
+
+        val session = vm.mediaPreview.value!!.trimEditor!!
+        assertFalse(session.saving)
+        assertNull(session.progress)
+        assertEquals(videoPick("v", 148, 192), vm.mediaPreview.value!!.picks.single())
     }
 
     private fun mediaPick(localId: String) = PendingAttachment(

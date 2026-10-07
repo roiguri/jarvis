@@ -366,7 +366,7 @@ internal fun UploadingRing(
  * A downward arrow over a short horizontal tray line — drawn, not an icon-font glyph, the same
  * craft [com.jarvis.app.ui.components.RetryGlyph] already uses for exactly this reason: it
  * sits dead centre in its circle regardless of what fonts are installed. Internal, not private:
- * `FullscreenImageViewer`'s own save button reuses this exact glyph rather than a second
+ * `FullscreenMediaViewer`'s own save button reuses this exact glyph rather than a second
  * arrow-into-tray drawing, the same reasoning `GalleryArrowButton`'s own KDoc gives for staying
  * shared across files.
  */

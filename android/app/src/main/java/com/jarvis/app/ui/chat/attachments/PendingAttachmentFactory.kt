@@ -4,7 +4,9 @@ import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.attachments.VideoInfo
 import com.jarvis.app.data.model.attachmentKindForMime
+import com.jarvis.app.data.model.isVideoMime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -28,11 +30,30 @@ private const val FALLBACK_DOCUMENT_MIME = "application/octet-stream"
  * bitmap) so the preview can lay out its carousel slide without a full decode. Runs off the main
  * thread: even a header-only read still touches the picked URI's storage.
  */
-class PendingAttachmentFactory(private val resolver: ContentResolver) {
+class PendingAttachmentFactory(
+    private val resolver: ContentResolver,
+    /** Reads a picked video's size, length and poster — null where no video can be picked. */
+    private val probeVideo: (suspend (uri: String) -> VideoInfo)? = null,
+) {
 
     suspend fun create(uri: Uri): PendingAttachment = withContext(Dispatchers.IO) {
         persistReadPermission(resolver, uri)
         val mimeType = resolver.getType(uri) ?: FALLBACK_IMAGE_MIME
+        if (isVideoMime(mimeType) && probeVideo != null) {
+            val video = probeVideo.invoke(uri.toString())
+            return@withContext PendingAttachment(
+                localId = UUID.randomUUID().toString(),
+                uri = uri.toString(),
+                mimeType = mimeType,
+                kind = attachmentKindForMime(mimeType),
+                displayName = queryDisplayName(resolver, uri),
+                width = video.width,
+                height = video.height,
+                sizeBytes = queryFileSize(resolver, uri),
+                durationMs = video.durationMs,
+                blurPreview = video.blurPreview,
+            )
+        }
         val bounds = decodeBounds(uri)
         PendingAttachment(
             localId = UUID.randomUUID().toString(),

@@ -24,6 +24,7 @@ import coil3.compose.AsyncImage
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.ui.chat.messageBubbleShape
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import java.io.File
@@ -70,6 +71,8 @@ internal fun PendingAttachmentSlot(
             when {
                 pending.kind == "image" ->
                     PendingImageAttachmentCell(pending = pending, imageLoader = imageLoader, messageFailed = messageFailed)
+                isVideoMime(pending.mimeType) ->
+                    PendingVideoAttachmentCell(pending = pending, messageFailed = messageFailed)
                 // A recording this app made itself, told apart from an audio file picked through
                 // Files (which lands in the chip below like any other document — its provider
                 // never hands this app a plain local path to play from) by durationMs: only the

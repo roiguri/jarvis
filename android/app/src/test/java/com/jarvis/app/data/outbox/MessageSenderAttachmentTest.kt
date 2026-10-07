@@ -240,6 +240,25 @@ class MessageSenderAttachmentTest {
     }
 
     @Test
+    fun `a video carries the poster it was picked with, and the encoder never opens it`() = runTest {
+        val video = filePick("v").copy(mimeType = "video/mp4", width = 1920, height = 1080, durationMs = 41_000, blurPreview = "poster")
+        cache.stageOutgoing("req-1", "", listOf(video))
+        api.uploadResults = mutableListOf(
+            NetworkOutcome.Success(Attachment(id = "att_v", kind = "file", mimeType = "video/mp4", size = 30)),
+        )
+        api.sendResult = accepted("req-1")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "")
+
+        assertTrue(blurEncoder.calls.isEmpty())
+        val call = api.uploadCalls.single()
+        assertEquals("poster", call.blurPreview)
+        assertEquals(41_000, call.durationMs)
+        assertEquals(1920, call.width)
+        assertEquals(1080, call.height)
+    }
+
+    @Test
     fun `the image pick's own width, height and size ride the upload untouched`() = runTest {
         cache.stageOutgoing("req-1", "", listOf(imagePick("a", sizeBytes = 98_765L)))
         api.uploadResults = mutableListOf(

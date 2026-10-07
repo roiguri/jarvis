@@ -6,6 +6,7 @@ import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.data.model.attachmentKindForMime
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.ui.chat.attachments.localFileUri
 import com.jarvis.app.ui.chat.attachments.newSharedStreamFile
 import com.jarvis.app.ui.chat.attachments.queryDisplayName
@@ -49,6 +50,8 @@ class ShareIngest(
     private val signedIn: suspend () -> Boolean,
     private val requests: ComposerRequests,
     private val scope: CoroutineScope,
+    /** Fills in what a copied-in video needs to be drawn as media — size, length, poster. */
+    private val describeVideo: suspend (PendingAttachment) -> PendingAttachment = { it },
 ) {
 
     /** [text] is whatever prose rode along with the files — a caption typed in the sending app. */
@@ -64,6 +67,7 @@ class ShareIngest(
 
             is ShareVerdict.Proceed -> {
                 val copied = verdict.outcome.accepted.mapNotNull(::copyIn)
+                    .map { if (isVideoMime(it.mimeType)) describeVideo(it) else it }
                 val unreadable = verdict.outcome.accepted.size - copied.size
                 if (copied.isNotEmpty() || !text.isNullOrBlank()) {
                     requests.submit(

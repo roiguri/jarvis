@@ -63,6 +63,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -90,7 +91,9 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.ui.chat.HiddenContentIndicator
 import com.jarvis.app.ui.components.ConfirmDialog
 import com.jarvis.app.ui.components.TrashGlyph
@@ -139,7 +142,7 @@ private val PREVIEW_COUNT_BADGE_HORIZONTAL_PADDING = 4.dp
  * (which recreates this whole composable) reopens on the same picks, page and caption rather than
  * discarding them.
  *
- * A sibling of `Scaffold`, the same structural pattern [FullscreenImageViewer] already uses: this
+ * A sibling of `Scaffold`, the same structural pattern [FullscreenMediaViewer] already uses: this
  * screen is full-bleed over the whole device, status bar included, and — like the viewer — the
  * photo owns that whole area while the chrome floats **over** it on [ChromeEdgeScrim] bands.
  * Stacked in a column instead, as this screen was first built, every bar's fixed height came out
@@ -180,6 +183,7 @@ internal fun MediaPreviewScreen(
     onAddPhotos: () -> Unit,
     onCapturePhoto: () -> Unit,
     onEditPhoto: () -> Unit,
+    onTrimVideo: () -> Unit,
     onRequestDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
@@ -193,7 +197,7 @@ internal fun MediaPreviewScreen(
     // both its focus and the keyboard it raised: the preview opens with a keyboard drawn across it,
     // and every key pressed lands in a draft the user can no longer see. `clearFocus()` runs before
     // `hide()` — hiding alone leaves that field focused and the IME reasserts itself, the same order
-    // and the same reason [FullscreenImageViewer] takes.
+    // and the same reason [FullscreenMediaViewer] takes.
     //
     // Claimed once and SAVED, the mirror of the rule [MediaPreviewState.captionFocusPending]
     // follows: a rotation rebuilds this composable, and a plain `remember` would re-run this and
@@ -234,7 +238,7 @@ internal fun MediaPreviewScreen(
         // The pager is the live source of truth for "which page is open" — arrows, thumbnail
         // taps and swipes all resolve through it, and only its SETTLED page (never the live,
         // in-flight one) is reported back to the ViewModel, the same reasoning
-        // `FullscreenImageViewer`'s own `settledPage` effects follow.
+        // `FullscreenMediaViewer`'s own `settledPage` effects follow.
         LaunchedEffect(pagerState.settledPage) {
             onIndexChange(pagerState.settledPage)
         }
@@ -258,6 +262,9 @@ internal fun MediaPreviewScreen(
         LaunchedEffect(pagerState.settledPage, pageKeys) {
             pageTransforms = resetTransformsOnPageChange(pageTransforms, pageKeys.getOrNull(pagerState.settledPage))
         }
+        // The playing video slide's position, and a seek asked of it from the bottom stack's line.
+        var slidePlayback by remember { mutableStateOf<SlidePlayback?>(null) }
+        var slideSeek by remember { mutableStateOf<Pair<String, Long>?>(null) }
         // Every page is laid out at this same size, so one measurement serves them all.
         var viewportSize by remember { mutableStateOf(Size.Zero) }
 
@@ -283,6 +290,22 @@ internal fun MediaPreviewScreen(
                 ) { page ->
                     val pickId = state.picks[page].localId
                     val transform = pageTransforms[pickId] ?: ImageZoomTransform()
+                    if (isVideoMime(state.picks[page].mimeType)) {
+                        // A video has no zoom: its slide is the player, and a swipe still pages.
+                        val pageId = state.picks[page].localId
+                        VideoPreviewSlide(
+                            pick = state.picks[page],
+                            // The editors draw over this screen rather than replacing it, so a slide
+                            // still playing under one would go on playing, sound and all.
+                            isSettledPage = page == pagerState.settledPage && state.trimEditor == null && state.editor == null,
+                            seekToMs = slideSeek?.takeIf { it.first == pageId }?.second,
+                            onPlayback = { playback ->
+                                slidePlayback = playback ?: slidePlayback?.takeIf { it.localId != pageId }
+                            },
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                        return@HorizontalPager
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -345,12 +368,23 @@ internal fun MediaPreviewScreen(
             ChromeEdgeScrim(top = true, modifier = Modifier.align(Alignment.TopCenter))
             ChromeEdgeScrim(top = false, modifier = Modifier.align(Alignment.BottomCenter))
 
+            val currentPick = state.picks.getOrNull(pagerState.currentPage)
+            val currentIsVideo = currentPick != null && isVideoMime(currentPick.mimeType)
             PreviewTopBar(
-                displayName = state.picks.getOrNull(pagerState.currentPage)?.displayName,
-                currentIndex = pagerState.currentPage,
-                pickCount = state.picks.size,
+                meta = if (currentIsVideo) {
+                    previewVideoMetaLabel(currentPick.displayName, currentPick.durationMs, currentPick.sizeBytes, pagerState.currentPage, state.picks.size)
+                } else {
+                    previewMetaLabel(currentPick?.displayName, pagerState.currentPage, state.picks.size)
+                },
+                editLabel = if (currentIsVideo) "Trim video" else "Edit photo",
                 onBack = onRequestDiscard,
-                onEdit = onEditPhoto,
+                // One pencil for either kind: a photo opens the editor, a video the trim editor —
+                // and no pencil at all on a video whose length could not be read.
+                onEdit = when {
+                    !currentIsVideo -> onEditPhoto
+                    canTrim(currentPick) -> onTrimVideo
+                    else -> null
+                },
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
@@ -373,6 +407,22 @@ internal fun MediaPreviewScreen(
                     )
                 }
 
+                // The current video's seek line, once it has been played — here rather than on the
+                // video, whose bottom edge a tall clip puts under the strip.
+                val playback = slidePlayback?.takeIf { it.localId == state.picks.getOrNull(pagerState.currentPage)?.localId }
+                if (playback != null) {
+                    SeekLine(
+                        positionMs = playback.positionMs,
+                        totalMs = playback.totalMs,
+                        enabled = true,
+                        onSeek = { to ->
+                            slidePlayback = playback.copy(positionMs = to)
+                            slideSeek = playback.localId to to
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    )
+                }
+
                 val thumbnailListState = rememberLazyListState()
                 var thumbnailStripWidthPx by remember { mutableStateOf(0) }
                 ThumbnailStripFollowsPager(
@@ -381,9 +431,18 @@ internal fun MediaPreviewScreen(
                     stripWidthPx = thumbnailStripWidthPx,
                     tileSize = PREVIEW_THUMBNAIL_SIZE,
                 )
+                // Says why Send will refuse, and offers the one way out — trimming.
+                if (currentIsVideo && (currentPick.sizeBytes ?: 0) > ATTACHMENT_MAX_BYTES) {
+                    OverCapNotice(
+                        durationMs = currentPick.durationMs,
+                        sizeBytes = currentPick.sizeBytes,
+                        onTrim = if (canTrim(currentPick)) onTrimVideo else null,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 PreviewThumbnailStrip(
                     picks = state.picks,
-                    editedIds = state.edits.keys,
+                    editedIds = state.edits.keys + state.trims.keys,
                     currentIndex = pagerState.currentPage,
                     imageLoader = imageLoader,
                     listState = thumbnailListState,
@@ -404,6 +463,7 @@ internal fun MediaPreviewScreen(
                     onCaptionFocusTaken = onCaptionFocusTaken,
                     scopeHint = mediaPreviewScopeHint(state.picks.size),
                     sendBadgeCount = state.picks.size,
+                    sendBlocked = oversizedPick(state.picks, ATTACHMENT_MAX_BYTES) != null,
                     onSend = onSend,
                 )
             }
@@ -433,11 +493,10 @@ internal fun MediaPreviewScreen(
  * `safeDrawingPadding()`, pushing an unwanted gap in below it. */
 @Composable
 private fun PreviewTopBar(
-    displayName: String?,
-    currentIndex: Int,
-    pickCount: Int,
+    meta: String,
+    editLabel: String,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -467,7 +526,7 @@ private fun PreviewTopBar(
             )
         }
         Text(
-            text = previewMetaLabel(displayName, currentIndex, pickCount),
+            text = meta,
             color = colors.imageViewerCloseStroke.copy(alpha = 0.6f),
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
@@ -475,7 +534,7 @@ private fun PreviewTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        EditPhotoButton(onClick = onEdit)
+        if (onEdit != null) EditPhotoButton(onClick = onEdit, onClickLabel = editLabel)
     }
 }
 
@@ -509,7 +568,7 @@ private fun PreviewDotsIndicator(count: Int, currentIndex: Int, modifier: Modifi
 
 /** The bottom thumbnail strip — one [PREVIEW_THUMBNAIL_SIZE] tile per pick, the current tile at
  * full opacity with a border ([thumbnailAlpha] — the same current-vs-rest treatment
- * [FullscreenImageViewer]'s own gallery strip uses) and carrying the ✕ remove badge; tapping any
+ * [FullscreenMediaViewer]'s own gallery strip uses) and carrying the ✕ remove badge; tapping any
  * other tile jumps the pager to it. */
 @Composable
 private fun PreviewThumbnailStrip(
@@ -543,16 +602,25 @@ private fun PreviewThumbnailStrip(
                     onClick = { onSelect(index) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    AsyncImage(
-                        model = pick.uri,
-                        contentDescription = null,
-                        imageLoader = imageLoader,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (isVideoMime(pick.mimeType)) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            VideoFrameImage(uri = pick.uri, modifier = Modifier.fillMaxSize(), maxEdge = THUMBNAIL_FRAME_EDGE)
+                            VideoLengthBar(durationMs = pick.durationMs, modifier = Modifier.align(Alignment.BottomCenter))
+                        }
+                    } else {
+                        AsyncImage(
+                            model = pick.uri,
+                            contentDescription = null,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 if (pick.localId in editedIds) {
-                    EditedMark(modifier = Modifier.align(Alignment.BottomStart).padding(3.dp))
+                    // Top-left on every tile: a video's bottom edge carries its length and the
+                    // top-right carries the ✕, so this is the one corner free on both kinds.
+                    EditedMark(modifier = Modifier.align(Alignment.TopStart).padding(3.dp))
                 }
                 if (isSelected) {
                     PreviewRemoveBadge(onClick = onRemoveCurrent, modifier = Modifier.align(Alignment.TopEnd))
@@ -709,6 +777,7 @@ private fun PreviewBottomBar(
     captionFocusPending: Boolean,
     onCaptionFocusTaken: () -> Unit,
     sendBadgeCount: Int,
+    sendBlocked: Boolean,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -726,7 +795,8 @@ private fun PreviewBottomBar(
             onFocusTaken = onCaptionFocusTaken,
             modifier = Modifier.weight(1f),
         )
-        PreviewSendFab(count = sendBadgeCount, onClick = onSend)
+        // Dimmed while a pick is over the cap, but still tappable: the tap is what says why.
+        PreviewSendFab(count = sendBadgeCount, onClick = onSend, modifier = Modifier.alpha(if (sendBlocked) 0.4f else 1f))
     }
 }
 

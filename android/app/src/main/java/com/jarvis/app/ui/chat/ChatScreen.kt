@@ -112,18 +112,21 @@ import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
 import com.jarvis.app.data.model.capPicks
+import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.AttachSheetState
-import com.jarvis.app.ui.chat.attachments.FullscreenImageViewer
-import com.jarvis.app.ui.chat.attachments.GalleryImage
+import com.jarvis.app.ui.chat.attachments.FullscreenMediaViewer
 import com.jarvis.app.ui.chat.attachments.GalleryTarget
+import com.jarvis.app.ui.chat.attachments.GalleryItem
 import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
+import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.chat.attachments.MediaPreviewScreen
 import com.jarvis.app.ui.chat.attachments.PendingAttachmentFactory
 import com.jarvis.app.ui.chat.attachments.StagingOutcome
+import com.jarvis.app.ui.chat.attachments.VideoTrimScreen
 import com.jarvis.app.ui.chat.attachments.refusalMessages
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.coilCacheReader
@@ -299,7 +302,7 @@ private data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
  * two.
  *
  * The fullscreen gallery's open/closed state lives here, not in any one row: every row's tap
- * writes to the same `galleryTarget`, so [FullscreenImageViewer] renders once, as a sibling of
+ * writes to the same `galleryTarget`, so [FullscreenMediaViewer] renders once, as a sibling of
  * the `Scaffold` below, over the whole screen rather than only its content area.
  *
  * [navigationIntents] is read for exactly one thing: whether the return that is about to happen
@@ -472,7 +475,10 @@ fun ChatScreen(
     // caps the SYSTEM picker's own UI where the device honours it, but a device that falls back to
     // the legacy multi-select picker does not enforce it there — so `capPicks` stays the one place
     // a bundle can never exceed the cap regardless of which picker path the device took.
-    val pendingAttachmentFactory = remember(context) { PendingAttachmentFactory(context.contentResolver) }
+    val videoMedia = LocalVideoMedia.current
+    val pendingAttachmentFactory = remember(context, videoMedia) {
+        PendingAttachmentFactory(context.contentResolver, probeVideo = videoMedia::probe)
+    }
 
     // Everything a staging attempt turned away, said out loud (§7b). The wording lives in
     // `refusalMessages` rather than here, so a pick and a share refuse in the same words.
@@ -491,7 +497,7 @@ fun ChatScreen(
             // §7b: a dropped pick is said out loud, never silently discarded.
             Toast.makeText(
                 context,
-                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE photos were added",
+                "Only the first $MAX_ATTACHMENTS_PER_MESSAGE were added",
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -508,7 +514,7 @@ fun ChatScreen(
         }
     }
     val onPickPhotos: () -> Unit = {
-        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
 
     // The Camera tile: a capture is a pick like any other once it lands here — it rides the
@@ -598,7 +604,7 @@ fun ChatScreen(
     }
 
     // The fullscreen gallery's own open/closed state, hoisted above the message list (every
-    // row's `onImageTap` writes here, so any image opens the same viewer instance) and saved
+    // row's `onMediaTap` writes here, so any photo or video opens the same viewer instance) and saved
     // ([GalleryTargetSaver]) rather than merely remembered — a rotation recreates this composable
     // from scratch, and only a saved value survives that to reopen the same gallery rather than
     // silently closing the viewer.
@@ -1090,7 +1096,7 @@ fun ChatScreen(
     // change, never re-derived by comparing against what was saved: the `LaunchedEffect` below
     // resets this the instant `selectedIds` changes to ANY new value, including one that later
     // happens to match an earlier selection again, so the claim is never re-checked, only ever
-    // discarded — the same reason `FullscreenImageViewer`'s own per-image memory resets on
+    // discarded — the same reason `FullscreenMediaViewer`'s own per-image memory resets on
     // teardown rather than by comparing a reopened target against the one before it (a `Set`
     // rebuilt to the same content would otherwise read as "unchanged" under equality, which is
     // exactly the trap that memory avoids). Only a FULLY successful batch sets it
@@ -1130,7 +1136,7 @@ fun ChatScreen(
     // The fullscreen viewer's own Save button. The viewer owns the button's own state (which page
     // is running, its progress, which pages already finished) — this is only the byte-moving step
     // it calls to do that, plus telling the user what happened. The `Attachment` itself is looked
-    // up fresh from the current paged snapshot rather than carried on `GalleryImage` (which
+    // up fresh from the current paged snapshot rather than carried on `GalleryItem` (which
     // deliberately holds only an id and a URL — see its own KDoc), the same "read the live
     // snapshot at the moment of the tap, rather than carry a copy forward" approach
     // `onCopySelection`/`onShareSelection`/`shareEnabled` above already take for a selection.
@@ -1144,27 +1150,28 @@ fun ChatScreen(
     // come straight off `CachedMessage.attachments`, with no equivalent "might not resolve" step,
     // so a case only this lookup can produce has no business on a type meant to describe what
     // `saveAttachment` itself decided.
-    val onSaveImage: suspend (GalleryImage, (Float?) -> Unit) -> AttachmentSaveOutcome? = { image, onProgress ->
+    val onSaveMedia: suspend (GalleryItem, (Float?) -> Unit) -> AttachmentSaveOutcome? = { item, onProgress ->
         val attachment = messages.firstNotNullOfOrNull { message ->
-            message.attachments.firstOrNull { it.id == image.attachmentId }
+            message.attachments.firstOrNull { it.id == item.attachmentId }
         }
+        val noun = if (item.isVideo) "video" else "image"
         if (attachment == null) {
-            // The message this image belonged to fell out of the loaded page window between the
+            // The message this item belonged to fell out of the loaded page window between the
             // tap and this lookup — the same edge Share already accepts for a stale selection,
             // never a crash, just nothing to save (§7b: said plainly, not swallowed).
-            Toast.makeText(context, "Couldn't save — the image is no longer available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Couldn't save — the $noun is no longer available", Toast.LENGTH_SHORT).show()
             null
         } else {
             val outcome = attachmentSaver.saveAttachment(
                 attachment = attachment,
-                url = image.imageUrl,
+                url = item.url,
                 coilCache = coilCache,
                 download = fileDownloader::download,
                 onProgress = onProgress,
             )
             val message = when (outcome) {
-                AttachmentSaveOutcome.Saved -> "Saved to Pictures/Jarvis"
-                AttachmentSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the image"
+                AttachmentSaveOutcome.Saved -> if (item.isVideo) "Saved to Movies/Jarvis" else "Saved to Pictures/Jarvis"
+                AttachmentSaveOutcome.FetchFailed -> "Couldn't save — couldn't download the $noun"
                 AttachmentSaveOutcome.WriteFailed -> "Couldn't save — couldn't write to the gallery"
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -1813,8 +1820,8 @@ fun ChatScreen(
                                         pendingAttachments = row.message.pendingAttachments,
                                         blocks = row.message.blocks,
                                         baseUrl = baseUrl,
-                                        onImageTap = { images, startIndex ->
-                                            galleryTarget = GalleryTarget(images, startIndex)
+                                        onMediaTap = { items, startIndex ->
+                                            galleryTarget = GalleryTarget(items, startIndex)
                                         },
                                         // Both null for an unsynced (serverId-less) row — a block only
                                         // ever arrives on a message the hub has already seen, so a
@@ -2105,13 +2112,17 @@ fun ChatScreen(
 
     // A sibling of `Scaffold`, not nested inside it: the viewer is full-bleed over the WHOLE
     // screen (status bar included, via its own `safeDrawing` inset handling — see
-    // `FullscreenImageViewer`), not just the Scaffold's content area under its top bar.
+    // `FullscreenMediaViewer`), not just the Scaffold's content area under its top bar.
     galleryTarget?.let { target ->
-        FullscreenImageViewer(
+        FullscreenMediaViewer(
             target = target,
             imageLoader = imageLoader,
+            // Looked up from the live snapshot, like Save's: a video whose message left the loaded
+            // window says so on its page rather than playing something no longer in the thread.
+            mediaFor = { id -> messages.firstNotNullOfOrNull { message -> message.attachments.firstOrNull { it.id == id } } },
+            downloader = fileDownloader,
             onDismiss = { galleryTarget = null },
-            onSave = onSaveImage,
+            onSave = onSaveMedia,
         )
     }
 
@@ -2158,6 +2169,7 @@ fun ChatScreen(
             onAddPhotos = onPickPhotos,
             onCapturePhoto = onCapturePhoto,
             onEditPhoto = viewModel::openPhotoEditor,
+            onTrimVideo = viewModel::openTrimEditor,
             onRequestDiscard = viewModel::requestCloseMediaPreview,
             onConfirmDiscard = viewModel::closeMediaPreview,
             onCancelDiscard = viewModel::cancelCloseMediaPreview,
@@ -2169,7 +2181,7 @@ fun ChatScreen(
                 if (oversized != null) {
                     Toast.makeText(
                         context,
-                        "${oversized.displayName ?: "This photo"} is over the " +
+                        "${oversized.displayName ?: if (isVideoMime(oversized.mimeType)) "This video" else "This photo"} is over the " +
                             "${formatAttachmentSize(ATTACHMENT_MAX_BYTES.toInt())} limit",
                         Toast.LENGTH_SHORT,
                     ).show()
@@ -2201,6 +2213,18 @@ fun ChatScreen(
                 onKeepEditing = viewModel::keepPhotoEdit,
                 onDiscardEdits = viewModel::discardPhotoEdit,
                 onDone = viewModel::finishPhotoEdit,
+            )
+        }
+        val trimSession = previewState.trimEditor
+        val trimming = trimSession?.let { originalPick(previewState, it.localId) }
+        if (trimSession != null && trimming != null) {
+            VideoTrimScreen(
+                original = trimming,
+                session = trimSession,
+                onRange = viewModel::setTrimRange,
+                onReset = viewModel::resetTrim,
+                onCancel = viewModel::cancelTrim,
+                onDone = viewModel::finishTrim,
             )
         }
     }

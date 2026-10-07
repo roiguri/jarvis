@@ -141,6 +141,7 @@ class ChatViewModelVisitTest {
             },
             composerDraft = testComposerDraft(mainDispatcher),
             photoEditRenderer = FakePhotoEditRenderer(),
+            videoEditor = FakeVideoEditor(),
         )
     }
 

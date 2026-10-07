@@ -34,13 +34,19 @@ class AttachmentBlurEncoder(private val source: AttachmentUploadSource) : BlurPr
             source.open(uri).use { BitmapFactory.decodeStream(it) }
         }.getOrNull() ?: return@withContext null
 
-        val scaled = downscale(original, BLUR_PREVIEW_MAX_DIMENSION)
-        val bytes = ByteArrayOutputStream().use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, BLUR_PREVIEW_JPEG_QUALITY, out)
-            out.toByteArray()
-        }
-        Base64.encodeToString(bytes, Base64.NO_WRAP)
+        encodeBlurPreview(original)
     }
+}
+
+/** [bitmap] as a `blur_preview`: downscaled, JPEG, base64. Shared by an image's upload and a
+ * video's pick, which takes it from a frame. CPU-bound — callers keep it off Main. */
+internal fun encodeBlurPreview(bitmap: Bitmap): String {
+    val scaled = downscale(bitmap, BLUR_PREVIEW_MAX_DIMENSION)
+    val bytes = ByteArrayOutputStream().use { out ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, BLUR_PREVIEW_JPEG_QUALITY, out)
+        out.toByteArray()
+    }
+    return Base64.encodeToString(bytes, Base64.NO_WRAP)
 }
 
 /**

@@ -26,7 +26,13 @@ import kotlinx.serialization.Serializable
  *
  * [durationMs] is a voice note's own elapsed recording time — uploader-computed passthrough like
  * [width]/[height], measured at the moment capture stopped rather than decoded, so it costs
- * nothing to have on hand before any upload begins. Null for every other kind.
+ * nothing to have on hand before any upload begins. A video carries its length here too, read
+ * off the file when it is picked.
+ *
+ * [blurPreview] is set only for a video, from a frame taken when it was picked or trimmed: the
+ * poster the queued bubble and the preview already needed, so the upload reuses it rather than
+ * opening the video a second time. An image's is still made at upload ([com.jarvis.app.data.outbox.BlurPreviewEncoder]),
+ * so picking a photo never pays for it.
  */
 @Serializable
 data class PendingAttachment(
@@ -41,6 +47,7 @@ data class PendingAttachment(
     val uploadedId: String? = null,
     val progress: Float? = null,
     val durationMs: Int? = null,
+    val blurPreview: String? = null,
 )
 
 /** How many attachments one outbound message may carry — mirrors the hub's own per-message cap. */
@@ -74,6 +81,10 @@ val ATTACHMENT_MIME_ALLOWLIST: Set<String> = setOf(
     "video/webm",
     "application/pdf",
 )
+
+/** A video is a `file` on the wire and media in the app — told apart by its type alone, the same
+ * rule the agent's router uses (ARCH §5). */
+fun isVideoMime(mimeType: String): Boolean = mimeType.startsWith("video/")
 
 /** The wire `kind` a mime type maps to — mirrors the hub's own mime→kind mapping, so a pick is
  * labelled the same way the hub would label it back once uploaded. */
