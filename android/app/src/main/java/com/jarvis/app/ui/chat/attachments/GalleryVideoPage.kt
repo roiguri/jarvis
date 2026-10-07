@@ -134,7 +134,8 @@ internal fun GalleryVideoPage(
         val aspect = videoAspect(attachment.width, attachment.height)
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                // No fillMaxWidth: it pins the width, and a wide video in a short space (landscape)
+                // would then be stretched to fill it instead of shrinking to fit.
                 .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
                 .clip(RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
