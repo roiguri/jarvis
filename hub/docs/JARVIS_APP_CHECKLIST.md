@@ -19,6 +19,14 @@ into the sections further down. **The order is the priority**, top to bottom.
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
 - **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
+- **Reactions** — `D37` reactions on a message
+- **Composer** — `P18.2` basic formatting · `P18.5` links drawn in the composer
+- **Commands** — `P18.3` highlight `/commands` · `P18.1` command arguments
+- **Blocks** — `P21.1` card · `P21.2` buttons · `P21.4` the rest of the form vocabulary — scope
+  to be settled first: what blocks need beyond card and buttons
+- **Attachments** — `P23.7` location sharing, as an attachment kind
+- **Voice** — `P23.8` live conversation
+- **OS integrations** — `D35` home-screen widget
 
 ---
 
@@ -59,7 +67,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [x] **P8.2** Pin a message — **built in four slices**: a pin always asks how long (24 h · 7 d · 30 d · until unpinned), one bar above the thread opens on the newest pinned message by thread position with a depth chip, a tap lands it the way a search hit does and steps to the next-older, and Unpin swaps with Pin in the selection bar, with Undo. **The decisions are ARCH §9 `P8.2` and §7; the invariants are [chat.md](design/chat.md) and [selection-menu.md](design/selection-menu.md).** The bin's plan file is deleted — the commits are the record. **One call was reversed on glass**: the bar first ordered by pin time, and the owner moved it to thread position. Client-only — no contract, hub or agent change. Does not close `P8.1`
 - [ ] **D31** Step to a date *(promoted from Deferred, then dropped from the focus set — stays here)*
 - [ ] **P8.3** A richer search row for block messages — today the row falls back to the block's `summary` alone; consider pairing it with representative payload text *(new)*
-- [ ] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
+- [x] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
 
 ## Stage 9 — Settings & appearance
 - [x] **M9** Settings screen + dark theme — **built in five slices**: the "Slate · soft blue" dark palette following the system, a dark Jarvis mark with a full-size splash mark, a Settings screen reached from the drawer floor with a Light / Dark / System picker applied through the per-app night mode (so the splash follows it), and a Notifications link-out, with sign-out moved off the drawer into a pinned bar at the foot of Settings beside a "paired with your hub" About line. **The decisions are ARCH §9 Stage 9; the invariants are [navigation.md](design/navigation.md) and [push.md](design/push.md).** The bin's plan file is deleted — the commits are the record. Client-only — no contract, hub or agent change. **Split out on the way:** the profile card (`P9.7`) and a Data/cache section (`P9.6`)
@@ -260,7 +268,6 @@ Gemini integration. Each is a one-line intent; several depend on Gemini-side cap
 - [ ] **P24.1** Smart reply chips
 - [ ] **P24.2** Draft auto-complete + expansion
 - [ ] **P24.3** Let the Android Gemini assistant drive the jarvis app
-- [ ] **P24.4** Let Gemini summarise notifications — may be a Gemini-side feature; unclear whether it needs opt-in
 
 ## Stage 25 — Apps
 Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants: `docs/design/apps.md`.
