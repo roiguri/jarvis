@@ -14,7 +14,6 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down. **The order is the priority**, top to bottom.
 
-- **Video** — `M12` fuller video support, end to end
 - **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
