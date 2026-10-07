@@ -133,7 +133,7 @@ class VideoTrimTest {
 
         val kept = TrimRange(20_000, 60_000)
         val applied = applyTrim(opened(state), "v", kept, cut("v", kept)).state
-        assertEquals(kept, opened(applied).trimEditor!!.base)
+        assertEquals(kept, opened(applied).trimEditor!!.work)
         assertEquals(video("v"), originalPick(applied, "v"))
     }
 

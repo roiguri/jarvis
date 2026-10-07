@@ -337,6 +337,7 @@ internal fun FullscreenMediaViewer(
                 // is no in-flight ambiguity here to protect against, and the button should track a
                 // swipe as it happens the same way the thumbnail strip already does.
                 ViewerSaveButton(
+                    label = if (currentItem.isVideo) "Save video" else "Save image",
                     affordance = imageSaveAffordance(currentItem.attachmentId, savingAttachmentId, savedAttachmentIds),
                     progress = saveProgress,
                     onClick = {
@@ -491,6 +492,7 @@ private fun ViewerCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier
  */
 @Composable
 private fun ViewerSaveButton(
+    label: String,
     affordance: ImageSaveAffordance,
     progress: Float?,
     onClick: () -> Unit,
@@ -507,7 +509,7 @@ private fun ViewerSaveButton(
             .border(1.dp, colors.imageViewerCloseStroke, CircleShape)
             .then(
                 if (affordance == ImageSaveAffordance.IDLE) {
-                    Modifier.clickable(role = Role.Button, onClickLabel = "Save image", onClick = onClick)
+                    Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
                 } else {
                     Modifier
                 },

@@ -71,16 +71,14 @@ internal fun dragTrim(start: TrimRange, handle: TrimHandle, deltaMs: Long, total
 
 /**
  * The trim editor while it is open over the preview: which pick it trims, the video it was opened
- * on (length and size), the range it opened with ([base], to tell whether Reset has anything to
- * do) and the one being worked on, and — while Done is cutting — how far the cut has got
- * ([progress], null until the cutter reports it). ViewModel-held, like the photo editor's session,
+ * on (length and size), the range being worked on ([work]), and — while Done is cutting — how far
+ * the cut has got ([progress], null until the cutter reports it). ViewModel-held, like the photo editor's session,
  * so a rotation reopens on the same range.
  */
 internal data class TrimSession(
     val localId: String,
     val totalMs: Long,
     val totalBytes: Long,
-    val base: TrimRange,
     val work: TrimRange,
     val saving: Boolean = false,
     val progress: Float? = null,

@@ -206,9 +206,9 @@ internal fun openTrimEditor(
     capBytes: Long,
 ): MediaPreviewState {
     if (state.picks.none { it.localId == localId }) return state
-    val base = state.trims[localId] ?: initialTrim(totalMs, totalBytes, capBytes)
+    val work = state.trims[localId] ?: initialTrim(totalMs, totalBytes, capBytes)
     return state.copy(
-        trimEditor = TrimSession(localId, totalMs, totalBytes, base = base, work = base),
+        trimEditor = TrimSession(localId, totalMs, totalBytes, work = work),
         trimPrompted = state.trimPrompted + localId,
     )
 }
