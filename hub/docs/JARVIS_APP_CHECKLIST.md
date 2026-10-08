@@ -193,7 +193,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
-Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
+Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
@@ -202,6 +202,7 @@ Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.7` and `D21`: ARCH §9, Stage 18.
 - [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
 - [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
 - [x] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — the draft restores from disk alone, and a request's words are placed by the ViewModel in one call. Shipped in four slices, each independently verified and glass-checked; the invariants are in [chat.md](design/chat.md)
+- [ ] **P18.8** Link preview — the page's thumbnail, title and site in an inset inside the composer pill while the draft holds a link, and the same compact card on your own sent bubble. Phone-only: fetched and cached on the device, no contract change. First link only (more is `D53`). **The fetch plan is a security boundary**; its rules are in ARCH §9. Design: the Claude Design file *Jarvis Chat - Link Preview - Final*
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
@@ -433,6 +434,7 @@ Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants:
 - [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
 - [ ] **D50** Scroll/read cached history while the app is stale — the update-required state (A7.2b) freezes the whole chat behind one blocker so every current *and future* block is disabled by construction; letting the thread still scroll/read while blocking only writes would reintroduce the per-surface split, so it was dropped for that simplicity
 - [ ] **D51** Restore drill — proving a prod backup restores to a working hub. Deferred (decided with the user, at A7): the app is a **secondary channel** (Telegram primary) and its transcript is recoverable via the **agent's own history log**, so the hub is **not** the sole store the drill's premise assumed; the service redeploys from git regardless. Backups still run — only the restore *proof* is deferred. **Revisit:** the app becomes the primary/sole record, or the hub holds sole-copy data with no other home (un-mirrored **attachment blobs** are the live candidate). Premise corrected in [deploy.md §4](design/deploy.md) + ARCH §4
+- [ ] **D53** Previews for more than one link — `P18.8` previews the first link only; design a multi-link preview if one card proves too few
 
 ---
 
