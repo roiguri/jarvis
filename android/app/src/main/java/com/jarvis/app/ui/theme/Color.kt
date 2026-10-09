@@ -36,6 +36,10 @@ val IconPrimary = Color(0xFF5B5348)
 val Accent = Color(0xFF5B7893)       // dusty blue
 val OnAccent = Color(0xFFFBF7EF)
 
+/** A declared `/command` in the draft — its own hue, apart from [Accent], so it never reads as a
+ * link or an action. The lightest violet that still clears 4.5:1 on the composer's surface. */
+val CommandAccent = Color(0xFF7E5FB8)
+
 /**
  * The inverse pair a transient dark pill (the action toast) draws with, and the light accent that
  * reads on it. Derived from the palette rather than new hexes; Material's own defaults for these
@@ -347,6 +351,9 @@ val DarkFaint = Color(0xFF59626E)
 val DarkAccent = Color(0xFF86B2F0)
 val DarkOnAccent = Color(0xFF0D1A2C)
 val DarkOnAccent2 = Color(0xFF1D3556)
+
+/** [CommandAccent] for a dark ground: a light lavender, well clear of 4.5:1 on [DarkCard]. */
+val DarkCommandAccent = Color(0xFFC3A8F0)
 
 /** Semantic hues retuned for dark: brighter and a little less saturated than their light
  * counterparts, so they glow on a dark surface instead of sinking into it. */

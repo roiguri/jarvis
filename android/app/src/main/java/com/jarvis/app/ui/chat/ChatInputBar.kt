@@ -194,6 +194,7 @@ internal fun ChatInputBar(
     focusRequester: FocusRequester,
     onSend: () -> Unit,
     slashMenu: SlashMenu,
+    commands: List<CommandDto>,
     onSlashCommandSelected: (CommandDto) -> Unit,
     onSlashMenuDismissed: () -> Unit,
     onAddAttachmentsClick: () -> Unit,
@@ -495,11 +496,14 @@ internal fun ChatInputBar(
                                 }
 
                                 val linkAccent = MaterialTheme.colorScheme.primary
-                                val linkAccentTransformation = remember(linkAccent) { LinkAccentTransformation(linkAccent) }
+                                val commandAccent = colors.commandAccent
+                            val accentTransformation = remember(linkAccent, commandAccent, commands) {
+                                ComposerAccentTransformation(linkAccent, commandAccent, commands)
+                            }
                                 BasicTextField(
                                     state = state,
                                     inputTransformation = ListContinuationTransformation,
-                                    outputTransformation = linkAccentTransformation,
+                                    outputTransformation = accentTransformation,
                                     textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                     // Grow with the text up to five lines, then scroll inside — the relayout is instant,

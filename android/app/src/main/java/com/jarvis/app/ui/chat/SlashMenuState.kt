@@ -71,3 +71,18 @@ internal fun ghostSuffix(menu: SlashMenu, draft: String): String? {
     if (!name.startsWith(query, ignoreCase = true)) return null
     return name.substring(query.length).ifEmpty { null }
 }
+
+/**
+ * Where the draft's command sits, when it has one Jarvis declared: the `/name` that opens [draft],
+ * up to the first whitespace, and only when that name is in [commands] — the same names the menu
+ * offers, matched as the menu matches them, ignoring case. Null otherwise, so the accent never
+ * marks something Jarvis will not treat as a command: a typo, an undeclared name, or a `/` later
+ * in the text (`see /etc/hosts`).
+ */
+internal fun declaredCommandRange(draft: String, commands: List<CommandDto>): IntRange? {
+    if (!draft.startsWith("/")) return null
+    val end = draft.indexOfFirst { it.isWhitespace() }.let { if (it == -1) draft.length else it }
+    val name = draft.substring(1, end)
+    if (name.isEmpty() || commands.none { it.name.equals(name, ignoreCase = true) }) return null
+    return 0 until end
+}
