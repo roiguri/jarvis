@@ -89,6 +89,13 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest
 
+      # Errors fail the job and warnings do not — lint's own default, so nothing here configures
+      # it. The job keeps its name although it now lints too: branch protection requires a check
+      # by that exact name, and renaming it would leave every PR waiting on one that never runs.
+      - name: Lint
+        working-directory: android
+        run: ./gradlew lintDebug
+
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew assembleDebug
