@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The camera is one way to add a photo, not a reason the app cannot run: without this the
+         CAMERA permission would imply the device must have one. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
          runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
