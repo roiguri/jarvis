@@ -192,7 +192,7 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
-Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18.
+Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
@@ -202,6 +202,7 @@ Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18
 - [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
 - [x] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — the draft restores from disk alone, and a request's words are placed by the ViewModel in one call. Shipped in four slices, each independently verified and glass-checked; the invariants are in [chat.md](design/chat.md)
 - [x] **P18.8** Link preview — the first `https` link's thumbnail, title and site inside the composer pill, and the same compact card on your own sent bubble; phone-only, no contract change. ✕ lasts while the link is in the draft; loading shows only after a short grace; a failure shows nothing. The fetch is a security boundary (credential-free clients, a socket gate on every hop, hard caps, plain text only). Glass-verified on staging; the invariants are in [chat.md](design/chat.md), the decisions in ARCH §9. Multi-link previews are `D53`
+- [x] **P18.9** Your sent message's opening declared `/command` in the command violet — own bubble only, the composer's own test; the command list loads with the chat. Jarvis's replies are untouched. Glass-verified on staging
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering

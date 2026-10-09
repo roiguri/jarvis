@@ -39,4 +39,12 @@ class DeclaredCommandRangeTest {
         assertNull(declaredCommandRange(" /card", commands))
         assertNull(declaredCommandRange("/card", emptyList())) // the list has not loaded
     }
+
+    @Test
+    fun `the leading command's name is what a bubble looks for`() {
+        assertEquals("card", declaredLeadingCommand("/card show me", commands))
+        assertEquals("CARD", declaredLeadingCommand("/CARD", commands))
+        assertNull(declaredLeadingCommand("/cards", commands))
+        assertNull(declaredLeadingCommand("hello", commands))
+    }
 }

@@ -791,9 +791,9 @@ class ChatViewModel internal constructor(
     private var commandsLoadStarted = false
 
     /**
-     * Fetches the slash menu's commands the first time the draft could plausibly need them —
-     * the screen calls this once the draft starts with `/`, not on every chat open. A call
-     * after the first is a no-op; [CommandsCache] itself never fetches twice either, so this
+     * Fetches the declared commands once per ViewModel — the screen calls this when the chat
+     * opens, since a sent bubble draws its opening command from this list, and again when the
+     * draft starts with `/`. A call after the first is a no-op; [CommandsCache] itself never fetches twice either, so this
      * guard only spares a redundant coroutine launch, not a redundant network round-trip.
      */
     fun loadCommandsIfNeeded() {

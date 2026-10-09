@@ -155,6 +155,8 @@ fun RichText(
     color: Color = Color.Unspecified,
     fontSize: TextUnit = TextUnit.Unspecified,
     lineHeight: TextUnit = TextUnit.Unspecified,
+    leadingCommand: String? = null,
+    leadingCommandColor: Color = Color.Unspecified,
 ) {
     val palette = RenderPalette(
         chipBackground = LocalJarvisColors.current.chipBackground,
@@ -179,7 +181,12 @@ fun RichText(
     val blocks = remember(localId, text) { parseAndCache(localId, text) }
     // Keyed on palette too: a theme switch re-styles (cheap — no AST work) without
     // touching parseAndCache, so the shared parse cache still serves the parse.
-    val styledBlocks = remember(localId, text, palette) { blocks.map { style(it, palette) } }
+    val styledBlocks = remember(localId, text, palette, leadingCommand, leadingCommandColor) {
+        blocks.mapIndexed { index, block ->
+            val styled = style(block, palette)
+            if (index == 0 && leadingCommand != null) accentLeadingCommand(styled, leadingCommand, leadingCommandColor) else styled
+        }
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(BLOCK_SPACING)) {
         for (index in blocks.indices) {
             val block = blocks[index]
@@ -1560,6 +1567,23 @@ private fun appendChildRuns(node: Node, activeStyles: Set<InlineStyle>, runs: Mu
  * one — [styleTableCell] is the per-cell equivalent [TableCard] calls instead.
  */
 internal fun style(block: RenderableBlock, palette: RenderPalette): AnnotatedString = styleRuns(block.runs, palette)
+
+/**
+ * [styled] with its opening `/[command]` drawn in [color], semi-bold — the declared command a
+ * sent message opened with, drawn as the composer drew it. Applied at style time, over the
+ * cached parse, because whether a name is declared is the agent's live list and not the text:
+ * the list arriving or changing re-styles without re-parsing. Untouched unless the block's text
+ * really opens with that name followed by whitespace or its end.
+ */
+internal fun accentLeadingCommand(styled: AnnotatedString, command: String, color: Color): AnnotatedString {
+    val end = command.length + 1
+    val text = styled.text
+    if (!text.startsWith("/$command", ignoreCase = true)) return styled
+    if (text.length > end && !text[end].isWhitespace()) return styled
+    return AnnotatedString.Builder(styled).apply {
+        addStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold), 0, end)
+    }.toAnnotatedString()
+}
 
 /**
  * One [TableCellData]'s own runs, styled independently — the same pass [style] runs over
