@@ -20,7 +20,7 @@ into the sections further down. **The order is the priority**, top to bottom.
   stale queued message
 - **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
 - **Reactions** — `D37` reactions on a message
-- **Commands** — `P18.3` highlight `/commands` · `P18.1` command arguments
+- **Commands** — `P18.1` command arguments
 - **Blocks** — `P21.1` card · `P21.2` buttons · `P21.4` the rest of the form vocabulary — scope
   to be settled first: what blocks need beyond card and buttons
 - **Attachments** — `P23.7` location sharing, as an attachment kind
@@ -192,11 +192,11 @@ Reasoning for the five `P17.x`: ARCH §9, Stage 17.
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
-Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18.
+Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
-- [ ] **P18.3** Highlight `/commands` in the composer
+- [x] **P18.3** Highlight `/commands` in the composer — a declared command opening the draft is drawn semi-bold in its own violet (`commandAccent`), never a typo, an undeclared name or a `/` later in the text; span-only, through `P18.5`'s transformation. The sent bubble is unchanged, to be discussed. Glass-verified on staging
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
 - [x] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email is accented and underlined exactly where the renderer would make it live, asked of the renderer's own parser rather than a second finder; inert in the field. Glass-verified on staging
 - [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
