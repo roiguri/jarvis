@@ -316,6 +316,7 @@ fun ChatScreen(
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     imageLoader: ImageLoader,
+    linkPreviewImageLoader: ImageLoader,
     fileDownloader: AttachmentFileDownloader,
     audioPlayback: AudioPlaybackController,
     attachmentSaver: AttachmentSaver,
@@ -438,6 +439,7 @@ fun ChatScreen(
     // reads it and keeps it saved; this screen only renders it. The state also carries the field's
     // scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = viewModel.draft
+    val linkPreview by viewModel.linkPreview.collectAsState()
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -2067,6 +2069,9 @@ fun ChatScreen(
                     onLockedPause = onLockedPause,
                     onLockedResume = onLockedResume,
                     onLockedSend = onLockedSend,
+                    linkPreview = linkPreview,
+                    linkPreviewImageLoader = linkPreviewImageLoader,
+                    onDismissLinkPreview = viewModel::dismissLinkPreview,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 

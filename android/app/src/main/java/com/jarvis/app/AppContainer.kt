@@ -39,6 +39,11 @@ import com.jarvis.app.data.composer.DataStoreDraftStore
 import com.jarvis.app.data.composer.ShareIngest
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.linkpreview.LinkPreviewDatabase
+import com.jarvis.app.data.linkpreview.LinkPreviewFetcher
+import com.jarvis.app.data.linkpreview.LinkPreviewSource
+import com.jarvis.app.data.linkpreview.LinkPreviews
+import com.jarvis.app.data.linkpreview.linkPreviewImageLoader
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.data.outbox.BlurPreviewEncoder
 import com.jarvis.app.data.outbox.MessageSender
@@ -112,6 +117,18 @@ class AppContainer(context: Context) {
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
     val messageCache: MessageCache by lazy { RoomMessageCache(chatDatabase, cacheDir = { appContext.cacheDir }) }
+
+    /**
+     * Link previews read pages on third-party hosts, so nothing here shares the app's own
+     * [httpClient]: the preview clients are built from scratch, credential-free, and their
+     * thumbnails load through their own image loader rather than [attachmentImageLoader], which
+     * carries the hub token.
+     */
+    val linkPreviews: LinkPreviewSource by lazy {
+        LinkPreviews(LinkPreviewDatabase.open(appContext).previews(), LinkPreviewFetcher()::fetch)
+    }
+
+    val linkPreviewImageLoader by lazy { linkPreviewImageLoader(appContext) }
     val historyApi: HistoryApi by lazy { HistoryApiImpl(jsonHttp) }
 
     val searchApi: SearchApi by lazy { SearchApiImpl(jsonHttp) }

@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.chat
 
+import com.jarvis.app.data.linkpreview.LinkPreview
+import com.jarvis.app.data.linkpreview.LinkPreviewSource
 import com.jarvis.app.ui.chat.attachments.PEN_COLORS
 import com.jarvis.app.ui.chat.attachments.PenSize
 import com.jarvis.app.ui.chat.attachments.PenStroke
@@ -94,6 +96,7 @@ class ChatViewModelTest {
     private lateinit var workManager: WorkManager
     private lateinit var vm: ChatViewModel
     private val draftStore = InMemoryDraftStore()
+    private val previewFetches = mutableListOf<String>()
     private lateinit var composerDraft: ComposerDraft
     private val photoEditRenderer = FakePhotoEditRenderer()
     private val videoEditor = FakeVideoEditor()
@@ -269,6 +272,8 @@ class ChatViewModelTest {
                 VoiceRecorder(cacheDir = dir, engineFactory = { fakeVoiceEngine }, elapsedRealtimeMs = { voiceClockMs })
             },
             voiceIoDispatcher = UnconfinedTestDispatcher(mainDispatcher.scheduler),
+            linkPreviews = LinkPreviewSource { url -> previewFetches += url; LinkPreview(url, "t", "s", null, 0) },
+            linkPreviewParseDispatcher = UnconfinedTestDispatcher(mainDispatcher.scheduler),
         )
     }
 
@@ -438,6 +443,36 @@ class ChatViewModelTest {
         settle()
 
         assertFalse(vm.isUntouchedRestore("/rem"))
+    }
+
+    @Test
+    fun `a restored draft previews its link`() = runTest {
+        draftStore.value = "see https://a.example.com"
+        settle()
+        advanceTimeBy(1_100)
+        runCurrent()
+        assertEquals(listOf("https://a.example.com"), previewFetches)
+        assertTrue(vm.linkPreview.value is ComposerPreview.Ready)
+    }
+
+    @Test
+    fun `a dismissed link gets a preview again after the draft is sent`() = runTest {
+        settle()
+        vm.draft.setTextAndPlaceCursorAtEnd("https://a.example.com")
+        settle()
+        advanceTimeBy(1_000)
+        runCurrent()
+        vm.dismissLinkPreview("https://a.example.com")
+        runCurrent()
+        assertEquals(ComposerPreview.Hidden, vm.linkPreview.value)
+
+        vm.send()
+        settle()
+        vm.draft.setTextAndPlaceCursorAtEnd("again https://a.example.com")
+        settle()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(vm.linkPreview.value is ComposerPreview.Ready)
     }
 
     /** The save collector's first emission is the restored text itself. Writing it back would be a

@@ -323,6 +323,7 @@ fun JarvisNavHost(
                     container.photoEditRenderer,
                     container.videoMedia,
                     container.messageSubmitter,
+                    container.linkPreviews,
                 ),
             )
 
@@ -405,6 +406,7 @@ fun JarvisNavHost(
                         onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                         onOpenSearch = { navController.navigate(Search) },
                         imageLoader = container.attachmentImageLoader,
+                        linkPreviewImageLoader = container.linkPreviewImageLoader,
                         fileDownloader = container.attachmentFileDownloader,
                         audioPlayback = container.audioPlaybackController,
                         attachmentSaver = container.attachmentSaver,
