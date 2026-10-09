@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
 import com.jarvis.app.ui.chat.attachments.ImageEditorScreen
 import com.jarvis.app.ui.chat.attachments.originalPick
 import android.Manifest
@@ -446,6 +447,9 @@ fun ChatScreen(
     // class the JVM tests exercise directly), so its `current` snapshot is copied into
     // `slashMenu` by hand on every edit, which is what makes recomposition see it change.
     val commands by viewModel.commands.collectAsState()
+    // Loaded with the chat rather than on the first `/`: a sent message opening with a command
+    // draws it as one, and that needs the list before anything is typed.
+    LaunchedEffect(Unit) { viewModel.loadCommandsIfNeeded() }
     val slashMenuState = remember(commands) { SlashMenuState(commands) }
     var slashMenu by remember(slashMenuState) { mutableStateOf(slashMenuState.current) }
 
@@ -1792,49 +1796,51 @@ fun ChatScreen(
                                 val thinkingFade =
                                     if (rememberReducedMotion()) 0 else MESSAGE_FADE_MILLIS
                                 Column(modifier = itemModifier) {
-                                    MessageRow(
-                                        role = row.message.role,
-                                        text = row.message.text,
-                                        localId = row.message.localId,
-                                        imageLoader = imageLoader,
-                                        fileDownloader = fileDownloader,
-                                        audioPlayback = audioPlayback,
-                                        time = formatMessageTime(row.message.createdAt, is24Hour),
-                                        pinned = row.message.serverId in activePinIds,
-                                        sendState = row.message.uiSendState(),
-                                        onRetry = { viewModel.retry(row.message) },
-                                        onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
-                                        isSelected = row.message.localId in selectedIds,
-                                        highlightAlpha =
-                                            if (highlightedServerId != null &&
-                                                row.message.serverId == highlightedServerId
-                                            ) {
-                                                highlightAlpha
-                                            } else {
-                                                0f
+                                    CompositionLocalProvider(LocalDeclaredCommands provides commands) {
+                                        MessageRow(
+                                            role = row.message.role,
+                                            text = row.message.text,
+                                            localId = row.message.localId,
+                                            imageLoader = imageLoader,
+                                            fileDownloader = fileDownloader,
+                                            audioPlayback = audioPlayback,
+                                            time = formatMessageTime(row.message.createdAt, is24Hour),
+                                            pinned = row.message.serverId in activePinIds,
+                                            sendState = row.message.uiSendState(),
+                                            onRetry = { viewModel.retry(row.message) },
+                                            onDiscardRequest = { viewModel.requestMessageDiscard(row.message.localId) },
+                                            isSelected = row.message.localId in selectedIds,
+                                            highlightAlpha =
+                                                if (highlightedServerId != null &&
+                                                    row.message.serverId == highlightedServerId
+                                                ) {
+                                                    highlightAlpha
+                                                } else {
+                                                    0f
+                                                },
+                                            selectionActive = selectedIds.isNotEmpty(),
+                                            mergeAbove = runEdges?.mergeAbove ?: false,
+                                            mergeBelow = runEdges?.mergeBelow ?: false,
+                                            onLongPress = { enterSelection(row.message.localId) },
+                                            onTap = { toggleSelection(row.message.localId) },
+                                            attachments = row.message.attachments,
+                                            pendingAttachments = row.message.pendingAttachments,
+                                            blocks = row.message.blocks,
+                                            baseUrl = baseUrl,
+                                            onMediaTap = { items, startIndex ->
+                                                galleryTarget = GalleryTarget(items, startIndex)
                                             },
-                                        selectionActive = selectedIds.isNotEmpty(),
-                                        mergeAbove = runEdges?.mergeAbove ?: false,
-                                        mergeBelow = runEdges?.mergeBelow ?: false,
-                                        onLongPress = { enterSelection(row.message.localId) },
-                                        onTap = { toggleSelection(row.message.localId) },
-                                        attachments = row.message.attachments,
-                                        pendingAttachments = row.message.pendingAttachments,
-                                        blocks = row.message.blocks,
-                                        baseUrl = baseUrl,
-                                        onMediaTap = { items, startIndex ->
-                                            galleryTarget = GalleryTarget(items, startIndex)
-                                        },
-                                        // Both null for an unsynced (serverId-less) row — a block only
-                                        // ever arrives on a message the hub has already seen, so a
-                                        // still-QUEUED row never has one to tap.
-                                        blockTapState = row.message.serverId?.let { blockTaps[it] },
-                                        onBlockTap = row.message.serverId?.let { messageId ->
-                                            { actionId: String, values: JsonObject? ->
-                                                viewModel.tapBlockAction(messageId, actionId, values)
-                                            }
-                                        },
-                                    )
+                                            // Both null for an unsynced (serverId-less) row — a block only
+                                            // ever arrives on a message the hub has already seen, so a
+                                            // still-QUEUED row never has one to tap.
+                                            blockTapState = row.message.serverId?.let { blockTaps[it] },
+                                            onBlockTap = row.message.serverId?.let { messageId ->
+                                                { actionId: String, values: JsonObject? ->
+                                                    viewModel.tapBlockAction(messageId, actionId, values)
+                                                }
+                                            },
+                                        )
+                                    }
                                     AnimatedVisibility(
                                         visible = showThinkingUnder,
                                         enter = fadeIn(tween(thinkingFade)) +

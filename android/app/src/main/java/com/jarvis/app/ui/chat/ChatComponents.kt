@@ -27,6 +27,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -339,6 +340,8 @@ fun MessageRow(
             if (text.isNotBlank()) {
                 if (isUser) {
                     val linkPreview = rememberBubbleLinkPreview(role, text)
+                    val declaredCommands = LocalDeclaredCommands.current
+                    val leadingCommand = remember(text, declaredCommands) { declaredLeadingCommand(text, declaredCommands) }
                     // BoxWithConstraints, not fillMaxWidth(0.92f) directly on the pill: the pill
                     // must still hug a short message's own width, only capping — not fixing — at
                     // 92% so a long one wraps before reaching the edge, same margin as Jarvis's.
@@ -355,7 +358,14 @@ fun MessageRow(
                             .background(colors.userBubble)
                         if (linkPreview == null) {
                             Box(modifier = bubble.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                                RichText(
+                                    text = text,
+                                    localId = localId,
+                                    fontSize = 16.sp,
+                                    lineHeight = 23.sp,
+                                    leadingCommand = leadingCommand,
+                                    leadingCommandColor = colors.commandAccent,
+                                )
                             }
                         } else {
                             Column(modifier = bubble.padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 10.dp)) {
@@ -365,6 +375,8 @@ fun MessageRow(
                                     localId = localId,
                                     fontSize = 16.sp,
                                     lineHeight = 23.sp,
+                                    leadingCommand = leadingCommand,
+                                    leadingCommandColor = colors.commandAccent,
                                     modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp),
                                 )
                             }

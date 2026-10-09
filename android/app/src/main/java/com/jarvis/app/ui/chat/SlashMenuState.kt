@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.chat
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.jarvis.app.data.chat.CommandDto
 
 /**
@@ -86,3 +87,14 @@ internal fun declaredCommandRange(draft: String, commands: List<CommandDto>): In
     if (name.isEmpty() || commands.none { it.name.equals(name, ignoreCase = true) }) return null
     return 0 until end
 }
+
+/**
+ * The commands Jarvis declared, for anything below the chat that draws one — a sent bubble's
+ * opening command. Empty until the list arrives, and empty means nothing is drawn as a command.
+ */
+internal val LocalDeclaredCommands = staticCompositionLocalOf<List<CommandDto>> { emptyList() }
+
+/** The declared command [text] opens with, by name, or null — [declaredCommandRange]'s answer
+ * as the name a renderer looks for. */
+internal fun declaredLeadingCommand(text: String, commands: List<CommandDto>): String? =
+    declaredCommandRange(text, commands)?.let { text.substring(1, it.last + 1) }
