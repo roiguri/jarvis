@@ -37,6 +37,7 @@ import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.connect.RebuildVerdict
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.linkpreview.LinkPreviewSource
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
@@ -196,6 +197,12 @@ class ChatViewModel internal constructor(
     private val submitter: MessageSubmitter = MessageSubmitter(cache, outbox),
     // Epoch milliseconds. Injected so a test can drive pin expiry on its own virtual clock.
     private val nowMs: () -> Long = System::currentTimeMillis,
+    // No previews unless one is passed: [factory] hands in the phone's own, and a test that is not
+    // about previews never fetches anything.
+    private val linkPreviews: LinkPreviewSource = LinkPreviewSource { null },
+    // Where the draft is parsed for its links — off Main in production, and the test scheduler in
+    // a test, for the same reason [voiceIoDispatcher] is a parameter.
+    private val linkPreviewParseDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     /**
@@ -1672,6 +1679,19 @@ class ChatViewModel internal constructor(
         }
     }
 
+    /** The composer's link preview. A restored draft previews its link like a typed one. */
+    private val composerLinkPreview = ComposerLinkPreview(
+        scope = viewModelScope,
+        draftText = snapshotFlow { draft.text.toString() },
+        source = linkPreviews,
+        parseDispatcher = linkPreviewParseDispatcher,
+    )
+
+    val linkPreview: StateFlow<ComposerPreview> get() = composerLinkPreview.state
+
+    /** ✕ on the inset: no preview for this link while it stays in the draft. */
+    fun dismissLinkPreview(url: String) = composerLinkPreview.dismiss(url)
+
     /** Suspends until the saved draft has been put back. */
     suspend fun awaitDraftRestored() = draftRestored.await()
 
@@ -2100,6 +2120,7 @@ class ChatViewModel internal constructor(
             photoEditRenderer: PhotoEditRenderer,
             videoEditor: VideoEditor,
             submitter: MessageSubmitter,
+            linkPreviews: LinkPreviewSource,
         ) = viewModelFactory {
             initializer {
                 ChatViewModel(
@@ -2108,6 +2129,7 @@ class ChatViewModel internal constructor(
                     photoEditRenderer = photoEditRenderer,
                     videoEditor = videoEditor,
                     submitter = submitter,
+                    linkPreviews = linkPreviews,
                 )
             }
         }

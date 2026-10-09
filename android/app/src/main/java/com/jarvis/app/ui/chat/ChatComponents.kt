@@ -76,6 +76,9 @@ import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.serialization.json.JsonObject
 
+/** The narrowest a sent bubble gets when it carries a link card. */
+private val BUBBLE_CARD_MIN_WIDTH = 260.dp
+
 /**
  * The chat screen's parts, built from the canonical design.
  *
@@ -335,19 +338,36 @@ fun MessageRow(
             // is treated as possibly absent rather than always rendered.
             if (text.isNotBlank()) {
                 if (isUser) {
+                    val linkPreview = rememberBubbleLinkPreview(role, text)
                     // BoxWithConstraints, not fillMaxWidth(0.92f) directly on the pill: the pill
                     // must still hug a short message's own width, only capping — not fixing — at
                     // 92% so a long one wraps before reaching the edge, same margin as Jarvis's.
                     BoxWithConstraints {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(max = maxWidth * 0.92f)
-                                // A sent bubble only — always outbound, so the tail always lands bottom-end.
-                                .clip(messageBubbleShape(isOutbound = true))
-                                .background(colors.userBubble)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                        val bubble = Modifier
+                            .widthIn(
+                                // A card needs room for its thumbnail and two lines of title, so a
+                                // one-word message carrying one widens to it instead of squeezing it.
+                                min = if (linkPreview != null) minOf(BUBBLE_CARD_MIN_WIDTH, maxWidth * 0.92f) else 0.dp,
+                                max = maxWidth * 0.92f,
+                            )
+                            // A sent bubble only — always outbound, so the tail always lands bottom-end.
+                            .clip(messageBubbleShape(isOutbound = true))
+                            .background(colors.userBubble)
+                        if (linkPreview == null) {
+                            Box(modifier = bubble.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                RichText(text = text, localId = localId, fontSize = 16.sp, lineHeight = 23.sp)
+                            }
+                        } else {
+                            Column(modifier = bubble.padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 10.dp)) {
+                                LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
+                                RichText(
+                                    text = text,
+                                    localId = localId,
+                                    fontSize = 16.sp,
+                                    lineHeight = 23.sp,
+                                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp),
+                                )
+                            }
                         }
                     }
                 } else {

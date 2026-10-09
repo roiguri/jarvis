@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAutofillManager
@@ -34,8 +35,10 @@ import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppScreenArgs
+import com.jarvis.app.ui.chat.BubblePreviews
 import com.jarvis.app.ui.chat.ChatScreen
 import com.jarvis.app.ui.chat.ChatViewModel
+import com.jarvis.app.ui.chat.LocalBubblePreviews
 import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.menu.AppsDrawer
@@ -323,6 +326,7 @@ fun JarvisNavHost(
                     container.photoEditRenderer,
                     container.videoMedia,
                     container.messageSubmitter,
+                    container.linkPreviews,
                 ),
             )
 
@@ -399,12 +403,16 @@ fun JarvisNavHost(
                     )
                 },
             ) {
-                CompositionLocalProvider(LocalVideoMedia provides container.videoMedia) {
+                CompositionLocalProvider(
+                    LocalVideoMedia provides container.videoMedia,
+                    LocalBubblePreviews provides remember { BubblePreviews(container.linkPreviews, container.linkPreviewImageLoader) },
+                ) {
                     ChatScreen(
                         viewModel = vm,
                         onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                         onOpenSearch = { navController.navigate(Search) },
                         imageLoader = container.attachmentImageLoader,
+                        linkPreviewImageLoader = container.linkPreviewImageLoader,
                         fileDownloader = container.attachmentFileDownloader,
                         audioPlayback = container.audioPlaybackController,
                         attachmentSaver = container.attachmentSaver,

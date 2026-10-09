@@ -657,7 +657,9 @@ What must stay true:
   and anything arriving lands after it. Silent means no notice, no keyboard, and no slash menu
   opened by a restored `/`: the ViewModel keeps the restored text as a marker, reports whether a
   text is still that untouched restore, and forgets it at the first edit that changes the text. Disk
-  is the only source — see ARCH §9, `P18.7`.
+  is the only source — see ARCH §9, `P18.7`. **The link preview is the one exception, by choice**:
+  a restored draft previews its link as a typed one would, which means a fetch when the chat opens
+  (ARCH §9, `P18.8`).
 - **Send clears the draft in the field and on disk at once**, whitespace-only included, rather than
   leaving the saved copy to the batched save: a process lost right after a send must not bring the
   sent words back. An unchanged field is never written, so a clear (a sign-out) cannot be undone by
@@ -675,6 +677,39 @@ What must stay true:
   different destinations for its text. The screen claims a request, and then only reports what was
   refused and focuses the composer; the claim stays there, because the ViewModel outlives the chat
   being on screen and would consume a share before the user was routed back to it.
+
+## Links in the composer: the accent, the preview, and the fetch behind it
+
+The composer draws a typed link the way the sent message will, and shows a preview of the first
+one — inside the pill while drafting, at the top of your own bubble once sent. Reasoning: ARCH §9,
+`P18.5` and `P18.8`.
+
+What must stay true:
+
+- **The accent asks the renderer, not a second link finder.** `liveLinks` runs the renderer's own
+  parser, extensions and allowlist included, with source positions on; the composer accents exactly
+  those ranges. A test pins the agreement against `parseMessageBlocks`. The accent only adds spans —
+  the stored draft is what was typed, and the link is inert in the field.
+- **One preview, for the first `https` link not dismissed.** Never `http`, `mailto` or a link in code.
+  A dismissal lasts while that link is in the draft and is forgotten once it leaves. A changed or
+  removed link hides the inset at once; a new one is fetched only after a pause in typing, and
+  loading shows only once a fetch outlasts a short grace, so a dead link never twitches the pill.
+  A failure removes the inset — there is no stand-in card.
+- **Only your own messages fetch.** A sent bubble's card comes from `bubblePreviewUrl`, which is
+  null for anything but `role == "user"`; Jarvis's links are drawn and never fetched. A card the
+  phone has in memory draws on the bubble's first frame; after a restart it lands from disk a
+  moment later and the bubble grows — accepted over reserving a blank card.
+- **The fetch is a security boundary, and nothing about it is shared with the hub's networking.**
+  The preview clients are built from scratch — never from the app's client, which is a builder away
+  from the auth interceptor — and thumbnails load through their own image loader, never the
+  attachment loader. A gate on the socket refuses every non-public address at connect, so IP
+  literals and every redirect hop meet it, not only names that go through DNS. Redirects are
+  followed by hand and capped; the page and image reads are capped; the head is read by a linear
+  scan, never a regex over the page, which a hostile body can make backtrack. Every way a fetch can
+  fail — including errors that are not network errors — ends as no preview, never as an exception
+  reaching the composer or the thread.
+- **The preview cache is its own database.** A version bump of the chat database wipes the
+  transcript and the pins; a preview table must never be the reason for one.
 
 ## The slash-command menu
 

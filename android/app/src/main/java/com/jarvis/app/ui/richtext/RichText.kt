@@ -95,6 +95,7 @@ import org.commonmark.node.OrderedList
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text as MarkdownText
+import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
 /**
@@ -1487,6 +1488,55 @@ private fun bareHostToHttps(destination: String, displayText: String): String =
     } else {
         destination
     }
+
+/** A link the renderer makes live: where it sits in the source, and the target a tap opens. */
+internal data class SourceLink(val start: Int, val end: Int, val destination: String)
+
+// The renderer's own parser with source positions switched on. A second link finder would be a
+// second answer to "is this a link", and the composer's accent exists to promise what sending
+// will produce — so the two must ask the same parser, extensions included.
+private val SOURCE_SPAN_PARSER: Parser = Parser.builder()
+    .extensions(listOf(StrikethroughExtension.create(), TablesExtension.create(), AutolinkExtension.create()))
+    .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+    .build()
+
+/**
+ * The links in [text] that [parseMessageBlocks] would make live, in source order, as ranges of
+ * [text] itself — what the composer accents before the message is sent.
+ *
+ * Every rule a link passes in [appendLink] is applied here the same way: the bare-`www.`
+ * upgrade, then the scheme allowlist. A link inside code is never a [Link] node, so it is never
+ * returned. Over the same input guards the renderer degrades to plain text, so this returns
+ * nothing either. A link that spans several source lines (a `[label](url)` whose label wraps)
+ * is returned as one range from its first character to its last.
+ */
+internal fun liveLinks(text: String): List<SourceLink> {
+    if (text.length > MAX_INPUT_LENGTH) return emptyList()
+    val document: Node = SOURCE_SPAN_PARSER.parse(text)
+    if (nodeDepth(document, MAX_NODE_DEPTH) >= MAX_NODE_DEPTH) return emptyList()
+    val links = mutableListOf<SourceLink>()
+    fun visit(node: Node) {
+        if (node is Link) {
+            val textRuns = mutableListOf<Run>()
+            appendChildRuns(node, emptySet(), textRuns)
+            val destination = bareHostToHttps(node.destination, plainTextOf(textRuns))
+            val spans = node.sourceSpans
+            if (isAllowedLinkScheme(destination) && spans.isNotEmpty()) {
+                val first = spans.first()
+                val last = spans.last()
+                links += SourceLink(first.inputIndex, last.inputIndex + last.length, destination)
+            }
+            return
+        }
+        var child = node.firstChild
+        while (child != null) {
+            visit(child)
+            child = child.next
+        }
+    }
+    visit(document)
+    return links
+}
 
 private fun appendChildRuns(node: Node, activeStyles: Set<InlineStyle>, runs: MutableList<Run>) {
     var child = node.firstChild

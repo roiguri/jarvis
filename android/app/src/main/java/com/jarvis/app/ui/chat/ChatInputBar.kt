@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
 import com.jarvis.app.data.chat.CommandDto
 import com.jarvis.app.data.voice.VOICE_WAVEFORM_BAR_COUNT
 import com.jarvis.app.ui.chat.attachments.CircularAttachmentAffordance
@@ -171,6 +173,8 @@ private const val DOCUMENT_CHIP_ROW_ANIMATION_MILLIS = 200
  * tree while the ghost is showing, so ordinary typing, tap-to-place-caret and long-press-to-
  * select never share a frame with it.
  */
+private const val LINK_PREVIEW_ANIMATION_MILLIS = 150
+
 internal enum class VoiceCaptureState {
     /** No take running; the pill shows the field. */
     Idle,
@@ -209,6 +213,9 @@ internal fun ChatInputBar(
     onLockedPause: () -> Unit,
     onLockedResume: () -> Unit,
     onLockedSend: () -> Unit,
+    linkPreview: ComposerPreview,
+    linkPreviewImageLoader: ImageLoader,
+    onDismissLinkPreview: (url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -383,165 +390,192 @@ internal fun ChatInputBar(
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp)),
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // Symmetric now that both ends carry a control (`+` leading, send trailing) —
-                        // each brings its own optical margin, so the pill no longer needs the text to
-                        // start flush against its edge the way it did with only a trailing button.
-                        .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
-                        // The content row's own height is what the paint layer above tracks: the content is
-                        // always at least the send button's 48dp touch target. Otherwise a single line of text
-                        // is shorter than the button, and the bar's height jumps the moment the button appears
-                        // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
-                        // line limit drives the height (below), and because this composer is the chat Column's
-                        // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
-                        // height-animated: animating a growing box clips the very text it is revealing.
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    // While held (not yet locked) this replaces the leading half of the pill: the
-                    // `+` and the field have nothing to offer mid-capture, and the design draws the
-                    // elapsed count in their place. The trailing slot below is deliberately OUTSIDE
-                    // this branch — see this composable's own KDoc on why the mic must stay composed.
-                    if (captureState == VoiceCaptureState.Holding) {
-                        RecordingReadout(
-                            elapsedMs = recordingElapsedMs,
-                            hintOffsetX = micOffsetX,
-                            cancelProgress = cancelProgress,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
-
-                        // The field's own viewport height, captured so the scroll thumb can size itself against
-                        // the content it is scrolling.
-                        var viewportPx by remember { mutableStateOf(0) }
-
-                        Box(
+                // The preview sits inside the pill, above the text: one surface for the draft and
+                // what its link will look like, rather than a second card floating over the thread.
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Expands and collapses rather than popping, so a card arriving, a ✕ and an
+                    // edited link all move the pill smoothly. The last card shown is held so it can
+                    // still be drawn while it collapses away.
+                    val previewMillis = if (reducedMotion) 0 else LINK_PREVIEW_ANIMATION_MILLIS
+                    val shownPreview = remember { arrayOf<ComposerPreview>(ComposerPreview.Hidden) }
+                    if (linkPreview != ComposerPreview.Hidden) shownPreview[0] = linkPreview
+                    AnimatedVisibility(
+                        visible = linkPreview != ComposerPreview.Hidden && captureState == VoiceCaptureState.Idle,
+                        enter = expandVertically(tween(previewMillis), expandFrom = Alignment.Top) + fadeIn(tween(previewMillis)),
+                        exit = shrinkVertically(tween(previewMillis), shrinkTowards = Alignment.Top) + fadeOut(tween(previewMillis)),
+                    ) {
+                        LinkPreviewInset(
+                            preview = shownPreview[0],
+                            imageLoader = linkPreviewImageLoader,
+                            onDismiss = onDismissLinkPreview,
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                                .padding(vertical = 8.dp),
-                        ) {
-                            if (state.text.isEmpty()) {
-                                Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
-                            }
-
-                            // Shared with the real field below, so the invisible copy's glyphs measure at the
-                            // same width as what the field actually draws.
-                            val fieldTextStyle = LocalTextStyle.current.merge(
-                                TextStyle(
-                                    fontSize = 16.sp,
-                                    // Resolve the paragraph direction from the text itself, so the caret
-                                    // sits on the correct edge rather than at the left of a Hebrew line.
-                                    textDirection = TextDirection.Content,
-                                ),
+                                .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                                .animateContentSize(tween(previewMillis)),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // Symmetric now that both ends carry a control (`+` leading, send trailing) —
+                            // each brings its own optical margin, so the pill no longer needs the text to
+                            // start flush against its edge the way it did with only a trailing button.
+                            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                            // The content row's own height is what the paint layer above tracks: the content is
+                            // always at least the send button's 48dp touch target. Otherwise a single line of text
+                            // is shorter than the button, and the bar's height jumps the moment the button appears
+                            // on the first keystroke. A `min`, so a multi-line draft grows past it — the field's own
+                            // line limit drives the height (below), and because this composer is the chat Column's
+                            // last child it grows UPWARD, bottom edge pinned above the keyboard. Deliberately NOT
+                            // height-animated: animating a growing box clips the very text it is revealing.
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // While held (not yet locked) this replaces the leading half of the pill: the
+                        // `+` and the field have nothing to offer mid-capture, and the design draws the
+                        // elapsed count in their place. The trailing slot below is deliberately OUTSIDE
+                        // this branch — see this composable's own KDoc on why the mic must stay composed.
+                        if (captureState == VoiceCaptureState.Holding) {
+                            RecordingReadout(
+                                elapsedMs = recordingElapsedMs,
+                                hintOffsetX = micOffsetX,
+                                cancelProgress = cancelProgress,
+                                modifier = Modifier.weight(1f),
                             )
+                        } else {
+                            AttachButton(active = attachSheetOpen, onClick = onAddAttachmentsClick)
 
-                            // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
-                            // undefined, so anything else shows nothing here.
-                            val draftText = state.text.toString()
-                            val ghost = ghostSuffix(slashMenu, draftText)
+                            // The field's own viewport height, captured so the scroll thumb can size itself against
+                            // the content it is scrolling.
+                            var viewportPx by remember { mutableStateOf(0) }
 
-                            if (ghost != null) {
-                                Row(modifier = Modifier.fillMaxWidth()) {
-                                    // Invisible: its only job is to occupy exactly the width the real text
-                                    // does, so the visible suffix after it lands right after the caret.
-                                    Text(
-                                        text = draftText,
-                                        style = fieldTextStyle.copy(color = Color.Transparent),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Clip,
-                                    )
-                                    Text(
-                                        text = ghost,
-                                        style = fieldTextStyle.copy(color = colors.textTertiary),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Clip,
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp)
+                                    .padding(vertical = 8.dp),
+                            ) {
+                                if (state.text.isEmpty()) {
+                                    Text(text = "Message Jarvis…", fontSize = 16.sp, color = colors.textTertiary)
+                                }
+
+                                // Shared with the real field below, so the invisible copy's glyphs measure at the
+                                // same width as what the field actually draws.
+                                val fieldTextStyle = LocalTextStyle.current.merge(
+                                    TextStyle(
+                                        fontSize = 16.sp,
+                                        // Resolve the paragraph direction from the text itself, so the caret
+                                        // sits on the correct edge rather than at the left of a Hebrew line.
+                                        textDirection = TextDirection.Content,
+                                    ),
+                                )
+
+                                // Single-match only (see `ghostSuffix`): a "top pick" among several matches is
+                                // undefined, so anything else shows nothing here.
+                                val draftText = state.text.toString()
+                                val ghost = ghostSuffix(slashMenu, draftText)
+
+                                if (ghost != null) {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        // Invisible: its only job is to occupy exactly the width the real text
+                                        // does, so the visible suffix after it lands right after the caret.
+                                        Text(
+                                            text = draftText,
+                                            style = fieldTextStyle.copy(color = Color.Transparent),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Clip,
+                                        )
+                                        Text(
+                                            text = ghost,
+                                            style = fieldTextStyle.copy(color = colors.textTertiary),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Clip,
+                                        )
+                                    }
+                                }
+
+                                val linkAccent = MaterialTheme.colorScheme.primary
+                                val linkAccentTransformation = remember(linkAccent) { LinkAccentTransformation(linkAccent) }
+                                BasicTextField(
+                                    state = state,
+                                    inputTransformation = ListContinuationTransformation,
+                                    outputTransformation = linkAccentTransformation,
+                                    textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    // Grow with the text up to five lines, then scroll inside — the relayout is instant,
+                                    // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
+                                    // long paste would swallow the whole screen.
+                                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                                    scrollState = scrollState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                        .onSizeChanged { viewportPx = it.height },
+                                )
+
+                                HiddenContentIndicator(
+                                    scrollState = scrollState,
+                                    viewportPx = viewportPx,
+                                    thumbColor = colors.textTertiary,
+                                )
+
+                                // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
+                                // every ordinary keystroke, tap and long-press: there is nothing here to
+                                // arbitrate against when there is no ghost to accept.
+                                //
+                                // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
+                                // drag's orientation against touch slop before ever firing, so a tap (no
+                                // movement) or a long-press (held, no movement) never crosses that threshold and
+                                // this detector never consumes anything for either — the field's own
+                                // tap-to-place-caret and long-press-to-select see those events exactly as if this
+                                // modifier were absent. Only a drag that reads as dominantly horizontal past slop
+                                // fires `onDragStart`, and only from that point does it consume, so a vertical or
+                                // diagonal drag (e.g. one meant to scroll something else) is left alone too.
+                                // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
+                                // read the CURRENT match on whichever frame the drag actually resolves, rather
+                                // than whatever match was live when this box first entered composition.
+                                if (ghost != null) {
+                                    val latestSlashMenu by rememberUpdatedState(slashMenu)
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .pointerInput(Unit) {
+                                                detectHorizontalDragGestures(
+                                                    onDragStart = { _ ->
+                                                        latestSlashMenu.matches.singleOrNull()
+                                                            ?.let(onSlashCommandSelected)
+                                                    },
+                                                    onHorizontalDrag = { change, _ -> change.consume() },
+                                                )
+                                            },
                                     )
                                 }
                             }
-
-                            BasicTextField(
-                                state = state,
-                                inputTransformation = ListContinuationTransformation,
-                                textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                // Grow with the text up to five lines, then scroll inside — the relayout is instant,
-                                // which is what every native chat composer does (WhatsApp, Jetchat). Unbounded, a
-                                // long paste would swallow the whole screen.
-                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-                                scrollState = scrollState,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester)
-                                    .onSizeChanged { viewportPx = it.height },
-                            )
-
-                            HiddenContentIndicator(
-                                scrollState = scrollState,
-                                viewportPx = viewportPx,
-                                thumbColor = colors.textTertiary,
-                            )
-
-                            // Exists in the tree ONLY while the ghost shows, which is what keeps it out of
-                            // every ordinary keystroke, tap and long-press: there is nothing here to
-                            // arbitrate against when there is no ghost to accept.
-                            //
-                            // `detectHorizontalDragGestures` does the arbitration itself: it resolves the
-                            // drag's orientation against touch slop before ever firing, so a tap (no
-                            // movement) or a long-press (held, no movement) never crosses that threshold and
-                            // this detector never consumes anything for either — the field's own
-                            // tap-to-place-caret and long-press-to-select see those events exactly as if this
-                            // modifier were absent. Only a drag that reads as dominantly horizontal past slop
-                            // fires `onDragStart`, and only from that point does it consume, so a vertical or
-                            // diagonal drag (e.g. one meant to scroll something else) is left alone too.
-                            // `rememberUpdatedState` is what lets the one-time `pointerInput(Unit)` coroutine
-                            // read the CURRENT match on whichever frame the drag actually resolves, rather
-                            // than whatever match was live when this box first entered composition.
-                            if (ghost != null) {
-                                val latestSlashMenu by rememberUpdatedState(slashMenu)
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .pointerInput(Unit) {
-                                            detectHorizontalDragGestures(
-                                                onDragStart = { _ ->
-                                                    latestSlashMenu.matches.singleOrNull()
-                                                        ?.let(onSlashCommandSelected)
-                                                },
-                                                onHorizontalDrag = { change, _ -> change.consume() },
-                                            )
-                                        },
-                                )
-                            }
                         }
-                    }
 
-                    TrailingComposerControl(
-                        hasContent = hasContent,
-                        micOffsetX = micOffsetX,
-                        micOffsetY = micOffsetY,
-                        cancelProgress = cancelProgress,
-                        lockProgress = lockProgress,
-                        puckVisible = puckVisible,
-                        puckAlpha = micPuckAlpha.value,
-                        onSend = onSend,
-                        onRecordPress = onRecordPress,
-                        onRecordRelease = onRecordRelease,
-                        onRecordCancel = onRecordCancel,
-                        onRecordLock = onRecordLock,
-                        onMicDrag = { x, y -> micDragScope.launch { micDrag.snapTo(x); micDragY.snapTo(y) } },
-                        onMicDragSettle = {
-                            val homeward = tween<Float>(PUCK_RETURN_MS, easing = LinearOutSlowInEasing)
-                            micDragScope.launch { micDrag.animateTo(0f, homeward) }
-                            micDragScope.launch { micDragY.animateTo(0f, homeward) }
-                            micDragScope.launch { micPuckAlpha.animateTo(0f, homeward) }
-                        },
-                        onTrailingSlotPositioned = { trailingSlotCoordinates = it },
-                    )
+                        TrailingComposerControl(
+                            hasContent = hasContent,
+                            micOffsetX = micOffsetX,
+                            micOffsetY = micOffsetY,
+                            cancelProgress = cancelProgress,
+                            lockProgress = lockProgress,
+                            puckVisible = puckVisible,
+                            puckAlpha = micPuckAlpha.value,
+                            onSend = onSend,
+                            onRecordPress = onRecordPress,
+                            onRecordRelease = onRecordRelease,
+                            onRecordCancel = onRecordCancel,
+                            onRecordLock = onRecordLock,
+                            onMicDrag = { x, y -> micDragScope.launch { micDrag.snapTo(x); micDragY.snapTo(y) } },
+                            onMicDragSettle = {
+                                val homeward = tween<Float>(PUCK_RETURN_MS, easing = LinearOutSlowInEasing)
+                                micDragScope.launch { micDrag.animateTo(0f, homeward) }
+                                micDragScope.launch { micDragY.animateTo(0f, homeward) }
+                                micDragScope.launch { micPuckAlpha.animateTo(0f, homeward) }
+                            },
+                            onTrailingSlotPositioned = { trailingSlotCoordinates = it },
+                        )
+                    }
                 }
             }
 
