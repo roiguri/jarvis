@@ -20,7 +20,6 @@ into the sections further down. **The order is the priority**, top to bottom.
   stale queued message
 - **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
 - **Reactions** — `D37` reactions on a message
-- **Composer** — `P18.5` links drawn in the composer
 - **Commands** — `P18.3` highlight `/commands` · `P18.1` command arguments
 - **Blocks** — `P21.1` card · `P21.2` buttons · `P21.4` the rest of the form vocabulary — scope
   to be settled first: what blocks need beyond card and buttons
@@ -199,10 +198,10 @@ Reasoning for `P18.1`, `P18.2`, `P18.5`–`P18.8` and `D21`: ARCH §9, Stage 18.
 - [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
 - [ ] **P18.3** Highlight `/commands` in the composer
 - [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
-- [ ] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email styled the way the sent message will draw it; `P18.3`'s mechanism, so the two are one piece of work
+- [x] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email is accented and underlined exactly where the renderer would make it live, asked of the renderer's own parser rather than a second finder; inert in the field. Glass-verified on staging
 - [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
 - [x] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — the draft restores from disk alone, and a request's words are placed by the ViewModel in one call. Shipped in four slices, each independently verified and glass-checked; the invariants are in [chat.md](design/chat.md)
-- [ ] **P18.8** Link preview — the page's thumbnail, title and site in an inset inside the composer pill while the draft holds a link, and the same compact card on your own sent bubble. Phone-only: fetched and cached on the device, no contract change. First link only (more is `D53`). **The fetch plan is a security boundary**; its rules are in ARCH §9. Design: the Claude Design file *Jarvis Chat - Link Preview - Final*
+- [x] **P18.8** Link preview — the first `https` link's thumbnail, title and site inside the composer pill, and the same compact card on your own sent bubble; phone-only, no contract change. ✕ lasts while the link is in the draft; loading shows only after a short grace; a failure shows nothing. The fetch is a security boundary (credential-free clients, a socket gate on every hop, hard caps, plain text only). Glass-verified on staging; the invariants are in [chat.md](design/chat.md), the decisions in ARCH §9. Multi-link previews are `D53`
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 
 ## Stage 19 — Markdown rendering
