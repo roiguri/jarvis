@@ -275,12 +275,12 @@ whose blur is made at upload so a pick costs nothing — a video needs a frame f
 moment it is staged anyway, and opening it twice would be the waste.
 
 **The cut starts exactly where the handle is.** `VideoMedia.trim` hands the range to Media3's
-`Transformer` with trim optimisation: the stretch from the start to the next keyframe is
-re-encoded, the rest copied. So the editor never snaps — any frame is a valid start on any video —
-and must not reintroduce keyframe snapping: a lossless copy can only start on a keyframe, a phone
-video can carry as few as two, and that is what made the start handle work on one video and sit
-still on the next. When the optimisation cannot stitch, Media3 re-encodes the whole cut; that can
-take long enough that Done shows the cut's progress, not just a spinner. The size the editor shows
+`Transformer`, which re-encodes the whole cut. So the editor never snaps — any frame is a valid
+start on any video — and must not reintroduce keyframe snapping: a lossless copy can only start on
+a keyframe, a phone video can carry as few as two, and that is what made the start handle work on
+one video and sit still on the next. A whole re-encode takes long enough that Done shows the
+cut's progress, not just a spinner. Media3's trim optimisation (re-encode to the next keyframe,
+copy the rest) is deliberately not used: it is an experimental API — ARCH §9, `M12`. The size the editor shows
 is an estimate (bytes ∝ duration) held under the cap with a 5% margin; a cut that still lands over
 the cap is refused at send by the same pre-check every pick goes through, never uploaded to fail.
 

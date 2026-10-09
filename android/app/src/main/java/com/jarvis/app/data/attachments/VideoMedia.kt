@@ -113,10 +113,8 @@ class VideoMedia(
     }
 
     /**
-     * [original] cut to [range], starting on exactly the frame asked for. Media3's trim
-     * optimisation re-encodes from the start to the next keyframe and copies the rest; where the
-     * two cannot be stitched it re-encodes the whole cut instead, which is slower — [onProgress]
-     * reports 0..1 as it goes. The result is an MP4 the app owns, read back for its size, length
+     * [original] cut to [range], starting on exactly the frame asked for: the whole cut is
+     * re-encoded, which takes a while on a long clip — [onProgress] reports 0..1 as it goes. The result is an MP4 the app owns, read back for its size, length
      * and poster like a fresh pick; a cut that fails or is cancelled leaves no file behind.
      */
     override suspend fun trim(original: PendingAttachment, range: TrimRange, onProgress: (Float) -> Unit): PendingAttachment {
@@ -148,7 +146,6 @@ class VideoMedia(
     private suspend fun cut(uri: String, range: TrimRange, out: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.Main) {
         val done = CompletableDeferred<Unit>()
         val transformer = Transformer.Builder(context)
-            .experimentalSetTrimOptimizationEnabled(true)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     done.complete(Unit)
