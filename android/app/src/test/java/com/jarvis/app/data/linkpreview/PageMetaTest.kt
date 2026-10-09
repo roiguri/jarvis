@@ -63,6 +63,26 @@ class PageMetaTest {
     }
 
     @Test
+    fun `a single tag built to stall a parser is read in one quick pass`() {
+        for (hostile in listOf(
+            "<meta " + "a".repeat(250_000) + ">",
+            "<meta " + "a= ".repeat(80_000) + ">",
+            "<meta content=\"" + "x".repeat(250_000),
+        )) {
+            val started = System.nanoTime()
+            assertNull(parsePageMeta(hostile, page))
+            val ms = (System.nanoTime() - started) / 1_000_000
+            assertTrue("took $ms ms", ms < 1_000)
+        }
+    }
+
+    @Test
+    fun `bare and repeated attributes read as a browser would`() {
+        val html = "<meta itemprop property=\"og:title\" property=\"ignored\" content=\"First\" content=\"Second\"/>"
+        assertEquals("First", parsePageMeta(html, page)?.title)
+    }
+
+    @Test
     fun `a page built to stall a parser is read in one quick pass`() {
         val hostile = "<meta ".repeat(43_000) + "<title>".repeat(30_000)
         val started = System.nanoTime()

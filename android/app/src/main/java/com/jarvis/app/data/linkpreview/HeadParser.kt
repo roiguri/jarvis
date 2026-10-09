@@ -5,7 +5,6 @@ import okhttp3.HttpUrl
 /** What a page says about itself, as far as a preview needs. */
 internal data class PageMeta(val title: String, val site: String, val imageUrl: String?)
 
-private val ATTRIBUTE = Regex("([a-zA-Z:_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))")
 private val NUMERIC_ENTITY = Regex("&#(x[0-9a-fA-F]+|[0-9]+);")
 private val WHITESPACE = Regex("\\s+")
 private const val MAX_TITLE_CHARS = 300
@@ -15,7 +14,8 @@ private const val MAX_SITE_CHARS = 100
  * Reads [html] — the start of a page, not necessarily all of it — for the title, the site name
  * and the image a preview shows, or null when there is no title to show.
  *
- * A small reader over `<meta>` and `<title>` rather than an HTML library: a preview needs four
+ * A small reader over `<meta>` and `<title>` rather than an HTML library, and no regex over the
+ * page: a preview needs four
  * values and must never execute or render anything, and every value comes out as plain text.
  * `og:title` wins over `<title>`; the site is `og:site_name`, else [pageUrl]'s host; the image is
  * `og:image` resolved against [pageUrl], kept only when it is `https`.
@@ -23,9 +23,7 @@ private const val MAX_SITE_CHARS = 100
 internal fun parsePageMeta(html: String, pageUrl: HttpUrl): PageMeta? {
     val meta = mutableMapOf<String, String>()
     for (tag in tags(html, "<meta")) {
-        val attrs = ATTRIBUTE.findAll(tag).associate { m ->
-            m.groupValues[1].lowercase() to (m.groups[2] ?: m.groups[3] ?: m.groups[4])!!.value
-        }
+        val attrs = attributes(tag)
         val key = (attrs["property"] ?: attrs["name"])?.lowercase() ?: continue
         val content = attrs["content"] ?: continue
         meta.putIfAbsent(key, content)
@@ -60,6 +58,43 @@ private fun tags(html: String, name: String): Sequence<String> = sequence {
         yield(html.substring(start, end + 1))
         from = end + 1
     }
+}
+
+/**
+ * A tag's attributes, names lowercased, the first of a repeated name kept — read by hand for the
+ * same reason as [tags]: every step moves forward, so a tag built to stall a pattern costs one
+ * pass. Quoted, unquoted and bare (valueless) attributes are all read; a quote left open runs to
+ * the end of the tag.
+ */
+private fun attributes(tag: String): Map<String, String> {
+    val attrs = mutableMapOf<String, String>()
+    // Past the tag's name: `<meta`.
+    var i = tag.indexOfFirst { it.isWhitespace() || it == '>' || it == '/' }.let { if (it == -1) tag.length else it }
+    while (i < tag.length) {
+        while (i < tag.length && (tag[i].isWhitespace() || tag[i] == '/')) i++
+        if (i >= tag.length || tag[i] == '>') break
+        val nameStart = i
+        while (i < tag.length && !tag[i].isWhitespace() && tag[i] != '=' && tag[i] != '>' && tag[i] != '/') i++
+        val name = tag.substring(nameStart, i).lowercase()
+        while (i < tag.length && tag[i].isWhitespace()) i++
+        var value = ""
+        if (i < tag.length && tag[i] == '=') {
+            i++
+            while (i < tag.length && tag[i].isWhitespace()) i++
+            if (i < tag.length && (tag[i] == '"' || tag[i] == '\'')) {
+                val quote = tag[i]
+                val end = tag.indexOf(quote, i + 1).let { if (it == -1) tag.length else it }
+                value = tag.substring(i + 1, end)
+                i = end + 1
+            } else {
+                val start = i
+                while (i < tag.length && !tag[i].isWhitespace() && tag[i] != '>') i++
+                value = tag.substring(start, i)
+            }
+        }
+        if (name.isNotEmpty()) attrs.putIfAbsent(name, value)
+    }
+    return attrs
 }
 
 /** The text of the first `<title>`, or null when there is none or it never closes. */
