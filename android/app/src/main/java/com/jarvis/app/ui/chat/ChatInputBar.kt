@@ -464,9 +464,12 @@ internal fun ChatInputBar(
                                 }
                             }
 
+                            val linkAccent = MaterialTheme.colorScheme.primary
+                            val linkAccentTransformation = remember(linkAccent) { LinkAccentTransformation(linkAccent) }
                             BasicTextField(
                                 state = state,
                                 inputTransformation = ListContinuationTransformation,
+                                outputTransformation = linkAccentTransformation,
                                 textStyle = fieldTextStyle.copy(color = MaterialTheme.colorScheme.onBackground),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 // Grow with the text up to five lines, then scroll inside — the relayout is instant,
