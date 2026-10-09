@@ -2041,6 +2041,7 @@ fun ChatScreen(
                         lazyPagingItems.retry()
                     },
                     slashMenu = slashMenu,
+                    commands = commands,
                     onSlashCommandSelected = { command ->
                         // The trailing space is what closes the menu: the state machine above treats
                         // any space as "the name is finished, an argument has started" and the next
