@@ -20,7 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,9 +39,17 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.R
 import com.jarvis.app.data.linkpreview.LinkPreview
+import com.jarvis.app.data.linkpreview.LinkPreviewSource
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val THUMB_SIZE = 52.dp
+
+/** What a sent bubble needs to draw its card: where previews come from, and the loader their
+ * thumbnails go through. */
+internal class BubblePreviews(val source: LinkPreviewSource, val imageLoader: ImageLoader)
+
+/** Provided where the chat is; absent elsewhere, and absent means a bubble draws no card. */
+internal val LocalBubblePreviews = staticCompositionLocalOf<BubblePreviews?> { null }
 
 /**
  * The preview inset inside the composer pill: thumbnail on the left, title and site beside it,
@@ -76,6 +87,32 @@ internal fun LinkPreviewInset(
         }
         DismissButton(onClick = { onDismiss(url) })
     }
+}
+
+/** The link a message's card previews: the first previewable one, and only in the user's own
+ * message — Jarvis's links are drawn, never fetched. */
+internal fun bubblePreviewUrl(role: String, text: String): String? =
+    if (role == "user") previewableLinks(text).firstOrNull() else null
+
+/** A sent bubble's card, with the loader its thumbnail goes through. */
+internal class BubbleLinkPreview(val preview: LinkPreview, val imageLoader: ImageLoader)
+
+/**
+ * The card for one of your own sent messages: its first previewable link's preview — the one the
+ * composer fetched, or fetched now when the phone does not have it (after a reinstall). The
+ * link in Jarvis's reply is never fetched ([bubblePreviewUrl]).
+ *
+ * Null while there is nothing to show — no link, a page with no preview, or no previews here at
+ * all — so the bubble draws as plain text. A card already in memory is there on the first frame.
+ */
+@Composable
+internal fun rememberBubbleLinkPreview(role: String, text: String): BubbleLinkPreview? {
+    val previews = LocalBubblePreviews.current ?: return null
+    val url = remember(role, text) { bubblePreviewUrl(role, text) } ?: return null
+    val preview by produceState(previews.source.cached(url), url, previews) {
+        value = previews.source.preview(url)
+    }
+    return preview?.let { BubbleLinkPreview(it, previews.imageLoader) }
 }
 
 /**

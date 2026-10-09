@@ -1,5 +1,6 @@
 package com.jarvis.app.data.linkpreview
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,7 +11,6 @@ import okhttp3.Request
 import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
-import java.io.IOException
 import java.nio.charset.Charset
 
 private val HEAD_END = "</head>".encodeUtf8()
@@ -34,7 +34,12 @@ internal class LinkPreviewFetcher(
     suspend fun fetch(url: String): PageMeta? = withContext(ioDispatcher) {
         try {
             fetchFollowing(url.toHttpUrlOrNull() ?: return@withContext null)
-        } catch (_: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Not only IOException: a page is someone else's, and whatever odd shape it takes —
+            // a TLS quirk, a malformed header OkHttp rejects — must end as "no preview", never
+            // as an exception reaching the thread or the composer.
             null
         }
     }

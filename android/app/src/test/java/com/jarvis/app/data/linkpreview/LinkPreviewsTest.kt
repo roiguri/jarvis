@@ -57,4 +57,37 @@ class LinkPreviewsTest {
         assertEquals("t", b.await()?.title)
         assertEquals(1, fetches)
     }
+
+    @Test
+    fun `a preview is in memory once fetched or read from disk, and not before`() = runTest {
+        val dao = FakeDao().apply { rows["https://disk.example.com"] = LinkPreview("https://disk.example.com", "d", "s", null, 1) }
+        val previews = LinkPreviews(dao, { PageMeta("t", "s", null) })
+        assertNull(previews.cached(url))
+        assertNull(previews.cached("https://disk.example.com"))
+        previews.preview(url)
+        previews.preview("https://disk.example.com")
+        assertEquals("t", previews.cached(url)?.title)
+        assertEquals("d", previews.cached("https://disk.example.com")?.title)
+    }
+
+    @Test
+    fun `a preview in memory is served without touching disk or the network`() = runTest {
+        var fetches = 0
+        var reads = 0
+        val dao = object : LinkPreviewDao {
+            override suspend fun get(url: String): LinkPreview? { reads++; return null }
+            override suspend fun put(preview: LinkPreview) {}
+        }
+        val previews = LinkPreviews(dao, { fetches++; PageMeta("t", "s", null) })
+        previews.preview(url)
+        previews.preview(url)
+        assertEquals(1, fetches)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `a fetch that throws is no preview, not an exception for the caller`() = runTest {
+        val previews = LinkPreviews(FakeDao(), { throw IllegalStateException("odd page") })
+        assertNull(runCatching { previews.preview(url) }.getOrElse { throw AssertionError("leaked", it) })
+    }
 }
