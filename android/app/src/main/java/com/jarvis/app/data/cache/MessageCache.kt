@@ -155,6 +155,9 @@ interface MessageCache {
     /** The cached rows for [serverIds] (hub ids), in no particular order; ids not cached are absent. */
     fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
 
+    /** The cached rows for [localIds] in thread order, newest first; ids with no row are absent. */
+    fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>>
+
     /** Pin the synced message [serverId]; a null [expiresAt] means until unpinned. */
     suspend fun pin(serverId: Int, expiresAt: Long?)
 
@@ -427,6 +430,9 @@ class RoomMessageCache(
 
     override fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>> =
         dao.messagesByServerIdsFlow(serverIds)
+
+    override fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>> =
+        dao.messagesByLocalIdsFlow(localIds)
 
     override suspend fun pin(serverId: Int, expiresAt: Long?) = writeLock.withLock {
         dao.upsertPin(Pin(serverId, expiresAt))

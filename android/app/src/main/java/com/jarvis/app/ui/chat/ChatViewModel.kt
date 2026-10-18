@@ -754,6 +754,14 @@ class ChatViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
+     * The messages [selectedIds] names, read from the cache by id so a selection holds whatever the
+     * pager has in memory: after a far jump the selected rows are gone from the window and still
+     * resolve. Thread order, newest first; an id whose row no longer exists is absent.
+     */
+    fun messagesByLocalIds(selectedIds: Set<Long>): Flow<List<CachedMessage>> =
+        if (selectedIds.isEmpty()) flowOf(emptyList()) else cache.messagesByLocalIdsFlow(selectedIds.toList())
+
+    /**
      * The hub id of the pin the bar was stepped to; null means the newest. Held here and nowhere
      * saved, so a fresh ViewModel opens on the newest.
      */

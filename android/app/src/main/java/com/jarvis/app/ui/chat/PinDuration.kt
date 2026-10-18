@@ -76,23 +76,6 @@ internal fun selectionCanUnpin(selected: List<CachedMessage>, pinnedServerIds: S
     return serverId in pinnedServerIds
 }
 
-/**
- * The messages [selectedIds] names, from the loaded page window plus [pinned]. A message selected
- * from the pinned bar can lie outside the window, and Copy, Share and the pin actions read the
- * selection from here rather than from the window alone, so they act on it all the same. A message
- * in both is taken from the window.
- */
-internal fun resolveSelected(
-    selectedIds: Set<Long>,
-    window: List<CachedMessage>,
-    pinned: List<CachedMessage>,
-): List<CachedMessage> {
-    if (selectedIds.isEmpty()) return emptyList()
-    val inWindow = window.filter { it.localId in selectedIds }
-    val found = inWindow.mapTo(HashSet()) { it.localId }
-    return inWindow + pinned.filter { it.localId in selectedIds && it.localId !in found }
-}
-
 /** Whether a selection names ids but [resolved] found no message for any of them. */
 internal fun selectionResolvedToNothing(selectedIds: Set<Long>, resolved: List<CachedMessage>): Boolean =
     selectedIds.isNotEmpty() && resolved.isEmpty()

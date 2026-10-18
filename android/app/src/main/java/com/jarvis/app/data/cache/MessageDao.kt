@@ -229,6 +229,17 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE serverId IN (:serverIds)")
     fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
 
+    /**
+     * The rows for [localIds], live and in thread order (newest first, unsent rows above the
+     * synced). A selection resolves here, not against the pager's window, so it names the same rows
+     * after a jump has evicted them from memory; an id with no row is simply absent.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE localId IN (:localIds) " +
+            "ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC",
+    )
+    fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>>
+
     /** Re-pinning a message replaces its row, so the latest duration choice wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPin(pin: Pin)

@@ -946,19 +946,28 @@ fun ChatScreen(
     val activePins by viewModel.activePins.collectAsState()
     val shownPin by viewModel.shownPin.collectAsState()
     val activePinIds = remember(activePins) { activePins.mapTo(HashSet()) { it.pin.serverId } }
-    // The selection, resolved to messages. A message selected from the pinned bar can be outside the
-    // loaded window, so the pinned messages are searched too — every action below reads this rather
-    // than the window alone.
-    val selectedMessages = remember(IdentityKey(slots), activePins, selectedIds) {
-        resolveSelected(selectedIds, messages, activePins.map { it.message })
+    // The selection, resolved to messages from the cache by id rather than from the pager's
+    // window: a jump evicts the selected rows from memory and they must still be there to act on,
+    // and a message selected from the pinned bar needs no special case. Each result carries the
+    // ids it was read for, so the previous selection's rows are never mistaken for the current
+    // one's while the new query is in flight.
+    val resolution by produceState(initialValue = emptySet<Long>() to emptyList<CachedMessage>(), selectedIds) {
+        // Captured at launch: `selectedIds` is live state, and an answer for the old ids landing
+        // after it changed must not be tagged with the new ones.
+        val ids = selectedIds
+        viewModel.messagesByLocalIds(ids).collect { value = ids to it }
     }
-    // Nothing left to act on — a bar-selected pin lapsed, or the selected row left the window —
-    // so the selection ends rather than leave live actions over an empty set.
-    LaunchedEffect(selectedMessages, selectedIds) {
-        if (selectionResolvedToNothing(selectedIds, selectedMessages)) exitSelection()
+    // Rows answered for a previous selection are never acted on: while the read for the current
+    // ids is in flight the selection resolves to nothing, so the bar's actions are absent for that
+    // frame rather than offered over the wrong messages.
+    val selectedMessages = if (resolution.first == selectedIds) resolution.second else emptyList()
+    // The selection ends when its messages no longer exist — a history rebuild — and only once
+    // the read for the current ids has answered, so an in-flight query never reads as "gone".
+    LaunchedEffect(resolution, selectedIds) {
+        if (resolution.first == selectedIds && selectionResolvedToNothing(selectedIds, selectedMessages)) exitSelection()
     }
 
-    // Copy and Share both resolve the CURRENT selection against this same paged snapshot, then
+    // Copy and Share both act on the CURRENT resolved selection, then
     // hand it to their own `MessageAction` — Copy over the same `LocalClipboard`/`ClipEntry`
     // pattern `CodeCopyButton` (`ui/richtext/RichText.kt`) already uses for a single code block,
     // Share over `Intent.ACTION_SEND`(`_MULTIPLE`), handing over only bytes already on the
@@ -1831,7 +1840,7 @@ fun ChatScreen(
                                 // the newest, as an unarmed tap with nothing unread would.
                                 fabArmedForNewest = false
                                 setFollowBottom(true)
-                                listState.animateScrollToItem(0)
+                                listState.scrollToNewest()
                             } else {
                                 listState.landOnMessage(
                                     id = target.first,
@@ -1844,7 +1853,7 @@ fun ChatScreen(
                         }
                     } else {
                         actionScope.launch {
-                            listState.animateScrollToItem(0)
+                            listState.scrollToNewest()
                         }
                         setFollowBottom(true)
                         fabArmedForNewest = false
@@ -2217,6 +2226,24 @@ private const val LANDING_WAIT_MILLIS = 1_500L
 private class IdentityKey(private val ref: Any) {
     override fun equals(other: Any?) = other is IdentityKey && other.ref === ref
     override fun hashCode() = System.identityHashCode(ref)
+}
+
+/**
+ * Where the jump-to-newest button snaps to before it animates, or null when the animation alone
+ * is short enough. [firstVisibleIndex] is the newest-first index of the topmost row: animating
+ * from thousands of rows away runs through every slot in between, so a far start is cut to
+ * [NEWEST_SNAP_INDEX] first and only the last stretch is animated.
+ */
+internal fun newestSnapIndex(firstVisibleIndex: Int): Int? =
+    if (firstVisibleIndex > NEWEST_SNAP_BEYOND) NEWEST_SNAP_INDEX else null
+
+private const val NEWEST_SNAP_BEYOND = 30
+private const val NEWEST_SNAP_INDEX = 12
+
+/** Scrolls to the newest message, animating the last stretch only when the start is far (see [newestSnapIndex]). */
+private suspend fun LazyListState.scrollToNewest() {
+    newestSnapIndex(firstVisibleItemIndex)?.let { scrollToItem(it) }
+    animateScrollToItem(0)
 }
 
 /**
