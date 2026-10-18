@@ -1,6 +1,6 @@
 # Quote-reply — plan
 
-Bin 1 of 2 (bin 2 is the notifications inbox). Reasoning lands in ARCH §9 in `R0`; this file is
+Bin 1 of 2 (bin 2 is the notifications inbox). Reasoning lands in ARCH §9 in `M19.0`; this file is
 the slice list only, and is deleted at the bin's close.
 
 **Mock:** Claude Design project *"Jarvis Android app design brief"*, file
@@ -9,7 +9,7 @@ the slice list only, and is deleted at the bin's close.
 
 ## Slices
 
-### R0 — The decisions into ARCH §9 and the checklist · *independent*
+### M19.0 — The decisions into ARCH §9 and the checklist · *independent*
 - **Goal:** doc before code — the bin's settled calls recorded with what each refused: Reply in
   the selection menu; quote inset in the link-preview slot, above it; quote at the top of the
   bubble; the link is a frozen snapshot in `meta.reply_to` built by the hub at send time (no
@@ -17,11 +17,11 @@ the slice list only, and is deleted at the bin's close.
   non-markdown marker, so the agent needs no change; tap lands like a search hit. Refused on the
   way: quote-as-markdown in `text` (no jump, leaks into search/copy/shade), id-only (no card for
   an uncached original), a column + join on read, a separate agent-facing model. Swipe-to-reply is
-  this bin's R3.
+  this bin's `M19.3`.
 - **Files:** `docs/JARVIS_APP_ARCHITECTURE.md` (§9), `docs/JARVIS_APP_CHECKLIST.md`.
 - **Done when:** a reader of ARCH alone could build the bin; the checklist carries the bin.
 
-### R1 — Reply to a message and see it sent, end to end · *after R0*
+### M19.1 — Reply to a message and see it sent, end to end · *after M19.0*
 - **Goal:** the whole send loop on glass.
   - **Hub:** `SendMessageRequest.reply_to` (a message id); an unknown id is refused; the hub
     builds `meta.reply_to = {id, role, excerpt, thumbnail}` from the original at send time and
@@ -52,14 +52,14 @@ the slice list only, and is deleted at the bin's close.
     system kill keep a started reply; a reply whose original is not cached still draws its
     card; both themes, landscape; the ✕'s touch-target pair rule.
 
-### R2 — Tapping a quote lands on the original · *after R1*
+### M19.2 — Tapping a quote lands on the original · *after M19.1*
 - **Goal:** tap reuses the search-hit landing (walk, re-anchor, selection tint until the first
   press); a target out of reach is said out loud, as search does.
 - **Files:** `ui/chat/ChatViewModel.kt`, `ChatScreen.kt`, the quote component, tests.
 - **Done when:** on glass: a recent quote, one far back (forces the walk), and the out-of-reach
   message.
 
-### R3 — Swipe a bubble to reply · *after R1*
+### M19.3 — Swipe a bubble to reply · *after M19.1*
 - **Goal:** dragging a bubble sideways past a threshold starts the same reply the menu's `Reply`
   does — one entry point, two doors; the bubble springs back, with a reply glyph revealed while
   dragging. Only where `Reply` itself would be offered (a synced message), and not while
@@ -72,7 +72,7 @@ the slice list only, and is deleted at the bin's close.
   in a code block and a GFM table, the media grid, links and block buttons, long-press into
   selection, vertical thread scroll, and the system back gesture from the screen edge.
 
-**Staging before merge:** R1 changes what the real agent receives.
+**Staging before merge:** M19.1 changes what the real agent receives.
 
 ## Settled with the owner
 
@@ -83,4 +83,4 @@ the slice list only, and is deleted at the bin's close.
   done, thanks
   ```
 - **A started reply survives with the draft** — persisted beside the draft text and restored
-  with it (R1); send and ✕ clear it on screen and on disk at once.
+  with it (M19.1); send and ✕ clear it on screen and on disk at once.
