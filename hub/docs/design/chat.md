@@ -401,7 +401,13 @@ resumes from where it stopped rather than starting the walk again.
 **A landing is: walk if uncached → absolute position from Room → scroll → confirm.** Once the
 row is cached its position is a single count query, and the list is scrolled to that position
 with one `scrollToItem`; the pager is not touched and nothing is waited for to "become present",
-because every position already exists. This is the part that was got wrong once, on glass, with
+because every *cached* position exists in the list. **Except straight after a walk:** the walk's
+pages are in Room before the list has re-read its own length, so for a moment the target's
+position lies past the end of a list that is still the old, shorter one. The landing therefore
+waits — bounded, like every wait here — until the list covers the position **and** that slot has
+loaded, and never reads "past the end" as an answer: doing so spent the attempt at once and left
+the scroll clamped to the old end, which on a phone over a slow link landed hundreds of messages
+short (seen on glass; on the emulator the list caught up too fast to show it). This is the part that was got wrong once, on glass, with
 every test green: the old landing rebuilt the pager around the target, and a target that was
 *already* in the shown window matched in the **old** snapshot (row 134 of 184); the rebuilt
 snapshot then replaced it (the target at row 18 of 313) and the list kept index 134, landing
