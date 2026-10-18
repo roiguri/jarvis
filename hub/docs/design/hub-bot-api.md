@@ -71,6 +71,36 @@ authored and can never corrupt a user's row. A patch bumps `updated_at` (the con
 delivery stamp does not (it did not). Both send and patch publish on the loop, never enqueue, never
 notify.
 
+## A reply reaches the agent folded into its text, and nowhere else
+
+**A reply's queued update carries the quote as a line of its `text`; the adapter reads nothing
+else.** The hub builds `meta.reply_to` (a frozen snapshot of the original) when the client sends
+`reply_to`, and `enqueue_message_update` puts one line ahead of the user's words in the *frozen
+update payload only*:
+
+```
+[In reply to Jarvis (2026-10-18T11:02Z): "⏰ Dentist, 15:00"]
+done, thanks
+```
+
+`You` when the original is the user's. The time is the original's `created_at` as wire UTC — the hub
+knows no timezone, so the agent converts. The stored message, every read path and every SSE frame
+keep the user's own `text`; only the agent's copy is folded. A message that is not a reply is queued
+byte-for-byte as before.
+
+- **An adapter must not quote again from `meta`.** The update's `meta.reply_to` is present for
+  whoever reads the whole message, but the fold already carries it: quoting from `meta` as well
+  puts the original in the agent's context twice. Break it — fold *and* quote — and every reply
+  costs the agent a duplicate.
+- **The fold is why the agent needs no change.** An adapter that ignores `meta` still sees what
+  was answered. Moving the quote to a separate field would need every adapter changed before a
+  reply meant anything to it.
+- **A bot cannot set `reply_to`.** `BotMessageMeta` does not carry it (`extra="forbid"`): a quote is
+  something the hub builds from the client's send, so a bot naming one is a 422, not a forged
+  quote.
+- **An unknown `reply_to` on the client send is a 422**, like an unknown attachment id. A replayed
+  idempotent send returns the stored row, quote included, and enqueues nothing.
+
 ## The SSE frame, and ephemeral events
 
 **The frame branches on whether the event carries an `id`.** A persistent event (`message_created`/

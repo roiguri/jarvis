@@ -220,7 +220,7 @@ Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9`, `D21` and `M19`: ARCH §9, S
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
 - [ ] **M19** Quote-reply — reply to one message from the selection menu or a sideways swipe; the quote shows in the composer and on the sent bubble, and a tap lands on the original. The link is a hub-built snapshot in `meta.reply_to`; the hub folds the quote into the text the agent receives, so the agent is unchanged. Reasoning in ARCH §9, Stage 18
   - [x] **M19.0** The decisions into ARCH §9 and the checklist — doc before code
-  - [ ] **M19.1** Reply and see it sent, end to end — hub snapshot and fold, client data and outbox, the composer inset surviving with the draft, the quote on the bubble *(after `M19.0`)*
+  - [x] **M19.1** Reply and see it sent, end to end — hub snapshot and fold, client data and outbox, the composer inset surviving with the draft, the quote on the bubble *(after `M19.0`)*
   - [ ] **M19.2** A tapped quote lands on the original *(after `M19.1`)*
   - [ ] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
 

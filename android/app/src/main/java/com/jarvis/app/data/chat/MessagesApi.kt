@@ -27,6 +27,7 @@ private data class SendMessageBody(
     @SerialName("client_ts") val clientTs: String,
     val text: String,
     @SerialName("attachment_ids") val attachmentIds: List<String> = emptyList(),
+    @SerialName("reply_to") val replyTo: Int? = null,
 )
 
 /** How the client *speaks* — one plain POST, as opposed to [HistoryApi], which catches up. */
@@ -39,6 +40,9 @@ interface MessagesApi {
      * [attachmentIds] are hub ids already minted by [uploadAttachment] — the send itself
      * never carries bytes (architecture §5: attachments ride as ids on send, in the order
      * given here).
+     *
+     * [replyTo] is the hub id of the message being answered; the hub builds the quote itself and
+     * refuses an id it does not hold.
      */
     suspend fun send(
         baseUrl: String,
@@ -47,6 +51,7 @@ interface MessagesApi {
         clientTs: String,
         text: String,
         attachmentIds: List<String> = emptyList(),
+        replyTo: Int? = null,
     ): NetworkOutcome<Message>
 
     /**
@@ -87,10 +92,11 @@ class MessagesApiImpl(private val http: JsonHttp) : MessagesApi {
         clientTs: String,
         text: String,
         attachmentIds: List<String>,
+        replyTo: Int?,
     ): NetworkOutcome<Message> {
         val body = protocolJson.encodeToString(
             SendMessageBody.serializer(),
-            SendMessageBody(clientMsgId = clientMsgId, clientTs = clientTs, text = text, attachmentIds = attachmentIds),
+            SendMessageBody(clientMsgId = clientMsgId, clientTs = clientTs, text = text, attachmentIds = attachmentIds, replyTo = replyTo),
         )
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/v1/messages")

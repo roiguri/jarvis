@@ -458,6 +458,7 @@ private class FakeAttachmentUploadApi : MessagesApi {
         clientTs: String,
         text: String,
         attachmentIds: List<String>,
+        replyTo: Int?,
     ): NetworkOutcome<Message> {
         lastSendAttachmentIds = attachmentIds
         return sendResult

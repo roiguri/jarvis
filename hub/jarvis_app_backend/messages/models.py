@@ -39,7 +39,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from ..attachments.models import Attachment
 from ..contract import contract_model
@@ -49,14 +49,58 @@ Role = Literal["user", "assistant"]
 
 
 @contract_model
-class MessageMeta(BaseModel):
-    """`source` is informational only — the client must not branch on it
-    (architecture §4: `heartbeat`/`reminder`/`notifier` are this agent's
-    concepts, not universal ones)."""
+class ReplyThumbnail(BaseModel):
+    """The one picture a quote draws: the original's first photo or video.
+    `blur_preview` is the original attachment's own, carried so a quote of a
+    video — which has no image to fetch — still has a still to draw, and so a
+    photo has a placeholder before its bytes arrive."""
 
     model_config = ConfigDict(extra="forbid")
 
+    attachment_id: AttachmentId
+    kind: Literal["image", "video"]
+    blur_preview: str | None = None
+
+
+@contract_model
+class ReplyQuote(BaseModel):
+    """A frozen snapshot of the message a reply answers, built by the hub at
+    send time and carrying only what the bubble draws. `excerpt` is plain text,
+    never empty (a photo reads `Photo`), and capped; it is not re-derived when
+    the original later changes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    role: Role
+    excerpt: str = Field(min_length=1)
+    thumbnail: ReplyThumbnail | None = None
+
+
+class MetaBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@contract_model
+class MessageMeta(MetaBase):
+    """`source` is informational only — the client must not branch on it
+    (architecture §4: `heartbeat`/`reminder`/`notifier` are this agent's
+    concepts, not universal ones).
+
+    `reply_to` is set by the hub on a client send that answers a message, and
+    nowhere else: `BotMessageMeta` does not inherit it. It is left out of the
+    serialised form when absent, so a message that is not a reply reads
+    exactly as it did before the field existed."""
+
     source: Literal["user", "agent", "heartbeat", "reminder", "notifier"]
+    reply_to: ReplyQuote | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_reply(self, handler):
+        data = handler(self)
+        if data.get("reply_to") is None:
+            data.pop("reply_to", None)
+        return data
 
 
 class Action(BaseModel):
@@ -370,6 +414,9 @@ class SendMessageRequest(BaseModel):
     text: str | None = None
     blocks: list[Block] | None = None
     attachment_ids: list[AttachmentId] = Field(default_factory=list)
+    # The id of the message this one answers. The hub resolves it into the
+    # `meta.reply_to` snapshot; an id it does not hold is refused.
+    reply_to: int | None = None
 
     @model_validator(mode="after")
     def _requires_a_carrier(self) -> SendMessageRequest:

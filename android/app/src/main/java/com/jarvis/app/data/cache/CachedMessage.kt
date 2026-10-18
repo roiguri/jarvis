@@ -7,6 +7,7 @@ import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.Role
 
 /**
@@ -71,6 +72,13 @@ data class CachedMessage(
      * [attachments] is canonical from then on, and there is nothing left to resume.
      */
     val pendingAttachments: List<PendingAttachment> = emptyList(),
+    /**
+     * The quote this message carries, as a JSON blob ([ReplyQuoteConverter]). On a still-unsent
+     * reply it is the quote built from the cached original, and it is also what the outbox reads
+     * the target id from — so a reply queued offline keeps its link across a restart. The hub's
+     * own snapshot replaces it when the send is confirmed.
+     */
+    val replyTo: ReplyQuote? = null,
 )
 
 /** Where a message is in its journey to the hub. Only [SENT] rows have a [CachedMessage.serverId]. */
@@ -118,5 +126,6 @@ internal fun CachedMessage.toMessage(): Message? {
         text = text,
         attachments = attachments,
         blocks = blocks,
+        replyTo = replyTo,
     )
 }

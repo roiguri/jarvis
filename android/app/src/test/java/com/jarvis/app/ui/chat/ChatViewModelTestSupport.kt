@@ -7,6 +7,7 @@ import com.jarvis.app.data.composer.DraftStore
 import com.jarvis.app.data.model.PendingAttachment
 import com.jarvis.app.ui.chat.attachments.ImageEdit
 import com.jarvis.app.ui.chat.attachments.TrimRange
+import com.jarvis.app.data.model.ReplyQuote
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -35,9 +36,30 @@ internal class InMemoryDraftStore(var value: String = "") : DraftStore {
         value = text
     }
 
+    var reply: ReplyQuote? = null
+
+    /** Held by a test to keep the reply's read in flight after it has already read the disk —
+     * the window where a newer write lands behind a read that has returned its answer. */
+    var replyReadGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun readReply(): ReplyQuote? {
+        val read = reply
+        replyReadGate?.await()
+        return read
+    }
+
+    override suspend fun saveReply(quote: ReplyQuote) {
+        reply = quote
+    }
+
+    override suspend fun clearReply() {
+        reply = null
+    }
+
     override suspend fun clear() {
         clears++
         value = ""
+        reply = null
     }
 }
 

@@ -28,14 +28,14 @@ import androidx.room.TypeConverters
  * no "2.4.x", the release carrying Kotlin 2.4.0 support is 2.3.10, and searching for a
  * "2.4" prefix finds nothing and wrongly suggests Room is unusable here. It is not.
  */
-// Bumped though no column changed: `blocks` rides as a JSON blob (`BlockListConverter`), and its
-// own shape changed — Room's version tracks a column's TYPE, never what a blob holds, so nothing
-// about that shift shows up here on its own. The bump is what forces a row cached in the old
-// shape out, rather than surviving to decode with fields missing.
+// Bump when a column changes AND when a JSON blob's shape changes (`blocks`, `replyTo`): Room's
+// version tracks a column's TYPE, never what a blob holds, so a blob's shift shows up nowhere on
+// its own. The bump is what forces a row cached in the old shape out, rather than surviving to
+// decode with fields missing.
 // Pins live in this file too, so every bump drops them along with the transcript — accepted, the
 // same as the read cursor.
-@Database(entities = [CachedMessage::class, ReadState::class, Pin::class], version = 8, exportSchema = false)
-@TypeConverters(AttachmentListConverter::class, PendingAttachmentListConverter::class, BlockListConverter::class)
+@Database(entities = [CachedMessage::class, ReadState::class, Pin::class], version = 9, exportSchema = false)
+@TypeConverters(AttachmentListConverter::class, PendingAttachmentListConverter::class, BlockListConverter::class, ReplyQuoteConverter::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
 

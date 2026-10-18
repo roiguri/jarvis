@@ -85,7 +85,7 @@ internal fun LinkPreviewInset(
             is ComposerPreview.Loading -> LoadingBody(preview.domain, Modifier.weight(1f))
             ComposerPreview.Hidden -> Unit
         }
-        DismissButton(onClick = { onDismiss(url) })
+        DismissButton(contentDescription = "Dismiss link preview", onClick = { onDismiss(url) })
     }
 }
 
@@ -210,11 +210,11 @@ private fun SiteLabel(site: String) {
  * press.
  */
 @Composable
-private fun DismissButton(onClick: () -> Unit) {
+internal fun DismissButton(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalJarvisColors.current
     val interactions = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .clickable(interactionSource = interactions, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -229,7 +229,7 @@ private fun DismissButton(onClick: () -> Unit) {
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_close),
-                contentDescription = "Dismiss link preview",
+                contentDescription = contentDescription,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(12.dp),
             )

@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.ui.chat.attachments.attachmentCacheFolder
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,6 +58,7 @@ interface MessageCache {
         clientMsgId: String,
         text: String,
         pendingAttachments: List<PendingAttachment> = emptyList(),
+        replyTo: ReplyQuote? = null,
     ): CachedMessage
     suspend fun markFailed(clientMsgId: String)
 
@@ -250,6 +252,7 @@ class RoomMessageCache(
         clientMsgId: String,
         text: String,
         pendingAttachments: List<PendingAttachment>,
+        replyTo: ReplyQuote?,
     ): CachedMessage =
         writeLock.withLock {
             val row = CachedMessage(
@@ -265,6 +268,7 @@ class RoomMessageCache(
                 createdAt = Instant.now().toString(),
                 sendState = SendState.QUEUED.name,
                 pendingAttachments = pendingAttachments,
+                replyTo = replyTo,
             )
             row.copy(localId = dao.insert(row))
         }
@@ -470,6 +474,8 @@ class RoomMessageCache(
                     attachments = message.attachments,
                     blocks = message.blocks,
                     pendingAttachments = emptyList(),
+                    // The hub's snapshot is the record; the one staged here only drew the queued bubble.
+                    replyTo = message.replyTo,
                 ),
             )
             return
@@ -487,6 +493,7 @@ class RoomMessageCache(
         sendState = deliveredState(),
         attachments = attachments,
         blocks = blocks,
+        replyTo = replyTo,
     )
 
     // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live

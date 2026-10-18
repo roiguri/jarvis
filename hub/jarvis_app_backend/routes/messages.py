@@ -29,12 +29,14 @@ from ..errors import ApiException
 from ..messages.db import (
     DEFAULT_PAGE_LIMIT,
     find_message_by_client_request,
+    get_message,
     get_page,
     insert_message,
     message_from_row,
     messages_from_rows,
 )
 from ..messages.models import Message, MessagesPage, SendMessageRequest
+from ..messages.quote import build_reply_quote
 
 router = APIRouter()
 
@@ -80,13 +82,22 @@ async def send_message(
                 return message_from_row(conn, existing), False
             if body.attachment_ids:
                 _validate_attachment_ids(conn, body.attachment_ids, ctx.device_id)
+            meta: dict = {"source": "user"}
+            if body.reply_to is not None:
+                original = get_message(conn, body.reply_to)
+                if original is None:
+                    raise ApiException(
+                        422, "validation_error", f"Unknown message `{body.reply_to}`."
+                    )
+                # Frozen here, from the original as it stands now.
+                meta["reply_to"] = build_reply_quote(conn, original).model_dump(mode="json")
             row = insert_message(
                 conn,
                 client_msg_id=body.client_msg_id,
                 role="user",
                 text=body.text,
                 blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
-                meta={"source": "user"},
+                meta=meta,
                 client_ts=body.client_ts,
             )
             if body.attachment_ids:

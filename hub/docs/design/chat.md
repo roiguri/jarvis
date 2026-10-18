@@ -757,6 +757,37 @@ What must stay true:
 - **The preview cache is its own database.** A version bump of the chat database wipes the
   transcript and the pins; a preview table must never be the reason for one.
 
+## Replying: the quote inset, and a started reply survives with the draft
+
+A reply is chosen with `Reply` on the selection bar and shows as a quote inset in the composer
+pill, then as a quote at the top of the sent bubble. Reasoning: ARCH §9, `M19`. What must stay true:
+
+- **`Reply` is offered exactly where Pin is: one selected message the hub has accepted.** The quote
+  is addressed by hub id, which an unsent row does not have. Unlike Pin it stays offered on a pinned
+  message.
+- **The quote takes the link preview's slot and sits above it.** Same container, same ✕ (a 48 dp
+  target around a 26 dp disc, the press feedback moved back onto the disc by the shared interaction
+  source). The ✕ cancels the reply; it never touches the link preview's own dismissal. It hides
+  while a voice take holds the pill, as the link preview does.
+- **The bubble draws from the hub's snapshot alone.** `meta.reply_to` carries id, role, excerpt and
+  the one thumbnail, so a reply whose original was never loaded here still draws its card. The
+  quote is never looked up in the cache at draw time. A queued reply draws a quote built from the
+  cached original (`replyQuoteOf`) until the hub's snapshot replaces it on adoption.
+- **A reply is staged with its quote, and the outbox reads the target id from the staged row** —
+  the quote is a column of the row, not a work-request input, so a reply queued offline keeps its
+  link across a restart for the same reason its pending attachments do.
+- **A started reply is saved beside the draft text and restored with it.** The saved value is the
+  snapshot, not an id: the original may not be cached when the draft comes back. It is written at
+  once (one tap, not a stream of edits), restored from disk only, and silently — no focus, no
+  keyboard — like the text; a reply started while the read was in flight wins over the saved one.
+  It is independent of the text, so an empty draft can hold a reply.
+- **Send and ✕ clear it on screen and on disk at once**, for the reason a send clears the text at
+  once: a process lost straight after must not bring a spent reply back. Every send path spends the
+  started reply, whatever produced it (text, staged documents, a media preview, a voice note).
+  Sign-out clears the whole draft, reply included.
+- **The Room version bump wipes cached quotes with the transcript**, as it does the pins; the hub
+  re-supplies them by cursor.
+
 ## The slash-command menu
 
 The `/` command menu — the agent-declared command list, its popover above the composer, and the

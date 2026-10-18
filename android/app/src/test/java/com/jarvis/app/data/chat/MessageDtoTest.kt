@@ -4,6 +4,7 @@ import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.model.protocolJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -56,6 +57,32 @@ class MessageDtoTest {
 
         assertEquals("done", msg.text)
         assertEquals(Role.ASSISTANT, msg.role)
+    }
+
+    @Test
+    fun `meta reply_to decodes into the message's quote`() {
+        val msg = decode(
+            """{"id":12,"role":"user","text":"done","client_msg_id":"req-2","created_at":"2026-07-11T12:00:00Z",
+             "meta":{"source":"user","reply_to":{"id":7,"role":"assistant","excerpt":"Photo · the shelf",
+             "thumbnail":{"attachment_id":"att_1","kind":"video","blur_preview":"AAAA"}}}}""",
+        ).toMessage()
+
+        val quote = msg.replyTo!!
+        assertEquals(7, quote.id)
+        assertEquals("assistant", quote.role)
+        assertEquals("Photo · the shelf", quote.excerpt)
+        assertEquals("att_1", quote.thumbnail!!.attachmentId)
+        assertTrue(quote.thumbnail!!.isVideo)
+        assertEquals("AAAA", quote.thumbnail!!.blurPreview)
+    }
+
+    @Test
+    fun `a message that is not a reply has no quote`() {
+        val msg = decode(
+            """{"id":13,"role":"user","text":"hi","client_msg_id":"req-3","created_at":"2026-07-11T12:00:00Z","meta":{"source":"user"}}""",
+        ).toMessage()
+
+        assertNull(msg.replyTo)
     }
 
     @Test

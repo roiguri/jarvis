@@ -78,7 +78,8 @@ class MessageSender(
             return SendOutcome.Rejected
         }
 
-        val pending = cache.outgoingRow(clientMsgId)?.pendingAttachments.orEmpty()
+        val staged = cache.outgoingRow(clientMsgId)
+        val pending = staged?.pendingAttachments.orEmpty()
         val attachmentIds = mutableListOf<String>()
         for (part in pending) {
             val id = part.uploadedId ?: when (val outcome = uploadPart(clientMsgId, active, part)) {
@@ -100,7 +101,15 @@ class MessageSender(
         }
 
         return when (
-            val outcome = api.send(active.connection.baseUrl, active.token, clientMsgId, clientTs, text, attachmentIds)
+            val outcome = api.send(
+                active.connection.baseUrl,
+                active.token,
+                clientMsgId,
+                clientTs,
+                text,
+                attachmentIds,
+                replyTo = staged?.replyTo?.id,
+            )
         ) {
             is NetworkOutcome.Success -> {
                 cache.adopt(outcome.body)

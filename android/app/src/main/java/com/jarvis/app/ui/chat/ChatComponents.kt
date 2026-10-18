@@ -60,6 +60,7 @@ import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.UnknownBlock
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
@@ -275,6 +276,8 @@ fun MessageRow(
     onBlockTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
     /** Whether the message has an unexpired pin — draws the *Pinned* mark beside the time. */
     pinned: Boolean = false,
+    /** The message this one answers, drawn at the top of the bubble — only on a user's own message. */
+    replyTo: ReplyQuote? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
@@ -338,9 +341,24 @@ fun MessageRow(
             // A message can be all attachment and no words (architecture §5) — an empty text
             // pill would be a blank bubble with nothing in it, so this is the one place `text`
             // is treated as possibly absent rather than always rendered.
+            // A reply with no words of its own (a photo sent as an answer) still shows what it
+            // answers: the quote gets a bubble to itself, ahead of the attachments.
+            if (text.isBlank() && isUser && replyTo != null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = BUBBLE_CARD_MIN_WIDTH, max = 300.dp)
+                        .clip(messageBubbleShape(isOutbound = true))
+                        .background(colors.userBubble)
+                        .padding(4.dp),
+                ) {
+                    QuoteCard(replyTo, baseUrl, imageLoader)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             if (text.isNotBlank()) {
                 if (isUser) {
                     val linkPreview = rememberBubbleLinkPreview(role, text)
+                    val hasCard = linkPreview != null || replyTo != null
                     val declaredCommands = LocalDeclaredCommands.current
                     val leadingCommand = remember(text, declaredCommands) { declaredLeadingCommand(text, declaredCommands) }
                     // BoxWithConstraints, not fillMaxWidth(0.92f) directly on the pill: the pill
@@ -351,13 +369,13 @@ fun MessageRow(
                             .widthIn(
                                 // A card needs room for its thumbnail and two lines of title, so a
                                 // one-word message carrying one widens to it instead of squeezing it.
-                                min = if (linkPreview != null) minOf(BUBBLE_CARD_MIN_WIDTH, maxWidth * 0.92f) else 0.dp,
+                                min = if (hasCard) minOf(BUBBLE_CARD_MIN_WIDTH, maxWidth * 0.92f) else 0.dp,
                                 max = maxWidth * 0.92f,
                             )
                             // A sent bubble only — always outbound, so the tail always lands bottom-end.
                             .clip(messageBubbleShape(isOutbound = true))
                             .background(colors.userBubble)
-                        if (linkPreview == null) {
+                        if (!hasCard) {
                             Box(modifier = bubble.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                 RichText(
                                     text = text,
@@ -370,7 +388,10 @@ fun MessageRow(
                             }
                         } else {
                             Column(modifier = bubble.padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 10.dp)) {
-                                LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
+                                // The quote leads: a reply's own link is the lesser thing in the bubble.
+                                if (replyTo != null) QuoteCard(replyTo, baseUrl, imageLoader)
+                                if (replyTo != null && linkPreview != null) Spacer(Modifier.height(4.dp))
+                                if (linkPreview != null) LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
                                 RichText(
                                     text = text,
                                     localId = localId,

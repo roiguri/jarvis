@@ -23,8 +23,9 @@ import json
 import sqlite3
 
 from .. import db
-from ..messages.db import message_from_row, stamp_delivered
+from ..messages.db import get_message, message_from_row, stamp_delivered
 from ..messages.models import Message
+from ..messages.quote import fold_reply
 
 
 def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -> int:
@@ -35,8 +36,22 @@ def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -
     other. The payload is the message frozen at enqueue time; the agent reads
     its text, blocks and attachments, and ignores `delivered_at`, which is the
     client's receipt and not the agent's concern.
+
+    A reply's frozen `text` is the one thing that differs from the stored
+    message: the quote line goes ahead of the user's words (`fold_reply`), so
+    the agent sees what was answered without knowing `meta.reply_to` exists.
+    The stored and app-facing message keeps the user's own text, and a message
+    that is not a reply is queued exactly as it is.
     """
-    payload = json.dumps(message_from_row(conn, message_row).model_dump(mode="json"))
+    message = message_from_row(conn, message_row)
+    update = message.model_dump(mode="json")
+    quote = message.meta.reply_to
+    if quote is not None:
+        original = get_message(conn, quote.id)
+        update["text"] = fold_reply(
+            message.text, quote, original["created_at"] if original is not None else None
+        )
+    payload = json.dumps(update)
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("message", payload)
     )

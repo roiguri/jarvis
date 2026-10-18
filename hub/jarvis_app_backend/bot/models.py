@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..contract import contract_model
 from ..ids import AttachmentId
-from ..messages.models import Block, Message, MessageMeta
+from ..messages.models import Block, Message, MetaBase
 
 
 @contract_model
@@ -102,12 +102,14 @@ BotUpdate = Annotated[MessageUpdate | ActionUpdate | AppQueryUpdate, Field(discr
 
 
 @contract_model
-class BotMessageMeta(MessageMeta):
+class BotMessageMeta(MetaBase):
     """A bot cannot author a message that claims to come from the user: its
     `source` is one of the four agent-side origins, never `"user"` — that value
     is the client send path's, hardcoded there. Narrowing `MessageMeta`'s
     `source` makes the incoherent `assistant` + `source: "user"` row
-    unrepresentable rather than a rule to remember."""
+    unrepresentable rather than a rule to remember. It shares `MessageMeta`'s
+    base but not its `reply_to`: a quote is built by the hub from a client's
+    send, so a bot that names one is a 422."""
 
     source: Literal["agent", "heartbeat", "reminder", "notifier"] = "agent"
 

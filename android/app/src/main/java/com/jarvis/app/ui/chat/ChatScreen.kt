@@ -115,6 +115,7 @@ import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.navigation.NavigationIntent
@@ -393,6 +394,7 @@ fun ChatScreen(
     // scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = viewModel.draft
     val linkPreview by viewModel.linkPreview.collectAsState()
+    val reply by viewModel.reply.collectAsState()
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -1005,6 +1007,15 @@ fun ChatScreen(
         val selected = selectedMessages
         actionScope.launch { shareAction.perform(selected) }
     }
+    // Reply is offered where Pin is: exactly one message, and one the hub has accepted — the
+    // quote is addressed by hub id. Unlike Pin it stays offered on a message that is already pinned.
+    val showReply = remember(selectedMessages) { selectionCanReply(selectedMessages) }
+    val onReplySelection: () -> Unit = {
+        selectedMessages.singleOrNull()?.let(viewModel::startReply)
+        exitSelection()
+        // The keyboard comes up so the answer can be typed; absent while a voice take holds the pill.
+        runCatching { composerFocusRequester.requestFocus() }
+    }
     // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
     var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
     val showPin = remember(selectedMessages, activePinIds) {
@@ -1469,6 +1480,8 @@ fun ChatScreen(
                         shareEnabled = shareEnabled,
                         saveEnabled = saveEnabled,
                         saving = savingSelection,
+                        showReply = showReply,
+                        onReply = onReplySelection,
                         showPin = showPin,
                         onPin = onPinSelection,
                         showUnpin = showUnpin,
@@ -1705,6 +1718,7 @@ fun ChatScreen(
                                         pendingAttachments = message.pendingAttachments,
                                         blocks = message.blocks,
                                         baseUrl = baseUrl,
+                                        replyTo = message.replyTo,
                                         onMediaTap = { items, startIndex ->
                                             galleryTarget = GalleryTarget(items, startIndex)
                                         },
@@ -1965,6 +1979,9 @@ fun ChatScreen(
                     linkPreview = linkPreview,
                     linkPreviewImageLoader = linkPreviewImageLoader,
                     onDismissLinkPreview = viewModel::dismissLinkPreview,
+                    reply = reply,
+                    replyBaseUrl = baseUrl,
+                    onCancelReply = viewModel::cancelReply,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 
