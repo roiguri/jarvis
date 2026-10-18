@@ -22,6 +22,10 @@ The fast inner loop: a local hub on `:8000` (via `adb reverse`) with `fake_agent
 - Delete any device capture artifacts (`jarvis-dev-device`'s rule) if you drove the phone.
 
 ## Watch
+- **Wiping the local DB revokes every device's sign-in.** The app then gets `401` on every call and shows "Couldn't reach the hub" (a known §7b gap, `P16.5`); the connect link does not re-prompt while it thinks it is paired. Sign out in Settings, then re-onboard. `pm clear` also works but wipes the debug app's local state.
+- **A reverse belongs to the adb transport it was made on.** Whenever the phone's adb link resets (sleep, reboot, a reconnect), `adb reverse` is gone and the app reports the hub unreachable — while pushes still arrive and wake it into a sync that fails. Re-create it with `adb -s <phone> reverse tcp:8000 tcp:8000` after any reconnect.
+- **The hub must run the branch's backend.** A client built from one branch against a hub running another can show "Update the app" (contract mismatch) or 422s; restart the hub on the branch under test. `dev_stack.sh stop` can miss a hub it did not start — find the process with `pgrep -af "uvicorn jarvis_app_backend"` (never `pkill -f` a pattern your own shell's command line also contains).
+- **`seed --days N`** makes a deep thread (`--days 550` ≈ 2,200 messages) — enough to exercise landings, the history walk and memory eviction.
 
 - **No `sqlite3` binary** on the box — read the DB with the venv python's `sqlite3` module.
 - Judge the tunnel by the app's real traffic in `hub.log` (`GET /v1/events`, `POST /v1/messages`), not a hand probe.
