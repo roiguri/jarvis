@@ -14,6 +14,7 @@ Pulled forward from the bins below — the current shortlist. **These are refere
 home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
 into the sections further down. **The order is the priority**, top to bottom.
 
+- **Bugs** *(found on glass while testing `M20`, none caused by it)* — `P16.5` a rejected sign-in says "couldn't reach the hub" instead of asking to sign in again · `P10.6` a notification tap does not move a reader left scrolled up · `P17.12` no unread badge on the search and Settings back arrows · `P16.6` sign-in touches the disk on the main thread
 - **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
@@ -91,6 +92,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P10.3** Confirmation shade action-buttons — answer a confirmation from its own card, without opening the app. **`M10` settled the rule it needs**: read and handled are different facts, so a mark-read on the conversation card must leave a pending block card standing (`push.md` §12). The card also has to carry which block it answers, which is what makes it a second card rather than a second action on the conversation one
 - [ ] **P10.4** The `confirmations` channel split — a separate channel so a decision can alert differently from a chat message. Costs the one-channel simplicity `push.md` §14 currently rests on
 - [ ] **P10.5** A captioned image draws its picture *and* its caption — today it draws neither, only the marked line (`📷 the caption`), because one `MessagingStyle.Message` renders its image **instead of** its text (`push.md` §15, found on glass). Splitting one hub message into two entries — caption line, picture line — would show both. **What it costs, and why it was not folded into `M10.5`:** the card's 8-line budget stops being 8 messages, the one-line-per-message mapping four slices already reason against is broken, and every captioned image starts fetching. **Unproven:** that two entries render as expected — establish that cheaply before planning around it
+- [ ] **P10.6** A notification tap does not move a reader who left the chat scrolled up — the override arrives off; reproduced on `main`
 
 ## Stage 11 — OS integrations
 - [x] **M11** Share target — a share of text, images or files lands in the composer, built on a `ComposerRequest` seam the three existing pickers were moved onto first, so the door is one caller among five rather than a path of its own. Reasoning in ARCH §9, Stage 11. **The Quick Settings tile split out as `P11.2`**: it is the stage's other half, not this one's
@@ -158,12 +160,14 @@ Reasoning for `P15.1`–`P15.6` and `P15.9`: ARCH §9, Stage 15.
 - [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
 
 ## Stage 16 — Sending & delivery
-Reasoning for P16.1–P16.3: ARCH §9, Stage 16.
+Reasoning for P16.1–P16.3, P16.5 and P16.6: ARCH §9, Stage 16.
 
 - [x] **P16.4** A send stuck at ✓ after the hub stamped it ✓✓ — ***prod-found***: every offline-queued send, because its ack lands while the stream is still reconnecting and a missed `message_updated` is never refetched. The blocks-only reconnect reconcile now covers every open message, and also runs once after the attach (ARCH §5, `chat.md`). Already-stuck rows heal on first open of the new build
 - [ ] **P16.1** A doomed send retries forever and never reaches failed — **a live §7b violation**, and the reason this stage exists
 - [ ] **P16.2** Cancel a queued message
 - [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
+- [ ] **P16.5** A rejected sign-in (`401`) reads as "Couldn't reach the hub" — a §7b violation; the honest state is *signed out, sign in again*
+- [ ] **P16.6** Sign-in touches the disk on the main thread — StrictMode, in the Keystore token store
 
 ## Stage 17 — Chat surface & motion
 Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
@@ -194,6 +198,7 @@ Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
 - [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
 - [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
 - [ ] **P17.11** Background download of the whole history — the full transcript on the phone, so scrolling and landing never wait on the network. Next after `M20` and `quote-reply`; reasoning in ARCH §9, Stage 17, design not yet written *(new)*
+- [ ] **P17.12** The unread badge on every back arrow over the chat — search and Settings, not only apps
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
