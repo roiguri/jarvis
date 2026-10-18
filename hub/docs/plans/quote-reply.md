@@ -1,0 +1,86 @@
+# Quote-reply — plan
+
+Bin 1 of 2 (bin 2 is the notifications inbox). Reasoning lands in ARCH §9 in `R0`; this file is
+the slice list only, and is deleted at the bin's close.
+
+**Mock:** Claude Design project *"Jarvis Android app design brief"*, file
+`Jarvis Reply - Notifications Inbox.dc.html` (Part 1), brief at
+`briefs/Reply and Notifications Inbox - brief.md`. Re-check the etag before building a UI slice.
+
+## Slices
+
+### R0 — The decisions into ARCH §9 and the checklist · *independent*
+- **Goal:** doc before code — the bin's settled calls recorded with what each refused: Reply in
+  the selection menu; quote inset in the link-preview slot, above it; quote at the top of the
+  bubble; the link is a frozen snapshot in `meta.reply_to` built by the hub at send time (no
+  migration — `meta` is JSON); the hub folds the quote into the agent's text with a
+  non-markdown marker, so the agent needs no change; tap lands like a search hit. Refused on the
+  way: quote-as-markdown in `text` (no jump, leaks into search/copy/shade), id-only (no card for
+  an uncached original), a column + join on read, a separate agent-facing model. Swipe-to-reply is
+  this bin's R3.
+- **Files:** `docs/JARVIS_APP_ARCHITECTURE.md` (§9), `docs/JARVIS_APP_CHECKLIST.md`.
+- **Done when:** a reader of ARCH alone could build the bin; the checklist carries the bin.
+
+### R1 — Reply to a message and see it sent, end to end · *after R0*
+- **Goal:** the whole send loop on glass.
+  - **Hub:** `SendMessageRequest.reply_to` (a message id); an unknown id is refused; the hub
+    builds `meta.reply_to = {id, role, excerpt, thumbnail}` from the original at send time and
+    returns it on every read path; the queued agent update's `text` carries the fold ahead of
+    the user's words while the stored and app-facing `text` stays theirs; a bot send cannot set
+    `reply_to`. Rules into `hub-bot-api.md` (the fold; an adapter must not quote again from
+    `meta`).
+  - **Client data:** DTO, Room (version bump — cache wipe, accepted by ARCH) and the outbox
+    carry the id and the snapshot; an offline-queued reply keeps its link across a restart.
+  - **Composer:** `Reply` for exactly one synced message (the Pin rule) puts the quote inset in
+    the pill above any link preview, ✕ to dismiss; saved and restored with the draft; send or ✕
+    clears it on screen and on disk at once.
+  - **Bubble:** the quote drawn from the snapshot at the top, above any link card — accent bar,
+    header (`You`/`Jarvis`), 1–2 clipped lines, thumbnail only for media.
+- **Files:** `backend/jarvis_app_backend/messages/{models,db}.py`, `routes/messages.py`,
+  `bot/db.py`, `docs/design/hub-bot-api.md`, `docs/CONTRACT.md` (regenerated),
+  `scripts/fake_agent.py` (echo shows the folded text); `data/chat/MessageDto.kt`,
+  `MessagesApi.kt`, `data/cache/*`, the outbox; `ui/chat/MessageAction.kt`, `SelectionBar.kt`,
+  `ChatInputBar.kt`, `ComposerLinkPreview.kt`, `ChatComponents.kt`, `ChatViewModel.kt`, a new
+  quote component; `docs/design/chat.md` (quote inset + draft rule); tests on both sides.
+- **Done when:**
+  - **Tests:** hub — accept · snapshot contents (text, photo, reply to a reply) · round-trip on
+    send, page, SSE and idempotent replay · unknown id refused · a non-reply's agent update
+    unchanged · a reply's update folded · stored text unfolded. Client — snapshot DTO → Room,
+    id → send body, offline-queued reply keeps it, draft restore carries it.
+  - **Glass (local, `fake_agent`):** reply to You / Jarvis / a photo; the echo shows the fold;
+    quote + link preview stack in the composer and on the bubble; dismiss; rotation and a
+    system kill keep a started reply; a reply whose original is not cached still draws its
+    card; both themes, landscape; the ✕'s touch-target pair rule.
+
+### R2 — Tapping a quote lands on the original · *after R1*
+- **Goal:** tap reuses the search-hit landing (walk, re-anchor, selection tint until the first
+  press); a target out of reach is said out loud, as search does.
+- **Files:** `ui/chat/ChatViewModel.kt`, `ChatScreen.kt`, the quote component, tests.
+- **Done when:** on glass: a recent quote, one far back (forces the walk), and the out-of-reach
+  message.
+
+### R3 — Swipe a bubble to reply · *after R1*
+- **Goal:** dragging a bubble sideways past a threshold starts the same reply the menu's `Reply`
+  does — one entry point, two doors; the bubble springs back, with a reply glyph revealed while
+  dragging. Only where `Reply` itself would be offered (a synced message), and not while
+  selection is active.
+- **Files:** `ui/chat/ChatComponents.kt` (the bubble row's gesture), `ChatViewModel.kt` (the
+  shared start-reply call), the threshold function and its tests, `docs/design/chat.md` (what
+  the gesture must yield to).
+- **Done when:** a threshold test (under → nothing, past → reply); on glass: swipe-to-reply on
+  You / Jarvis / a photo; **the gestures it must yield to still work** — horizontal scrolling
+  in a code block and a GFM table, the media grid, links and block buttons, long-press into
+  selection, vertical thread scroll, and the system back gesture from the screen edge.
+
+**Staging before merge:** R1 changes what the real agent receives.
+
+## Settled with the owner
+
+- **The fold**, ahead of the user's words, excerpt capped ~300 chars, time as wire UTC (the hub
+  knows no timezone; the agent converts):
+  ```
+  [In reply to Jarvis (2026-10-18T11:02Z): "⏰ Dentist, 15:00"]
+  done, thanks
+  ```
+- **A started reply survives with the draft** — persisted beside the draft text and restored
+  with it (R1); send and ✕ clear it on screen and on disk at once.
