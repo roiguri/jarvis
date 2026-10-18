@@ -199,6 +199,7 @@ Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
 - [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
 - [ ] **P17.11** Background download of the whole history — the full transcript on the phone, so scrolling and landing never wait on the network. Next after `M20` and `quote-reply`; reasoning in ARCH §9, Stage 17, design not yet written *(new)*
 - [ ] **P17.12** The unread badge on every back arrow over the chat — search and Settings, not only apps
+- [ ] **P17.13** The jump button's first tap skips to the newest when where the unread begins is already on screen
 - [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
