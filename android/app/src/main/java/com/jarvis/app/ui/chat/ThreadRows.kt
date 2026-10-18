@@ -7,88 +7,100 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * What the list actually renders: messages, and the day dividers between them.
+ * The furniture carried by one message: the day header and the unread band drawn above it.
+ * The thread has exactly one list item per message, so this rides on the message instead of
+ * being an item of its own.
  *
- * The thread is a list of messages; the *screen* is a list of messages **and furniture**.
- * Keeping them different types is what stops the furniture from being smuggled into the
- * cache, the sync policy, or a cursor — none of which have any business knowing that a
- * Tuesday exists.
+ * [epochDay] is carried rather than re-derived by the sticky pill, which needs it on every
+ * frame of a scroll; null when the timestamp could not be read.
  */
-sealed interface ThreadRow {
-    /**
-     * [epochDay] is carried rather than derived. The sticky pill has to know, on every frame
-     * of a scroll, which day the topmost visible message belongs to — and re-parsing an
-     * ISO-8601 string to answer that would put a date parser in the scroll loop. Null when the
-     * timestamp could not be read.
-     */
-    data class Message(val message: CachedMessage, val epochDay: Long?) : ThreadRow
-
-    data class DayDivider(val epochDay: Long, val label: String) : ThreadRow
-
-    /**
-     * The unread band, above the first message newer than the read-cursor snapshot. Frozen at
-     * entry (§6c) — the divider holds its PLACE for the visit, not sliding as you read past it
-     * or as new messages arrive. Carries no count of its own; the live count is the jump-FAB's
-     * badge, read by the screen straight off `ChatViewModel.unreadCount`.
-     */
-    data object UnreadDivider : ThreadRow
+internal data class Decoration(
+    val epochDay: Long?,
+    /** The day header's text, or null when this message opens no day (or cannot yet tell). */
+    val dayLabel: String?,
+    val unreadHeader: Boolean,
+) {
+    val hasHeader: Boolean get() = dayLabel != null || unreadHeader
 }
 
 /**
- * Insert a divider above the first message of each day.
+ * Decide the headers of the message at [index] in [slots] (newest-first, null = unloaded), against
+ * its **older** neighbour — the next position.
  *
- * **Built in natural order — oldest first — and reversed by the caller for render.**
- * The list is `reverseLayout`, so a divider must sit at a HIGHER index than the messages it
- * introduces. Reasoning about that per-divider is precisely how it ends up backwards (this
- * file's own screen has two derivations that would be, and says so). So the inversion is
- * never reasoned about here: the rows are built the way a human reads them, and the screen
- * reverses them for the list. (The cache is newest-first, so the screen also feeds this a
- * reversed *view* to restore reading order — see `ChatScreen`; the walk below is unaffected.)
+ * A day header means the day changed against what is older, so while that neighbour is still an
+ * unloaded slot there is nothing to compare against and none is drawn: showing one would put up a
+ * date break that vanishes when the page loads. The oldest message in the cache has no slot after
+ * it and opens its day unconditionally. A message whose `created_at` cannot be read gets no day
+ * header rather than one labelled with a guess; if only the neighbour's cannot be read, the day is
+ * treated as changed. It still renders — an unreadable timestamp is not a reason to hide what
+ * somebody said.
  *
- * A message whose `created_at` we cannot parse gets **no divider**, rather than a divider
- * labelled with a guess. It still renders — an unreadable timestamp is not a reason to hide
- * what somebody said.
+ * The unread band is drawn on the one message whose server id is [unreadBoundaryId] — a specific
+ * message resolved from the cache, so unlike the day header it never depends on a neighbour.
  */
-internal fun buildThreadRows(
-    messages: List<CachedMessage>,
+internal fun decorate(
+    item: CachedMessage,
+    slots: List<CachedMessage?>,
+    index: Int,
+    unreadBoundaryId: Int?,
     today: LocalDate,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
-    readSnapshot: Int? = null,
-): List<ThreadRow> {
-    // The unread divider sits directly above the first message the hub has seen that is newer than
-    // the read-cursor snapshot. It shows only once a READ message is also loaded (some serverId
-    // <= snapshot), which proves the boundary is inside the loaded window. Until backfill crosses
-    // it — while the whole loaded window is still unread — the true first-unread may be older than
-    // anything on hand, so a divider at the top of the window would be a guess that jumps upward as
-    // older pages arrive. Suppress it until the mark is reached. Unsent rows (no serverId) are
-    // never unread, so the divider never lands above one — nor above a synced row that is the
-    // user's own (`role == "user"`): only a received message can be unread.
-    var unreadDividerAt = -1
-    if (readSnapshot != null) {
-        val firstUnread = messages.indexOfFirst {
-            it.serverId != null && it.serverId > readSnapshot && it.role != "user"
-        }
-        val hasReadAnchor = messages.any { it.serverId != null && it.serverId <= readSnapshot }
-        if (firstUnread >= 0 && hasReadAnchor) {
-            unreadDividerAt = firstUnread
+): Decoration {
+    val day = messageDay(item.createdAt, zone)
+    val nothingOlder = index + 1 >= slots.size
+    val older = slots.getOrNull(index + 1)
+    val opensDay = day != null &&
+        (nothingOlder || (older != null && messageDay(older.createdAt, zone) != day))
+    return Decoration(
+        epochDay = day?.toEpochDay(),
+        dayLabel = if (opensDay) dayLabel(day!!, today, locale) else null,
+        unreadHeader = unreadBoundaryId != null && item.serverId == unreadBoundaryId,
+    )
+}
+
+/** Whether the message at [index] carries a header; an unloaded slot carries none. */
+internal fun headerAt(
+    slots: List<CachedMessage?>,
+    index: Int,
+    unreadBoundaryId: Int?,
+    today: LocalDate,
+    zone: ZoneId,
+): Boolean = slots[index]?.let { decorate(it, slots, index, unreadBoundaryId, today, zone).hasHeader } ?: false
+
+/**
+ * Which edge of a selected message borders an ALSO-selected neighbour — what `MessageRow`'s
+ * tint reads to bridge a run into one band instead of drawing the isolated shape on every row.
+ */
+internal data class RunEdges(val mergeAbove: Boolean, val mergeBelow: Boolean)
+
+/**
+ * Run edges for every selected message, keyed by `localId`. [items] is the list as drawn,
+ * newest-first, with null for an unloaded slot.
+ *
+ * A run is broken by anything drawn between two messages: an unloaded slot (its message is
+ * unknown) and a header, which sits above the message that carries it, between that message
+ * and its older neighbour. [headerOf] answers whether the message at an index carries one.
+ */
+internal fun runEdges(
+    items: List<CachedMessage?>,
+    selectedIds: Set<Long>,
+    headerOf: (index: Int) -> Boolean,
+): Map<Long, RunEdges> {
+    if (selectedIds.isEmpty()) return emptyMap()
+    return buildMap {
+        for (i in items.indices) {
+            val message = items[i] ?: continue
+            if (message.localId !in selectedIds) continue
+            // Older neighbour is the next index; the header between the two is carried by `i`.
+            val older = items.getOrNull(i + 1)
+            val olderSelected = older != null && older.localId in selectedIds && !headerOf(i)
+            // Newer neighbour is the previous index; the header between the two is carried by it.
+            val newer = items.getOrNull(i - 1)
+            val newerSelected = newer != null && newer.localId in selectedIds && !headerOf(i - 1)
+            put(message.localId, RunEdges(mergeAbove = olderSelected, mergeBelow = newerSelected))
         }
     }
-
-    val rows = ArrayList<ThreadRow>(messages.size + 5)
-    var lastDay: LocalDate? = null
-
-    for ((i, message) in messages.withIndex()) {
-        val day = messageDay(message.createdAt, zone)
-        if (day != null && day != lastDay) {
-            rows.add(ThreadRow.DayDivider(day.toEpochDay(), dayLabel(day, today, locale)))
-            lastDay = day
-        }
-        // Below the day divider, directly above the first unread message.
-        if (i == unreadDividerAt) rows.add(ThreadRow.UnreadDivider)
-        rows.add(ThreadRow.Message(message, day?.toEpochDay()))
-    }
-    return rows
 }
 
 /**

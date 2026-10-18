@@ -112,28 +112,6 @@ class PinDurationTest {
     private fun row(localId: Long, serverId: Int) = message(serverId).copy(localId = localId)
 
     @Test
-    fun `a message selected from the bar resolves though it is outside the loaded window`() {
-        val window = listOf(row(10, 100), row(11, 101))
-        val offWindow = row(2, 2)
-        val pins = listOf(PinnedMessage(Pin(2, null), offWindow))
-
-        // The bar's long-press selects exactly the shown pin's local id.
-        val selection = MessageSelection()
-        selection.enter(pins.first().message.localId)
-
-        assertEquals(listOf(offWindow), resolveSelected(selection.selectedIds, window, pins.map { it.message }))
-    }
-
-    @Test
-    fun `resolving takes a windowed message from the window and never twice`() {
-        val inWindow = row(10, 100)
-        val resolved = resolveSelected(setOf(10, 11), listOf(inWindow, row(11, 101)), listOf(inWindow, row(12, 102)))
-
-        assertEquals(listOf(10L, 11L), resolved.map { it.localId })
-        assertEquals(emptyList<CachedMessage>(), resolveSelected(emptySet(), listOf(inWindow), listOf(inWindow)))
-    }
-
-    @Test
     fun `a selection ends only when it names ids and none resolve`() {
         val one = listOf(row(1, 1))
 

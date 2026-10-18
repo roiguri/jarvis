@@ -179,9 +179,10 @@ nothing hub-side to notice the death.
 `ChatScreen` renders it beneath the bubble of whichever row is newest, gated on that row being the
 user's own. The obvious alternative — an `item {}` of its own ahead of the thread rows — was built
 and abandoned: this screen derives scroll anchoring, the unread-divider landing, the jump-to-newest
-targets, the sticky day pill, the Paging backfill hint **and the read cursor** from list indices, so
-an extra item renumbers all of them at once. That cost a full set of row-space/list-space conversions
-at nine sites, and missing one silently advanced the read cursor onto the wrong message. Riding an
+targets, the sticky day pill **and the read cursor** from list positions, so an extra item renumbers
+all of them at once — the same reason dividers are headers carried by a message rather than items
+(*The cache is newest-first*). Built that way once, it cost a set of row-space/list-space
+conversions at nine sites, and missing one silently advanced the read cursor onto the wrong message. Riding an
 existing, already-keyed row costs none of it: there is no index to shift, and nothing is inserted or
 removed at the edge `reverseLayout` anchors against.
 
@@ -288,65 +289,102 @@ The clear happens only after the new session is safely persisted, so a failed sw
 nothing. `baseUrl` is compared trimmed of a trailing slash — untrimmed input reaches this
 layer, and a stray `/` must not read as a different server and throw away a live thread.
 
-## The cache is newest-first, and Paging's cold-start anchor is why
+## The cache is newest-first, and the list is its absolute positions
 
-The paged read (`MessageDao.pagingSource`) orders **newest-first** — index 0 is the newest
-row. This is not cosmetic. Paging (placeholders off) triggers loading only through prefetch,
-anchored at index 0 on a cold load; a reverse-layout chat opens at the *newest* message, so
-index 0 must be the newest or Paging backfills older pages relentlessly from the wrong end and
-strands the view. So: newest-first cache, `reverseLayout` puts index 0 at the bottom, and
-scrolling toward older walks toward *higher* indices — Paging's ordinary **APPEND** edge.
+The paged read (`MessageDao.pagingSource`) orders **newest-first** — position 0 is the newest
+row. `reverseLayout` puts position 0 at the bottom, and scrolling toward older walks toward
+*higher* positions — Paging's ordinary **APPEND** edge. A cold load is anchored at position 0, so
+a thread that opens at the newest message needs position 0 to *be* the newest, or Paging loads
+older pages relentlessly from the wrong end and strands the view.
 
-Two consequences carry weight:
+**There is one pager, with placeholders on, and it is never rebuilt.** The pager's source is
+Room's own generated one, which already reports the total count and supports jumping, so every
+message has a stable absolute position and an unloaded one is a null slot rather than a missing
+row. The list is `items(count, key)` straight over that, so **list position = message position**:
+a position means the same message before and after any reload, and a reload can only change what
+is *loaded* at a position, never what the position *is*. This is the invariant everything below
+leans on. The earlier design rendered a floating window of loaded rows with placeholders off, so
+an index meant a different message every time the window was rebuilt — the cause of both the
+landing bug and the fling loop (below), and the reason nothing derived from a list index could be
+trusted across a reload. `maxSize` is about 500 rows: memory holds the neighbourhood being read,
+the disk keeps everything, and an evicted page is a placeholder that refills from Room in
+milliseconds. Raise it and a long session carries the whole thread in memory; drop it under
+Paging's floor and the pager refuses to build.
+
+Three consequences carry weight:
 
 - **Older history backfills on the APPEND edge, and REFRESH must leave pagination open.** The
   mediator pages the history older than the oldest synced row (`before_id`) on `APPEND`; the
   `PREPEND` edge is a no-op (the live tail enters via `cache.adopt`, never a paging load). A
   REFRESH that reported `endOfPaginationReached` would mark *both* edges ended and APPEND would
   never fire — so REFRESH reports it **false**, and the true top of history is detected in
-  APPEND (an empty or `!has_more` before_id page). Scroll **triggers** that APPEND by reporting
-  the reader's position: the list renders from a `peek` snapshot, which registers no Paging
-  access, so the screen maps the oldest *visible* message row to its paging index and touches it,
-  arming prefetch at the APPEND edge — and anchoring the reload each backfill's own DB write
-  triggers on the reader, not the far edge, so a scrolled-up view is never re-windowed from under
-  you.
+  APPEND (an empty or `!has_more` before_id page). Paging sees the reader through `items(count)`
+  itself — reading an item at a position *is* the access that arms prefetch — so there is no
+  manual hint, no map from list rows to paging indices, and nothing for a future edit to forget
+  to keep in step. A backfill's own write invalidates the source and Paging reloads around the
+  reader's position, which is now stable in absolute terms, so a scrolled-up view is never
+  re-windowed from under the reader.
 - **Two orders, tied both ways.** `pagingSource` is `... serverId IS NULL DESC, serverId DESC,
-  localId DESC`, floating unsent rows to index 0 (newest/bottom) with the latest-queued of them
+  localId DESC`, floating unsent rows to position 0 (newest/bottom) with the latest-queued of them
   first; `MessageDao.all` stays oldest-first for the tests to read against. Each keys its
   `localId` tiebreak the same direction as its `serverId`, or multiple unsent rows stack
   backwards. The cursors (`newestSynced`/`oldestSynced`) are value queries — order-independent.
+- **The count query for a message's position and `pagingSource`'s `ORDER BY` are one fact in two
+  places.** The position of a message is the number of rows that sort before it in that order;
+  off by one lands the reader on the neighbour rather than failing loudly. Change either and
+  change both.
 
-**Known limitation — deep fast-fling flicker (fix deferred post-MVP).** The anchoring above holds
-for a *settled* scrolled-up view, but not a *fast fling deep* into history. Each backfill's Room
-write invalidates the source, and Paging's REFRESH rebuilds the loaded window to `initialLoadSize`
-rows (`getRefreshKey`); with **placeholders off** that window is a floating slice with *relative*
-indices, so a deep reader is clamped onto its older edge, the access-hint re-fires from that edge,
-and the reload repeats — a self-sustaining APPEND↔REFRESH loop that snaps the reader *newer* and
-flickers toward the oldest message. It bites only when *deep* and *fast*; ordinary scrolling is
-unaffected and the data is always correct. `prefetchDistance = 2×PAGE_SIZE` *mitigates* it — do not
-lower it. The sound fix is **placeholders on**: absolute, stable indices restore position exactly
-across the refresh, so the reset loop cannot form. That reverses the whole-snapshot render
-placeholders-off buys (`buildThreadRows` + the divider derivation + the sticky pill would take a
-`null`-holed sparse list), so it is a deliberate rework, not a tweak — deferred to post-MVP. A
-drag-gated loop-breaker was tried and rejected (it stalls at the loaded edge). See M3.1.5.
+**Why the deep fast-fling flicker cannot form.** With the old relative window, a backfill's
+write invalidated the source, REFRESH rebuilt the window to `initialLoadSize` rows, and a deep
+reader was clamped onto the new window's older edge — which re-fired the backfill: a
+self-sustaining APPEND↔REFRESH loop that snapped the reader newer and flickered toward the oldest
+message, only when deep *and* fast. The loop needs the reset to move the reader's index. With
+absolute positions the reader's index is the message's position, a refresh reloads *around* it
+(Room's refresh key is the reader's own position, in the same coordinates as the list), and the
+access that re-fires the backfill comes from a position that has not moved — so the second pass
+finds nothing new to ask for and the chain ends. `prefetchDistance = 2×PAGE_SIZE` stays; it
+widens the margin and was never the cause. An `initialLoadSize` tune and a drag-gated
+loop-breaker were tried and rejected before this (the latter stalled at the loaded edge).
 
-**`buildThreadRows` still walks oldest-first.** It is fed a reversed *view* of the newest-first
-snapshot and its result reversed back for the list — two O(1) views. The alternative, walking it
-backward natively, was the higher-risk change (two independent reviews said so); the view bridge
-keeps the tested oldest-first walk untouched. So the day-divider logic did not change.
+**Dividers are headers carried by a message, not rows between messages.** The list has exactly as
+many items as there are messages, because an extra item per divider would put list position and
+message position out of step again — the original sin. A day divider or the unread divider is a
+header drawn *above* the message it belongs to, decided by a pure `decorate` of that message
+against its **older** neighbour (newest-first, so the next position): a day change or the frozen
+unread boundary. Because the decision needs the older neighbour, **a header waits while that
+neighbour is still a placeholder** — drawing a day header against an unknown neighbour would show
+a date break that vanishes on load, and a header popping in must never move what is being read,
+so it appears above the message without shifting it. The oldest message in the cache has no
+older neighbour and carries its day header unconditionally. A message whose date will not parse
+carries none rather than guessing.
+
+**A placeholder is a quiet skeleton and is never treated as a message.** An empty slot draws a
+faint bubble-shaped block in the chip colour with no fake text lines — it is rarely seen, since a
+page loads from Room in milliseconds, and anything louder would flash. It has no `serverId`, so it
+is **never advanced over as read**; it is **never part of a selection run** (a run stops at one,
+as it does at a header); the **sticky day pill hides** while the topmost visible slot is empty,
+because no date is known for it and a guessed one would be wrong half the time; and the
+follow-bottom and thinking-row logic, which read the newest position, treat a null there as "not
+yet" rather than as "no newest message".
+
+**`buildThreadRows` is gone as a concept**: nothing interleaves furniture into a message list, so
+there is no oldest-first walk, no reversed view and no list-space/row-space conversion left to
+get wrong.
 
 ## Landing on a message far back walks the cache to it; it never windows around it
 
-A search hit names a message id, and the thread has to be showing it. It gets there by
-repeating the ordinary `before_id` backfill until the cache holds it — **not** by fetching a
-page centred on the target.
+A search hit, a pin or a reply's quote names a message id, and the thread has to be showing it.
+It gets there by repeating the ordinary `before_id` backfill until the cache holds it — **not**
+by fetching a page centred on the target.
 
 **The reason is contiguity, and it is load-bearing for four other things.** The cache is one
 unbroken newest-first range (*The cache is newest-first*), which is exactly what lets the back
 cursor alone answer *"do we hold this yet"*. A window fetched around the target would leave the
 tail, a gap, and an island — and the APPEND cursor, the day dividers, the unread divider and
 the read cursor all assume adjacency. Every one of them would then be deriving from a list with
-a hole in it. One round trip per page is the price of not having that hole.
+a hole in it. One round trip per page is the price of not having that hole. The walk is needed
+at all because **an uncached message has no position**: the position is a count over rows that
+are not there until they are fetched.
 
 **The walk has exactly one stop condition: the back cursor must move.** Not *"the page came
 back empty"* — that is only one of the ways a trip can fail to get closer, and the rule built
@@ -360,33 +398,41 @@ of reach is final: the thread stays where it is and reports it, because retrying
 the answer. A network failure keeps whatever the earlier pages already merged, so a retry
 resumes from where it stopped rather than starting the walk again.
 
-**Caching the row is necessary and not sufficient: the pager has to be re-anchored on it.**
-This is the part that was got wrong once, on glass, with every test green. Placeholders are
-off (*The cache is newest-first*), so the loaded snapshot is a floating window with relative
-indices, rebuilt around wherever the reader last was — the bottom. Merging two thousand rows
-into Room does not put an old one into that window, because Paging only loads pages a reader
-approaches. A landing that searches the snapshot for the target therefore finds nothing, and
-finds nothing *forever*: waiting for the snapshot to grow waits on a load nobody will ask for.
+**A landing is: walk if uncached → absolute position from Room → scroll → confirm.** Once the
+row is cached its position is a single count query, and the list is scrolled to that position
+with one `scrollToItem`; the pager is not touched and nothing is waited for to "become present",
+because every *cached* position exists in the list. **Except straight after a walk:** the walk's
+pages are in Room before the list has re-read its own length, so for a moment the target's
+position lies past the end of a list that is still the old, shorter one. The landing therefore
+waits — bounded, like every wait here — until the list covers the position **and** that slot has
+loaded, and never reads "past the end" as an answer: doing so spent the attempt at once and left
+the scroll clamped to the old end, which on a phone over a slow link landed hundreds of messages
+short (seen on glass; on the emulator the list caught up too fast to show it). This is the part that was got wrong once, on glass, with
+every test green: the old landing rebuilt the pager around the target, and a target that was
+*already* in the shown window matched in the **old** snapshot (row 134 of 184); the rebuilt
+snapshot then replaced it (the target at row 18 of 313) and the list kept index 134, landing
+about 116 rows too old. Search, pins and reply quotes were all affected. A patch that accepted a
+snapshot only when its newest id stayed within a predicted bound was tried and rejected — it hung
+on a repeat tap and on an arrival during the landing, and still mis-landed with unsent rows in
+the cache. Detection was the wrong layer: a window that can be rebuilt under the reader will
+eventually be, and the cure is for position to mean the same thing before and after.
 
-So the walk is followed by a **re-anchor**: the target's absolute row offset is counted in the
-same order the paged read uses, and the pager is rebuilt from that offset. **The count query
-and `pagingSource`'s `ORDER BY` are one fact in two places** — the same trap as *Two orders,
-tied both ways*, and off by one row here lands you on the wrong message rather than failing
-loudly.
+**The confirm step is what makes the landing always resolve.** A live arrival between the count
+and the scroll shifts every older message one position down, so the position just computed is
+one short. After the scroll the landing checks that the message at the target position *is* the
+target and, if not, **re-queries once** and scrolls again. The retry is bounded — one — because a
+second arrival inside that few-millisecond window moves the reader by a row, not a hundred, and
+an unbounded loop is a way for a busy thread to hold the landing forever. A second tap on a
+different target cancels the first landing outright.
 
-**The landing scrolls in row coordinates, and it waits for the row rather than being re-run.**
-Two separate mistakes shipped from one effect, and each is a rule now. The list draws
-`ThreadRow`s — messages *interleaved with day dividers* — so an index into the paged snapshot
-lands days short, one divider of drift per day between the target and the window's edge; the
-scroll must index `reversedRows`, the same list the unread-divider landing indexes. And the
-re-anchored pager *replaces* the snapshot with one that can hold exactly as many rows as the
-old, so an effect keyed on the snapshot's size never fires again — the landing observes the
-rows (`snapshotFlow`) until the target is present instead of hoping a key changes.
+**A landed message sits near the middle of the screen**, with context before and after it. The
+old landing put it at an edge, which answers "where is it" and not "what was around it" — and a
+search hit or a quoted message is read in its context. Reverse-layout `scrollToItem` anchors to
+the bottom, so the scroll is offset to centre the row rather than relying on the default.
 
 **The request is raised by the thread and cleared by the screen, and that split is deliberate.**
-Only the screen knows whether the scroll actually happened — the re-anchored pager still
-delivers its first page a frame or more later. Clearing it in the ViewModel would drop a
-landing that never occurred; leaving it uncleared would re-land on every recomposition and
+Only the screen knows whether the scroll actually happened. Clearing it in the ViewModel would
+drop a landing that never occurred; leaving it uncleared would re-land on every recomposition and
 fight the reader from the moment they scrolled.
 
 **The landed message is picked out until the first press anywhere.** The landing is an answer
@@ -397,21 +443,9 @@ effect of whatever the press was for, never a tap the reader loses. A rotation d
 deliberately: the reader is already looking at the thread, and re-painting the highlight would
 re-answer a question they stopped asking.
 
-**An anchored window answers invalidation in absolute coordinates, or the first arriving
-message un-lands the reader.** Room's own refresh key is `anchorPosition - initialLoadSize/2`,
-and with placeholders off `anchorPosition` is the reader's index *inside the window*. At the
-bottom the two coordinate systems coincide, so the default is right; anchored deep they differ
-by the window's own start, so the first Room write after a landing reloaded the window at the
-newest end and dumped the reader rows above the present. The anchored pager alone wraps its
-source and answers from the page's `itemsBefore` — the bottom pager keeps the default its
-fast-fling mitigation is tuned around.
-
-**The anchor is released by an explicit ask for the present — the jump-FAB, or a forced
-re-landing — never by scrolling.** It exists to open the window in one place, not to hold it
-there; but a manual scroll does not release it, deliberately, because scroll position cannot
-say *"I want the present"* the way a FAB tap does. The one cost: a reader who hand-scrolls
-five hundred days back to the newest message keeps the follow-scroll suppressed until they
-tap the FAB or leave and return. Accepted — that reader had a one-tap route the whole way.
+**Nothing pins the window, so nothing has to release it.** There is no anchored state to leave:
+the FAB, a hand-scroll to the present and a landing are all a scroll on the same list, and the
+follow-scroll is suppressed or not by `followBottom` alone, never by how the reader got there.
 
 **The trip moves nothing else.** Not the read cursor, not the sync anchor, not the unread
 divider, not the jump-FAB — it only makes rows present that were already the reader's history.
@@ -419,8 +453,8 @@ divider, not the jump-FAB — it only makes rows present that were already the r
 ## The list follows the newest message down, keyed on identity
 
 At the bottom, a new message (a send, or an SSE reply) scrolls into view; scrolled up, it must
-not (§6c). The follow-scroll keys on the **identity of the newest row** (`localId` at snapshot
-index 0), not the item count — a robust signal for *who is newest*, gated on a `followBottom`
+not (§6c). The follow-scroll keys on the **identity of the newest row** (`localId` at
+position 0; a still-empty slot there reads as "not yet", never as a new newest), not the item count — a robust signal for *who is newest*, gated on a `followBottom`
 flag that flips only on a settled user scroll. A user's own send force-sets that flag, because a
 deliberate send is a "show me what I wrote" even if you had scrolled up.
 
@@ -521,19 +555,27 @@ return alongside the snapshot, and both the follow-scroll and the advance-on-rea
 yet decided must not let the rows a return newly measures get marked read by the act of returning,
 and a one-shot gate would only ever protect the very first visit.
 
-`buildThreadRows` places the divider directly above the first message with
-`ReadSession.isUnread(serverId, role, snapshot)` — but **only when a read anchor is also loaded**
-(some `serverId <= snapshot` is on hand). That proves the boundary sits inside the loaded window.
-Until backfill crosses the mark — while the whole window is still unread — the true first-unread
-may be older than anything loaded, so a divider at the top of the window would be a guess that
-**jumps upward as older pages arrive**. Suppress it until the mark is reached (interacts with the
-APPEND backfill above). Never above an unsent row — only a received message can be unread.
+**The divider is pinned to a message id, frozen at visit start.** It is the header carried by the
+oldest unread message, and that id is resolved from Room — the oldest received, synced message
+past the snapshot (`firstUnreadId`) — together with its absolute position. It is resolved at visit
+start and re-read **once**, when the visit's catch-up completes, against the same frozen snapshot:
+the unread messages a visit opens on usually land just after it starts, and a boundary resolved
+only before that merge would be missing or a few rows short. The re-read can fill in or shift the
+position; it never follows the live cursor, so the band never moves to a newer message. It is shown **whenever a real boundary
+exists, however far back**: because positions are absolute, a boundary beyond the loaded window
+is still a known position, so the divider no longer has to wait for backfill to cross the mark.
+It is decided from Room's cache-wide read anchor, not from what happens to be loaded, because a
+divider that appeared only once pages arrived would **jump upward** as they did. **With no read
+anchor at all (a fresh or just-wiped cache, the `M17.8` case) there is still no divider**: with
+nothing known to be read, a boundary would be a guess, and the account opens already-read rather
+than hundreds of messages back with a badge to clear. Never above an unsent row — only a received
+message can be unread.
 
 ## The visibility scan exists only while resumed, and pairs by key, never by index
 
-Three features share one derivation over `listState.layoutInfo.visibleItemsInfo`: the sticky
-day-pill and the backfill access-hint (both keyed off the topmost visible row), and advance-on-read
-below (keyed off the newest visible row the hub has seen). Two structural rules hold for all three
+Two features share one derivation over `listState.layoutInfo.visibleItemsInfo`: the sticky
+day-pill (keyed off the topmost visible row) and advance-on-read
+below (keyed off the newest visible row the hub has seen). Two structural rules hold for both
 — learned from a live defect no JVM test caught, because it lives in the interaction between a
 stopped Activity's lifecycle and Compose's own composition coroutines, invisible to a diff and to
 a test run on the JVM alike.
@@ -563,17 +605,18 @@ is exactly what makes it a no-op there), and it decides once per visit rather th
 watching a live flow.
 
 **The scan pairs a visible layout slot to a row by its stable KEY, never by its frozen `.index`.**
-Every row in the list is already keyed — `localId` for a message, a day-stamped string for a day
-divider, a constant for the unread divider (`ChatScreen`'s own `rowKey`). `resolveVisibleMessages`
+Every item in the list is already keyed — the message's `localId`, or a placeholder's position
+(`ChatScreen`'s own `rowKey`). `resolveVisibleMessages`
 resolves each frozen `visibleItemsInfo` entry's `key` against the CURRENT row list instead of
 indexing into it. This is what makes the freeze harmless: a stale key still names the message it
 named when the layout froze, or resolves to nothing if that row has since scrolled out of the
 loaded window — it can never resolve to a *different*, newly-arrived message that happens to have
-taken over the same numeric slot. Indexing does not have that property: the newest row sits at
-index 0, and a live merge landing a new newest message while the layout is frozen makes index 0
+taken over the same numeric slot. Indexing does not have that property: the newest message sits at
+position 0, and a live merge landing a new newest message while the layout is frozen makes index 0
 resolve to that new arrival instead of whatever was actually on screen — which is exactly how a
-message nobody had looked at got treated as read. The backfill access-hint's own paging-index
-lookup shares the same key-based resolution, for the same reason — one pairing rule, not two.
+message nobody had looked at got treated as read. A key that names a placeholder resolves to nothing: an empty slot is **never** a message the
+reader has seen, so advance-on-read cannot mark it read however far the cursor would otherwise
+reach.
 
 ## Advance-on-read follows the reader down; open lands the oldest unread at the bottom
 
@@ -589,7 +632,10 @@ left from the bottom (see the position rule above; a return that left them scrol
 never gets here at all, it holds position outright). Opening with unread lands **at the divider,
 never past it** (§6c): the oldest unread anchored at the bottom edge, read history above, newer
 unread off-screen below — the same shape a fresh open uses for the newest message, just anchored a
-run back (reverse-layout `scrollToItem` already anchors to the bottom). The landing is
+run back (reverse-layout `scrollToItem` already anchors to the bottom). The target is the divider
+message's **absolute position from Room**, so the open lands on it even when it lies beyond the
+first page, and the verdict takes that position and the cache-wide read anchor rather than
+anything read off the loaded window. The landing is
 **catch-up-aware**: the unread that decide it usually arrive via the SSE catch-up (`GET since_id`),
 not Paging's own load, so the effect waits on `EventStream.caughtUp` (reset every visit by
 `onChatForegroundReturn`, the same edge that resets the snapshot) and reads the unread count
@@ -621,7 +667,7 @@ The FAB shows whenever the newest row (index 0) is off-screen — a plain scroll
 affordance, **not** gated on unread. Its badge (the live unread count, capped `99+`) shows only
 when unread > 0 and **doubles as the new-message indicator**: an arrival while you are scrolled up
 bumps the count and pulses the disc once per burst (reduced-motion-aware). The tap is two-stage —
-first to the **live oldest-unread** (past the *current* cursor via `lastReadIdFlow`, **not** the
+first to the **live oldest-unread** (Room's first unread past the *current* cursor, asked at tap time, **not** the
 frozen entry divider, which drifts as you read), second to the newest, re-arming to oldest-unread
 when you scroll back up. Nothing unread → straight to the newest. Keying stage one on the live
 cursor rather than the snapshot is deliberate: the divider is frozen for legibility, but "take me

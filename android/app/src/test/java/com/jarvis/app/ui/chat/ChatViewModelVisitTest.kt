@@ -328,4 +328,125 @@ class ChatViewModelVisitTest {
 
         assertTrue(vm.landingLeftAtBottom.value)
     }
+
+    // ---------------------------------------------------------------- the frozen unread boundary
+
+    @Test
+    fun `a visit freezes the boundary at the oldest unread, with its absolute position`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(4)
+
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+
+        assertEquals(UnreadBoundary(serverId = 5, position = 5, hasReadAnchor = true), vm.unreadBoundary.value)
+    }
+
+    @Test
+    fun `the boundary does not move as messages arrive or are read mid-visit`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(4)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+        val frozen = vm.unreadBoundary.value
+
+        cache.merge((11..14).map(::serverMessage))
+        cache.markRead(12)
+        advanceUntilIdle()
+
+        assertEquals(frozen, vm.unreadBoundary.value)
+        assertEquals(4, vm.readSnapshot.value)
+        // The post-catch-up re-read answers against the same frozen snapshot, not the cursor that
+        // moved on: the band stays on the message it was drawn on (only its position may shift).
+        assertEquals(5, vm.refreshBoundary()!!.serverId)
+    }
+
+    @Test
+    fun `a new visit re-freezes the boundary at the cursor it left`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(4)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+        cache.markRead(8)
+
+        vm.onChatBackgrounded(isConfigChange = false)
+        vm.onChatForegroundReturn()
+        assertNull("cleared first, so a stale boundary is never decided against", vm.unreadBoundary.value)
+        advanceUntilIdle()
+
+        assertEquals(UnreadBoundary(serverId = 9, position = 1, hasReadAnchor = true), vm.unreadBoundary.value)
+    }
+
+    @Test
+    fun `a rotation keeps the boundary`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(4)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+        val frozen = vm.unreadBoundary.value
+
+        vm.onChatBackgrounded(isConfigChange = true)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+
+        assertEquals(frozen, vm.unreadBoundary.value)
+    }
+
+    @Test
+    fun `a long unread run beyond the first page yields the band and a divider verdict`() = runTest {
+        cache.merge((1..400).map(::serverMessage))
+        cache.markRead(50)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+
+        val boundary = vm.unreadBoundary.value!!
+        assertEquals(51, boundary.serverId)
+        assertEquals(349, boundary.position)
+        val verdict = vm.readSession.decideLanding(
+            dividerIndex = boundary.position,
+            caughtUp = false,
+            rowsLoaded = true,
+            unreadNow = vm.unreadCountNow(),
+            hasReadAnchor = boundary.hasReadAnchor,
+            leftAtBottom = true,
+        )
+        assertEquals(LandingVerdict.AtDivider(349), verdict)
+    }
+
+    @Test
+    fun `without a read anchor there is no band even with unread present`() = runTest {
+        cache.merge((1..5).map(::serverMessage))
+
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+
+        assertEquals(UnreadBoundary(serverId = null, position = -1, hasReadAnchor = false), vm.unreadBoundary.value)
+    }
+
+    @Test
+    fun `refreshing after the catch-up finds a boundary the visit start could not`() = runTest {
+        cache.merge((1..3).map(::serverMessage))
+        cache.markRead(3)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+        assertNull(vm.unreadBoundary.value!!.serverId)
+
+        cache.merge((4..6).map(::serverMessage))
+        val refreshed = vm.refreshBoundary()
+
+        assertEquals(UnreadBoundary(serverId = 4, position = 2, hasReadAnchor = true), refreshed)
+        assertEquals(refreshed, vm.unreadBoundary.value)
+        assertEquals(3, vm.readSnapshot.value)
+    }
+
+    @Test
+    fun `the jump target follows the live cursor and is absent when all is read`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(4)
+        assertEquals(5 to 5, vm.oldestUnreadTarget())
+        cache.markRead(7)
+        assertEquals(8 to 2, vm.oldestUnreadTarget())
+        cache.markRead(10)
+        assertNull(vm.oldestUnreadTarget())
+    }
 }

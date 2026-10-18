@@ -46,20 +46,18 @@ class ReadSession {
      * completes, so a read made after seeing it true is post-merge by construction. Not keyed on
      * Paging's own load state either way:
      *
-     * - [dividerIndex] (the unread divider's row index in the rendered list, or -1 if it is not
-     *   loaded) present → land at the row directly above it, the oldest unread message — the
-     *   merge and Paging have both caught up. `buildThreadRows` only ever places the divider
-     *   directly above a first-unread message, so a present [dividerIndex] is always >= 1 in the
-     *   reversed list — `AtDivider.index` never goes negative.
-     * - caught up, [rowsLoaded], and either [unreadNow] is 0 or no read anchor is loaded to prove
-     *   the boundary ([hasReadAnchor] mirrors `buildThreadRows`'s own suppression rule — e.g. a
-     *   fresh account where the snapshot is 0 and nothing can ever be "<= 0") → land at the
-     *   bottom. A suppressed divider with unread genuinely present is not a reason to wait
-     *   forever: there is no history above the unread run to land on top of, so the bottom is the
-     *   only sane spot, same as the true zero-unread case.
-     * - otherwise → wait. Paging is still rebuilding the divider row, or the catch-up has not
-     *   landed yet — waiting forever here would be wrong only in the suppressed-divider case
-     *   above, which is exactly why that case is carved out rather than folded into "wait".
+     * - [dividerIndex] (the ABSOLUTE position of the message that carries the unread band — the
+     *   oldest unread message — or -1 when there is no band) present → land there. It is a
+     *   position in the whole cached thread, not in what is loaded, so it is known however far
+     *   back the unread run starts.
+     * - caught up, [rowsLoaded], and either [unreadNow] is 0 or no read anchor is cached to prove
+     *   the boundary ([hasReadAnchor] is cache-wide: any message at or below the snapshot is
+     *   held — e.g. a fresh account where the snapshot is 0 and nothing can ever be "<= 0") →
+     *   land at the bottom. A suppressed divider with unread genuinely present is not a reason to
+     *   wait forever: there is no history above the unread run to land on top of, so the bottom is
+     *   the only sane spot, same as the true zero-unread case.
+     * - otherwise → wait. The catch-up has not landed yet — waiting forever here would be wrong
+     *   only in the suppressed-divider case above, which is exactly why that case is carved out rather than folded into "wait".
      *
      * [forced] rides along into [LandingVerdict.AtBottom] only — it says nothing about whether
      * the verdict itself is reached, only what the caller must do once it is. §6c's override (a
@@ -88,7 +86,7 @@ class ReadSession {
         forced: Boolean = false,
     ): LandingVerdict = when {
         !leftAtBottom -> LandingVerdict.KeepPosition
-        dividerIndex >= 0 -> LandingVerdict.AtDivider(dividerIndex - 1)
+        dividerIndex >= 0 -> LandingVerdict.AtDivider(dividerIndex)
         caughtUp && rowsLoaded && (unreadNow == 0 || !hasReadAnchor) -> LandingVerdict.AtBottom(forced)
         else -> LandingVerdict.Wait
     }
@@ -170,17 +168,6 @@ class ReadSession {
     fun onHistoryRebuilt() {
         advancedTo = 0
     }
-
-    companion object {
-        /**
-         * Whether a message counts as unread against [cursor] (§6c) — newer than the read cursor,
-         * and never the reader's own. The same rule the unread-count query applies in SQL; this is
-         * its one Kotlin-side statement, so a live derivation off the cursor (`ChatScreen`'s own
-         * oldest-unread lookup) has one place to read it from rather than a second inline copy.
-         */
-        fun isUnread(serverId: Int?, role: String, cursor: Int): Boolean =
-            serverId != null && serverId > cursor && role != "user"
-    }
 }
 
 /** [ReadSession.onForegroundReturn]'s own answer. */
@@ -196,12 +183,11 @@ sealed interface ForegroundReturn {
 
 /** [ReadSession.decideLanding]'s own answer. */
 sealed interface LandingVerdict {
-    /** Land at [index] in the rendered (reversed) list — the oldest unread message. */
+    /** Land at absolute position [index] — the oldest unread message. */
     data class AtDivider(val index: Int) : LandingVerdict
 
-    /** Land at the bottom — nothing unread, or the boundary can never be proven from what is
-     * loaded. [forced] is [ReadSession.decideLanding]'s own `forced` input, carried through
-     * unchanged: `false` in every ordinary case reachable today, where the viewport is already at
+    /** Land at the bottom — nothing unread, or no read message is cached to anchor a boundary.
+     * [forced] is [ReadSession.decideLanding]'s own `forced` input, carried through unchanged: `false` in every ordinary case reachable today, where the viewport is already at
      * the bottom by construction (a fresh visit's list defaults there; a genuine return that left
      * the reader at the bottom never moved the viewport away) and the caller must not scroll.
      * `true` only for §6c's override — the viewport was left somewhere else entirely, and the
@@ -217,3 +203,12 @@ sealed interface LandingVerdict {
     /** Not yet — wait for the next emission. */
     data object Wait : LandingVerdict
 }
+
+/**
+ * Where the unread band sits for one visit. [serverId] is the id of the oldest received message
+ * past the visit's read snapshot — null when nothing is unread or [hasReadAnchor] is false, in
+ * which case there is no band. [position] is that message's absolute list position (-1 without a
+ * [serverId]). [hasReadAnchor]: some message at or below the snapshot is cached at all, the proof
+ * that the boundary is real rather than a guess over a cache holding nothing the reader has seen.
+ */
+data class UnreadBoundary(val serverId: Int?, val position: Int, val hasReadAnchor: Boolean)

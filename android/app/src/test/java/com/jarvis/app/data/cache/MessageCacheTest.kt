@@ -709,4 +709,44 @@ class MessageCacheTest {
 
         assertEquals(listOf(attachment), row?.attachments)
     }
+
+    // ------------------------------------------------------------------ selection by localId
+
+    @Test
+    fun `rows resolve by local id in thread order, unsent ones above, missing ids absent`() = runTest {
+        cache.merge(listOf(serverMessage("one", id = 1), serverMessage("two", id = 2), serverMessage("three", id = 3)))
+        cache.stageOutgoing("req-1", "unsent")
+        val byText = db.messages().all().associateBy { it.text }
+        val ids = listOf("one", "unsent", "three").map { byText.getValue(it).localId } + 9_999L
+
+        val resolved = db.messages().messagesByLocalIdsFlow(ids).first()
+
+        assertEquals(listOf("unsent", "three", "one"), resolved.map { it.text })
+    }
+
+    @Test
+    fun `a selection resolves though its rows are far outside any loaded page`() = runTest {
+        cache.merge((1..400).map { serverMessage("m$it", id = it) })
+        val oldest = db.messages().findByServerId(1)!!.localId
+
+        // A page at the newest end, as after a jump: the oldest row is nowhere in it.
+        val page = db.messages().pagingSource().load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 50, placeholdersEnabled = false),
+        ) as PagingSource.LoadResult.Page
+        assertFalse(page.data.any { it.localId == oldest })
+
+        assertEquals(listOf("m1"), db.messages().messagesByLocalIdsFlow(listOf(oldest)).first().map { it.text })
+    }
+
+    @Test
+    fun `a selection resolves to nothing only once the rows are gone from the cache`() = runTest {
+        cache.merge(listOf(serverMessage("one", id = 1), serverMessage("two", id = 2)))
+        val ids = db.messages().all().map { it.localId }
+
+        assertEquals(2, db.messages().messagesByLocalIdsFlow(ids).first().size)
+
+        cache.resetHistory()
+
+        assertEquals(emptyList<String>(), db.messages().messagesByLocalIdsFlow(ids).first().map { it.text })
+    }
 }

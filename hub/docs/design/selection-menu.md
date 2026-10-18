@@ -17,13 +17,14 @@ the growth cheap: a new action is one unit plus one bar affordance, not a surfac
 inactive. Keyed on `localId` — the Room PK, stable across Paging reloads — **not** a list index, which
 a backfill would invalidate under the reader.
 
-**The set resolves against the loaded window *plus* the pinned messages, never the window alone**
-(`resolveSelected`). A long-press on the pinned bar selects a message that may be far outside the
-rows Paging holds, and every action reads the resolved list — so `messages.filter { it in
-selection }` is the regression to watch for: it would make Copy, Share and Unpin act on nothing.
-**A selection that resolves to nothing ends** (`selectionResolvedToNothing`) — a lapsed bar-selected
-pin, or the one selected row reloaded out of the window — rather than leaving live actions over an
-empty set. Export order is unaffected: every export sorts by thread order (below).
+**The set resolves from the cache by `localId`, never from the pager's window**
+(`ChatViewModel.messagesByLocalIds`). A far jump evicts the selected rows from memory and a
+long-press on the pinned bar selects a message outside the window; Room still holds both, so the
+selection survives any scroll and every action reads the resolved list — `messages.filter { it in
+selection }` over the pager's snapshot is the regression to watch for: it would make Copy, Share
+and Unpin act on nothing after a jump. **A selection ends only when its messages no longer exist**
+(`selectionResolvedToNothing`, judged once the read for the current ids has answered) — a history
+rebuild, never a scroll. Export order is unaffected: every export sorts by thread order (below).
 
 **Pin and Unpin are the one exception to "set-based"**: they exist only for a selection of exactly
 one synced message, and they **swap** in one slot — Pin when it has no live pin, Unpin when it does —

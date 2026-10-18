@@ -176,10 +176,6 @@ interface MessageDao {
     @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
     suspend fun lastReadId(): Int
 
-    /** The same cursor, observed — re-emits as `markRead` advances it. */
-    @Query("SELECT COALESCE((SELECT lastReadId FROM read_state WHERE id = 0), 0)")
-    fun lastReadIdFlow(): Flow<Int>
-
     /**
      * How many messages received from the agent are newer than the cursor. `role != 'user'`
      * excludes the user's own words — including once the hub acks a send and stamps it with a
@@ -201,6 +197,26 @@ interface MessageDao {
     )
     fun unreadCountFlow(): Flow<Int>
 
+    /**
+     * The id of the oldest received message past [cursor] — the one that carries the unread band —
+     * or null when nothing is unread. Cache-wide, not a loaded window: a run of unread longer
+     * than a page still names its first message. The predicate is [unreadCount]'s own (unsent
+     * rows have no id, the reader's own rows are not unread), so band and badge cannot disagree.
+     */
+    @Query(
+        "SELECT MIN(serverId) FROM messages WHERE serverId IS NOT NULL AND role != 'user' AND " +
+            "serverId > :cursor",
+    )
+    suspend fun firstUnreadId(cursor: Int): Int?
+
+    /**
+     * Whether any synced message at or below [cursor] is cached at all — the proof that a band
+     * at the first unread is a real boundary rather than a guess over a cache that holds nothing
+     * the reader has seen (a fresh or just-wiped one).
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE serverId IS NOT NULL AND serverId <= :cursor)")
+    suspend fun hasReadAnchor(cursor: Int): Boolean
+
     /** Reset the cursor to nothing-read. A wipe costs `last_read_id` (§7c); both wipes call it. */
     @Query("DELETE FROM read_state")
     suspend fun clearReadState()
@@ -212,6 +228,17 @@ interface MessageDao {
     /** The cached rows for [serverIds], live: a pinned message edited or wiped re-emits. */
     @Query("SELECT * FROM messages WHERE serverId IN (:serverIds)")
     fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
+
+    /**
+     * The rows for [localIds], live and in thread order (newest first, unsent rows above the
+     * synced). A selection resolves here, not against the pager's window, so it names the same rows
+     * after a jump has evicted them from memory; an id with no row is simply absent.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE localId IN (:localIds) " +
+            "ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC",
+    )
+    fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>>
 
     /** Re-pinning a message replaces its row, so the latest duration choice wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)

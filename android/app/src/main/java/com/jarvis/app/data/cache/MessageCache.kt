@@ -36,8 +36,9 @@ interface MessageCache {
     suspend fun backCursor(): Int?
 
     /**
-     * The absolute index of [serverId] in the paged read's order, or null if it is not cached.
-     * What a pager is re-anchored on to open on a message far back — see `chat.md`.
+     * The absolute list position of [serverId] in the paged read's order — the number of rows
+     * ahead of it — or null if it is not cached. What the thread scrolls to to land on a message
+     * far back — see `chat.md`.
      */
     suspend fun indexOf(serverId: Int): Int?
 
@@ -131,11 +132,15 @@ interface MessageCache {
     /** The read cursor now — the entry snapshot the unread divider is drawn from. 0 = nothing read. */
     suspend fun lastReadId(): Int
 
-    /** The read cursor as a live stream — re-emits as `markRead` advances it. */
-    fun lastReadIdFlow(): Flow<Int>
-
     /** How many synced messages are newer than the read cursor, right now. */
     suspend fun unreadCount(): Int
+
+    /** The id of the oldest received message past [cursor], or null when nothing is unread —
+     * see [MessageDao.firstUnreadId]. Pair with [indexOf] for its absolute position. */
+    suspend fun firstUnreadId(cursor: Int): Int?
+
+    /** Whether any synced message at or below [cursor] is cached — see [MessageDao.hasReadAnchor]. */
+    suspend fun hasReadAnchor(cursor: Int): Boolean
 
     /** The unread count as a live stream — re-emits as messages arrive and as the cursor advances. */
     fun unreadCountFlow(): Flow<Int>
@@ -149,6 +154,9 @@ interface MessageCache {
 
     /** The cached rows for [serverIds] (hub ids), in no particular order; ids not cached are absent. */
     fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>>
+
+    /** The cached rows for [localIds] in thread order, newest first; ids with no row are absent. */
+    fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>>
 
     /** Pin the synced message [serverId]; a null [expiresAt] means until unpinned. */
     suspend fun pin(serverId: Int, expiresAt: Long?)
@@ -401,11 +409,13 @@ class RoomMessageCache(
 
     override suspend fun lastReadId(): Int = dao.lastReadId()
 
-    override fun lastReadIdFlow(): Flow<Int> = dao.lastReadIdFlow()
-
     override suspend fun unreadCount(): Int = dao.unreadCount()
 
     override fun unreadCountFlow(): Flow<Int> = dao.unreadCountFlow()
+
+    override suspend fun firstUnreadId(cursor: Int): Int? = dao.firstUnreadId(cursor)
+
+    override suspend fun hasReadAnchor(cursor: Int): Boolean = dao.hasReadAnchor(cursor)
 
     // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
     // readers.
@@ -420,6 +430,9 @@ class RoomMessageCache(
 
     override fun messagesByServerIdsFlow(serverIds: List<Int>): Flow<List<CachedMessage>> =
         dao.messagesByServerIdsFlow(serverIds)
+
+    override fun messagesByLocalIdsFlow(localIds: List<Long>): Flow<List<CachedMessage>> =
+        dao.messagesByLocalIdsFlow(localIds)
 
     override suspend fun pin(serverId: Int, expiresAt: Long?) = writeLock.withLock {
         dao.upsertPin(Pin(serverId, expiresAt))
