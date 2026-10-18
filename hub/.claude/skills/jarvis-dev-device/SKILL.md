@@ -20,6 +20,18 @@ Get the app onto the phone and drive it. Host identifiers are placeholders — r
 3. **Onboard** to a hub: `adb shell am start -a android.intent.action.VIEW -d "jarvisapp://connect?base_url=<url>" <appId>` → sign in. Switching hubs just re-onboards; the history epoch re-syncs the cache. `pm clear <appId>` for a fully clean start.
 4. **Verify on glass** — `dumpsys` foreground, `logcat` for crashes/StrictMode.
 
+## The emulator — Claude's own closed loop
+
+The phone is the owner's: final checks happen there, on their go. **Iterate on the headless emulator instead** — install, drive, screenshot and read logs there freely, and hand over only once it works.
+
+- **Start/stop:** `backend/.dev-hub/emulator.sh start|stop|status|serial|shot <out.png>` (gitignored, with the rest of `.dev-hub/`). It boots AVD `jarvis-pixel-36` headless under `sg kvm` (the user is in the `kvm` group; a shell older than that needs `sg`) and sets the emulator's own `adb reverse tcp:8000`.
+- **Address it by its serial, always** (`adb -s emulator-5554 …`, `ANDROID_SERIAL=… ./gradlew installDebug`): the phone shares the adb server, and an unqualified command or a Gradle install hits both.
+- **Use the Android 36 image.** 37's display service (`surfaceflinger`) crashes in the graphics mapper seconds after boot and takes the system services down with it. Give the AVD a large data partition (`disk.dataPartition.size=6G` in its `config.ini`) — the default fills before the debug APK fits.
+- **Expect "System UI / Pixel Launcher isn't responding" dialogs** after boot — dismiss with *Wait* (or *Close app* for the launcher) via `uiautomator dump` + `input tap`; they are emulator noise, not the app.
+- **Typing:** the emulator keyboard mangles `input text` — spaces, a leading letter doubled, a long word cut. Type words without spaces (`input text 'word_word'`), clear a field with `input keycombination 113 29` then `KEYCODE_DEL`, and read the field back from a dump before trusting it.
+- **Swipes start on empty space** (the left edge): a swipe that begins on an image opens the viewer, and one that begins on the composer types into it.
+- **Memory (11 GB): never run the emulator and a Gradle build at once** — build, `./gradlew --stop`, then boot. Both together stalled the machine and crashed the IDE.
+
 ## Capture safety (absolute)
 
 Gate **every** `screencap` and `uiautomator dump` on `topResumedActivity` containing `com.jarvis.app` **and** `isKeyguardShowing=false` **in the same command**, immediately before the capture. Delete every artifact from the device (`/sdcard`) after pulling. On any doubt, verify via `dumpsys`/`logcat`, not the screen.
