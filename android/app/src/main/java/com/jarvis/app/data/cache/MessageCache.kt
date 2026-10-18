@@ -132,11 +132,15 @@ interface MessageCache {
     /** The read cursor now — the entry snapshot the unread divider is drawn from. 0 = nothing read. */
     suspend fun lastReadId(): Int
 
-    /** The read cursor as a live stream — re-emits as `markRead` advances it. */
-    fun lastReadIdFlow(): Flow<Int>
-
     /** How many synced messages are newer than the read cursor, right now. */
     suspend fun unreadCount(): Int
+
+    /** The id of the oldest received message past [cursor], or null when nothing is unread —
+     * see [MessageDao.firstUnreadId]. Pair with [indexOf] for its absolute position. */
+    suspend fun firstUnreadId(cursor: Int): Int?
+
+    /** Whether any synced message at or below [cursor] is cached — see [MessageDao.hasReadAnchor]. */
+    suspend fun hasReadAnchor(cursor: Int): Boolean
 
     /** The unread count as a live stream — re-emits as messages arrive and as the cursor advances. */
     fun unreadCountFlow(): Flow<Int>
@@ -402,11 +406,13 @@ class RoomMessageCache(
 
     override suspend fun lastReadId(): Int = dao.lastReadId()
 
-    override fun lastReadIdFlow(): Flow<Int> = dao.lastReadIdFlow()
-
     override suspend fun unreadCount(): Int = dao.unreadCount()
 
     override fun unreadCountFlow(): Flow<Int> = dao.unreadCountFlow()
+
+    override suspend fun firstUnreadId(cursor: Int): Int? = dao.firstUnreadId(cursor)
+
+    override suspend fun hasReadAnchor(cursor: Int): Boolean = dao.hasReadAnchor(cursor)
 
     // A plain read, lockless like the cursor reads above — the Mutex serialises writers, not
     // readers.

@@ -309,6 +309,63 @@ class ChatViewModel internal constructor(
     val readSnapshot: StateFlow<Int?> = readSnapshotFlow.asStateFlow()
 
     /**
+     * Where the unread band sits for the CURRENT visit — the first received message past
+     * [readSnapshot], found in Room rather than in whatever is loaded, with its absolute position.
+     * Written exactly where [readSnapshot] is (a genuine return, a history rebuild) and always
+     * BEFORE it: a non-null snapshot therefore implies the boundary for that snapshot is already
+     * here. Null while the snapshot is null. Mid-visit arrivals and reads never move it; the one
+     * later write is [refreshBoundary], which re-reads the same snapshot after the catch-up merge
+     * and so can only fill in a boundary the pre-merge cache did not yet hold, or correct its
+     * position for newer rows that arrived since. Held here so a rotation keeps it.
+     */
+    private val unreadBoundaryFlow = MutableStateFlow<UnreadBoundary?>(null)
+    val unreadBoundary: StateFlow<UnreadBoundary?> = unreadBoundaryFlow.asStateFlow()
+
+    private suspend fun resolveBoundary(snapshot: Int): UnreadBoundary {
+        val anchored = cache.hasReadAnchor(snapshot)
+        val id = if (anchored) cache.firstUnreadId(snapshot) else null
+        val position = id?.let { cache.indexOf(it) }
+        return if (id != null && position != null) {
+            UnreadBoundary(id, position, hasReadAnchor = true)
+        } else {
+            UnreadBoundary(serverId = null, position = -1, hasReadAnchor = anchored)
+        }
+    }
+
+    /** Takes the visit's snapshot and its boundary together, boundary first — see [unreadBoundary]. */
+    private suspend fun snapshotVisit() {
+        val snapshot = cache.lastReadId()
+        unreadBoundaryFlow.value = resolveBoundary(snapshot)
+        readSnapshotFlow.value = snapshot
+    }
+
+    /**
+     * Re-reads the boundary against this visit's own frozen snapshot, from Room, and returns it —
+     * the landing decision's call once [caughtUp] is true. The unread that decide a landing
+     * usually arrive through the catch-up, after [snapshotVisit] ran, so the visit-start answer
+     * can still be "nothing unread" or hold a position the merge has since pushed down. Like
+     * [unreadCountNow] it is post-merge by construction when called after `caughtUp`. Null while no
+     * snapshot is held; a visit that restarted while this ran keeps its own boundary.
+     */
+    suspend fun refreshBoundary(): UnreadBoundary? {
+        val snapshot = readSnapshotFlow.value ?: return null
+        val fresh = resolveBoundary(snapshot)
+        if (readSnapshotFlow.value != snapshot) return unreadBoundaryFlow.value
+        unreadBoundaryFlow.value = fresh
+        return fresh
+    }
+
+    /**
+     * The oldest message past the LIVE read cursor and its absolute position, or null when
+     * nothing is unread — the jump-FAB's first-tap target. Read from Room, so a run longer than
+     * the loaded window still has a target, and it tracks the cursor as advance-on-read moves it.
+     */
+    suspend fun oldestUnreadTarget(): Pair<Int, Int>? {
+        val id = cache.firstUnreadId(cache.lastReadId()) ?: return null
+        return cache.indexOf(id)?.let { id to it }
+    }
+
+    /**
      * Whether the CURRENT visit has already decided where to land. `ChatScreen` calls [land] once
      * [ReadSession.decideLanding] resolves; [onChatForegroundReturn] clears it on every genuine
      * return. Held here, not `remember`ed in the composable — a rotation recreates `ChatScreen`
@@ -429,10 +486,11 @@ class ChatViewModel internal constructor(
         if (result !is ForegroundReturn.Visit) return
         hasLandedFlow.value = false
         readSnapshotFlow.value = null
+        unreadBoundaryFlow.value = null
         landingLeftAtBottomFlow.value = if (forceOpenAtNormalPosition) true else result.leftAtBottom
         landingForcedFlow.value = forceOpenAtNormalPosition
         eventStream.beginSession()
-        viewModelScope.launch { readSnapshotFlow.value = cache.lastReadId() }
+        viewModelScope.launch { snapshotVisit() }
     }
 
     /**
@@ -462,11 +520,12 @@ class ChatViewModel internal constructor(
     private suspend fun onHistoryRebuilt() {
         hasLandedFlow.value = false
         readSnapshotFlow.value = null
+        unreadBoundaryFlow.value = null
         landingLeftAtBottomFlow.value = true
         landingForcedFlow.value = false
         readSession.onHistoryRebuilt()
         notifiedCursorStore.reset()
-        readSnapshotFlow.value = cache.lastReadId()
+        snapshotVisit()
     }
 
     /**
@@ -663,9 +722,6 @@ class ChatViewModel internal constructor(
      * merge completes, so a read made after seeing it true is post-merge by construction.
      */
     suspend fun unreadCountNow(): Int = cache.unreadCount()
-
-    /** The read cursor, live — where `readSnapshot` is frozen for the visit, this one moves. */
-    val lastReadId: Flow<Int> = cache.lastReadIdFlow()
 
     /** Bumped by [rejudgePins]; each bump makes [activePins] judge expiry against the clock again. */
     private val pinRejudge = MutableStateFlow(0)

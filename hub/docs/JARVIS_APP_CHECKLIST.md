@@ -187,7 +187,7 @@ Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
 - [ ] **M20** The thread on absolute positions — Paging placeholders on, one pager never rebuilt, list position = message position; dividers become headers carried by a message and a landing becomes one scroll to an absolute position. Fixes the landing that came up ~116 rows short and the deep-fling loop at the root. **Absorbs `P17.6`.** Reasoning in ARCH §9, Stage 17; invariants in [chat.md](design/chat.md). `quote-reply` waits on this bin
   - [x] **M20.0** The reversal into ARCH §9 and `chat.md` — doc before code. Docs only
   - [x] **M20.1** One absolute pager, headers on messages, a landing that is one scroll — fixes the landing and the fling loop together *(after `M20.0`)*
-  - [ ] **M20.2** Read state on absolute coordinates — the unread divider pinned to a message id, `decideLanding` on the absolute divider index *(after `M20.1`)*
+  - [x] **M20.2** Read state on absolute coordinates — the unread divider pinned to a message id, `decideLanding` on the absolute divider index *(after `M20.1`)*
   - [ ] **M20.3** Edges, and `P17.6` closed — selection resolved from Room, `maxSize`, final placeholder visuals *(after `M20.2`)*
 - [ ] **P17.3** Collapse repeated per-minute timestamps
 - [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong; `M17.2` makes it a one-place change

@@ -556,9 +556,12 @@ yet decided must not let the rows a return newly measures get marked read by the
 and a one-shot gate would only ever protect the very first visit.
 
 **The divider is pinned to a message id, frozen at visit start.** It is the header carried by the
-oldest unread message (`ReadSession.isUnread(serverId, role, snapshot)` against its older
-neighbour), and that id is resolved once per visit from Room — the oldest received message past
-the snapshot — together with its absolute position. It is shown **whenever a real boundary
+oldest unread message, and that id is resolved from Room — the oldest received, synced message
+past the snapshot (`firstUnreadId`) — together with its absolute position. It is resolved at visit
+start and re-read **once**, when the visit's catch-up completes, against the same frozen snapshot:
+the unread messages a visit opens on usually land just after it starts, and a boundary resolved
+only before that merge would be missing or a few rows short. The re-read can fill in or shift the
+position; it never follows the live cursor, so the band never moves to a newer message. It is shown **whenever a real boundary
 exists, however far back**: because positions are absolute, a boundary beyond the loaded window
 is still a known position, so the divider no longer has to wait for backfill to cross the mark.
 It is decided from Room's cache-wide read anchor, not from what happens to be loaded, because a
@@ -664,7 +667,7 @@ The FAB shows whenever the newest row (index 0) is off-screen — a plain scroll
 affordance, **not** gated on unread. Its badge (the live unread count, capped `99+`) shows only
 when unread > 0 and **doubles as the new-message indicator**: an arrival while you are scrolled up
 bumps the count and pulses the disc once per burst (reduced-motion-aware). The tap is two-stage —
-first to the **live oldest-unread** (past the *current* cursor via `lastReadIdFlow`, **not** the
+first to the **live oldest-unread** (Room's first unread past the *current* cursor, asked at tap time, **not** the
 frozen entry divider, which drifts as you read), second to the newest, re-arming to oldest-unread
 when you scroll back up. Nothing unread → straight to the newest. Keying stage one on the live
 cursor rather than the snapshot is deliberate: the divider is frozen for legibility, but "take me

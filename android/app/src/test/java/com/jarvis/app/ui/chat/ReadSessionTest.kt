@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * The read policy in isolation — no Compose runtime, no Room, no Paging, no platform clock
  * underneath it. Exercises the four landing verdicts, the advance-on-read guard, the
- * foreground-return visit gate (and the position it carries) and the unread predicate directly
+ * foreground-return visit gate (and the position it carries) directly
  * against plain data.
  */
 class ReadSessionTest {
@@ -45,7 +45,7 @@ class ReadSessionTest {
     }
 
     @Test
-    fun `a loaded divider lands one row above it, the oldest unread`() {
+    fun `a divider position lands on it, the oldest unread`() {
         val verdict = ReadSession().decideLanding(
             dividerIndex = 5,
             caughtUp = false,
@@ -76,6 +76,21 @@ class ReadSessionTest {
         assertEquals(LandingVerdict.AtDivider(1), verdict)
     }
 
+    /** The unread run is far longer than any loaded window: the divider is a position in the
+     * whole cached thread, and the verdict lands there even before the catch-up reports. */
+    @Test
+    fun `a long unread run lands at its absolute divider position`() {
+        val verdict = ReadSession().decideLanding(
+            dividerIndex = 300,
+            caughtUp = true,
+            rowsLoaded = true,
+            unreadNow = 300,
+            hasReadAnchor = true,
+            leftAtBottom = true,
+        )
+        assertEquals(LandingVerdict.AtDivider(300), verdict)
+    }
+
     @Test
     fun `caught up with zero unread lands at the bottom, unforced by default`() {
         val verdict = ReadSession().decideLanding(
@@ -89,8 +104,8 @@ class ReadSessionTest {
         assertEquals(LandingVerdict.AtBottom(forced = false), verdict)
     }
 
-    /** A fresh account: unread is genuinely present, but no read anchor is loaded to prove the
-     * boundary, so `unreadBoundaryId` suppresses the divider forever. There is no history above
+    /** A fresh account: unread is genuinely present, but no read anchor is cached to prove the
+     * boundary, so no band is ever drawn. There is no history above
      * the unread run to land on top of, so the bottom is the only sane spot. */
     @Test
     fun `caught up with unread but no read anchor still lands at the bottom`() {
@@ -138,11 +153,11 @@ class ReadSessionTest {
         assertEquals(LandingVerdict.AtDivider(5), verdict)
     }
 
-    /** Caught up, unread present, AND a read anchor is loaded — the boundary is provable but
-     * Paging has not rebuilt the divider row into the snapshot yet. Waiting is correct here: it
-     * cannot strand forever, because a read anchor loaded means the divider WILL appear. */
+    /** Caught up, unread present, AND a read anchor cached — the boundary is provable but the
+     * caller has not resolved its position yet. Waiting is correct here: it cannot strand
+     * forever, because a cached read anchor means the position WILL resolve. */
     @Test
-    fun `caught up with unread and a read anchor loaded waits for the divider row`() {
+    fun `caught up with unread and a read anchor cached waits for the divider position`() {
         val verdict = ReadSession().decideLanding(
             dividerIndex = -1,
             caughtUp = true,
@@ -311,28 +326,5 @@ class ReadSessionTest {
         session.onHistoryRebuilt()
         session.onBackground(isConfigChange = true, wasAtBottom = false)
         assertEquals(ForegroundReturn.NotAVisit, session.onForegroundReturn())
-    }
-
-    // ---------------------------------------------------------------- isUnread
-
-    @Test
-    fun `newer than the cursor and not the reader's own is unread`() {
-        assertTrue(ReadSession.isUnread(serverId = 5, role = "assistant", cursor = 4))
-    }
-
-    @Test
-    fun `at or below the cursor is not unread`() {
-        assertFalse(ReadSession.isUnread(serverId = 4, role = "assistant", cursor = 4))
-        assertFalse(ReadSession.isUnread(serverId = 3, role = "assistant", cursor = 4))
-    }
-
-    @Test
-    fun `the reader's own row is never unread, however new`() {
-        assertFalse(ReadSession.isUnread(serverId = 5, role = "user", cursor = 4))
-    }
-
-    @Test
-    fun `an unsent row — no serverId — is never unread`() {
-        assertFalse(ReadSession.isUnread(serverId = null, role = "assistant", cursor = 4))
     }
 }

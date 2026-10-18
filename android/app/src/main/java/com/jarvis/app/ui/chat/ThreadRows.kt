@@ -35,8 +35,8 @@ internal data class Decoration(
  * treated as changed. It still renders — an unreadable timestamp is not a reason to hide what
  * somebody said.
  *
- * The unread band is drawn on the one message whose server id is [unreadBoundaryId]. Waiting
- * on a neighbour is not needed for it: the boundary is already a specific message.
+ * The unread band is drawn on the one message whose server id is [unreadBoundaryId] — a specific
+ * message resolved from the cache, so unlike the day header it never depends on a neighbour.
  */
 internal fun decorate(
     item: CachedMessage,
@@ -67,26 +67,6 @@ internal fun headerAt(
     today: LocalDate,
     zone: ZoneId,
 ): Boolean = slots[index]?.let { decorate(it, slots, index, unreadBoundaryId, today, zone).hasHeader } ?: false
-
-/**
- * The server id of the oldest unread message in [slots] (newest-first, null = unloaded), or null
- * when the band must not show yet.
- *
- * It shows only once a READ message is also loaded (some serverId <= [snapshot]), which proves
- * the boundary is inside what is loaded. Until backfill crosses it — while everything loaded is
- * still unread — the true first-unread may be older than anything on hand, so a band on the
- * oldest loaded message would be a guess that jumps upward as older pages arrive. Unsent rows
- * (no serverId) are never unread, nor is a synced row that is the user's own: only a received
- * message can be unread.
- */
-internal fun unreadBoundaryId(slots: List<CachedMessage?>, snapshot: Int?): Int? {
-    if (snapshot == null) return null
-    val firstUnread = slots.lastOrNull {
-        it != null && ReadSession.isUnread(it.serverId, it.role, snapshot)
-    } ?: return null
-    val hasReadAnchor = slots.any { it?.serverId != null && it.serverId <= snapshot }
-    return if (hasReadAnchor) firstUnread.serverId else null
-}
 
 /**
  * Which edge of a selected message borders an ALSO-selected neighbour — what `MessageRow`'s

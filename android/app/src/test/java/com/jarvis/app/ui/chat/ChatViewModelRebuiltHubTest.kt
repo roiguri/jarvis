@@ -276,6 +276,8 @@ class ChatViewModelRebuiltHubTest {
         )
         // `resetHistory` clears `read_state`, so `cache.lastReadId()` reads 0 again.
         assertEquals(0, vm.readSnapshot.value)
+        // ...and the boundary is re-frozen with it: the rebuilt cache holds nothing read, so no band.
+        assertEquals(UnreadBoundary(serverId = null, position = -1, hasReadAnchor = false), vm.unreadBoundary.value)
         // Ids restart from 1 after a rebuild — a ceiling left at 500 would block this forever.
         assertEquals(1, vm.readSession.advance(1))
     }

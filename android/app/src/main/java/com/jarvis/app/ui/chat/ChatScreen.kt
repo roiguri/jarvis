@@ -874,6 +874,7 @@ fun ChatScreen(
     // The entry boundary the unread divider is drawn from (§6c): frozen for the visit, so the
     // divider holds its place while advance-on-read moves the live cursor past it.
     val readSnapshot by viewModel.readSnapshot.collectAsState()
+    val boundaryState by viewModel.unreadBoundary.collectAsState()
     // What an inbound image cell needs to form its own fetch URL (architecture §6).
     val baseUrl by viewModel.baseUrl.collectAsState()
     // `caughtUp` and `landingLeftAtBottom` are what the open-position decision itself reads —
@@ -890,7 +891,6 @@ fun ChatScreen(
     val landingForced by viewModel.landingForced.collectAsState()
     val isThinking by viewModel.isThinking.collectAsState()
     val thinkingTier by viewModel.tier.collectAsState()
-    val liveReadId by viewModel.lastReadId.collectAsState(initial = 0)
     // Keyed by serverId — the tap this row's own block is mid-flight on, timed out
     // on, or failed to send, per `ChatViewModel.tapBlockAction`'s own doc.
     val blockTaps by viewModel.blockTaps.collectAsState()
@@ -1137,12 +1137,10 @@ fun ChatScreen(
         }
     }
 
-    // The message that carries the unread band. See `unreadBoundaryId` for when it is withheld.
-    // Derived, so it is recomputed when the snapshot or the entry boundary changes and not on every
-    // recomposition; the once-built derivations below read it the same way.
-    val unreadBoundary by remember {
-        derivedStateOf { unreadBoundaryId(lazyPagingItems.itemSnapshotList, readSnapshot) }
-    }
+    // The message that carries the unread band: the id the ViewModel froze for this visit, found in
+    // Room rather than in the loaded window, so it holds however far back the unread run starts.
+    // Null — no band — when nothing is unread or no read message is cached to anchor it.
+    val unreadBoundary: Int? = boundaryState?.serverId
 
     // Which edge of a selected message borders an ALSO-selected neighbour, keyed by `localId`.
     // Recomputed whenever the selection itself changes, not just when the slots do — a toggle
@@ -1208,15 +1206,19 @@ fun ChatScreen(
     // scroll).
     val stickyDay by remember { derivedStateOf { visibleMessages.value.topmostEpochDay } }
 
-    // The list position of the message that carries the unread band, or -1 if it is not loaded
-    // (nothing unread, or the boundary is not provable yet — see `unreadBoundaryId`). The ONE
-    // place "where is the oldest unread" is computed: the settled-scroll re-arm just below, the
-    // open-at-divider landing further below, and the jump FAB's first-tap target near the bottom
-    // of the screen all read this instead of re-deriving it.
+    // The list position of the message that carries the unread band, or -1 when there is no band.
+    // The loaded position when the message is on hand (a live arrival moves it), else the absolute
+    // position Room gave for the visit. The re-arm below reads it.
     val dividerIndex by remember {
         derivedStateOf {
-            val boundary = unreadBoundary
-            if (boundary == null) -1 else lazyPagingItems.itemSnapshotList.indexOfFirst { it?.serverId == boundary }
+            val boundary = boundaryState
+            val id = boundary?.serverId
+            if (id == null) {
+                -1
+            } else {
+                lazyPagingItems.itemSnapshotList.indexOfFirst { it?.serverId == id }
+                    .takeIf { it >= 0 } ?: boundary.position
+            }
         }
     }
 
@@ -1261,22 +1263,8 @@ fun ChatScreen(
         viewModel.clearFocus(request)
     }
 
-    // The FAB's first-tap target: the LIVE oldest-unread message, not the frozen divider above.
-    // The slots are newest-first, so the unread received messages are the low-index prefix;
-    // `indexOfLast` returns the highest position — the OLDEST unread received message, i.e. the
-    // live read/unread boundary. -1 when nothing unread is loaded. Unlike `dividerIndex`, which is
-    // snapshotted at entry, this tracks the live cursor, so it stays correct as advance-on-read
-    // moves the boundary while the reader scrolls.
-    val oldestUnreadIndex by remember {
-        derivedStateOf {
-            lazyPagingItems.itemSnapshotList.indexOfLast {
-                it != null && ReadSession.isUnread(it.serverId, it.role, liveReadId)
-            }
-        }
-    }
-
-    // Arms the jump FAB's NEXT tap: false targets the oldest unread (the open-at-divider landing
-    // below), true targets the newest. Set once a tap has landed on the oldest unread; cleared
+    // Arms the jump FAB's NEXT tap: false targets the live oldest unread (read from Room, so it
+    // exists however long the run), true targets the newest. Set once a tap has landed on the oldest unread; cleared
     // below if the reader scrolls back up past the divider, so a reader who changed their mind
     // gets the same landing a fresh open would give rather than a jump straight to the newest.
     var fabArmedForNewest by remember { mutableStateOf(false) }
@@ -1290,12 +1278,12 @@ fun ChatScreen(
                 // screen shows a row OLDER than the divider — the reader has scrolled up past the
                 // unread section.
                 //
-                // Keyed on the FROZEN `dividerIndex`, not the live `oldestUnreadIndex` the tap
-                // itself targets: `oldestUnreadIndex` shifts the instant advance-on-read marks the
-                // just-landed message read, so resetting off it would fire right after the first
-                // tap and wrongly undo the arm before a second tap could ever reach it. The frozen
-                // divider does not move, so it is the stable anchor for "has the reader scrolled
-                // back out of the unread section".
+                // Keyed on the FROZEN `dividerIndex`, not the live oldest unread the tap itself
+                // targets: that one shifts the instant advance-on-read marks the just-landed
+                // message read, so resetting off it would fire right after the first tap and
+                // wrongly undo the arm before a second tap could ever reach it. The frozen divider
+                // does not move, so it is the stable anchor for "has the reader scrolled back out
+                // of the unread section".
                 if (fabArmedForNewest && dividerIndex >= 0 &&
                     listState.firstVisibleItemIndex > dividerIndex
                 ) {
@@ -1327,9 +1315,11 @@ fun ChatScreen(
     // The verdict itself — keep position, divider, bottom, or wait — is
     // `ReadSession.decideLanding`'s call (see its own doc for the race between Paging's load and
     // the SSE catch-up that decides the divider-or-bottom branch); this effect only feeds it what
-    // is loaded and acts on what comes back. `hasReadAnchor` is recomputed on every firing rather
-    // than only when needed, since it is a cheap scan over an already-loaded page and reads the
-    // same either way. `hasLanded` is a key, not just a guard in the body: a genuine foreground
+    // is cached and acts on what comes back. The band's position and the read anchor come from
+    // the ViewModel's frozen boundary, which is cache-wide, so a run longer than what is loaded
+    // still has a target. A landing that waits on its slot can be restarted by the slots changing
+    // underneath it; it re-decides from the same frozen boundary and converges once the slot is
+    // held. `hasLanded` is a key, not just a guard in the body: a genuine foreground
     // return drops it, and that drop alone must be enough to make this effect reconsider even in
     // the rare frame where `readSnapshot`/`caughtUp`/`landingLeftAtBottom` haven't recomposed yet.
     //
@@ -1340,17 +1330,22 @@ fun ChatScreen(
     // land-at-the-bottom verdict, over messages the catch-up had already merged. That count is
     // also deliberately NOT a key: the fresh read makes it redundant as a trigger, and every
     // state it could announce arrives through a `slots` emission anyway.
-    LaunchedEffect(IdentityKey(slots), readSnapshot, caughtUp, hasLanded, landingLeftAtBottom, landingForced) {
+    LaunchedEffect(
+        IdentityKey(slots), readSnapshot, boundaryState, caughtUp, hasLanded, landingLeftAtBottom, landingForced,
+    ) {
         if (hasLanded) return@LaunchedEffect
-        val snapshot = readSnapshot ?: return@LaunchedEffect
-        val hasReadAnchor = slots.any { it?.serverId != null && it.serverId <= snapshot }
+        if (readSnapshot == null) return@LaunchedEffect
+        // Once caught up the boundary is re-read from Room (post-merge by construction): the
+        // visit-start answer predates the catch-up that usually brings the unread.
+        val boundary = (if (caughtUp) viewModel.refreshBoundary() else boundaryState)
+            ?: return@LaunchedEffect
         when (
             val verdict = viewModel.readSession.decideLanding(
-                dividerIndex = dividerIndex,
+                dividerIndex = if (boundary.serverId != null) boundary.position else -1,
                 caughtUp = caughtUp,
                 rowsLoaded = messages.isNotEmpty(),
                 unreadNow = viewModel.unreadCountNow(),
-                hasReadAnchor = hasReadAnchor,
+                hasReadAnchor = boundary.hasReadAnchor,
                 leftAtBottom = landingLeftAtBottom,
                 forced = landingForced,
             )
@@ -1370,7 +1365,13 @@ fun ChatScreen(
                 // thin read history, not a position to fight with a second scroll. `verdict.forced`
                 // needs no read here: a tap with unread present already lands on the oldest
                 // unread, which is exactly what this branch already does — nothing left to force.
-                listState.scrollToItem(verdict.index)
+                listState.landOnMessage(
+                    id = checkNotNull(boundary.serverId),
+                    startAt = verdict.index,
+                    slots = { lazyPagingItems.itemSnapshotList },
+                    positionOf = viewModel::positionOf,
+                    animate = false,
+                )
                 viewModel.land()
             }
             is LandingVerdict.AtBottom -> {
@@ -1807,12 +1808,12 @@ fun ChatScreen(
                 // `unreadNow`: a reply landing while scrolled up bumps the same count, so the FAB
                 // doubles as the new-message indicator with no extra wiring.
                 //
-                // Two-stage tap, gated on unread being present with a loaded oldest-unread row
-                // (else there is nothing to stage through, so it goes straight to the newest — the
-                // ordinary single-stage jump). Armed for the oldest-unread landing: targets
-                // `oldestUnreadIndex`, the LIVE boundary, not `dividerIndex` — the divider is
-                // snapshotted at entry, so once the reader has read part of the unread run the
-                // divider names an already-read row and a tap there would land on stale ground.
+                // Two-stage tap, gated on unread being present (else there is nothing to stage
+                // through, so it goes straight to the newest — the ordinary single-stage jump).
+                // Armed for the oldest-unread landing: targets the LIVE oldest unread, asked of
+                // Room at tap time, not the frozen divider — that one is snapshotted at entry, so
+                // once the reader has read part of the unread run it names an already-read row and
+                // a tap there would land on stale ground.
                 // `followBottom` off so the follow-scroll does not immediately yank back to the
                 // bottom. Already armed (a second tap, or the reader scrolled back up past the
                 // frozen divider — see the reset below, which anchors on it rather than on this
@@ -1820,10 +1821,27 @@ fun ChatScreen(
                 // the jump keeps the view pinned to the bottom — the same "show me the newest"
                 // intent a send has.
                 val onJumpClick: () -> Unit = {
-                    if (unreadNow > 0 && oldestUnreadIndex >= 0 && !fabArmedForNewest) {
-                        actionScope.launch { listState.animateScrollToItem(oldestUnreadIndex) }
+                    if (unreadNow > 0 && !fabArmedForNewest) {
                         setFollowBottom(false)
                         fabArmedForNewest = true
+                        actionScope.launch {
+                            val target = viewModel.oldestUnreadTarget()
+                            if (target == null) {
+                                // Everything was read between the badge and the tap: straight to
+                                // the newest, as an unarmed tap with nothing unread would.
+                                fabArmedForNewest = false
+                                setFollowBottom(true)
+                                listState.animateScrollToItem(0)
+                            } else {
+                                listState.landOnMessage(
+                                    id = target.first,
+                                    startAt = target.second,
+                                    slots = { lazyPagingItems.itemSnapshotList },
+                                    positionOf = viewModel::positionOf,
+                                    animate = true,
+                                )
+                            }
+                        }
                     } else {
                         actionScope.launch {
                             listState.animateScrollToItem(0)
@@ -2218,4 +2236,36 @@ private suspend fun LazyListState.scrollToItemCentered(index: Int) {
     val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
     val spare = (info.viewportEndOffset - info.viewportStartOffset - item.size) / 2
     if (spare > 0) scrollToItem(index, -spare)
+}
+
+/**
+ * Scrolls to the message [id] at absolute list position [startAt] and confirms it is there. The
+ * list's index IS the message's position, so this is a scroll, but the slot's page loads as the
+ * scroll composes it and a position past the list's current end is not an answer: the wait is
+ * bounded by [LANDING_WAIT_MILLIS] so a page that never loads cannot hold the landing. The first
+ * scroll measured the slot while it was still an empty placeholder, of a different height than the
+ * message that loads into it, so it scrolls again once the slot holds a message. A live arrival
+ * between the position and the scroll pushes everything older down, so a slot holding another
+ * message asks [positionOf] once more; two attempts at most.
+ *
+ * The target ends at the bottom edge of the viewport (reverse layout anchors a plain
+ * `scrollToItem` there): the oldest unread with read history above it.
+ */
+private suspend fun LazyListState.landOnMessage(
+    id: Int,
+    startAt: Int,
+    slots: () -> List<CachedMessage?>,
+    positionOf: suspend (Int) -> Int?,
+    animate: Boolean,
+) {
+    var position = startAt
+    for (attempt in 1..2) {
+        if (animate && attempt == 1) animateScrollToItem(position) else scrollToItem(position)
+        val held = withTimeoutOrNull(LANDING_WAIT_MILLIS) {
+            snapshotFlow { loadedSlot(slots(), position) }.first { it != null }
+        }
+        if (held != null) scrollToItem(position)
+        if (held?.serverId == id || attempt == 2) break
+        position = positionOf(id) ?: break
+    }
 }
