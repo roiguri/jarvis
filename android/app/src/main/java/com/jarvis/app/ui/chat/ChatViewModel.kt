@@ -236,8 +236,8 @@ class ChatViewModel internal constructor(
 
     fun focusMessage(id: Int) {
         // A second tap before a slow walk resolves takes the slot outright. Without the
-        // cancel the two race to write the anchor and the focus, and the SLOWER walk wins by
-        // landing last — the same shape SearchViewModel's term cancel exists for.
+        // cancel the two race to write the focus, and the SLOWER walk wins by landing last —
+        // the same shape SearchViewModel's term cancel exists for.
         focusWalk?.cancel()
         focusWalk = viewModelScope.launch {
             val active = session.currentSession()
@@ -252,20 +252,10 @@ class ChatViewModel internal constructor(
                     targetId = id,
                 )
             ) {
-                WalkOutcome.Reached -> {
-                    val index = cache.indexOf(id)
-                    if (index == null) {
-                        // The walk said it reached, and the row is not there. Nothing sensible
-                        // is left to do but say so — re-anchoring on a miss would open the
-                        // thread at the newest message as though the landing had worked.
-                        FocusRequest.Unavailable("Jarvis couldn't open that message.")
-                    } else {
-                        // Anchored BEFORE the request is published, so the screen never looks
-                        // for the row in a window that was never rebuilt to hold it.
-                        anchor.value = index
-                        FocusRequest.At(id)
-                    }
-                }
+                // The walk said the row is cached, so a missing position is the one thing left
+                // to say out loud.
+                WalkOutcome.Reached -> positionOf(id)?.let { FocusRequest.At(id, it) }
+                    ?: FocusRequest.Unavailable("Jarvis couldn't open that message.")
                 WalkOutcome.OutOfReach ->
                     FocusRequest.Unavailable("Jarvis can't reach that far back.")
                 is WalkOutcome.Failed -> FocusRequest.Unavailable(outcome.message)
@@ -273,61 +263,33 @@ class ChatViewModel internal constructor(
         }
     }
 
+    /**
+     * The absolute list position of [id] right now, or null if it is not cached. The landing asks
+     * again when a live arrival has moved the message since the first answer.
+     */
+    suspend fun positionOf(id: Int): Int? = cache.indexOf(id)
+
     /** Claimed by the screen once it has landed — or once it has shown why it could not. */
     fun clearFocus() {
         _focus.value = null
     }
 
-    /**
-     * Where the paged read opens: an absolute row offset, or null for the newest end.
-     *
-     * **Not null means "index 0 is no longer the newest message"**, which several things in the
-     * thread otherwise take for granted — the follow-scroll and the jump-FAB both scroll to 0
-     * meaning *the present*. Rather than making each of those conditional, anything that asks
-     * for the present calls [releaseAnchor] first, so the assumption is made true again at the
-     * moment it is used instead of being worked around at each site.
-     */
-    private val anchor = MutableStateFlow<Int?>(null)
-
-    /** Whether the thread is opened somewhere other than the present. */
-    val isAnchored: StateFlow<Boolean> =
-        anchor.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    /**
-     * Return the paged read to the newest end. Rebuilds the pager, so index 0 means the newest
-     * message again — call it before any scroll that means *take me to the present*.
-     */
-    fun releaseAnchor() {
-        anchor.value = null
+    /** Claims [request] only if it is still the one standing: a tap published while the previous
+     * landing was finishing must not be cleared by that landing before it has run. */
+    fun clearFocus(request: FocusRequest) {
+        _focus.compareAndSet(request, null)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val messages: Flow<PagingData<CachedMessage>> = anchor.flatMapLatest { at -> pagerFrom(at) }
-        .cachedIn(viewModelScope)
-
-    private fun pagerFrom(initialKey: Int?): Flow<PagingData<CachedMessage>> = Pager(
-        config = PagingConfig(
-            pageSize = HistoryApi.PAGE_SIZE,
-            // Prefetch the next older page a full extra page ahead of the scroll edge.
-            // A backfill writes to Room, which invalidates the PagingSource and forces a
-            // reload; at the default distance (one page) a fast fling outruns the load and
-            // catches that reload re-rendering on screen. Loading two pages ahead keeps the
-            // write — and its reload — off-screen, so the fling stays smooth.
-            prefetchDistance = HistoryApi.PAGE_SIZE * 2,
-            enablePlaceholders = false,
-        ),
-        // Where the window opens. A landing anchors a little NEWER than the target so the
-        // message arrives with context above and below it rather than pinned to an edge.
-        initialKey = initialKey?.let { (it - LANDING_CONTEXT_ROWS).coerceAtLeast(0) },
+    /**
+     * The paged read: Room's own source with placeholders on, so every message holds a stable
+     * absolute position and an unloaded one is a null slot rather than a missing row. It is
+     * built once and never rebuilt — see `docs/design/chat.md`.
+     */
+    val messages: Flow<PagingData<CachedMessage>> = Pager(
+        config = threadPagingConfig(),
         remoteMediator = MessageRemoteMediator(cache, history, session),
-        // Anchored, the source's own refresh key cannot be trusted — see the wrapper's doc.
-        pagingSourceFactory =
-            if (initialKey == null) {
-                { cache.pagingSource() }
-            } else {
-                { DeepAnchoredPagingSource(cache.pagingSource()) }
-            },
-    ).flow
+        pagingSourceFactory = { cache.pagingSource() },
+    ).flow.cachedIn(viewModelScope)
 
     private var streamJob: Job? = null
 
@@ -2209,5 +2171,29 @@ internal fun tierFor(elapsedMs: Long): ThinkingTier = when {
     else -> ThinkingTier.STUCK
 }
 
-/** Rows of newer context loaded above a landing, so it does not open flush against an edge. */
-private const val LANDING_CONTEXT_ROWS = 15
+/**
+ * The thread's paging configuration, in one place so the tests that pin its behaviour build the
+ * very pager the screen does.
+ */
+internal fun threadPagingConfig() = PagingConfig(
+    pageSize = HistoryApi.PAGE_SIZE,
+    // Prefetch the next older page a full extra page ahead of the scroll edge.
+    // A backfill writes to Room, which invalidates the PagingSource and forces a
+    // reload; at the default distance (one page) a fast fling outruns the load and
+    // catches that reload re-rendering on screen. Loading two pages ahead keeps the
+    // write — and its reload — off-screen, so the fling stays smooth.
+    prefetchDistance = HistoryApi.PAGE_SIZE * 2,
+    // Every message holds a stable absolute position; an unloaded one is a null slot.
+    enablePlaceholders = true,
+    // A scroll or a landing further than this from what is loaded jumps: the target's
+    // page is loaded directly instead of every page between.
+    jumpThreshold = HistoryApi.PAGE_SIZE * 3,
+    maxSize = MAX_LOADED_ROWS,
+)
+
+/**
+ * How many rows the pager keeps in memory: ten pages around the reader. The disk keeps the whole
+ * thread and an evicted page is a placeholder that refills from Room. Paging refuses a value
+ * under `pageSize + 2 * prefetchDistance` (250 here).
+ */
+private const val MAX_LOADED_ROWS = 500

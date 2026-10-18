@@ -55,8 +55,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * [ChatViewModel.focusMessage] — the orchestration that ties the walk, the index and the
- * anchor together. Each collaborator is tested on its own; what is pinned here is the glue,
+ * [ChatViewModel.focusMessage] — the orchestration that ties the walk and the absolute position
+ * together. Each collaborator is tested on its own; what is pinned here is the glue,
  * because the glue is where this feature's shipped bugs actually lived and none of those
  * collaborators' suites could see them.
  */
@@ -107,24 +107,52 @@ class ChatViewModelFocusTest {
         )
     }
 
+    private fun assertAt(id: Int, position: Int) {
+        val focus = vm.focus.value as FocusRequest.At
+        assertEquals(id, focus.id)
+        assertEquals(position, focus.position)
+    }
+
     // ── the outcomes ─────────────────────────────────────────────────────
 
     @Test
-    fun `a cached target anchors and publishes the request, in that order's effect`() = runTest {
+    fun `a cached target publishes its absolute position`() = runTest {
         buildVm(NeverCalledHistory())
         cache.merge((40..60).map(::message))
 
         vm.focusMessage(45)
         advanceUntilIdle()
 
-        // Anchored — the screen must never look for the row in a window that was not
-        // rebuilt to hold it — and the request names the target.
-        assertTrue(vm.isAnchored.value)
-        assertEquals(FocusRequest.At(45), vm.focus.value)
+        // 46..60 sort ahead of 45 in the newest-first order, so it sits at position 15 — the
+        // number the list is scrolled to, with no window to rebuild first.
+        assertAt(45, 15)
     }
 
     @Test
-    fun `a walk that cannot reach reports so and does not anchor`() = runTest {
+    fun `the newest message is at position zero`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(60)
+        advanceUntilIdle()
+
+        assertAt(60, 0)
+    }
+
+    @Test
+    fun `a walk that reaches the target lands on it at its position after the walk`() = runTest {
+        // 37..39 arrive from the hub; the target 38 is cached only once the walk has merged them.
+        buildVm(ScriptedHistory(page(37, 38, 39)))
+        cache.merge((40..60).map(::message))
+
+        vm.focusMessage(38)
+        advanceUntilIdle()
+
+        assertAt(38, 22)
+    }
+
+    @Test
+    fun `a walk that cannot reach reports so`() = runTest {
         buildVm(ScriptedHistory(page()))
         cache.merge((40..60).map(::message))
 
@@ -132,7 +160,6 @@ class ChatViewModelFocusTest {
         advanceUntilIdle()
 
         assertTrue(vm.focus.value is FocusRequest.Unavailable)
-        assertFalse(vm.isAnchored.value)
     }
 
     @Test
@@ -146,7 +173,6 @@ class ChatViewModelFocusTest {
         val focus = vm.focus.value
         assertTrue(focus is FocusRequest.Unavailable)
         assertTrue((focus as FocusRequest.Unavailable).message.isNotBlank())
-        assertFalse(vm.isAnchored.value)
     }
 
     @Test
@@ -162,7 +188,7 @@ class ChatViewModelFocusTest {
     }
 
     @Test
-    fun `clearFocus drops the request but keeps the anchor for the release rule`() = runTest {
+    fun `clearFocus drops the request`() = runTest {
         buildVm(NeverCalledHistory())
         cache.merge((40..60).map(::message))
         vm.focusMessage(45)
@@ -170,23 +196,65 @@ class ChatViewModelFocusTest {
 
         vm.clearFocus()
 
-        // The request is the screen's to clear once it has scrolled; the anchor stays until
-        // something asks for the present, or a reply would re-window the landed reader.
         assertEquals(null, vm.focus.value)
-        assertTrue(vm.isAnchored.value)
     }
 
+    // ── the confirm step: an arrival between the count and the scroll ────
+
     @Test
-    fun `releaseAnchor returns the pager to the present`() = runTest {
+    fun `an arrival mid-landing moves the position the re-query reports`() = runTest {
         buildVm(NeverCalledHistory())
         cache.merge((40..60).map(::message))
         vm.focusMessage(45)
         advanceUntilIdle()
+        assertAt(45, 15)
 
-        vm.releaseAnchor()
+        // A live message lands before the screen scrolls: every older message moves one down.
+        cache.merge(listOf(message(61)))
+
+        assertEquals(16, vm.positionOf(45))
+    }
+
+    @Test
+    fun `a message that has left the cache has no position`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+
+        assertEquals(null, vm.positionOf(999))
+    }
+
+    /** A repeat tap on the same target must not collapse into the request already published. */
+    @Test
+    fun `a repeat tap on the same target publishes a request unequal to the standing one`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        vm.focusMessage(45)
+        advanceUntilIdle()
+        val first = vm.focus.value
+
+        // The first landing never resolved (its request is still standing); tap again.
+        vm.focusMessage(45)
         advanceUntilIdle()
 
-        assertFalse(vm.isAnchored.value)
+        assertTrue(first is FocusRequest.At)
+        assertTrue(vm.focus.value !== first)
+        assertTrue(vm.focus.value != first)
+        assertAt(45, 15)
+    }
+
+    @Test
+    fun `a finishing landing cannot clear the tap published after it`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        vm.focusMessage(45)
+        advanceUntilIdle()
+        val first = vm.focus.value!!
+        vm.focusMessage(50)
+        advanceUntilIdle()
+
+        vm.clearFocus(first)
+
+        assertAt(50, 10)
     }
 
     // ── the race the verify flagged ──────────────────────────────────────
@@ -194,8 +262,8 @@ class ChatViewModelFocusTest {
     @Test
     fun `a second tap cancels a slow first walk, so the slower answer cannot land last`() = runTest {
         // First target needs a slow page; the second is already cached and resolves at once.
-        // Without the cancel, the first walk finishes AFTER and overwrites both the anchor
-        // and the focus with the abandoned target's.
+        // Without the cancel, the first walk finishes AFTER and overwrites the focus with the
+        // abandoned target's.
         buildVm(SlowThenNeverHistory(delayMs = 5_000))
         cache.merge((40..60).map(::message))
 
@@ -204,7 +272,7 @@ class ChatViewModelFocusTest {
         vm.focusMessage(45)  // cached — resolves immediately
         advanceUntilIdle()
 
-        assertEquals(FocusRequest.At(45), vm.focus.value)
+        assertAt(45, 15)
     }
 
     // ── fakes ────────────────────────────────────────────────────────────
@@ -303,14 +371,14 @@ class ChatViewModelFocusTest {
 
         vm.onPinnedBarTap()
         advanceUntilIdle()
-        assertEquals(FocusRequest.At(55), vm.focus.value)
+        assertAt(55, 5)
         assertEquals(45, vm.shownPin.value?.pinned?.pin?.serverId)
         assertEquals(2, vm.shownPin.value?.position)
 
         vm.clearFocus()
         vm.onPinnedBarTap()
         advanceUntilIdle()
-        assertEquals(FocusRequest.At(45), vm.focus.value)
+        assertAt(45, 15)
         assertEquals(55, vm.shownPin.value?.pinned?.pin?.serverId)
     }
 

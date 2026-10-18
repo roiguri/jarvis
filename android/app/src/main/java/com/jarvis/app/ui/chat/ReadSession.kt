@@ -46,13 +46,11 @@ class ReadSession {
      * completes, so a read made after seeing it true is post-merge by construction. Not keyed on
      * Paging's own load state either way:
      *
-     * - [dividerIndex] (the unread divider's row index in the rendered list, or -1 if it is not
-     *   loaded) present → land at the row directly above it, the oldest unread message — the
-     *   merge and Paging have both caught up. `buildThreadRows` only ever places the divider
-     *   directly above a first-unread message, so a present [dividerIndex] is always >= 1 in the
-     *   reversed list — `AtDivider.index` never goes negative.
+     * - [dividerIndex] (the list position of the message that carries the unread band — the oldest
+     *   unread message — or -1 if it is not loaded) present → land on that message, so the band
+     *   rides in on it — the merge and Paging have both caught up.
      * - caught up, [rowsLoaded], and either [unreadNow] is 0 or no read anchor is loaded to prove
-     *   the boundary ([hasReadAnchor] mirrors `buildThreadRows`'s own suppression rule — e.g. a
+     *   the boundary ([hasReadAnchor] mirrors `unreadBoundaryId`'s own suppression rule — e.g. a
      *   fresh account where the snapshot is 0 and nothing can ever be "<= 0") → land at the
      *   bottom. A suppressed divider with unread genuinely present is not a reason to wait
      *   forever: there is no history above the unread run to land on top of, so the bottom is the
@@ -88,7 +86,7 @@ class ReadSession {
         forced: Boolean = false,
     ): LandingVerdict = when {
         !leftAtBottom -> LandingVerdict.KeepPosition
-        dividerIndex >= 0 -> LandingVerdict.AtDivider(dividerIndex - 1)
+        dividerIndex >= 0 -> LandingVerdict.AtDivider(dividerIndex)
         caughtUp && rowsLoaded && (unreadNow == 0 || !hasReadAnchor) -> LandingVerdict.AtBottom(forced)
         else -> LandingVerdict.Wait
     }

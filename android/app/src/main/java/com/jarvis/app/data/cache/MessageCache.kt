@@ -36,8 +36,9 @@ interface MessageCache {
     suspend fun backCursor(): Int?
 
     /**
-     * The absolute index of [serverId] in the paged read's order, or null if it is not cached.
-     * What a pager is re-anchored on to open on a message far back — see `chat.md`.
+     * The absolute list position of [serverId] in the paged read's order — the number of rows
+     * ahead of it — or null if it is not cached. What the thread scrolls to to land on a message
+     * far back — see `chat.md`.
      */
     suspend fun indexOf(serverId: Int): Int?
 

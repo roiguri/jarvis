@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -730,6 +731,32 @@ fun DayDivider(label: String, modifier: Modifier = Modifier) {
         DayPill(label)
     }
 }
+
+/**
+ * An empty slot of the thread: a message whose page is not loaded yet. A faint bubble-shaped block
+ * in the chip colour, with no fake text lines — pages load from the local cache in milliseconds,
+ * so this is rarely seen, and anything louder than a quiet shape would flash.
+ *
+ * The height is a typical one-line bubble, not the message's: the real height is unknown until
+ * it loads, and the list absorbs the difference when it does.
+ */
+@Composable
+fun MessagePlaceholder(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.55f)
+                .height(PLACEHOLDER_BUBBLE_HEIGHT)
+                .background(LocalJarvisColors.current.chipBackground, messageBubbleShape(isOutbound = false)),
+        )
+    }
+}
+
+private val PLACEHOLDER_BUBBLE_HEIGHT = 44.dp
 
 /**
  * The pill alone, with no row spacing around it.

@@ -54,14 +54,14 @@ class ReadSessionTest {
             hasReadAnchor = true,
             leftAtBottom = true,
         )
-        assertEquals(LandingVerdict.AtDivider(4), verdict)
+        assertEquals(LandingVerdict.AtDivider(5), verdict)
     }
 
     /**
      * The divider takes priority over every other input — it means the merge and Paging have
-     * both already caught up, so there is nothing left to wait on. `dividerIndex = 1` here, not
-     * 0: `buildThreadRows` only ever places the divider directly above a first-unread message, so
-     * a present divider is never the very first row — see [ReadSession.decideLanding]'s own doc.
+     * both already caught up, so there is nothing left to wait on. The verdict lands on the message
+     * that carries the band, at the position it was given — see [ReadSession.decideLanding]'s own
+     * doc.
      */
     @Test
     fun `a loaded divider wins regardless of caughtUp or unread`() {
@@ -73,7 +73,7 @@ class ReadSessionTest {
             hasReadAnchor = false,
             leftAtBottom = true,
         )
-        assertEquals(LandingVerdict.AtDivider(0), verdict)
+        assertEquals(LandingVerdict.AtDivider(1), verdict)
     }
 
     @Test
@@ -90,7 +90,7 @@ class ReadSessionTest {
     }
 
     /** A fresh account: unread is genuinely present, but no read anchor is loaded to prove the
-     * boundary, so `buildThreadRows` suppresses the divider forever. There is no history above
+     * boundary, so `unreadBoundaryId` suppresses the divider forever. There is no history above
      * the unread run to land on top of, so the bottom is the only sane spot. */
     @Test
     fun `caught up with unread but no read anchor still lands at the bottom`() {
@@ -135,7 +135,7 @@ class ReadSessionTest {
             leftAtBottom = true,
             forced = true,
         )
-        assertEquals(LandingVerdict.AtDivider(4), verdict)
+        assertEquals(LandingVerdict.AtDivider(5), verdict)
     }
 
     /** Caught up, unread present, AND a read anchor is loaded — the boundary is provable but

@@ -3,6 +3,9 @@ package com.jarvis.app.ui.chat
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.SendState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
@@ -36,17 +39,6 @@ class ThreadRowsTest {
         sendState = if (serverId == null) SendState.QUEUED.name else SendState.SENT.name,
     )
 
-    private fun labels(rows: List<ThreadRow>) =
-        rows.filterIsInstance<ThreadRow.DayDivider>().map { it.label }
-
-    private fun kinds(rows: List<ThreadRow>) = rows.map {
-        when (it) {
-            is ThreadRow.DayDivider -> "day:${it.label}"
-            is ThreadRow.UnreadDivider -> "unread"
-            is ThreadRow.Message -> "msg:${it.message.text}"
-        }
-    }
-
     // ---------------------------------------------------------------- the day boundary
 
     /**
@@ -68,195 +60,246 @@ class ThreadRowsTest {
 
     // ---------------------------------------------------------------- the labels
 
+    /**
+     * Today, Yesterday, then dates — no weekday tier ("Wednesday" cannot say whether it means 3
+     * days or 10), and the year dropped for the CURRENT year only, never merely because it
+     * repeats, so a December and a January are told apart.
+     */
     @Test
-    fun `today, yesterday, then dates`() {
+    fun `labels are today, yesterday, then dates with the year only outside the current one`() {
         assertEquals("Today", dayLabel(LocalDate.of(2026, 7, 12), today, us))
         assertEquals("Yesterday", dayLabel(LocalDate.of(2026, 7, 11), today, us))
-        assertEquals("Jul 10", dayLabel(LocalDate.of(2026, 7, 10), today, us))
-        assertEquals("Mar 15", dayLabel(LocalDate.of(2026, 3, 15), today, us))
-    }
-
-    /** No weekday tier, on purpose: "Wednesday" cannot say whether it means 3 days or 10. */
-    @Test
-    fun `a day earlier this week is a date, not a weekday name`() {
         assertEquals("Jul 8", dayLabel(LocalDate.of(2026, 7, 8), today, us))
-    }
-
-    @Test
-    fun `a previous year carries its year`() {
+        assertEquals("Mar 15", dayLabel(LocalDate.of(2026, 3, 15), today, us))
+        assertEquals("Jan 5", dayLabel(LocalDate.of(2026, 1, 5), today, us))
         assertEquals("Mar 15, 2025", dayLabel(LocalDate.of(2025, 3, 15), today, us))
+        assertEquals("Dec 30, 2025", dayLabel(LocalDate.of(2025, 12, 30), today, us))
     }
 
-    /** The year is dropped for the CURRENT year only — never merely because it repeats. */
-    @Test
-    fun `december and january across a new year are told apart`() {
-        val jan = LocalDate.of(2026, 1, 5)
-        val dec = LocalDate.of(2025, 12, 30)
-        assertEquals("Jan 5", dayLabel(jan, today, us))
-        assertEquals("Dec 30, 2025", dayLabel(dec, today, us))
-    }
+    // ---------------------------------------------------------------- the day header
 
-    // ---------------------------------------------------------------- the rows
+    /** [older] null is an unloaded slot; absent is nothing older at all. */
+    private fun day(item: CachedMessage, vararg older: CachedMessage?) =
+        decorate(item, listOf(item) + older, 0, unreadBoundaryId = null, today = today, zone = jerusalem, locale = us)
 
     @Test
-    fun `a divider is inserted above the first message of each day`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("a", "2026-07-10T09:00:00Z"),
-                msg("b", "2026-07-10T10:00:00Z"),
-                msg("c", "2026-07-12T08:00:00Z"),
-            ),
-            today, jerusalem, us,
+    fun `a day change against a loaded older neighbour opens the day`() {
+        val d = day(
+            msg("b", "2026-07-12T08:00:00Z"),
+            msg("a", "2026-07-10T09:00:00Z"),
         )
+        assertEquals("Today", d.dayLabel)
+        assertEquals(LocalDate.of(2026, 7, 12).toEpochDay(), d.epochDay)
+    }
 
-        assertEquals(
-            listOf("day", "msg:a", "msg:b", "day", "msg:c"),
-            rows.map { if (it is ThreadRow.DayDivider) "day" else "msg:${(it as ThreadRow.Message).message.text}" },
+    @Test
+    fun `the same day as the loaded older neighbour carries no header`() {
+        val d = day(
+            msg("b", "2026-07-12T08:00:00Z"),
+            msg("a", "2026-07-12T07:00:00Z"),
         )
-        assertEquals(listOf("Jul 10", "Today"), labels(rows))
+        assertNull(d.dayLabel)
+        assertFalse(d.hasHeader)
     }
 
-    /** Natural order, oldest first. The screen reverses the whole list exactly once. */
+    /** A header against an unknown neighbour would show a date break that vanishes on load. */
     @Test
-    fun `rows are built oldest-first, so the divider PRECEDES its day`() {
-        val rows = buildThreadRows(listOf(msg("a", "2026-07-12T08:00:00Z")), today, jerusalem, us)
-        assertEquals(ThreadRow.DayDivider(LocalDate.of(2026, 7, 12).toEpochDay(), "Today"), rows[0])
-        assertEquals("a", (rows[1] as ThreadRow.Message).message.text)
+    fun `a header waits while the older neighbour is a placeholder`() {
+        val d = day(msg("b", "2026-07-12T08:00:00Z"), null)
+        assertNull(d.dayLabel)
+        // The day itself is still known: the sticky pill reads it.
+        assertEquals(LocalDate.of(2026, 7, 12).toEpochDay(), d.epochDay)
     }
 
     @Test
-    fun `one day of messages gets exactly one divider`() {
-        val rows = buildThreadRows(
-            (1..5).map { msg("m$it", "2026-07-12T0$it:00:00Z") },
-            today, jerusalem, us,
+    fun `the oldest message in the cache opens its day unconditionally`() {
+        val d = day(msg("a", "2026-07-10T09:00:00Z"))
+        assertEquals("Jul 10", d.dayLabel)
+    }
+
+    /** It still renders — an unreadable timestamp is not a reason to hide what somebody said. */
+    @Test
+    fun `an unparseable created_at carries no day header and no day`() {
+        val d = day(msg("a", ""))
+        assertNull(d.dayLabel)
+        assertNull(d.epochDay)
+    }
+
+    @Test
+    fun `an unparseable older neighbour reads as a day change`() {
+        val d = day(msg("b", "2026-07-12T08:00:00Z"), msg("a", ""))
+        assertEquals("Today", d.dayLabel)
+    }
+
+    /** The bucket is the reader's zone: 01:30 local belongs to the new day even at 22:30 UTC. */
+    @Test
+    fun `the header day is the local day`() {
+        val d = day(
+            msg("b", "2026-07-11T22:30:00Z"),
+            msg("a", "2026-07-11T10:00:00Z"),
         )
-        assertEquals(1, rows.filterIsInstance<ThreadRow.DayDivider>().size)
+        assertEquals("Today", d.dayLabel)
     }
 
-    /**
-     * A message whose time we cannot read still RENDERS — it just gets no divider. An
-     * unparseable timestamp is not a reason to hide what somebody said.
-     */
+    // ---------------------------------------------------------------- the unread header
+
+    private fun unread(item: CachedMessage, boundary: Int?) =
+        decorate(item, listOf(item, null), 0, boundary, today, jerusalem, us)
+
     @Test
-    fun `an unparseable created_at yields a message with no divider`() {
-        val rows = buildThreadRows(listOf(msg("a", "")), today, jerusalem, us)
-        assertEquals(1, rows.size)
-        assertEquals("a", (rows[0] as ThreadRow.Message).message.text)
+    fun `only the boundary message carries the unread band`() {
+        val first = msg("new1", "2026-07-12T08:10:00Z", serverId = 30)
+        val second = msg("new2", "2026-07-12T08:15:00Z", serverId = 40)
+        assertTrue(unread(first, 30).unreadHeader)
+        assertFalse(unread(second, 30).unreadHeader)
+        assertFalse(unread(first, null).unreadHeader)
+    }
+
+    /** Waiting on the older neighbour is for the day header; the band names a message already. */
+    @Test
+    fun `the unread band does not wait for a placeholder neighbour`() {
+        assertTrue(unread(msg("new", "2026-07-12T08:10:00Z", serverId = 30), 30).unreadHeader)
     }
 
     @Test
-    fun `an empty thread has no rows at all`() {
-        assertEquals(emptyList<ThreadRow>(), buildThreadRows(emptyList(), today, jerusalem, us))
-    }
-
-    // ---------------------------------------------------------------- the unread divider
-
-    @Test
-    fun `the unread divider sits above the first message newer than the snapshot`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("read1", "2026-07-12T08:00:00Z", serverId = 10),
-                msg("read2", "2026-07-12T08:05:00Z", serverId = 20),
-                msg("new1", "2026-07-12T08:10:00Z", serverId = 30),
-                msg("new2", "2026-07-12T08:15:00Z", serverId = 40),
-            ),
-            today, jerusalem, us, readSnapshot = 20,
+    fun `when the first unread opens a new day both headers ride on it, day first`() {
+        val new = msg("new", "2026-07-12T08:00:00Z", serverId = 20)
+        val d = decorate(
+            new, listOf(new, msg("read", "2026-07-11T08:00:00Z", serverId = 10)), 0,
+            unreadBoundaryId = 20, today = today, zone = jerusalem, locale = us,
         )
-        assertEquals(
-            listOf("day:Today", "msg:read1", "msg:read2", "unread", "msg:new1", "msg:new2"),
-            kinds(rows),
+        assertEquals("Today", d.dayLabel)
+        assertTrue(d.unreadHeader)
+    }
+
+    // ---------------------------------------------------------------- where the band goes
+
+    private fun boundary(snapshot: Int?, vararg newestFirst: CachedMessage) =
+        unreadBoundaryId(newestFirst.toList(), snapshot)
+
+    @Test
+    fun `the band goes on the oldest message newer than the snapshot`() {
+        val id = boundary(
+            20,
+            msg("new2", "2026-07-12T08:15:00Z", serverId = 40),
+            msg("new1", "2026-07-12T08:10:00Z", serverId = 30),
+            msg("read2", "2026-07-12T08:05:00Z", serverId = 20),
+            msg("read1", "2026-07-12T08:00:00Z", serverId = 10),
         )
+        assertEquals(30, id)
     }
 
     @Test
-    fun `no unread divider when every message is at or below the snapshot`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
+    fun `no band when every message is at or below the snapshot`() {
+        assertNull(
+            boundary(
+                20,
                 msg("b", "2026-07-12T08:05:00Z", serverId = 20),
+                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
             ),
-            today, jerusalem, us, readSnapshot = 20,
         )
-        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
     }
 
     @Test
-    fun `a null snapshot yields no unread divider`() {
-        val rows = buildThreadRows(
-            listOf(msg("a", "2026-07-12T08:00:00Z", serverId = 10)),
-            today, jerusalem, us,
-        )
-        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
+    fun `a null snapshot yields no band`() {
+        assertNull(boundary(null, msg("a", "2026-07-12T08:00:00Z", serverId = 10)))
     }
 
-    /** Day boundary above (older), unread boundary directly above the first unread message. */
+    /** Unsent rows carry no serverId, are never "unread", and never take the band. */
     @Test
-    fun `when the first unread opens a new day, the day divider sits above the unread divider`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("read", "2026-07-11T08:00:00Z", serverId = 10), // Yesterday, read
-                msg("new", "2026-07-12T08:00:00Z", serverId = 20),  // Today, first unread
-            ),
-            today, jerusalem, us, readSnapshot = 10,
+    fun `the band lands on the first synced unread, never on a newer unsent row`() {
+        val id = boundary(
+            10,
+            msg("unsent", "2026-07-12T08:10:00Z", serverId = null),
+            msg("new", "2026-07-12T08:05:00Z", serverId = 20),
+            msg("read", "2026-07-12T08:00:00Z", serverId = 10),
         )
-        assertEquals(
-            listOf("day:Yesterday", "msg:read", "day:Today", "unread", "msg:new"),
-            kinds(rows),
-        )
+        assertEquals(20, id)
     }
 
-    /** Unsent rows carry no serverId, are never "unread", and never take the divider above them. */
+    /** Only a received message can be unread: the user's own newer message never takes the band. */
     @Test
-    fun `the divider lands above the first synced unread, never above a newer unsent row`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("read", "2026-07-12T08:00:00Z", serverId = 10),
-                msg("new", "2026-07-12T08:05:00Z", serverId = 20),
-                msg("unsent", "2026-07-12T08:10:00Z", serverId = null),
-            ),
-            today, jerusalem, us, readSnapshot = 10,
+    fun `the band never lands on the user's own newer message`() {
+        val id = boundary(
+            10,
+            msg("reply", "2026-07-12T08:10:00Z", role = "assistant", serverId = 30),
+            msg("mine", "2026-07-12T08:05:00Z", role = "user", serverId = 20),
+            msg("read", "2026-07-12T08:00:00Z", serverId = 10),
         )
-        assertEquals(
-            listOf("day:Today", "msg:read", "unread", "msg:new", "msg:unsent"),
-            kinds(rows),
-        )
-    }
-
-    /**
-     * The user's own message, acked with a serverId newer than the snapshot, must not pull the
-     * divider above it — only a received message can be unread. It renders on the READ side,
-     * above the divider, and the divider sits above the first message actually received.
-     */
-    @Test
-    fun `the divider never lands above the user's own newer message`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("read", "2026-07-12T08:00:00Z", serverId = 10),
-                msg("mine", "2026-07-12T08:05:00Z", role = "user", serverId = 20),
-                msg("reply", "2026-07-12T08:10:00Z", role = "assistant", serverId = 30),
-            ),
-            today, jerusalem, us, readSnapshot = 10,
-        )
-        assertEquals(
-            listOf("day:Today", "msg:read", "msg:mine", "unread", "msg:reply"),
-            kinds(rows),
-        )
+        assertEquals(30, id)
     }
 
     /**
      * Far behind: the snapshot is older than the oldest loaded row, so the true first-unread has
-     * not been paged in yet. Suppress the divider rather than pin it to the top of the window,
+     * not been paged in yet. Withhold the band rather than pin it to the oldest loaded message,
      * where it would jump upward as backfill arrives.
      */
     @Test
-    fun `no divider until the read mark is loaded — an all-unread window is suppressed`() {
-        val rows = buildThreadRows(
-            listOf(
-                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
+    fun `no band until the read mark is loaded - an all-unread window is withheld`() {
+        assertNull(
+            boundary(
+                5,
                 msg("b", "2026-07-12T08:05:00Z", serverId = 20),
+                msg("a", "2026-07-12T08:00:00Z", serverId = 10),
             ),
-            today, jerusalem, us, readSnapshot = 5,
         )
-        assertEquals(0, rows.filterIsInstance<ThreadRow.UnreadDivider>().size)
+    }
+
+    @Test
+    fun `an unloaded slot carries no header`() {
+        assertFalse(headerAt(listOf(msg("a", "2026-07-12T08:00:00Z"), null), 1, null, today, jerusalem))
+        assertTrue(headerAt(listOf(msg("a", "2026-07-12T08:00:00Z")), 0, null, today, jerusalem))
+    }
+
+    // ---------------------------------------------------------------- selection runs
+
+    private fun selected(id: Long, serverId: Int) = CachedMessage(
+        localId = id, serverId = serverId, clientMsgId = null, role = "assistant", text = "m$id",
+        createdAt = "2026-07-12T08:00:00Z", sendState = SendState.SENT.name,
+    )
+
+    @Test
+    fun `adjacent selected messages bridge into one run`() {
+        val items = listOf(selected(3, 103), selected(2, 102), selected(1, 101))
+        val edges = runEdges(items, setOf(1L, 2L, 3L)) { false }
+        assertEquals(RunEdges(mergeAbove = true, mergeBelow = false), edges[3L])
+        assertEquals(RunEdges(mergeAbove = true, mergeBelow = true), edges[2L])
+        assertEquals(RunEdges(mergeAbove = false, mergeBelow = true), edges[1L])
+    }
+
+    /** The header of message 2 sits between 2 and its older neighbour 1. */
+    @Test
+    fun `a header between two selected messages breaks the run`() {
+        val items = listOf(selected(3, 103), selected(2, 102), selected(1, 101))
+        val edges = runEdges(items, setOf(1L, 2L, 3L)) { index -> index == 1 }
+        assertEquals(RunEdges(mergeAbove = true, mergeBelow = false), edges[3L])
+        assertEquals(RunEdges(mergeAbove = false, mergeBelow = true), edges[2L])
+        assertEquals(RunEdges(mergeAbove = false, mergeBelow = false), edges[1L])
+    }
+
+    @Test
+    fun `an unloaded slot breaks the run on both sides`() {
+        val items = listOf(selected(3, 103), null, selected(1, 101))
+        val edges = runEdges(items, setOf(1L, 3L)) { false }
+        assertEquals(RunEdges(mergeAbove = false, mergeBelow = false), edges[3L])
+        assertEquals(RunEdges(mergeAbove = false, mergeBelow = false), edges[1L])
+    }
+
+    @Test
+    fun `no selection has no edges`() {
+        assertEquals(emptyMap<Long, RunEdges>(), runEdges(listOf(selected(1, 101)), emptySet()) { false })
+    }
+
+    // ---------------------------------------------------------------- the landing's wait
+
+    /** After a walk the cache holds the target before the list has grown to cover it; a
+     * position past the list's end must read as "not yet", or the landing settles on the old,
+     * shorter list and scrolls to its end. */
+    @Test
+    fun `a position the list does not yet cover is not loaded`() {
+        val target = msg("target", "2025-12-21T12:30:00Z", serverId = 1000)
+        assertNull(loadedSlot(listOf(msg("a", "2026-01-01T00:00:00Z", serverId = 2000)), 3))
+        assertNull(loadedSlot(listOf(null, null, null, null), 3))
+        assertEquals(target, loadedSlot(listOf(null, null, null, target), 3))
     }
 }
