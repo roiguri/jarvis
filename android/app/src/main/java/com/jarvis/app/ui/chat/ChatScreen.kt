@@ -1939,9 +1939,13 @@ fun ChatScreen(
                     focusRequester = composerFocusRequester,
                     onSend = {
                         viewModel.send()
-                        // A send is a deliberate "show me what I just wrote": snap the follow flag on
-                        // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                        // A send is a deliberate "show me what I just wrote", even if you had
+                        // scrolled up: the follow flag goes on, and the send scrolls to the newest
+                        // itself. It cannot leave that to the newest-row effect above — from deep
+                        // in history the newest slot is not loaded, reads as "not yet", and
+                        // nothing loads it while the reader stays there.
                         setFollowBottom(true)
+                        actionScope.launch { listState.scrollToNewest() }
                         // A send that reaches the hub proves it is reachable, so clear any stale
                         // "couldn't reach the hub" refresh error at the same time.
                         lazyPagingItems.retry()
