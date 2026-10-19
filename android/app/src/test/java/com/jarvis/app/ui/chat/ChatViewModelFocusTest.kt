@@ -117,6 +117,17 @@ class ChatViewModelFocusTest {
     // ── the outcomes ─────────────────────────────────────────────────────
 
     @Test
+    fun `a jump ends a pending open landing so only one landing drives the list`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+        assertFalse(vm.hasLanded.value)
+
+        vm.focusMessage(45)
+
+        assertTrue(vm.hasLanded.value)
+    }
+
+    @Test
     fun `a cached target publishes its absolute position`() = runTest {
         buildVm(NeverCalledHistory())
         cache.merge((40..60).map(::message))

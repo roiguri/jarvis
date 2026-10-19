@@ -236,6 +236,10 @@ class ChatViewModel internal constructor(
     private var focusWalk: Job? = null
 
     fun focusMessage(id: Int) {
+        // An explicit ask for a message ends a pending open-landing on the spot: left running, it
+        // keeps re-deciding as the list reloads and scrolls toward the unread band while this
+        // landing scrolls to the target, and the two drag the list through unloaded rows.
+        land()
         // A second tap before a slow walk resolves takes the slot outright. Without the
         // cancel the two race to write the focus, and the SLOWER walk wins by landing last —
         // the same shape SearchViewModel's term cancel exists for.
