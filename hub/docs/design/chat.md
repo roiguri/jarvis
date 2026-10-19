@@ -456,7 +456,10 @@ At the bottom, a new message (a send, or an SSE reply) scrolls into view; scroll
 not (§6c). The follow-scroll keys on the **identity of the newest row** (`localId` at
 position 0; a still-empty slot there reads as "not yet", never as a new newest), not the item count — a robust signal for *who is newest*, gated on a `followBottom`
 flag that flips only on a settled user scroll. A user's own send force-sets that flag, because a
-deliberate send is a "show me what I wrote" even if you had scrolled up.
+deliberate send is a "show me what I wrote" even if you had scrolled up — **and scrolls to the
+newest itself.** It cannot leave that to the identity effect: from deep in history the newest slot
+is not loaded, reads as "not yet", and nothing loads it while the reader stays there, so the effect
+never sees the send. Seen on glass, sending from three hundred days back.
 
 ## The read cursor is a monotonic scalar, dropped on a wipe
 
