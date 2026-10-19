@@ -138,7 +138,9 @@ private fun QuoteRow(
             .background(colors.chipBackground)
             .heightIn(min = QUOTE_MIN_HEIGHT)
             .height(IntrinsicSize.Min)
-            .padding(start = 10.dp, end = endPadding),
+            // No start padding: the accent bar is the card's leading edge, flush with it and
+            // rounded only by the card's own clip.
+            .padding(end = endPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -154,12 +156,10 @@ private fun QuoteRow(
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .padding(vertical = 8.dp)
-                    .width(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .width(4.dp)
                     .background(MaterialTheme.colorScheme.primary),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(
                 modifier = Modifier
                     .weight(1f)

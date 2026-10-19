@@ -1010,11 +1010,15 @@ fun ChatScreen(
     // Reply is offered where Pin is: exactly one message, and one the hub has accepted — the
     // quote is addressed by hub id. Unlike Pin it stays offered on a message that is already pinned.
     val showReply = remember(selectedMessages) { selectionCanReply(selectedMessages) }
-    val onReplySelection: () -> Unit = {
-        selectedMessages.singleOrNull()?.let(viewModel::startReply)
-        exitSelection()
+    // The one entry into a reply, for the selection bar and the swipe alike.
+    val replyTo: (CachedMessage) -> Unit = { message ->
+        viewModel.startReply(message)
         // The keyboard comes up so the answer can be typed; absent while a voice take holds the pill.
         runCatching { composerFocusRequester.requestFocus() }
+    }
+    val onReplySelection: () -> Unit = {
+        selectedMessages.singleOrNull()?.let(replyTo)
+        exitSelection()
     }
     // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
     var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -1720,6 +1724,11 @@ fun ChatScreen(
                                         baseUrl = baseUrl,
                                         replyTo = message.replyTo,
                                         onQuoteTap = message.replyTo?.let { quote -> { viewModel.onQuoteTap(quote) } },
+                                        onReplySwipe = if (selectionCanReply(listOf(message))) {
+                                            { replyTo(message) }
+                                        } else {
+                                            null
+                                        },
                                         onMediaTap = { items, startIndex ->
                                             galleryTarget = GalleryTarget(items, startIndex)
                                         },

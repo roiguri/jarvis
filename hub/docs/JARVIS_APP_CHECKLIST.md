@@ -222,7 +222,7 @@ Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9`, `D21` and `M19`: ARCH §9, S
   - [x] **M19.0** The decisions into ARCH §9 and the checklist — doc before code
   - [x] **M19.1** Reply and see it sent, end to end — hub snapshot and fold, client data and outbox, the composer inset surviving with the draft, the quote on the bubble *(after `M19.0`)*
   - [x] **M19.2** A tapped quote lands on the original *(after `M19.1`)*
-  - [ ] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
+  - [x] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
 
 ## Stage 19 — Markdown rendering
 Reasoning for all of these: ARCH §9, Stage 19.

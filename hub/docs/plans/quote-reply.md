@@ -60,10 +60,12 @@ the slice list only, and is deleted at the bin's close.
   message.
 
 ### M19.3 — Swipe a bubble to reply · *after M19.1*
-- **Goal:** dragging a bubble sideways past a threshold starts the same reply the menu's `Reply`
-  does — one entry point, two doors; the bubble springs back, with a reply glyph revealed while
-  dragging. Only where `Reply` itself would be offered (a synced message), and not while
-  selection is active.
+- **Goal:** dragging a message sideways past ~72 dp starts the same reply the menu's `Reply` does
+  — one entry point, two doors. Toward the middle (own bubbles left, Jarvis's right); only the
+  content moves (bubble / Jarvis's body), the time line and headers stay; the reply glyph fades in
+  in the gap, a haptic at the threshold, spring back on release; no coloured band. Only where
+  `Reply` itself would be offered (a synced message), and not while selection is active. The new
+  short-tail reply icon ships in this slice.
 - **Files:** `ui/chat/ChatComponents.kt` (the bubble row's gesture), `ChatViewModel.kt` (the
   shared start-reply call), the threshold function and its tests, `docs/design/chat.md` (what
   the gesture must yield to).

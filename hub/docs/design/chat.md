@@ -791,6 +791,43 @@ pill, then as a quote at the top of the sent bubble. Reasoning: ARCH §9, `M19`.
 - **The Room version bump wipes cached quotes with the transcript**, as it does the pins; the hub
   re-supplies them by cursor.
 
+### The swipe to reply, and what it yields to
+
+A message dragged sideways toward the middle starts the same reply `Reply` does (`startReply`, then
+the composer focused — one entry, two doors). Reasoning: ARCH §9, `M19`. What must stay true:
+
+- **Direction is the role's.** Your bubbles drag left, Jarvis's messages right; the other way does
+  nothing. Release past 72 dp replies; shorter does not. The content is drawn at most ~104 dp from
+  rest, resisted past the threshold.
+- **Only the content moves** — the bubble or Jarvis's body with everything inside it. The time line
+  and the day/unread headers do not. The reply glyph (theme-tinted, no coloured band) fades in
+  in the gap and is full at the threshold.
+- **One buzz per gesture**, when the drag first crosses the threshold; jitter around the line does
+  not repeat it. Release springs the content back whether or not it replied; reduced motion snaps.
+- **It claims a touch only when nobody else has.** It claims once the horizontal travel alone
+  reaches the touch slop — the threshold a sideways scroller claims at — so a scroller's claim
+  lands first or in the same event, and a change already consumed by one ends the attempt. A code
+  block, table or form that scrolls sideways therefore keeps its own touch, as does the thread's
+  vertical scroll; the guarantee rests on those scrollers using the platform touch slop. A first
+  movement that is not clearly sideways (more than twice as far across as along) or goes the wrong
+  way ends the attempt. A touch that starts in the system's edge gesture zones is never looked at,
+  so the back swipe stays the system's. Accepted edge: a system cancel after a claim arrives as a
+  release, so a cancel past the threshold replies.
+- **Taps and long-press keep their meaning.** The drag only consumes after claiming, so a tap on a
+  link, block button, media or the quote card, and a long press into selection, are untouched; a
+  claimed drag consumes its touch, so it cannot also tap or long-press.
+- **Off while selecting, and wherever `Reply` is not offered** — an unsent row has no hub id to
+  quote. Turning off, a rotation or a resize mid-drag or mid-spring returns the content to rest at
+  once.
+- **Only the pure decisions are unit-tested** (direction, threshold, latch, curve, enablement).
+  Yielding, consumption and the edge zones are checked on glass.
+
+**A clearly sideways drag the wrong way is held to its release, unmoved.** Nothing else claimed it — a
+sideways scroller would have, first — and the bubble's long-press detector cancels on consumption,
+not on travel, so a slow wrong-way drag left unconsumed became a long-press and selected the message
+(seen on glass). Holding it costs nothing: no other gesture wanted that touch. A diagonal or vertical
+drag is not held — the thread's scroll takes it.
+
 ## The slash-command menu
 
 The `/` command menu — the agent-declared command list, its popover above the composer, and the

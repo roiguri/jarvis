@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
@@ -280,9 +281,19 @@ fun MessageRow(
     replyTo: ReplyQuote? = null,
     /** Opens the message [replyTo] answers; ignored while selection is active. */
     onQuoteTap: (() -> Unit)? = null,
+    /**
+     * Starts a reply to this message when it is dragged toward the middle past the threshold.
+     * Null where `Reply` would not be offered; the drag is also off while selection is active.
+     */
+    onReplySwipe: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
+    val swipe = rememberReplySwipe(
+        isUser = isUser,
+        enabled = replySwipeEnabled(selectionActive, onReplySwipe != null),
+        onReply = { onReplySwipe?.invoke() },
+    )
     val quoteClick = quoteTapHandler(selectionActive, onQuoteTap)
     val currentOnLongPress = rememberUpdatedState(onLongPress)
     val currentOnTap = rememberUpdatedState(onTap)
@@ -330,7 +341,10 @@ fun MessageRow(
                 } else {
                     detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
                 }
-            },
+            }
+            // After the detector above, so it sees each event first and a claimed drag is consumed
+            // before the long-press and tap detectors read it.
+            .then(swipe.modifier),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         // Only a user's own rejected send ever gets a badge or a discard — see this
@@ -500,16 +514,42 @@ fun MessageRow(
             }
         }
 
-        if (failed) {
-            // The retry affordance sits on the bubble itself, not the footer below — see
-            // [FailedRetryBadge]'s own KDoc for why it is a badge beside the content rather
-            // than an overlay on top of it.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FailedRetryBadge(onRetry = onRetry)
-                Column { content() }
+        // Only this block slides; the time line below and the headers above stay put. The glyph
+        // sits in the gap the content leaves, drawn first so the content passes over it.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                painter = painterResource(R.drawable.ic_reply),
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier
+                    .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 16.dp)
+                    .size(24.dp)
+                    .graphicsLayer {
+                        val progress = swipe.progress()
+                        alpha = progress
+                        scaleX = 0.6f + 0.4f * progress
+                        scaleY = 0.6f + 0.4f * progress
+                    },
+            )
+            Column(
+                modifier = Modifier
+                    .align(if (isUser) Alignment.TopEnd else Alignment.TopStart)
+                    .graphicsLayer { translationX = swipe.translationX() },
+                horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+            ) {
+                if (failed) {
+                    // The retry affordance sits on the bubble itself, not the footer below — see
+                    // [FailedRetryBadge]'s own KDoc for why it is a badge beside the content rather
+                    // than an overlay on top of it.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FailedRetryBadge(onRetry = onRetry)
+                        Column { content() }
+                    }
+                } else {
+                    content()
+                }
             }
-        } else {
-            content()
         }
 
         // A rejected send replaces the timestamp with the discard affordance — the state of
