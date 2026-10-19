@@ -1719,6 +1719,7 @@ fun ChatScreen(
                                         blocks = message.blocks,
                                         baseUrl = baseUrl,
                                         replyTo = message.replyTo,
+                                        onQuoteTap = message.replyTo?.let { quote -> { viewModel.onQuoteTap(quote) } },
                                         onMediaTap = { items, startIndex ->
                                             galleryTarget = GalleryTarget(items, startIndex)
                                         },

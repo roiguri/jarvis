@@ -264,6 +264,9 @@ class ChatViewModel internal constructor(
         }
     }
 
+    /** A tap on a bubble's quote lands the original through the same entry a search hit uses. */
+    fun onQuoteTap(quote: ReplyQuote) = focusMessage(quote.id)
+
     /**
      * The absolute list position of [id] right now, or null if it is not cached. The landing asks
      * again when a live arrival has moved the message since the first answer.

@@ -23,6 +23,7 @@ import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
@@ -273,6 +274,28 @@ class ChatViewModelFocusTest {
         advanceUntilIdle()
 
         assertAt(45, 15)
+    }
+
+    @Test
+    fun `a quote tap lands the original at its absolute position`() = runTest {
+        buildVm(NeverCalledHistory())
+        cache.merge((40..60).map(::message))
+
+        vm.onQuoteTap(ReplyQuote(45, "assistant", "Dentist, 15:00"))
+        advanceUntilIdle()
+
+        assertAt(45, 15)
+    }
+
+    @Test
+    fun `a quote tap on a message out of reach reports it`() = runTest {
+        buildVm(ScriptedHistory(page()))
+        cache.merge((40..60).map(::message))
+
+        vm.onQuoteTap(ReplyQuote(5, "assistant", "gone"))
+        advanceUntilIdle()
+
+        assertTrue(vm.focus.value is FocusRequest.Unavailable)
     }
 
     // ── fakes ────────────────────────────────────────────────────────────

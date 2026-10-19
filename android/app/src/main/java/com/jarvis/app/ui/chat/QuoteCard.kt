@@ -2,6 +2,7 @@ package com.jarvis.app.ui.chat
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,13 +76,28 @@ internal fun QuoteInset(
     )
 }
 
-/** The quote on a sent bubble: the same row on the bubble's own ground, with nothing to dismiss. */
+/**
+ * What a tap on a sent bubble's quote does: [open] while nothing is selected, nothing once
+ * selection is active. With no handler the card carries no click at all, so the tap reaches the
+ * bubble's own toggle exactly as it would on plain text.
+ */
+internal fun quoteTapHandler(selectionActive: Boolean, open: (() -> Unit)?): (() -> Unit)? =
+    if (selectionActive) null else open
+
+/**
+ * The quote on a sent bubble: the same row on the bubble's own ground, with nothing to dismiss.
+ * [onClick] opens the original; null leaves the card inert so the bubble's gestures own the touch.
+ * [onLongPress] is forwarded to the bubble's selection entry, because a clickable consumes the
+ * press the bubble's detector would otherwise have seen.
+ */
 @Composable
 internal fun QuoteCard(
     quote: ReplyQuote,
     baseUrl: String?,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
     QuoteRow(
         quote = quote,
@@ -89,7 +105,17 @@ internal fun QuoteCard(
         imageLoader = imageLoader,
         shape = RoundedCornerShape(14.dp),
         endPadding = 10.dp,
-        modifier = modifier,
+        // Clipped first, so the press feedback is bounded by the card's own shape.
+        modifier = if (onClick != null) {
+            modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(
+                onClickLabel = "Go to original",
+                onLongClickLabel = "Select message",
+                onLongClick = onLongPress,
+                onClick = onClick,
+            )
+        } else {
+            modifier
+        },
     )
 }
 

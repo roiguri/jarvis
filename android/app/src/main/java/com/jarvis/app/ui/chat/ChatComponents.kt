@@ -278,9 +278,12 @@ fun MessageRow(
     pinned: Boolean = false,
     /** The message this one answers, drawn at the top of the bubble — only on a user's own message. */
     replyTo: ReplyQuote? = null,
+    /** Opens the message [replyTo] answers; ignored while selection is active. */
+    onQuoteTap: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
+    val quoteClick = quoteTapHandler(selectionActive, onQuoteTap)
     val currentOnLongPress = rememberUpdatedState(onLongPress)
     val currentOnTap = rememberUpdatedState(onTap)
     // The row's own trailing gap to the next message — computed once here rather than at each
@@ -351,7 +354,7 @@ fun MessageRow(
                         .background(colors.userBubble)
                         .padding(4.dp),
                 ) {
-                    QuoteCard(replyTo, baseUrl, imageLoader)
+                    QuoteCard(replyTo, baseUrl, imageLoader, onClick = quoteClick, onLongPress = { currentOnLongPress.value?.invoke() })
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -389,7 +392,7 @@ fun MessageRow(
                         } else {
                             Column(modifier = bubble.padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 10.dp)) {
                                 // The quote leads: a reply's own link is the lesser thing in the bubble.
-                                if (replyTo != null) QuoteCard(replyTo, baseUrl, imageLoader)
+                                if (replyTo != null) QuoteCard(replyTo, baseUrl, imageLoader, onClick = quoteClick, onLongPress = { currentOnLongPress.value?.invoke() })
                                 if (replyTo != null && linkPreview != null) Spacer(Modifier.height(4.dp))
                                 if (linkPreview != null) LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
                                 RichText(
