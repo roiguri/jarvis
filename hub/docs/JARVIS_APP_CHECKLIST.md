@@ -27,6 +27,7 @@ into the sections further down. **The order is the priority**, top to bottom.
 - **Attachments** — `P23.7` location sharing, as an attachment kind
 - **Voice** — `P23.8` live conversation
 - **OS integrations** — `D35` home-screen widget
+- **Dependencies** — `P22.5` nothing tells us when a deployed dependency goes bad — the problem is recorded, the fix still to be designed
 
 ---
 
@@ -259,6 +260,7 @@ unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the
 - [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
 - [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` is intermittently red with `database is locked` — measured ~2 in 8 on a baseline commit, so it is **not** a regression. Reasoning in ARCH §9, Stage 22
 - [ ] **P22.4** One-shot DB writes are not cancellation-safe — a candidate, not a confirmed defect: whether the codebase-wide bar should rise to `get_updates`'s wrapper is the question. Reasoning in ARCH §9, Stage 22
+- [ ] **P22.5** Nothing tells us when a deployed dependency goes bad — prod ran a vulnerable `certifi` unseen until a manual check. A problem, not yet a plan. Reasoning in ARCH §9, Stage 22
 
 ## Stage 23 — Future surfaces *(large, not yet scoped)*
 
