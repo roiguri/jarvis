@@ -69,6 +69,18 @@ only where the seam is allowed to send a share. The composer routing does **not*
 `NavigationIntents` — it reads `ComposerRequests.pending` directly, re-checked against the
 current destination on every change to either, the same shape the level always needed.
 
+**The launch intent is read only on a fresh launch.** The system keeps the intent that started
+the task and hands it back every time it rebuilds the activity — after a process death, or a
+relaunch from recents — and nothing the app does to its own copy reaches the system's. Stripping
+the extras once read only stops a replay inside one process. So a rebuilt activity (it carries
+saved state) and a launch from history skip the share, pairing-link and notification-tap readers
+altogether: otherwise a link shared and sent comes back into the composer as an unsent draft, and
+a pairing link already confirmed asks again. An intent delivered to a running task arrives
+through `onNewIntent`, which the system never replays, so that path reads unconditionally. **The
+cost:** a launch intent read but not yet acted on when the process dies is lost with it rather
+than replayed — for a share, the same loss held text already accepts across a process death (architecture §9,
+`P11.1`).
+
 **Converting a level into an event loses the information the level was holding.** A
 composer signal that fires once and is then consumed cannot tell a later recomposition that
 the content is still waiting; only re-reading the level itself can. `D8`'s deep links and

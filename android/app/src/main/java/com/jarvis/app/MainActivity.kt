@@ -72,6 +72,8 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * The link is CONSUMED off the Intent once read. It is an event, not state: the
  * Intent outlives a config-change recreate, so leaving the link on it means onCreate
  * re-reads getIntent() after a rotation and routes the very same link a second time.
+ * Consuming reaches only this process's copy: a rebuild after process death or a relaunch
+ * from recents is handed the original back, so onCreate skips reading it there ([isFreshLaunch]).
  *
  * A tapped notification arrives the same two ways, carrying [EXTRA_NOTIFICATION_TAP] rather
  * than a link — singleTask is the whole reason this app is even the one to receive it back,
@@ -183,9 +185,14 @@ class MainActivity : ComponentActivity() {
             window.decorView.invalidate()
         }
 
-        readPairingLink(intent)
-        readShare(intent)
-        readNotificationTap(intent)
+        // The system hands a rebuilt activity the intent that first started the task, extras and
+        // all — removing them below only reaches this process's copy. Reading it again would
+        // put a share that was already sent back in the composer.
+        if (isFreshLaunch(restored = savedInstanceState != null, intentFlags = intent.flags)) {
+            readPairingLink(intent)
+            readShare(intent)
+            readNotificationTap(intent)
+        }
 
         enableEdgeToEdge()
         setContent {
@@ -252,7 +259,10 @@ class MainActivity : ComponentActivity() {
         readNotificationTap(intent)
     }
 
-    /** Hands a pairing link to the navigation seam, and consumes it so it cannot fire twice. */
+    /**
+     * Hands a pairing link to the navigation seam, and consumes it so a recreate in this process
+     * cannot fire it twice.
+     */
     private fun readPairingLink(intent: Intent?) {
         val parsed = intent?.data?.toString()?.let(ConnectPayload::parse) ?: return
         intent.data = null
@@ -261,9 +271,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Hands a tapped notification to the navigation seam, and consumes it so it cannot fire
-     * twice. Carries no message id: the tap means "show me the thread", not "show me message N"
-     * (`ARCH` D8).
+     * Hands a tapped notification to the navigation seam, and consumes it so a recreate in this
+     * process cannot fire it twice. Carries no message id: the tap means "show me the thread",
+     * not "show me message N" (`ARCH` D8).
      */
     private fun readNotificationTap(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_NOTIFICATION_TAP, false) != true) return
@@ -273,7 +283,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Hands another app's share to the composer, and consumes it so it cannot fire twice.
+     * Hands another app's share to the composer, and consumes it so a recreate in this process
+     * cannot fire it twice.
      *
      * Text is submitted here and now — it is a string, and holding one costs nothing. Files go to
      * the ingest instead, which copies their bytes off the main thread before anything is staged;
@@ -308,6 +319,14 @@ class MainActivity : ComponentActivity() {
             listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
         }
 }
+
+/**
+ * Whether the launch intent is new to this app, rather than the task's original one handed back.
+ * A [restored] activity was rebuilt after its process died; one launched from history was
+ * reopened from recents. Both carry the intent that started the task, already acted on once.
+ */
+internal fun isFreshLaunch(restored: Boolean, intentFlags: Int): Boolean =
+    !restored && (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
 private fun ThemeChoice.toNightMode(): Int = when (this) {
     ThemeChoice.Light -> UiModeManager.MODE_NIGHT_NO
