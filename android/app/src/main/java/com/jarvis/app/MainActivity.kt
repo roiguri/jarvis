@@ -183,9 +183,14 @@ class MainActivity : ComponentActivity() {
             window.decorView.invalidate()
         }
 
-        readPairingLink(intent)
-        readShare(intent)
-        readNotificationTap(intent)
+        // The system hands a rebuilt activity the intent that first started the task, extras and
+        // all — removing them below only reaches this process's copy. Reading it again would
+        // put a share that was already sent back in the composer.
+        if (isFreshLaunch(restored = !coldStart, intentFlags = intent.flags)) {
+            readPairingLink(intent)
+            readShare(intent)
+            readNotificationTap(intent)
+        }
 
         enableEdgeToEdge()
         setContent {
@@ -308,6 +313,14 @@ class MainActivity : ComponentActivity() {
             listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
         }
 }
+
+/**
+ * Whether the launch intent is new to this app, rather than the task's original one handed back.
+ * A [restored] activity was rebuilt after its process died; one launched from history was
+ * reopened from recents. Both carry the intent that started the task, already acted on once.
+ */
+internal fun isFreshLaunch(restored: Boolean, intentFlags: Int): Boolean =
+    !restored && (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
 private fun ThemeChoice.toNightMode(): Int = when (this) {
     ThemeChoice.Light -> UiModeManager.MODE_NIGHT_NO
