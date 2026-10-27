@@ -77,8 +77,8 @@ saved state) and a launch from history skip the share, pairing-link and notifica
 altogether: otherwise a link shared and sent comes back into the composer as an unsent draft, and
 a pairing link already confirmed asks again. An intent delivered to a running task arrives
 through `onNewIntent`, which the system never replays, so that path reads unconditionally. **The
-cost:** a share read but not yet claimed when the process dies is lost with it rather than
-replayed — the same loss held text already accepts across a process death (architecture §9,
+cost:** a launch intent read but not yet acted on when the process dies is lost with it rather
+than replayed — for a share, the same loss held text already accepts across a process death (architecture §9,
 `P11.1`).
 
 **Converting a level into an event loses the information the level was holding.** A
