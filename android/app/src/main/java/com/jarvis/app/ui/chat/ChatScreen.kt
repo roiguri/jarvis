@@ -1995,6 +1995,7 @@ fun ChatScreen(
                     onDismissLinkPreview = viewModel::dismissLinkPreview,
                     reply = reply,
                     replyBaseUrl = baseUrl,
+                    replyImageLoader = imageLoader,
                     onCancelReply = viewModel::cancelReply,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )

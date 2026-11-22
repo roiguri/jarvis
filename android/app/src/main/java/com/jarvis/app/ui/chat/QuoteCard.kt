@@ -215,11 +215,15 @@ private fun QuoteThumbnail(thumbnail: ReplyThumbnail, baseUrl: String?, imageLoa
             }
             CellPlayDisc(discSize = QUOTE_PLAY_DISC)
         } else if (baseUrl != null) {
+            // Also the error painter: a failed or offline fetch keeps the blur instead of dropping
+            // to a bare ground box.
+            val blurPainter = blur?.let { BitmapPainter(it) }
             AsyncImage(
                 model = attachmentImageRequest(LocalPlatformContext.current, attachmentUrl(baseUrl, thumbnail.attachmentId)),
                 contentDescription = null,
                 imageLoader = imageLoader,
-                placeholder = blur?.let { BitmapPainter(it) },
+                placeholder = blurPainter,
+                error = blurPainter,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxHeight().fillMaxWidth(),
             )

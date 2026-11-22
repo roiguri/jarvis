@@ -220,6 +220,7 @@ internal fun ChatInputBar(
     onDismissLinkPreview: (url: String) -> Unit,
     reply: ReplyQuote?,
     replyBaseUrl: String?,
+    replyImageLoader: ImageLoader,
     onCancelReply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -415,7 +416,9 @@ internal fun ChatInputBar(
                             QuoteInset(
                                 quote = quote,
                                 baseUrl = replyBaseUrl,
-                                imageLoader = linkPreviewImageLoader,
+                                // Hub attachments require the authenticated loader; linkPreviewImageLoader
+                                // is credential-free for third-party hosts and fails hub fetches with 401.
+                                imageLoader = replyImageLoader,
                                 onDismiss = onCancelReply,
                                 modifier = Modifier
                                     .padding(start = 6.dp, end = 6.dp, top = 6.dp)
