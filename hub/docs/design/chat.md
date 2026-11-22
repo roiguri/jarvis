@@ -771,7 +771,12 @@ pill, then as a quote at the top of the sent bubble. Reasoning: ARCH §9, `M19`.
 - **The quote takes the link preview's slot and sits above it.** Same container, same ✕ (a 48 dp
   target around a 26 dp disc, the press feedback moved back onto the disc by the shared interaction
   source). The ✕ cancels the reply; it never touches the link preview's own dismissal. It hides
-  while a voice take holds the pill, as the link preview does.
+  while a voice take holds the pill, as the link preview does. **Sharing the slot must never share
+  the image loader**: `QuoteInset` fetches hub attachments (`/v1/attachments/{id}`) through the
+  hub-authenticated `attachmentImageLoader`, never `linkPreviewImageLoader` (which is
+  credential-free and built for third-party hosts, so hub fetches fail with 401), and
+  `QuoteThumbnail` keeps the decoded `blur_preview` as its `error` fallback as well as its
+  placeholder.
 - **The bubble draws from the hub's snapshot alone.** `meta.reply_to` carries id, role, excerpt and
   the one thumbnail, so a reply whose original was never loaded here still draws its card. The
   quote is never looked up in the cache at draw time. A queued reply draws a quote built from the

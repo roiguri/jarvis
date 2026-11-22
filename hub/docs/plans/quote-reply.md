@@ -74,15 +74,52 @@ the slice list only, and is deleted at the bin's close.
   in a code block and a GFM table, the media grid, links and block buttons, long-press into
   selection, vertical thread scroll, and the system back gesture from the screen edge.
 
-**Staging before merge:** M19.1 changes what the real agent receives.
+### M19.4 — Quote thumbnail fix & unified attachment/gallery excerpts (client) · *after M19.3*
+- **Goal:** fix the staging-found quote-thumbnail placeholder bug, and make the client's optimistic
+  quote excerpt match the hub's unified attachment-label rule (galleries carry their count; files
+  never disappear behind text).
+  - Pass the hub-authenticated `attachmentImageLoader` into `ChatInputBar` for `QuoteInset`
+    (keeping `linkPreviewImageLoader` strictly for `LinkPreviewInset`).
+  - Set `error = blurPainter` on `QuoteThumbnail`'s `AsyncImage` so offline/failed fetches keep the
+    blur instead of dropping to a bare box.
+  - Update `ReplyQuoteOf.kt` so every attachment kind prefixes any words (`Photo · …`,
+    `3 photos · …`, `2 photos, 1 video · …`, `Voice note`, `lab.pdf · …`, `3 files · …`).
+- **Files:** `ui/chat/ChatInputBar.kt`, `ui/chat/ChatScreen.kt`, `ui/chat/QuoteCard.kt`,
+  `ui/chat/ReplyQuoteOf.kt`, `ReplyQuoteOfTest.kt`.
+- **Done when:** unit tests cover single/multi photos, videos, mixed media, voice notes, single/multi
+  files with and without text; `testDebugUnitTest` + `lintDebug` green; emulator video shows real
+  thumbnails in both composer inset and sent bubble, plus gallery & file excerpts.
+
+### M19.5 — `MessageUpdate.reply_to_message` & unified hub excerpts · *after M19.4*
+- **Goal:** replace hub-side text folding with structured `reply_to_message` on `MessageUpdate`,
+  keep `message.text` untouched, align `messages/quote.py`'s excerpt rule with `M19.4`, and prepare
+  the Track B handoff for `jarvis-agent`.
+  - Add `reply_to_message: Message | None = None` to `MessageUpdate` (`bot/models.py`), populated
+    in `bot/db.py` (one level deep), and delete `fold_reply` from `messages/quote.py` + `bot/db.py`.
+  - Update `messages/quote.py` excerpt builder to prefix every attachment kind (single/multi photos,
+    videos, mixed media, voice notes, single/multi files with and without text).
+  - Update `scripts/fake_agent.py` to read `reply_to_message`, update `backend/tests/test_reply.py`,
+    and regenerate `docs/CONTRACT.md` + `docs/contract_version.txt`.
+- **Files:** `backend/jarvis_app_backend/bot/{models,db}.py`,
+  `backend/jarvis_app_backend/messages/quote.py`, `scripts/fake_agent.py`,
+  `backend/tests/test_reply.py`, `docs/CONTRACT.md`, `docs/contract_version.txt`.
+- **Done when:** `ruff check/format`, `pytest`, and `export_contract.py --check` green; local loop
+  proves `MessageUpdate` carries raw `message.text` + full `reply_to_message` (including all
+  attachments) and `fake_agent` echoes it. Track B handoff prompt written for `jarvis-agent`.
+
+**Staging before merge:** `M19.5` changes `MessageUpdate` (bot API contract) and moves reply
+formatting into `jarvis-agent`; hub + `jarvis-agent` deploy together to staging.
 
 ## Settled with the owner
 
-- **The fold**, ahead of the user's words, excerpt capped ~300 chars, time as wire UTC (the hub
-  knows no timezone; the agent converts):
-  ```
-  [In reply to Jarvis (2026-10-18T11:02Z): "⏰ Dentist, 15:00"]
-  done, thanks
-  ```
+- **Attachments on replies — File Store handles (`[file:…]`) + on-demand `open_file` (Option A):**
+  the hub sends `MessageUpdate.reply_to_message` (full original `Message`, one level deep) and keeps
+  `message.text` untouched. `jarvis-agent` resolves each `att_…` in `reply_to_message.attachments`
+  against its File Store (`origin_id`, with hub download + SHA-256 dedup fallback for older items)
+  and formats a bounded reply context block in `agent.py` (channel-agnostic `InboundMessage.reply_to`,
+  owner timezone, `[file:…]` handles separate from new inline attachments).
+- **Unified attachment excerpts on the quote card:** every attachment kind prefixes any words
+  (`Photo`, `3 photos`, `2 photos, 1 video`, `Voice note`, `lab.pdf`, `3 files`), joined with ` · `
+  when text is present.
 - **A started reply survives with the draft** — persisted beside the draft text and restored
   with it (M19.1); send and ✕ clear it on screen and on disk at once.
