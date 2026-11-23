@@ -31,22 +31,12 @@ References into the tracks below, ordered by priority within each track.
 
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
 
-### Bugs & reliability
-- [ ] **P16.5** Rejected sign-in (`401`) shows "Couldn't reach the hub" instead of sign-in prompt (§7b)
-- [ ] **P10.6** Notification tap does not jump when reader left chat scrolled up
-- [ ] **P17.12** Unread badge missing on search and Settings back arrows
-- [ ] **P16.6** Sign-in touches disk on main thread (StrictMode, Keystore token store)
-- [ ] **P16.1** Doomed send retries forever and never reaches failed (§7b)
-- [ ] **P17.8** Thread is empty on fresh install until background-and-return
-- [ ] **P17.9** Jump-FAB entrance ignores reduced motion
-- [ ] **P17.7** Confirmation waiting indicator can still flash at grace boundary
-- [ ] **P15.2** Failed message's images stay stacked instead of collapsing into grid
-- [ ] **P15.15** Update-required freeze does not gate photo preview send
-- [ ] **P12.4** Video bubble poster stays blurred after video is downloaded in viewer
-- [ ] **P12.5** Fast drag in trim editor queues a frame read for every passed position
-- [ ] **P12.6** Video screen-reader gaps (seek line unexposed, viewer arrows say "image")
-
-### Chat, composer & markdown
+### Chat thread, sending & search
+- [ ] **P16.1** Doomed send retries forever and never reaches failed (§7b) `[bug]`
+- [ ] **P17.8** Thread is empty on fresh install until background-and-return `[bug]`
+- [ ] **P17.12** Unread badge missing on search and Settings back arrows `[bug]`
+- [ ] **P17.9** Jump-FAB entrance ignores reduced motion `[bug]`
+- [ ] **P17.7** Confirmation waiting indicator can still flash at grace boundary `[bug]`
 - [ ] **P16.2** Cancel / clear a queued message
 - [ ] **P16.3** Upload-failure attribution (which photo failed, retry per photo)
 - [ ] **P8.1** Starred messages
@@ -58,22 +48,30 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P17.10** Move system `Toast`s onto the app's action toast
 - [ ] **P17.11** Background download of whole chat history
 - [ ] **P17.13** Jump button's first tap skips to newest when unread start is already visible
+- [ ] **P20.1** Explain why a disabled selection action is unavailable
+- [ ] **P20.2** Snooze a message locally (notification at chosen time; client-local)
+
+### Markdown & blocks
 - [ ] **P19.1b** Extended markdown coverage (thematic breaks, task lists, indented code)
 - [ ] **P19.2** Syntax highlighting in fenced code *(needs dependency or tokenizer — stop-and-ask)*
 - [ ] **P19.3** Inline-code rounded chip
-- [ ] **P20.1** Explain why a disabled selection action is unavailable
-- [ ] **P20.2** Snooze a message locally (notification at chosen time; client-local)
 - [ ] **P21.5** Scrollable / wrapped collapsed form rows *(needs design)*
 - [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
 
 ### Notifications
+- [ ] **P10.6** Notification tap does not jump when reader left chat scrolled up `[bug]`
 - [ ] **P10.2** Floating / heads-up notification bars, not just a dot
 - [ ] **P10.3** Confirmation shade action-buttons (separate card per pending block)
 - [ ] **P10.4** Separate `confirmations` notification channel
 - [ ] **P10.1** Ringtone choice + vibration patterns
 - [ ] **P10.5** Captioned image draws both picture and caption in shade *(unproven)*
 
-### Media & audio
+### Attachments & video
+- [ ] **P15.2** Failed message's images stay stacked instead of collapsing into grid `[bug]`
+- [ ] **P15.15** Update-required freeze does not gate photo preview send `[bug]`
+- [ ] **P12.4** Video bubble poster stays blurred after video is downloaded in viewer `[bug]`
+- [ ] **P12.5** Fast drag in trim editor queues a frame read for every passed position `[bug]`
+- [ ] **P12.6** Video screen-reader gaps (seek line unexposed, viewer arrows say "image") `[bug]`
 - [ ] **P12.1** Mute a video before sending
 - [ ] **P12.2** Raise the 50 MB attachment cap for video *(hub + client)*
 - [ ] **P12.3** Shared over-cap video opens trim editor instead of refusing
@@ -82,6 +80,8 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P15.8** Global media gallery across the thread
 - [ ] **D27** Block the same attachment twice on one message *(promoted from Deferred)*
 - [ ] **D28** Real file-type icons on file chips *(dependency or hand-drawn glyphs; promoted from Deferred)*
+
+### Voice & audio
 - [ ] **P14.1** Voice note audio quality above platform default
 - [ ] **P14.2** Background audio playback with notification
 - [ ] **P14.3** Voice lock affordance animation and travel
@@ -91,37 +91,47 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P14.7** Replay a voice take before sending
 - [ ] **P14.8** More sensitive voice amplitude presentation
 - [ ] **P14.9** Amplitude waveform on voice-note bubbles
+- [ ] **P23.9** Turn-based Talk mode (on-device STT + TTS over existing transport; absorbs `D39`)
 
 ### Apps *(client-only)*
-- [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
-- [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns) `[bug]`
-- [ ] **P25.24** Travel transit route arrow sits low in monospace font `[bug]`
-- [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
-- [ ] **P25.5** Hide an app from the drawer/grid
-- [ ] **P25.3** Apps response cache *(measure on staging first)*
-- [ ] **P25.8** Memory app loading state better than bare spinner
-- [ ] **P25.9** Choose which memory files are pinned *(sibling of `P25.5`)*
-- [ ] **P25.7** Full breadcrumb trail in memory picker *(trigger: 3+ levels deep)*
-- [ ] **M14.9** Travel time grounding — silent resume refresh + "now" line *(needs `timezone`)*
-- [ ] **P25.25** Travel grey out past itinerary items *(blocked on `M14.9`)*
-- [ ] **P25.13** Travel "Modify in chat" on itinerary card / day tag *(needs `P25.10`)*
-- [ ] **P25.14** Travel "Add something" on empty day *(needs `P25.10`)*
-- [ ] **P25.15** Travel "Find stays" on day with no lodging *(needs `P25.10`)*
-- [ ] **P25.16** Travel "Set a time in chat" on untimed item *(needs `P25.10`)*
-- [ ] **P25.26** Travel "Plan a trip" on no-trip screen *(needs `P25.10`)*
-- [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
-- [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
+- **Shared**
+  - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
+  - [ ] **P25.5** Hide an app from the drawer/grid
+  - [ ] **P25.3** Apps response cache *(measure on staging first)*
+- **Memory**
+  - [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
+  - [ ] **P25.8** Memory app loading state better than bare spinner
+  - [ ] **P25.9** Choose which memory files are pinned *(sibling of `P25.5`)*
+  - [ ] **P25.7** Full breadcrumb trail in memory picker *(trigger: 3+ levels deep)*
+- **Travel**
+  - [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns) `[bug]`
+  - [ ] **P25.24** Travel transit route arrow sits low in monospace font `[bug]`
+  - [ ] **M14.9** Travel time grounding — silent resume refresh + "now" line *(needs `timezone`)*
+  - [ ] **P25.25** Travel grey out past itinerary items *(blocked on `M14.9`)*
+  - [ ] **P25.13** Travel "Modify in chat" on itinerary card / day tag *(needs `P25.10`)*
+  - [ ] **P25.14** Travel "Add something" on empty day *(needs `P25.10`)*
+  - [ ] **P25.15** Travel "Find stays" on day with no lodging *(needs `P25.10`)*
+  - [ ] **P25.16** Travel "Set a time in chat" on untimed item *(needs `P25.10`)*
+  - [ ] **P25.26** Travel "Plan a trip" on no-trip screen *(needs `P25.10`)*
+  - [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
+- **Fitness**
+  - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
 
-### Settings, navigation, OS & client AI
-- [ ] **D8** Deep links (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) + in-app router *(promoted from Deferred; needed for mini-app ↔ chat/agent navigation & widgets)*
+### Auth, settings & appearance
+- [ ] **P16.5** Rejected sign-in (`401`) shows "Couldn't reach the hub" instead of sign-in prompt (§7b) `[bug]`
+- [ ] **P16.6** Sign-in touches disk on main thread (StrictMode, Keystore token store) `[bug]`
 - [ ] **P9.4** Chat bubble colours
 - [ ] **P9.5** Adjustable text scaling + font options
 - [ ] **P9.6** Data / cache section in Settings
 - [ ] **P9.7** Profile / connection card at top of Settings
+
+### OS integrations & deep links
+- [ ] **D8** Deep links (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) + in-app router *(promoted from Deferred; needed for mini-app ↔ chat/agent navigation & widgets)*
 - [ ] **P11.2** Quick Settings tile (focus composer via `ComposerRequest`)
 - [ ] **P11.1** Persist share arriving while signed out across process death
 - [ ] **P23.1** WearOS complementary app (via Wearable Data Layer, no watch credentials)
-- [ ] **P23.9** Turn-based Talk mode (on-device STT + TTS over existing transport; absorbs `D39`)
+
+### Client AI
 - [ ] **P24.1** Smart reply chips
 - [ ] **P24.2** Draft auto-complete + expansion
 - [ ] **P24.3** Let Android Gemini assistant drive jarvis-app
