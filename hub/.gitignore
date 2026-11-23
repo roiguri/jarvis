@@ -32,3 +32,6 @@ android/app/google-services.json
 # Local dev hub (persistent throwaway stack for driving the Android app)
 backend/.dev-hub/
 android/.kotlin/
+
+# Local agent-discovery symlinks (e.g. .agents/skills -> ../.claude/skills)
+.agents/
