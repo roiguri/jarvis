@@ -16,14 +16,13 @@ References into the tracks below, ordered by priority within each track.
 - **Bugs** — `P16.5` rejected sign-in says "couldn't reach hub" · `P10.6` notification tap doesn't jump when scrolled up · `P17.12` unread badge on search/Settings back arrows · `P16.6` sign-in disk IO on main thread
 - **Notifications** — `P10.3` confirmation shade action-buttons · `P10.2` heads-up bars
 - **Messages** — `P16.2` cancel / clear stale queued message
-- **Blocks** — `P21.2` `buttons` renderer
-- **OS & Ops** — `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
+- **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
 
 ### Cross-repo *(needs `jarvis-agent` / contract sync)*
-- **Notifications** — `M21` notifications inbox (after `M19`)
+- **Notifications** — `M21` notifications inbox
 - **Messages & Reactions** — `D1` delete a sent message · `D37` reactions on a message
-- **Apps** — `P25.39` reminders app (read-only first) · `P25.41` todo app
-- **Commands & Blocks** — `P18.1` command arguments · `P21.1` `card` renderer · `P21.4` rest of `form` field vocabulary
+- **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
+- **Commands & Blocks** — `P18.1` command arguments · `P21.1` `card` renderer · `P21.2` `buttons` renderer · `P21.4` rest of `form` field vocabulary
 - **Attachments & Voice** — `P23.7` location sharing · `P23.8` live conversation
 
 ---
@@ -46,9 +45,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P12.4** Video bubble poster stays blurred after video is downloaded in viewer
 - [ ] **P12.5** Fast drag in trim editor queues a frame read for every passed position
 - [ ] **P12.6** Video screen-reader gaps (seek line unexposed, viewer arrows say "image")
-- [ ] **P25.21** Memory picker header jumps when entering a folder
-- [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns)
-- [ ] **P25.24** Travel transit route arrow sits low in monospace font
 
 ### Chat, composer & markdown
 - [ ] **P16.2** Cancel / clear a queued message
@@ -67,7 +63,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P19.3** Inline-code rounded chip
 - [ ] **P20.1** Explain why a disabled selection action is unavailable
 - [ ] **P20.2** Snooze a message locally (notification at chosen time; client-local)
-- [ ] **P21.2** `buttons` block renderer *(needs design)*
 - [ ] **P21.5** Scrollable / wrapped collapsed form rows *(needs design)*
 - [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
 
@@ -85,6 +80,8 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P15.1** Widen attachment mime allowlist (HEIC; *ARCH §4 amendment*)
 - [ ] **P15.7** File preview before send / on receipt
 - [ ] **P15.8** Global media gallery across the thread
+- [ ] **D27** Block the same attachment twice on one message *(promoted from Deferred)*
+- [ ] **D28** Real file-type icons on file chips *(dependency or hand-drawn glyphs; promoted from Deferred)*
 - [ ] **P14.1** Voice note audio quality above platform default
 - [ ] **P14.2** Background audio playback with notification
 - [ ] **P14.3** Voice lock affordance animation and travel
@@ -96,6 +93,9 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P14.9** Amplitude waveform on voice-note bubbles
 
 ### Apps *(client-only)*
+- [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
+- [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns) `[bug]`
+- [ ] **P25.24** Travel transit route arrow sits low in monospace font `[bug]`
 - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
 - [ ] **P25.5** Hide an app from the drawer/grid
 - [ ] **P25.3** Apps response cache *(measure on staging first)*
@@ -112,7 +112,8 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
 - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
 
-### Settings, OS & client AI
+### Settings, navigation, OS & client AI
+- [ ] **D8** Deep links (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) + in-app router *(promoted from Deferred; needed for mini-app ↔ chat/agent navigation & widgets)*
 - [ ] **P9.4** Chat bubble colours
 - [ ] **P9.5** Adjustable text scaling + font options
 - [ ] **P9.6** Data / cache section in Settings
@@ -138,26 +139,27 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 
 Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deploy.
 
-### App + Agent features
-- [ ] **M21** Notifications inbox — dedicated inbox, unread badge, swipe-to-read/snooze `[contract + agent]`
-- [ ] **D1** Delete a sent message *(decide reply-quote snapshot cleanup)* `[contract + agent]`
-- [ ] **D37** Reactions on a message (acknowledgement signal, no LLM turn; mirror Bot API) `[contract + agent]`
-- [ ] **P18.1** Command arguments `[contract + agent]`
-- [ ] **P18.4** `@`-mention people (agent-registered contacts) `[contract + agent]`
+### Streaming & agent turns
 - [ ] **B5** Streaming tool-activity chips (agent producer) `[agent]`
 - [ ] **P7.1** Tool activity — live chips + kept trail with web-search sources *(client half of `B5`)* `[contract + agent]`
+- [ ] **D9** Cancelling an in-flight run (stop button; requires agent-side concurrent polling) `[contract + agent]` *(promoted from Deferred)*
+
+### Notifications, messages & reactions
+- [ ] **M21** Notifications inbox — fired/past notices in dedicated inbox, unread badge, swipe-to-read/snooze `[contract + agent]`
 - [ ] **M13** Automated vs authored message provenance `[contract + agent]`
+- [ ] **D1** Delete a sent message *(decide reply-quote snapshot cleanup)* `[contract + agent]`
+- [ ] **D37** Reactions on a message (acknowledgement signal, no LLM turn; mirror Bot API) `[contract + agent]`
+
+### Commands & blocks
+- [ ] **P18.1** Command arguments `[contract + agent]`
+- [ ] **P18.4** `@`-mention people (agent-registered contacts) `[contract + agent]`
 - [ ] **P21.1** `card` block renderer *(pairs with shipped `B4`; needs design)* `[agent-paired]`
+- [ ] **P21.2** `buttons` block renderer *(in contract, needs design + agent producer)* `[agent-paired]`
 - [ ] **P21.4** Rest of `form` type vocabulary (`select`, `toggle`, `date`, `time`; *starts in Claude Design*) `[contract + agent]`
 - [ ] **P21.7** Show when a decision expires (agent-declared expiry on `confirmation`/`form`) `[contract + agent]`
-- [ ] **P23.7** Location sharing as an attachment kind `[contract + agent]`
-- [ ] **P23.8** Live conversation (bidirectional WebSocket/WebRTC + foreground service) `[contract + agent]`
-- [ ] **P23.2** Topic threads / sub-channels `[major agent]`
-- [ ] **P23.5** Scheduled messages `[contract + agent]`
-- [ ] **P23.6** Folders / tags (likely an app sharing starred-messages surface) `[agent]`
-- [ ] **P23.10** *Open question:* phone as an agent-callable tool (Health Connect, etc.; inverts §2) `[agent + security]`
-- [ ] **P14.10** Transcribing voice messages *(open question)* `[agent]`
-- [ ] **P25.39** Reminders app (read-only first, from agent scheduler) `[agent-first]`
+
+### Apps *(new & interactive)*
+- [ ] **P25.39** Reminders app — view upcoming scheduled reminders from agent scheduler (read-only first) `[agent-first]`
 - [ ] **P25.41** Todo app *(separate from Collections; starts in Claude Design)* `[agent-first]`
 - [ ] **P25.42** *Suggestion:* Usage app (token spend & cost by day/source) `[agent-first]`
 - [ ] **P25.1** Search inside memory app (third `GET` entry + client surface) `[agent + client]`
@@ -167,6 +169,16 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 - [ ] **P25.36** Fitness: cancel a class registration (third-party booking write + confirm) `[agent-first]`
 - [ ] **P25.31** Fitness: show workout title instead of summary *(blocked on `P25.33`)* `[blocked on agent]`
 - [ ] **P25.32** Fitness: show personal best on collapsed exercise row *(blocked on `P25.34`)* `[blocked on agent]`
+
+### Attachments, voice & future surfaces
+- [ ] **P23.7** Location sharing as an attachment kind `[contract + agent]`
+- [ ] **P23.8** Live conversation (bidirectional WebSocket/WebRTC + foreground service) `[contract + agent]`
+- [ ] **P14.10** Transcribing voice messages *(open question)* `[agent]`
+- [ ] **D25** Voice-note waveform on received notes (wire-carried amplitude buckets; cf. `P14.9`) `[contract + agent]` *(promoted from Deferred)*
+- [ ] **P23.2** Topic threads / sub-channels `[major agent]`
+- [ ] **P23.5** Scheduled messages `[contract + agent]`
+- [ ] **P23.6** Folders / tags (likely an app sharing starred-messages surface) `[agent]`
+- [ ] **P23.10** *Open question:* phone as an agent-callable tool (Health Connect, etc.; inverts §2) `[agent + security]`
 
 ### Waiting on `jarvis-agent` *(agent-only, zero client work)*
 - [ ] **P19.4** Render Mermaid diagrams to PNG attachments agent-side
@@ -189,8 +201,6 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D4** Per-device server-side read cursor
 - [ ] **D5** Client-side action outbox
 - [ ] **D7** Token-delta streaming
-- [ ] **D8** Deep links + in-app router *(not `jarvisapp://connect`)*
-- [ ] **D9** Cancelling an in-flight run (stop button) `[agent]`
 - [ ] **D10** Close bot API to public path *(revisit on any token exposure)*
 - [ ] **D11** Agent-liveness watchdog (hub-side)
 - [ ] **D12** Agent display name on `/v1/health`
@@ -203,17 +213,14 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D22** Network-state banners *(dropped)*
 - [ ] **D23** Hide-previews lock-screen setting
 - [ ] **D24** `system` notification channel
-- [ ] **D25** Voice-note waveform on received note (wire-carried; cf. `P14.9`)
 - [ ] **D26** Scroll indicator for composer's staged-file row
-- [ ] **D27** Block same attachment twice on one message
-- [ ] **D28** Real file-type icons *(blocked on dependency)*
 - [ ] **D29** Control over auto-downloading inbound media
 - [ ] **D30** `+` command sheet (browsable twin of `/` menu)
 - [ ] **D32** Choose where a saved voice note or document goes
 - [ ] **D33** Know across sessions that an image is already in gallery
 - [ ] **D34** Audio playback speed control
 - [ ] **D35** Home-screen widget *(depends on `D8`)*
-- [ ] **D36** Assistant hand-off (App Actions)
+- [ ] **D36** Google Assistant App Actions (`shortcuts.xml` for "Hey Google, send a message to Jarvis…")
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
 - [ ] **D39** TTS read-aloud *(folded into `P23.9`)*
 - [ ] **D40** Mixed-kind attachments share badly `[agent]`
@@ -227,6 +234,7 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D49** Notification-body bold/italic emphasis *(dropped)*
 - [ ] **D50** Scroll/read cached history while app is stale *(dropped)*
 - [ ] **D51** Prod backup restore drill *(revisit if app becomes primary/sole record)*
+- [ ] **D52** Form field accessible name for TalkBack *(revisit for second user / voice control)*
 - [ ] **D53** Previews for more than one link
 
 ---
