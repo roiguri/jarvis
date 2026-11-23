@@ -456,7 +456,10 @@ At the bottom, a new message (a send, or an SSE reply) scrolls into view; scroll
 not (§6c). The follow-scroll keys on the **identity of the newest row** (`localId` at
 position 0; a still-empty slot there reads as "not yet", never as a new newest), not the item count — a robust signal for *who is newest*, gated on a `followBottom`
 flag that flips only on a settled user scroll. A user's own send force-sets that flag, because a
-deliberate send is a "show me what I wrote" even if you had scrolled up.
+deliberate send is a "show me what I wrote" even if you had scrolled up — **and scrolls to the
+newest itself.** It cannot leave that to the identity effect: from deep in history the newest slot
+is not loaded, reads as "not yet", and nothing loads it while the reader stays there, so the effect
+never sees the send. Seen on glass, sending from three hundred days back.
 
 ## The read cursor is a monotonic scalar, dropped on a wipe
 
@@ -756,6 +759,79 @@ What must stay true:
   reaching the composer or the thread.
 - **The preview cache is its own database.** A version bump of the chat database wipes the
   transcript and the pins; a preview table must never be the reason for one.
+
+## Replying: the quote inset, and a started reply survives with the draft
+
+A reply is chosen with `Reply` on the selection bar and shows as a quote inset in the composer
+pill, then as a quote at the top of the sent bubble. Reasoning: ARCH §9, `M19`. What must stay true:
+
+- **`Reply` is offered exactly where Pin is: one selected message the hub has accepted.** The quote
+  is addressed by hub id, which an unsent row does not have. Unlike Pin it stays offered on a pinned
+  message.
+- **The quote takes the link preview's slot and sits above it.** Same container, same ✕ (a 48 dp
+  target around a 26 dp disc, the press feedback moved back onto the disc by the shared interaction
+  source). The ✕ cancels the reply; it never touches the link preview's own dismissal. It hides
+  while a voice take holds the pill, as the link preview does. **Sharing the slot must never share
+  the image loader**: `QuoteInset` fetches hub attachments (`/v1/attachments/{id}`) through the
+  hub-authenticated `attachmentImageLoader`, never `linkPreviewImageLoader` (which is
+  credential-free and built for third-party hosts, so hub fetches fail with 401), and
+  `QuoteThumbnail` keeps the decoded `blur_preview` as its `error` fallback as well as its
+  placeholder.
+- **The bubble draws from the hub's snapshot alone.** `meta.reply_to` carries id, role, excerpt and
+  the one thumbnail, so a reply whose original was never loaded here still draws its card. The
+  quote is never looked up in the cache at draw time. A queued reply draws a quote built from the
+  cached original (`replyQuoteOf`) until the hub's snapshot replaces it on adoption.
+- **A reply is staged with its quote, and the outbox reads the target id from the staged row** —
+  the quote is a column of the row, not a work-request input, so a reply queued offline keeps its
+  link across a restart for the same reason its pending attachments do.
+- **A started reply is saved beside the draft text and restored with it.** The saved value is the
+  snapshot, not an id: the original may not be cached when the draft comes back. It is written at
+  once (one tap, not a stream of edits), restored from disk only, and silently — no focus, no
+  keyboard — like the text; a reply started while the read was in flight wins over the saved one.
+  It is independent of the text, so an empty draft can hold a reply.
+- **Send and ✕ clear it on screen and on disk at once**, for the reason a send clears the text at
+  once: a process lost straight after must not bring a spent reply back. Every send path spends the
+  started reply, whatever produced it (text, staged documents, a media preview, a voice note).
+  Sign-out clears the whole draft, reply included.
+- **The Room version bump wipes cached quotes with the transcript**, as it does the pins; the hub
+  re-supplies them by cursor.
+
+### The swipe to reply, and what it yields to
+
+A message dragged sideways toward the middle starts the same reply `Reply` does (`startReply`, then
+the composer focused — one entry, two doors). Reasoning: ARCH §9, `M19`. What must stay true:
+
+- **Direction is the role's.** Your bubbles drag left, Jarvis's messages right; the other way does
+  nothing. Release past 72 dp replies; shorter does not. The content is drawn at most ~104 dp from
+  rest, resisted past the threshold.
+- **Only the content moves** — the bubble or Jarvis's body with everything inside it. The time line
+  and the day/unread headers do not. The reply glyph (theme-tinted, no coloured band) fades in
+  in the gap and is full at the threshold.
+- **One buzz per gesture**, when the drag first crosses the threshold; jitter around the line does
+  not repeat it. Release springs the content back whether or not it replied; reduced motion snaps.
+- **It claims a touch only when nobody else has.** It claims once the horizontal travel alone
+  reaches the touch slop — the threshold a sideways scroller claims at — so a scroller's claim
+  lands first or in the same event, and a change already consumed by one ends the attempt. A code
+  block, table or form that scrolls sideways therefore keeps its own touch, as does the thread's
+  vertical scroll; the guarantee rests on those scrollers using the platform touch slop. A first
+  movement that is not clearly sideways (more than twice as far across as along) or goes the wrong
+  way ends the attempt. A touch that starts in the system's edge gesture zones is never looked at,
+  so the back swipe stays the system's. Accepted edge: a system cancel after a claim arrives as a
+  release, so a cancel past the threshold replies.
+- **Taps and long-press keep their meaning.** The drag only consumes after claiming, so a tap on a
+  link, block button, media or the quote card, and a long press into selection, are untouched; a
+  claimed drag consumes its touch, so it cannot also tap or long-press.
+- **Off while selecting, and wherever `Reply` is not offered** — an unsent row has no hub id to
+  quote. Turning off, a rotation or a resize mid-drag or mid-spring returns the content to rest at
+  once.
+- **Only the pure decisions are unit-tested** (direction, threshold, latch, curve, enablement).
+  Yielding, consumption and the edge zones are checked on glass.
+
+**A clearly sideways drag the wrong way is held to its release, unmoved.** Nothing else claimed it — a
+sideways scroller would have, first — and the bubble's long-press detector cancels on consumption,
+not on travel, so a slow wrong-way drag left unconsumed became a long-press and selected the message
+(seen on glass). Holding it costs nothing: no other gesture wanted that touch. A diagonal or vertical
+drag is not held — the thread's scroll takes it.
 
 ## The slash-command menu
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
@@ -60,6 +61,7 @@ import com.jarvis.app.data.model.Block
 import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.UnknownBlock
 import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.chat.attachments.AttachmentSlot
@@ -275,9 +277,24 @@ fun MessageRow(
     onBlockTap: ((actionId: String, values: JsonObject?) -> Unit)? = null,
     /** Whether the message has an unexpired pin — draws the *Pinned* mark beside the time. */
     pinned: Boolean = false,
+    /** The message this one answers, drawn at the top of the bubble — only on a user's own message. */
+    replyTo: ReplyQuote? = null,
+    /** Opens the message [replyTo] answers; ignored while selection is active. */
+    onQuoteTap: (() -> Unit)? = null,
+    /**
+     * Starts a reply to this message when it is dragged toward the middle past the threshold.
+     * Null where `Reply` would not be offered; the drag is also off while selection is active.
+     */
+    onReplySwipe: (() -> Unit)? = null,
 ) {
     val colors = LocalJarvisColors.current
     val isUser = role == "user"
+    val swipe = rememberReplySwipe(
+        isUser = isUser,
+        enabled = replySwipeEnabled(selectionActive, onReplySwipe != null),
+        onReply = { onReplySwipe?.invoke() },
+    )
+    val quoteClick = quoteTapHandler(selectionActive, onQuoteTap)
     val currentOnLongPress = rememberUpdatedState(onLongPress)
     val currentOnTap = rememberUpdatedState(onTap)
     // The row's own trailing gap to the next message — computed once here rather than at each
@@ -324,7 +341,10 @@ fun MessageRow(
                 } else {
                     detectTapGestures(onLongPress = { currentOnLongPress.value?.invoke() })
                 }
-            },
+            }
+            // After the detector above, so it sees each event first and a claimed drag is consumed
+            // before the long-press and tap detectors read it.
+            .then(swipe.modifier),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         // Only a user's own rejected send ever gets a badge or a discard — see this
@@ -338,9 +358,24 @@ fun MessageRow(
             // A message can be all attachment and no words (architecture §5) — an empty text
             // pill would be a blank bubble with nothing in it, so this is the one place `text`
             // is treated as possibly absent rather than always rendered.
+            // A reply with no words of its own (a photo sent as an answer) still shows what it
+            // answers: the quote gets a bubble to itself, ahead of the attachments.
+            if (text.isBlank() && isUser && replyTo != null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = BUBBLE_CARD_MIN_WIDTH, max = 300.dp)
+                        .clip(messageBubbleShape(isOutbound = true))
+                        .background(colors.userBubble)
+                        .padding(4.dp),
+                ) {
+                    QuoteCard(replyTo, baseUrl, imageLoader, onClick = quoteClick, onLongPress = { currentOnLongPress.value?.invoke() })
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             if (text.isNotBlank()) {
                 if (isUser) {
                     val linkPreview = rememberBubbleLinkPreview(role, text)
+                    val hasCard = linkPreview != null || replyTo != null
                     val declaredCommands = LocalDeclaredCommands.current
                     val leadingCommand = remember(text, declaredCommands) { declaredLeadingCommand(text, declaredCommands) }
                     // BoxWithConstraints, not fillMaxWidth(0.92f) directly on the pill: the pill
@@ -351,13 +386,13 @@ fun MessageRow(
                             .widthIn(
                                 // A card needs room for its thumbnail and two lines of title, so a
                                 // one-word message carrying one widens to it instead of squeezing it.
-                                min = if (linkPreview != null) minOf(BUBBLE_CARD_MIN_WIDTH, maxWidth * 0.92f) else 0.dp,
+                                min = if (hasCard) minOf(BUBBLE_CARD_MIN_WIDTH, maxWidth * 0.92f) else 0.dp,
                                 max = maxWidth * 0.92f,
                             )
                             // A sent bubble only — always outbound, so the tail always lands bottom-end.
                             .clip(messageBubbleShape(isOutbound = true))
                             .background(colors.userBubble)
-                        if (linkPreview == null) {
+                        if (!hasCard) {
                             Box(modifier = bubble.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                 RichText(
                                     text = text,
@@ -370,7 +405,10 @@ fun MessageRow(
                             }
                         } else {
                             Column(modifier = bubble.padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 10.dp)) {
-                                LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
+                                // The quote leads: a reply's own link is the lesser thing in the bubble.
+                                if (replyTo != null) QuoteCard(replyTo, baseUrl, imageLoader, onClick = quoteClick, onLongPress = { currentOnLongPress.value?.invoke() })
+                                if (replyTo != null && linkPreview != null) Spacer(Modifier.height(4.dp))
+                                if (linkPreview != null) LinkPreviewCard(linkPreview.preview, linkPreview.imageLoader)
                                 RichText(
                                     text = text,
                                     localId = localId,
@@ -476,16 +514,42 @@ fun MessageRow(
             }
         }
 
-        if (failed) {
-            // The retry affordance sits on the bubble itself, not the footer below — see
-            // [FailedRetryBadge]'s own KDoc for why it is a badge beside the content rather
-            // than an overlay on top of it.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FailedRetryBadge(onRetry = onRetry)
-                Column { content() }
+        // Only this block slides; the time line below and the headers above stay put. The glyph
+        // sits in the gap the content leaves, drawn first so the content passes over it.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                painter = painterResource(R.drawable.ic_reply),
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier
+                    .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 16.dp)
+                    .size(24.dp)
+                    .graphicsLayer {
+                        val progress = swipe.progress()
+                        alpha = progress
+                        scaleX = 0.6f + 0.4f * progress
+                        scaleY = 0.6f + 0.4f * progress
+                    },
+            )
+            Column(
+                modifier = Modifier
+                    .align(if (isUser) Alignment.TopEnd else Alignment.TopStart)
+                    .graphicsLayer { translationX = swipe.translationX() },
+                horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+            ) {
+                if (failed) {
+                    // The retry affordance sits on the bubble itself, not the footer below — see
+                    // [FailedRetryBadge]'s own KDoc for why it is a badge beside the content rather
+                    // than an overlay on top of it.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FailedRetryBadge(onRetry = onRetry)
+                        Column { content() }
+                    }
+                } else {
+                    content()
+                }
             }
-        } else {
-            content()
         }
 
         // A rejected send replaces the timestamp with the discard affordance — the state of

@@ -96,6 +96,7 @@ import com.jarvis.app.ui.chat.attachments.DocumentChipRow
 import com.jarvis.app.ui.chat.attachments.PickedFile
 import com.jarvis.app.ui.chat.attachments.formatAudioDuration
 import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -217,6 +218,10 @@ internal fun ChatInputBar(
     linkPreview: ComposerPreview,
     linkPreviewImageLoader: ImageLoader,
     onDismissLinkPreview: (url: String) -> Unit,
+    reply: ReplyQuote?,
+    replyBaseUrl: String?,
+    replyImageLoader: ImageLoader,
+    onCancelReply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -398,6 +403,29 @@ internal fun ChatInputBar(
                     // edited link all move the pill smoothly. The last card shown is held so it can
                     // still be drawn while it collapses away.
                     val previewMillis = if (reducedMotion) 0 else LINK_PREVIEW_ANIMATION_MILLIS
+                    // The quote of a reply started from the selection menu, above any link preview:
+                    // the last one shown is held so it can still be drawn while it collapses away.
+                    val shownReply = remember { arrayOf<ReplyQuote?>(null) }
+                    if (reply != null) shownReply[0] = reply
+                    AnimatedVisibility(
+                        visible = reply != null && captureState == VoiceCaptureState.Idle,
+                        enter = expandVertically(tween(previewMillis), expandFrom = Alignment.Top) + fadeIn(tween(previewMillis)),
+                        exit = shrinkVertically(tween(previewMillis), shrinkTowards = Alignment.Top) + fadeOut(tween(previewMillis)),
+                    ) {
+                        shownReply[0]?.let { quote ->
+                            QuoteInset(
+                                quote = quote,
+                                baseUrl = replyBaseUrl,
+                                // Hub attachments require the authenticated loader; linkPreviewImageLoader
+                                // is credential-free for third-party hosts and fails hub fetches with 401.
+                                imageLoader = replyImageLoader,
+                                onDismiss = onCancelReply,
+                                modifier = Modifier
+                                    .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                                    .animateContentSize(tween(previewMillis)),
+                            )
+                        }
+                    }
                     val shownPreview = remember { arrayOf<ComposerPreview>(ComposerPreview.Hidden) }
                     if (linkPreview != ComposerPreview.Hidden) shownPreview[0] = linkPreview
                     AnimatedVisibility(

@@ -133,6 +133,7 @@ private class FakeApi : MessagesApi {
         clientTs: String,
         text: String,
         attachmentIds: List<String>,
+        replyTo: Int?,
     ): NetworkOutcome<Message> = next
 
     override suspend fun uploadAttachment(

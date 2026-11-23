@@ -10,6 +10,7 @@ import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.AttachmentUploadSource
@@ -76,6 +77,57 @@ class MessageSenderTest {
     }
 
     @Test
+    fun `a staged reply sends the id of the message it answers`() = runTest {
+        cache.stageOutgoing("req-1", "done", replyTo = ReplyQuote(41, "assistant", "Dentist, 15:00"))
+        api.next = accepted("req-1", "done")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "done")
+
+        assertEquals(41, api.lastReplyTo)
+    }
+
+    @Test
+    fun `a reply queued before a restart still sends its link afterwards`() = runTest {
+        cache.stageOutgoing("req-1", "done", replyTo = ReplyQuote(41, "assistant", "Dentist, 15:00"))
+        // A new process: nothing carried over but the database file's rows.
+        val restartedCache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
+        val restarted = MessageSender(
+            restartedCache, api, signedInSession(), unusedAttachmentSource(), unusedBlurEncoder(),
+            unusedRecordedAudioCache(), unusedSentFileCache(),
+        )
+        api.next = accepted("req-1", "done")
+
+        restarted.send("req-1", "2026-07-11T12:00:00Z", "done")
+
+        assertEquals(41, api.lastReplyTo)
+    }
+
+    @Test
+    fun `a message that is not a reply sends no reply id`() = runTest {
+        cache.stageOutgoing("req-1", "hello")
+        api.next = accepted("req-1", "hello")
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "hello")
+
+        assertNull(api.lastReplyTo)
+    }
+
+    @Test
+    fun `the hub's snapshot replaces the quote staged on the row`() = runTest {
+        cache.stageOutgoing("req-1", "done", replyTo = ReplyQuote(41, "assistant", "staged excerpt"))
+        api.next = NetworkOutcome.Success(
+            Message(
+                id = 9, role = Role.USER, createdAt = "2026-07-11T12:00:00Z", text = "done", clientMsgId = "req-1",
+                replyTo = ReplyQuote(41, "assistant", "the hub's excerpt"),
+            ),
+        )
+
+        sender.send("req-1", "2026-07-11T12:00:00Z", "done")
+
+        assertEquals("the hub's excerpt", db.messages().all().single().replyTo!!.excerpt)
+    }
+
+    @Test
     fun `a hub rejection marks the row FAILED`() = runTest {
         cache.stageOutgoing("req-1", "hello")
         api.next = NetworkOutcome.HttpFailure(422, ApiError("validation_error", "no"))
@@ -138,6 +190,7 @@ class MessageSenderTest {
 private class FakeMessagesApi : MessagesApi {
     var next: NetworkOutcome<Message> = NetworkOutcome.Offline
     var lastToken: String? = null
+    var lastReplyTo: Int? = null
 
     override suspend fun send(
         baseUrl: String,
@@ -146,8 +199,10 @@ private class FakeMessagesApi : MessagesApi {
         clientTs: String,
         text: String,
         attachmentIds: List<String>,
+        replyTo: Int?,
     ): NetworkOutcome<Message> {
         lastToken = token
+        lastReplyTo = replyTo
         return next
     }
 

@@ -71,6 +71,31 @@ authored and can never corrupt a user's row. A patch bumps `updated_at` (the con
 delivery stamp does not (it did not). Both send and patch publish on the loop, never enqueue, never
 notify.
 
+## A reply reaches the agent as `reply_to_message`, and `message.text` stays untouched
+
+**A reply's queued `MessageUpdate` carries the original message in `reply_to_message` (one level
+deep), while `message` itself stays byte-for-byte identical to the stored row.** The hub builds the
+slim `meta.reply_to` snapshot when the client sends `reply_to` (for the phone's bubble), and
+`enqueue_message_update` attaches the full original `Message` as `reply_to_message` on the bot
+update. Non-reply updates carry `reply_to_message: null` (and `message` is unchanged for both).
+
+- **The hub never writes prompt text.** Prompt framing, owner timezone conversion, and resolving
+  `reply_to_message.attachments` into file-store handles belong to the agent, not the hub. Folding
+  the quote into `update.message.text` was tried first and reversed once media replies showed that
+  an agent needs the original's full attachment list (and full text, blocks and `meta.source`) to
+  answer honestly.
+- **One level deep.** `reply_to_message` is a `Message` (whose own `meta.reply_to`, if the original
+  was itself a reply, is only the slim `ReplyQuote` snapshot — never another nested
+  `reply_to_message`).
+- **Read `reply_to_message`, not `message.meta.reply_to`.** `message.meta.reply_to` is present on
+  `update.message` because both APIs share `Message`; an adapter must build its reply context from
+  `reply_to_message` alone and never quote a second time from `meta.reply_to`.
+- **A bot cannot set `reply_to`.** `BotMessageMeta` does not carry it (`extra="forbid"`): a quote is
+  something the hub builds from the client's send, so a bot naming one is a 422, not a forged
+  quote.
+- **An unknown `reply_to` on the client send is a 422**, like an unknown attachment id. A replayed
+  idempotent send returns the stored row, quote included, and enqueues nothing.
+
 ## The SSE frame, and ephemeral events
 
 **The frame branches on whether the event carries an `id`.** A persistent event (`message_created`/

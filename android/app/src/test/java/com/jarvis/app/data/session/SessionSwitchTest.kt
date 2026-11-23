@@ -13,6 +13,7 @@ import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.composer.ComposerDraft
 import com.jarvis.app.data.composer.DraftStore
 import com.jarvis.app.data.model.Message
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.push.NotifiedCursorStore
 import kotlinx.coroutines.CoroutineScope
@@ -95,6 +96,9 @@ class SessionSwitchTest {
     private class FakeDraftStore(var value: String = "") : DraftStore {
         override suspend fun read() = value
         override suspend fun save(text: String) { value = text }
+        override suspend fun readReply(): ReplyQuote? = null
+        override suspend fun saveReply(quote: ReplyQuote) {}
+        override suspend fun clearReply() {}
         override suspend fun clear() { value = "" }
     }
 

@@ -115,6 +115,7 @@ import com.jarvis.app.data.composer.ComposerRequest
 import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.MAX_ATTACHMENTS_PER_MESSAGE
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.capPicks
 import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.navigation.NavigationIntent
@@ -393,6 +394,7 @@ fun ChatScreen(
     // scroll position, which the composer uses to signal hidden text in a tall draft.
     val draftState = viewModel.draft
     val linkPreview by viewModel.linkPreview.collectAsState()
+    val reply by viewModel.reply.collectAsState()
 
     // The slash menu's command list, and the pure state machine that filters it against the
     // live draft. `SlashMenuState` holds no Compose state of its own (by design — it is a plain
@@ -1005,6 +1007,19 @@ fun ChatScreen(
         val selected = selectedMessages
         actionScope.launch { shareAction.perform(selected) }
     }
+    // Reply is offered where Pin is: exactly one message, and one the hub has accepted — the
+    // quote is addressed by hub id. Unlike Pin it stays offered on a message that is already pinned.
+    val showReply = remember(selectedMessages) { selectionCanReply(selectedMessages) }
+    // The one entry into a reply, for the selection bar and the swipe alike.
+    val replyTo: (CachedMessage) -> Unit = { message ->
+        viewModel.startReply(message)
+        // The keyboard comes up so the answer can be typed; absent while a voice take holds the pill.
+        runCatching { composerFocusRequester.requestFocus() }
+    }
+    val onReplySelection: () -> Unit = {
+        selectedMessages.singleOrNull()?.let(replyTo)
+        exitSelection()
+    }
     // The message the duration drawer is choosing for, by local id; saved so a rotation reopens it.
     var pinTargetLocalId by rememberSaveable { mutableStateOf<Long?>(null) }
     val showPin = remember(selectedMessages, activePinIds) {
@@ -1469,6 +1484,8 @@ fun ChatScreen(
                         shareEnabled = shareEnabled,
                         saveEnabled = saveEnabled,
                         saving = savingSelection,
+                        showReply = showReply,
+                        onReply = onReplySelection,
                         showPin = showPin,
                         onPin = onPinSelection,
                         showUnpin = showUnpin,
@@ -1705,6 +1722,13 @@ fun ChatScreen(
                                         pendingAttachments = message.pendingAttachments,
                                         blocks = message.blocks,
                                         baseUrl = baseUrl,
+                                        replyTo = message.replyTo,
+                                        onQuoteTap = message.replyTo?.let { quote -> { viewModel.onQuoteTap(quote) } },
+                                        onReplySwipe = if (selectionCanReply(listOf(message))) {
+                                            { replyTo(message) }
+                                        } else {
+                                            null
+                                        },
                                         onMediaTap = { items, startIndex ->
                                             galleryTarget = GalleryTarget(items, startIndex)
                                         },
@@ -1925,9 +1949,13 @@ fun ChatScreen(
                     focusRequester = composerFocusRequester,
                     onSend = {
                         viewModel.send()
-                        // A send is a deliberate "show me what I just wrote": snap the follow flag on
-                        // so the newest-row effect above scrolls to it, even if you had scrolled up.
+                        // A send is a deliberate "show me what I just wrote", even if you had
+                        // scrolled up: the follow flag goes on, and the send scrolls to the newest
+                        // itself. It cannot leave that to the newest-row effect above — from deep
+                        // in history the newest slot is not loaded, reads as "not yet", and
+                        // nothing loads it while the reader stays there.
                         setFollowBottom(true)
+                        actionScope.launch { listState.scrollToNewest() }
                         // A send that reaches the hub proves it is reachable, so clear any stale
                         // "couldn't reach the hub" refresh error at the same time.
                         lazyPagingItems.retry()
@@ -1965,6 +1993,10 @@ fun ChatScreen(
                     linkPreview = linkPreview,
                     linkPreviewImageLoader = linkPreviewImageLoader,
                     onDismissLinkPreview = viewModel::dismissLinkPreview,
+                    reply = reply,
+                    replyBaseUrl = baseUrl,
+                    replyImageLoader = imageLoader,
+                    onCancelReply = viewModel::cancelReply,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 

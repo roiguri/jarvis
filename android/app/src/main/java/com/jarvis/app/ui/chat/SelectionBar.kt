@@ -72,6 +72,9 @@ private const val DISABLED_ICON_ALPHA = 0.38f
  * selection; that dimming, together with the caller's own completion message once
  * `SaveAction.perform` returns, is the only feedback a running batch gives.
  *
+ * Reply leads the actions and is absent rather than dimmed, like Pin: it applies to exactly one
+ * synced message ([showReply] — see [selectionCanReply]).
+ *
  * Pin sits ahead of the three and, unlike them, is absent rather than dimmed when it does not
  * apply ([showPin] — see [selectionCanPin]): it applies to exactly one message, so for any other
  * selection there is no state of it worth showing disabled. Unpin ([showUnpin]) takes the same slot
@@ -92,6 +95,8 @@ fun SelectionBar(
     shareEnabled: Boolean = true,
     saveEnabled: Boolean = true,
     saving: Boolean = false,
+    showReply: Boolean = false,
+    onReply: () -> Unit = {},
     showPin: Boolean = false,
     onPin: () -> Unit = {},
     showUnpin: Boolean = false,
@@ -130,6 +135,16 @@ fun SelectionBar(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (showReply) {
+                IconButton(onClick = onReply, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_reply),
+                        contentDescription = "Reply",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
             if (showPin) {
                 IconButton(onClick = onPin, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(

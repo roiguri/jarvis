@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `e01a7aeea6356d72`
+`contract_version`: `b4798d761570821e`
 
 ## Endpoints
 
@@ -612,7 +612,7 @@ the mounted routes under `backend/jarvis_app_backend`.
 ```json
 {
   "additionalProperties": false,
-  "description": "A bot cannot author a message that claims to come from the user: its\n`source` is one of the four agent-side origins, never `\"user\"` \u2014 that value\nis the client send path's, hardcoded there. Narrowing `MessageMeta`'s\n`source` makes the incoherent `assistant` + `source: \"user\"` row\nunrepresentable rather than a rule to remember.",
+  "description": "A bot cannot author a message that claims to come from the user: its\n`source` is one of the four agent-side origins, never `\"user\"` \u2014 that value\nis the client send path's, hardcoded there. Narrowing `MessageMeta`'s\n`source` makes the incoherent `assistant` + `source: \"user\"` row\nunrepresentable rather than a rule to remember. It shares `MessageMeta`'s\nbase but not its `reply_to`: a quote is built by the hub from a client's\nsend, so a bot that names one is a 422.",
   "properties": {
     "source": {
       "default": "agent",
@@ -678,7 +678,7 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "BotMessageMeta": {
       "additionalProperties": false,
-      "description": "A bot cannot author a message that claims to come from the user: its\n`source` is one of the four agent-side origins, never `\"user\"` \u2014 that value\nis the client send path's, hardcoded there. Narrowing `MessageMeta`'s\n`source` makes the incoherent `assistant` + `source: \"user\"` row\nunrepresentable rather than a rule to remember.",
+      "description": "A bot cannot author a message that claims to come from the user: its\n`source` is one of the four agent-side origins, never `\"user\"` \u2014 that value\nis the client send path's, hardcoded there. Narrowing `MessageMeta`'s\n`source` makes the incoherent `assistant` + `source: \"user\"` row\nunrepresentable rather than a rule to remember. It shares `MessageMeta`'s\nbase but not its `reply_to`: a quote is built by the hub from a client's\nsend, so a bot that names one is a 422.",
       "properties": {
         "source": {
           "default": "agent",
@@ -2420,8 +2420,19 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "MessageMeta": {
       "additionalProperties": false,
-      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
+      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).\n\n`reply_to` is set by the hub on a client send that answers a message, and\nnowhere else: `BotMessageMeta` does not inherit it. It is left out of the\nserialised form when absent, so a message that is not a reply reads\nexactly as it did before the field existed.",
       "properties": {
+        "reply_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyQuote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "source": {
           "enum": [
             "user",
@@ -2483,6 +2494,84 @@ the mounted routes under `backend/jarvis_app_backend`.
         "field_id"
       ],
       "title": "NumberField",
+      "type": "object"
+    },
+    "ReplyQuote": {
+      "additionalProperties": false,
+      "description": "A frozen snapshot of the message a reply answers, built by the hub at\nsend time and carrying only what the bubble draws. `excerpt` is plain text,\nnever empty (a photo reads `Photo`), and capped; it is not re-derived when\nthe original later changes.",
+      "properties": {
+        "excerpt": {
+          "minLength": 1,
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyThumbnail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "excerpt"
+      ],
+      "title": "ReplyQuote",
+      "type": "object"
+    },
+    "ReplyThumbnail": {
+      "additionalProperties": false,
+      "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+      "properties": {
+        "attachment_id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind"
+      ],
+      "title": "ReplyThumbnail",
       "type": "object"
     },
     "TextField": {
@@ -2666,9 +2755,100 @@ the mounted routes under `backend/jarvis_app_backend`.
 
 ```json
 {
+  "$defs": {
+    "ReplyQuote": {
+      "additionalProperties": false,
+      "description": "A frozen snapshot of the message a reply answers, built by the hub at\nsend time and carrying only what the bubble draws. `excerpt` is plain text,\nnever empty (a photo reads `Photo`), and capped; it is not re-derived when\nthe original later changes.",
+      "properties": {
+        "excerpt": {
+          "minLength": 1,
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyThumbnail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "excerpt"
+      ],
+      "title": "ReplyQuote",
+      "type": "object"
+    },
+    "ReplyThumbnail": {
+      "additionalProperties": false,
+      "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+      "properties": {
+        "attachment_id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind"
+      ],
+      "title": "ReplyThumbnail",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
-  "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
+  "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).\n\n`reply_to` is set by the hub on a client send that answers a message, and\nnowhere else: `BotMessageMeta` does not inherit it. It is left out of the\nserialised form when absent, so a message that is not a reply reads\nexactly as it did before the field existed.",
   "properties": {
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplyQuote"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "source": {
       "enum": [
         "user",
@@ -3327,8 +3507,19 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "MessageMeta": {
       "additionalProperties": false,
-      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
+      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).\n\n`reply_to` is set by the hub on a client send that answers a message, and\nnowhere else: `BotMessageMeta` does not inherit it. It is left out of the\nserialised form when absent, so a message that is not a reply reads\nexactly as it did before the field existed.",
       "properties": {
+        "reply_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyQuote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "source": {
           "enum": [
             "user",
@@ -3392,6 +3583,84 @@ the mounted routes under `backend/jarvis_app_backend`.
       "title": "NumberField",
       "type": "object"
     },
+    "ReplyQuote": {
+      "additionalProperties": false,
+      "description": "A frozen snapshot of the message a reply answers, built by the hub at\nsend time and carrying only what the bubble draws. `excerpt` is plain text,\nnever empty (a photo reads `Photo`), and capped; it is not re-derived when\nthe original later changes.",
+      "properties": {
+        "excerpt": {
+          "minLength": 1,
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyThumbnail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "excerpt"
+      ],
+      "title": "ReplyQuote",
+      "type": "object"
+    },
+    "ReplyThumbnail": {
+      "additionalProperties": false,
+      "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+      "properties": {
+        "attachment_id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind"
+      ],
+      "title": "ReplyThumbnail",
+      "type": "object"
+    },
     "TextField": {
       "additionalProperties": false,
       "description": "A free-text box. `default` is the *prepopulation*, not a hint: a form\narrives with the agent's best guess already in the box, to be corrected or\naccepted rather than composed from nothing. There is no placeholder \u2014 that\nrenders only into an empty box, which is a state nothing draws \u2014 and no\nper-field label, because `unit` is what names a box.",
@@ -3441,6 +3710,17 @@ the mounted routes under `backend/jarvis_app_backend`.
   "properties": {
     "message": {
       "$ref": "#/$defs/Message"
+    },
+    "reply_to_message": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Message"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "type": {
       "const": "message",
@@ -4100,8 +4380,19 @@ the mounted routes under `backend/jarvis_app_backend`.
     },
     "MessageMeta": {
       "additionalProperties": false,
-      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).",
+      "description": "`source` is informational only \u2014 the client must not branch on it\n(architecture \u00a74: `heartbeat`/`reminder`/`notifier` are this agent's\nconcepts, not universal ones).\n\n`reply_to` is set by the hub on a client send that answers a message, and\nnowhere else: `BotMessageMeta` does not inherit it. It is left out of the\nserialised form when absent, so a message that is not a reply reads\nexactly as it did before the field existed.",
       "properties": {
+        "reply_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyQuote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "source": {
           "enum": [
             "user",
@@ -4163,6 +4454,84 @@ the mounted routes under `backend/jarvis_app_backend`.
         "field_id"
       ],
       "title": "NumberField",
+      "type": "object"
+    },
+    "ReplyQuote": {
+      "additionalProperties": false,
+      "description": "A frozen snapshot of the message a reply answers, built by the hub at\nsend time and carrying only what the bubble draws. `excerpt` is plain text,\nnever empty (a photo reads `Photo`), and capped; it is not re-derived when\nthe original later changes.",
+      "properties": {
+        "excerpt": {
+          "minLength": 1,
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyThumbnail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "excerpt"
+      ],
+      "title": "ReplyQuote",
+      "type": "object"
+    },
+    "ReplyThumbnail": {
+      "additionalProperties": false,
+      "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+      "properties": {
+        "attachment_id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind"
+      ],
+      "title": "ReplyThumbnail",
       "type": "object"
     },
     "TextField": {
@@ -4256,6 +4625,133 @@ the mounted routes under `backend/jarvis_app_backend`.
     "token_or_topic"
   ],
   "title": "PushRegisterRequest",
+  "type": "object"
+}
+```
+
+### ReplyQuote
+
+```json
+{
+  "$defs": {
+    "ReplyThumbnail": {
+      "additionalProperties": false,
+      "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+      "properties": {
+        "attachment_id": {
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "blur_preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blur Preview"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind"
+      ],
+      "title": "ReplyThumbnail",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A frozen snapshot of the message a reply answers, built by the hub at\nsend time and carrying only what the bubble draws. `excerpt` is plain text,\nnever empty (a photo reads `Photo`), and capped; it is not re-derived when\nthe original later changes.",
+  "properties": {
+    "excerpt": {
+      "minLength": 1,
+      "title": "Excerpt",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "role": {
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "thumbnail": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplyThumbnail"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "excerpt"
+  ],
+  "title": "ReplyQuote",
+  "type": "object"
+}
+```
+
+### ReplyThumbnail
+
+```json
+{
+  "additionalProperties": false,
+  "description": "The one picture a quote draws: the original's first photo or video.\n`blur_preview` is the original attachment's own, carried so a quote of a\nvideo \u2014 which has no image to fetch \u2014 still has a still to draw, and so a\nphoto has a placeholder before its bytes arrive.",
+  "properties": {
+    "attachment_id": {
+      "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Attachment Id",
+      "type": "string"
+    },
+    "blur_preview": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Blur Preview"
+    },
+    "kind": {
+      "enum": [
+        "image",
+        "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attachment_id",
+    "kind"
+  ],
+  "title": "ReplyThumbnail",
   "type": "object"
 }
 ```
@@ -4817,6 +5313,18 @@ the mounted routes under `backend/jarvis_app_backend`.
     "client_ts": {
       "title": "Client Ts",
       "type": "string"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reply To"
     },
     "text": {
       "anyOf": [

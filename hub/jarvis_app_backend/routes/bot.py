@@ -201,7 +201,7 @@ async def get_updates(
                         MessageUpdate(
                             update_id=row["id"],
                             type="message",
-                            message=Message.model_validate_json(row["payload"]),
+                            **json.loads(row["payload"]),
                         )
                     )
                 elif row["type"] == "action":

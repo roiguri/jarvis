@@ -2,8 +2,10 @@ package com.jarvis.app.data.composer
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.model.ReplyQuote
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,6 +48,37 @@ class DraftStoreTest {
 
         store.clear()
 
+        assertEquals("", store.read())
+    }
+
+    @Test
+    fun `a saved reply is read back whole, thumbnail included`() = runTest {
+        store.clear()
+        val quote = ReplyQuote(
+            id = 41,
+            role = "user",
+            excerpt = "Photo · the shelf",
+            thumbnail = com.jarvis.app.data.model.ReplyThumbnail("att_1", "image", "AAAA"),
+        )
+
+        store.saveReply(quote)
+
+        assertEquals(quote, store.readReply())
+    }
+
+    @Test
+    fun `clearing the draft clears the reply, and clearReply leaves the text`() = runTest {
+        store.clear()
+        store.save("hello")
+        store.saveReply(ReplyQuote(1, "user", "x"))
+
+        store.clearReply()
+        assertNull(store.readReply())
+        assertEquals("hello", store.read())
+
+        store.saveReply(ReplyQuote(1, "user", "x"))
+        store.clear()
+        assertNull(store.readReply())
         assertEquals("", store.read())
     }
 }

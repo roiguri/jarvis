@@ -85,6 +85,14 @@ class PinDurationTest {
     }
 
     @Test
+    fun `reply is offered for exactly one synced message, pinned or not`() {
+        assertTrue(selectionCanReply(listOf(message(serverId = 7))))
+        assertFalse(selectionCanReply(emptyList()))
+        assertFalse(selectionCanReply(listOf(message(1), message(2))))
+        assertFalse(selectionCanReply(listOf(message(serverId = null))))
+    }
+
+    @Test
     fun `pin and unpin take the one slot by turns across the whole truth table`() {
         val live = setOf(7)
         // Pair is (pin offered, unpin offered).

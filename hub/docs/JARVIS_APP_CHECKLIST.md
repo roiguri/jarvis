@@ -202,11 +202,11 @@ Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
 - [ ] **P17.11** Background download of the whole history — the full transcript on the phone, so scrolling and landing never wait on the network. Next after `M20` and `quote-reply`; reasoning in ARCH §9, Stage 17, design not yet written *(new)*
 - [ ] **P17.12** The unread badge on every back arrow over the chat — search and Settings, not only apps
 - [ ] **P17.13** The jump button's first tap skips to the newest when where the unread begins is already on screen
-- [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*
+- [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*. **Open question from `M19`**: a reply's quote is a snapshot frozen at send time, so a deleted original would keep its words alive in every reply that quoted it (a tap on it already reports the original out of reach). Decide whether deleting also clears those snapshots
 - [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
 
 ## Stage 18 — Composer & commands
-Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9` and `D21`: ARCH §9, Stage 18.
+Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9`, `D21` and `M19`: ARCH §9, Stage 18.
 
 - [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
 - [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
@@ -218,6 +218,13 @@ Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9` and `D21`: ARCH §9, Stage 18
 - [x] **P18.8** Link preview — the first `https` link's thumbnail, title and site inside the composer pill, and the same compact card on your own sent bubble; phone-only, no contract change. ✕ lasts while the link is in the draft; loading shows only after a short grace; a failure shows nothing. The fetch is a security boundary (credential-free clients, a socket gate on every hop, hard caps, plain text only). Glass-verified on staging; the invariants are in [chat.md](design/chat.md), the decisions in ARCH §9. Multi-link previews are `D53`
 - [x] **P18.9** Your sent message's opening declared `/command` in the command violet — own bubble only, the composer's own test; the command list loads with the chat. Jarvis's replies are untouched. Glass-verified on staging
 - [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
+- [x] **M19** Quote-reply — reply to one message from the selection menu or a sideways swipe; the quote shows in the composer and on the sent bubble, and a tap lands on the original. The link is a hub-built snapshot in `meta.reply_to` for the bubble; the bot update carries `reply_to_message` (full original, one level deep) with `message.text` untouched, so `jarvis-agent` formats the reply context and resolves quoted attachments through its File Store (`[file:…]` + `open_file`). Reasoning in ARCH §9, Stage 18
+  - [x] **M19.0** The decisions into ARCH §9 and the checklist — doc before code
+  - [x] **M19.1** Reply and see it sent, end to end — hub snapshot, client data and outbox, the composer inset surviving with the draft, the quote on the bubble *(after `M19.0`)*
+  - [x] **M19.2** A tapped quote lands on the original *(after `M19.1`)*
+  - [x] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
+  - [x] **M19.4** Quote thumbnail loader fix & unified attachment/gallery excerpts on the client *(after `M19.3`)*
+  - [x] **M19.5** `MessageUpdate.reply_to_message` (replaces hub text fold) & unified hub excerpts, plus Track B handoff *(after `M19.4`)*
 
 ## Stage 19 — Markdown rendering
 Reasoning for all of these: ARCH §9, Stage 19.

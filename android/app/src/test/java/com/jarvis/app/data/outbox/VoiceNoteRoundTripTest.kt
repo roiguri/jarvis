@@ -145,6 +145,7 @@ private class FakeVoiceRoundTripApi(
         clientTs: String,
         text: String,
         attachmentIds: List<String>,
+        replyTo: Int?,
     ): NetworkOutcome<Message> = sendResult
 
     override suspend fun uploadAttachment(

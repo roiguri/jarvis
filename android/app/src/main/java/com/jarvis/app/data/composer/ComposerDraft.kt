@@ -1,6 +1,8 @@
 package com.jarvis.app.data.composer
 
+import com.jarvis.app.data.model.ReplyQuote
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,6 +33,24 @@ class ComposerDraft(
 
     /** What was saved last — read once, when the chat's ViewModel is created. */
     suspend fun saved(): String = store.read()
+
+    /** The reply that was started and not sent, read once with [saved]. */
+    suspend fun savedReply(): ReplyQuote? = store.readReply()
+
+    /**
+     * A reply was started: kept now, not after a delay — it is one tap, not a stream of edits.
+     * Both reply writes take the write lock before returning to the caller, so a start followed
+     * by a dismissal reaches disk in that order.
+     */
+    fun replyStarted(quote: ReplyQuote) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { writes.withLock { store.saveReply(quote) } }
+    }
+
+    /** The reply was dismissed or sent: gone from disk at once, so a process lost straight after
+     * cannot bring it back. Runs on this class's [scope] for the reason [discard] does. */
+    fun replyDiscarded() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { writes.withLock { store.clearReply() } }
+    }
 
     /** The draft now reads [text]. Edits inside [saveDelay] of each other collapse into one write. */
     fun edited(text: String) {

@@ -46,6 +46,9 @@ data class Message(
      * that carries none.
      */
     val blocks: List<Block> = emptyList(),
+    /** The message this one answers, as the hub froze it at send time; null on a message that is
+     * not a reply. */
+    val replyTo: ReplyQuote? = null,
 )
 
 enum class Role { USER, ASSISTANT }

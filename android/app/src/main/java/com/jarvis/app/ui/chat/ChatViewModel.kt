@@ -41,6 +41,7 @@ import com.jarvis.app.data.linkpreview.LinkPreviewSource
 import com.jarvis.app.data.model.ATTACHMENT_MAX_BYTES
 import com.jarvis.app.data.model.ATTACHMENT_MIME_ALLOWLIST
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import com.jarvis.app.data.model.attachmentKindForMime
 import com.jarvis.app.data.model.isVideoMime
 import com.jarvis.app.data.network.NetworkOutcome
@@ -235,6 +236,10 @@ class ChatViewModel internal constructor(
     private var focusWalk: Job? = null
 
     fun focusMessage(id: Int) {
+        // An explicit ask for a message ends a pending open-landing on the spot: left running, it
+        // keeps re-deciding as the list reloads and scrolls toward the unread band while this
+        // landing scrolls to the target, and the two drag the list through unloaded rows.
+        land()
         // A second tap before a slow walk resolves takes the slot outright. Without the
         // cancel the two race to write the focus, and the SLOWER walk wins by landing last —
         // the same shape SearchViewModel's term cancel exists for.
@@ -262,6 +267,9 @@ class ChatViewModel internal constructor(
             }
         }
     }
+
+    /** A tap on a bubble's quote lands the original through the same entry a search hit uses. */
+    fun onQuoteTap(quote: ReplyQuote) = focusMessage(quote.id)
 
     /**
      * The absolute list position of [id] right now, or null if it is not cached. The landing asks
@@ -1170,7 +1178,15 @@ class ChatViewModel internal constructor(
      * composer's own staged documents ([send]). [MessageSender] only ever needs "one row,
      * however many parts", never a kind-specific fork. */
     private fun stageAndEnqueue(text: String, pendingAttachments: List<PendingAttachment> = emptyList()) {
-        viewModelScope.launch { submitter.stageAndEnqueue(text, pendingAttachments) }
+        // A started reply rides the next send, whatever produced it, and is spent by it: gone from
+        // the screen and from disk at once, so a process lost straight after cannot resend it.
+        val replyTo = replyFlow.value
+        if (replyTo != null) {
+            replyTouchedBeforeRestore = true
+            replyFlow.value = null
+            composerDraft.replyDiscarded()
+        }
+        viewModelScope.launch { submitter.stageAndEnqueue(text, pendingAttachments, replyTo) }
     }
 
     /**
@@ -1671,6 +1687,13 @@ class ChatViewModel internal constructor(
      */
     val draft = TextFieldState()
 
+    // Declared ahead of the restore below, which can run to its end inside the constructor.
+    private val replyFlow = MutableStateFlow<ReplyQuote?>(null)
+
+    /** Set by anything that changes the reply before the disk read lands, so the restore never
+     * overrides what the user just did. Main-thread only, like the field. */
+    private var replyTouchedBeforeRestore = false
+
     /** Completes once the saved draft has been put back — what every path that reads or writes the
      * draft from outside the composer waits on, so an arrival lands after the restored text. */
     private val draftRestored = CompletableDeferred<Unit>()
@@ -1691,6 +1714,11 @@ class ChatViewModel internal constructor(
                 // restored text instead of being overwritten by it.
                 draft.setTextAndPlaceCursorAtEnd(appendedDraft(saved, draft.text.toString()))
             }
+            // Silent, like the text: no focus, no keyboard. Any reply touched while the read was in
+            // flight — started, dismissed or spent by a send — wins over the one on disk; testing
+            // only for an empty slot would put back a reply a send had just spent.
+            val savedReply = composerDraft.savedReply()
+            if (!replyTouchedBeforeRestore && savedReply != null) replyFlow.value = savedReply
             draftRestored.complete(Unit)
             // Collected only now. Saving the empty field first would erase the very draft just
             // read back; and `written` starts as the disk's own copy, so an unchanged field —
@@ -1703,6 +1731,30 @@ class ChatViewModel internal constructor(
                 composerDraft.edited(text)
             }
         }
+    }
+
+    /**
+     * The reply being composed — the quote the next send carries, shown in the composer above any
+     * link preview. Held here so a rotation keeps it, and saved beside the draft text so a system
+     * kill does too.
+     */
+    val reply: StateFlow<ReplyQuote?> get() = replyFlow
+
+    /** Reply on the selection bar: quote [message], replacing a reply already started. Does
+     * nothing for a message the hub has not accepted. */
+    fun startReply(message: CachedMessage) {
+        val quote = replyQuoteOf(message) ?: return
+        replyTouchedBeforeRestore = true
+        replyFlow.value = quote
+        composerDraft.replyStarted(quote)
+    }
+
+    /** The ✕ on the quote: the reply is dropped from the screen and from disk. */
+    fun cancelReply() {
+        if (replyFlow.value == null) return
+        replyTouchedBeforeRestore = true
+        replyFlow.value = null
+        composerDraft.replyDiscarded()
     }
 
     /** The composer's link preview. A restored draft previews its link like a typed one. */

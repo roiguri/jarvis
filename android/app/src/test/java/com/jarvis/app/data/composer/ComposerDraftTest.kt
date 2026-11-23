@@ -1,5 +1,6 @@
 package com.jarvis.app.data.composer
 
+import com.jarvis.app.data.model.ReplyQuote
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -23,7 +24,11 @@ class ComposerDraftTest {
             saves += text
             value = text
         }
-        override suspend fun clear() { value = "" }
+        var reply: ReplyQuote? = null
+        override suspend fun readReply() = reply
+        override suspend fun saveReply(quote: ReplyQuote) { reply = quote }
+        override suspend fun clearReply() { reply = null }
+        override suspend fun clear() { value = ""; reply = null }
     }
 
     @Test
@@ -92,5 +97,44 @@ class ComposerDraftTest {
         val draft = ComposerDraft(RecordingDraftStore(value = "remind me"), backgroundScope)
 
         assertEquals("remind me", draft.saved())
+    }
+
+    private val quote = ReplyQuote(id = 41, role = "assistant", excerpt = "Dentist, 15:00")
+
+    @Test
+    fun `a started reply is written at once and read back`() = runTest {
+        val store = RecordingDraftStore()
+        val draft = ComposerDraft(store, backgroundScope, saveDelay = 500.milliseconds)
+
+        draft.replyStarted(quote)
+        runCurrent()
+
+        assertEquals(quote, store.reply)
+        assertEquals(quote, draft.savedReply())
+    }
+
+    @Test
+    fun `a dismissed reply leaves disk at once, and in order after its start`() = runTest {
+        val store = RecordingDraftStore()
+        val draft = ComposerDraft(store, backgroundScope, saveDelay = 500.milliseconds)
+
+        draft.replyStarted(quote)
+        draft.replyDiscarded()
+        runCurrent()
+
+        assertEquals(null, store.reply)
+    }
+
+    @Test
+    fun `a reply is independent of the text`() = runTest {
+        val store = RecordingDraftStore()
+        val draft = ComposerDraft(store, backgroundScope, saveDelay = 500.milliseconds)
+
+        draft.replyStarted(quote)
+        draft.edited("")
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(quote, store.reply)
     }
 }

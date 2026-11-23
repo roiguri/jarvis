@@ -2,6 +2,7 @@ package com.jarvis.app.data.outbox
 
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import java.util.UUID
 
 /**
@@ -17,9 +18,15 @@ class MessageSubmitter(
     private val cache: MessageCache,
     private val outbox: Outbox,
 ) {
-    suspend fun stageAndEnqueue(text: String, pendingAttachments: List<PendingAttachment> = emptyList()) {
+    suspend fun stageAndEnqueue(
+        text: String,
+        pendingAttachments: List<PendingAttachment> = emptyList(),
+        replyTo: ReplyQuote? = null,
+    ) {
         val clientMsgId = UUID.randomUUID().toString()
-        val row = cache.stageOutgoing(clientMsgId, text, pendingAttachments)
+        // The quote rides the staged row, not the work request: the outbox reads the target id
+        // back from the row, the same way it reads the pending attachments.
+        val row = cache.stageOutgoing(clientMsgId, text, pendingAttachments, replyTo)
         // The staged row's createdAt is the compose time — the client_ts sent to the hub.
         outbox.enqueue(clientMsgId = clientMsgId, clientTs = row.createdAt, text = text)
     }

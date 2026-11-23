@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.jarvis.app.data.actions.ActionsApi
+import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.ChatDatabase
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.Pin
@@ -34,7 +35,10 @@ import com.jarvis.app.data.connect.HealthApi
 import com.jarvis.app.data.connect.HistoryEpochStore
 import com.jarvis.app.data.events.ChatEventHandler
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.model.Message
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
+import com.jarvis.app.data.model.Role
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.outbox.Outbox
 import com.jarvis.app.data.push.NotifiedCursorStore
@@ -411,6 +415,124 @@ class ChatViewModelTest {
         assertEquals("", draftText())
         assertEquals("", draftStore.value)
         assertEquals("hello", allRows().single().text)
+    }
+
+    // ---------------------------------------------------------------- reply
+
+    private suspend fun syncedJarvisMessage(id: Int = 41, text: String = "Dentist, 15:00"): CachedMessage {
+        cache.adopt(Message(id = id, role = Role.ASSISTANT, createdAt = "2026-10-18T11:02:00Z", text = text))
+        return allRows().single { it.serverId == id }
+    }
+
+    @Test
+    fun `starting a reply shows its quote and saves it beside the draft`() = runTest {
+        val original = syncedJarvisMessage()
+
+        vm.startReply(original)
+        settle()
+
+        assertEquals(ReplyQuote(41, "assistant", "Dentist, 15:00"), vm.reply.value)
+        assertEquals(vm.reply.value, draftStore.reply)
+    }
+
+    @Test
+    fun `an unsent message cannot start a reply`() = runTest {
+        vm.draft.setTextAndPlaceCursorAtEnd("hello")
+        vm.send()
+        advanceUntilIdle()
+
+        vm.startReply(allRows().single())
+        settle()
+
+        assertNull(vm.reply.value)
+        assertNull(draftStore.reply)
+    }
+
+    @Test
+    fun `the x drops the reply from the screen and from disk at once`() = runTest {
+        vm.startReply(syncedJarvisMessage())
+        settle()
+
+        vm.cancelReply()
+        settle()
+
+        assertNull(vm.reply.value)
+        assertNull(draftStore.reply)
+    }
+
+    @Test
+    fun `sending a reply carries the quote on the row and clears it everywhere`() = runTest {
+        vm.startReply(syncedJarvisMessage())
+        vm.draft.setTextAndPlaceCursorAtEnd("done, thanks")
+        settle()
+
+        vm.send()
+        advanceUntilIdle()
+
+        val sent = allRows().single { it.serverId == null }
+        assertEquals("done, thanks", sent.text)
+        assertEquals(41, sent.replyTo!!.id)
+        assertNull(vm.reply.value)
+        assertNull(draftStore.reply)
+    }
+
+    @Test
+    fun `a send with nothing to send leaves a started reply alone`() = runTest {
+        vm.startReply(syncedJarvisMessage())
+        settle()
+
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(41, vm.reply.value!!.id)
+        assertEquals(41, draftStore.reply!!.id)
+    }
+
+    @Test
+    fun `a message sent after a reply is not itself a reply`() = runTest {
+        vm.startReply(syncedJarvisMessage())
+        vm.draft.setTextAndPlaceCursorAtEnd("first")
+        settle()
+        vm.send()
+        advanceUntilIdle()
+
+        vm.draft.setTextAndPlaceCursorAtEnd("second")
+        settle()
+        vm.send()
+        advanceUntilIdle()
+
+        val second = allRows().single { it.text == "second" }
+        assertNull(second.replyTo)
+    }
+
+    @Test
+    fun `the restore puts a saved reply back, silently`() = runTest {
+        draftStore.reply = ReplyQuote(41, "assistant", "Dentist, 15:00")
+
+        settle()
+
+        assertEquals(41, vm.reply.value!!.id)
+        assertEquals("", draftText())
+    }
+
+    @Test
+    fun `a reply started and sent while the restore reads does not bring the saved one back`() = runTest {
+        draftStore.reply = ReplyQuote(7, "user", "an older reply, never sent")
+        val gate = CompletableDeferred<Unit>()
+        draftStore.replyReadGate = gate
+        settle()
+
+        vm.startReply(syncedJarvisMessage())
+        vm.draft.setTextAndPlaceCursorAtEnd("done, thanks")
+        settle()
+        vm.send()
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        settle()
+
+        assertNull(vm.reply.value)
+        assertEquals(41, allRows().single { it.serverId == null }.replyTo!!.id)
     }
 
     @Test

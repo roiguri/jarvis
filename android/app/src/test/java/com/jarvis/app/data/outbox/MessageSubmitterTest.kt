@@ -13,6 +13,7 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.cache.RoomMessageCache
 import com.jarvis.app.data.cache.SendState
 import com.jarvis.app.data.model.PendingAttachment
+import com.jarvis.app.data.model.ReplyQuote
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,5 +92,16 @@ class MessageSubmitterTest {
         assertEquals(2, rows.size)
         assertNotEquals(rows[0].clientMsgId, rows[1].clientMsgId)
         rows.forEach { assertEquals(1, liveWork(it.clientMsgId!!).size) }
+    }
+
+    @Test
+    fun `a reply is staged with its quote and enqueued as one send`() = runTest {
+        val quote = ReplyQuote(41, "assistant", "Dentist, 15:00")
+
+        submitter.stageAndEnqueue("done", replyTo = quote)
+
+        val row = db.messages().all().single()
+        assertEquals(quote, row.replyTo)
+        assertEquals(1, liveWork(row.clientMsgId!!).size)
     }
 }

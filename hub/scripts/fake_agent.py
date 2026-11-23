@@ -3741,7 +3741,19 @@ async def _run_turn(
     elif "depth" in lowered:
         body = {"text": MARKDOWN_LIST_DEPTH_GUARD}
     else:
-        body = {"text": f"You said: {text}" if text else "You said nothing at all."}
+        reply_to = update.get("reply_to_message")
+        if reply_to is not None:
+            att_ids = [a["id"] for a in reply_to.get("attachments") or []]
+            att_note = f" [{len(att_ids)} attachment(s): {', '.join(att_ids)}]" if att_ids else ""
+            orig_text = reply_to.get("text") or ""
+            body = {
+                "text": (
+                    f"Reply to #{reply_to['id']} ({reply_to['role']}{att_note}): "
+                    f"{orig_text!r} -> {text or '(no text)'}"
+                )
+            }
+        else:
+            body = {"text": f"You said: {text}" if text else "You said nothing at all."}
 
     sent = await _bot_send(client, body)
     if callback_id is not None:

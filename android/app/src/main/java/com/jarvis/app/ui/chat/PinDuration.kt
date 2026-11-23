@@ -67,6 +67,15 @@ internal fun selectionCanPin(selected: List<CachedMessage>, pinnedServerIds: Set
 }
 
 /**
+ * Whether Reply is offered for [selected]: exactly one message, already synced — the quote is
+ * addressed by the hub's id, which an unsent row does not have. The same one-synced-message rule
+ * as [selectionCanPin], without its not-already-pinned condition: a pinned message can be
+ * answered.
+ */
+internal fun selectionCanReply(selected: List<CachedMessage>): Boolean =
+    selected.singleOrNull()?.serverId != null
+
+/**
  * Whether Unpin is offered for [selected]: exactly one synced message with a live pin. It is the
  * exact complement of [selectionCanPin] on a single synced message, so the two take the one slot
  * by turns and never both show.
