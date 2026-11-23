@@ -15,7 +15,7 @@ home:** each task still lives and is tracked in its bin (the grouping is unchang
 into the sections further down. **The order is the priority**, top to bottom.
 
 - **Bugs** *(found on glass while testing `M20`, none caused by it)* — `P16.5` a rejected sign-in says "couldn't reach the hub" instead of asking to sign in again · `P10.6` a notification tap does not move a reader left scrolled up · `P17.12` no unread badge on the search and Settings back arrows · `P16.6` sign-in touches the disk on the main thread
-- **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
+- **Notifications** — `M21` notifications inbox (Part 2 after `M19` quote-reply) · `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
   bars, not just a dot
 - **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
   stale queued message
@@ -94,6 +94,7 @@ the A7 phase (so it could close) to become the first post-MVP work.
 - [ ] **P10.4** The `confirmations` channel split — a separate channel so a decision can alert differently from a chat message. Costs the one-channel simplicity `push.md` §14 currently rests on
 - [ ] **P10.5** A captioned image draws its picture *and* its caption — today it draws neither, only the marked line (`📷 the caption`), because one `MessagingStyle.Message` renders its image **instead of** its text (`push.md` §15, found on glass). Splitting one hub message into two entries — caption line, picture line — would show both. **What it costs, and why it was not folded into `M10.5`:** the card's 8-line budget stops being 8 messages, the one-line-per-message mapping four slices already reason against is broken, and every captioned image starts fetching. **Unproven:** that two entries render as expected — establish that cheaply before planning around it
 - [ ] **P10.6** A notification tap does not move a reader who left the chat scrolled up — the override arrives off; reproduced on `main`
+- [ ] **M21** Notifications inbox *(Bin 2 of 2, after `M19` quote-reply)* — notices leave the chat for a dedicated inbox behind a top-bar bell with an unread badge, a separate Android shade card/channel, explicit per-notice read state (unread above read, distinct unread row background), expandable rows, swipe-to-read and swipe-to-snooze (via `M19` quote-reply). **Starts with a contract decision + Track B handoff** (the universal field marking a notice, reconciling ARCH §4 / Stage 13). Mock: `Jarvis Reply - Notifications Inbox.dc.html` (Part 2); reasoning & settled UX calls in ARCH §9, Stage 10
 
 ## Stage 11 — OS integrations
 - [x] **M11** Share target — a share of text, images or files lands in the composer, built on a `ComposerRequest` seam the three existing pickers were moved onto first, so the door is one caller among five rather than a path of its own. Reasoning in ARCH §9, Stage 11. **The Quick Settings tile split out as `P11.2`**: it is the stage's other half, not this one's
