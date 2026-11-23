@@ -1,11 +1,12 @@
 """Quote-reply on the hub: `reply_to` on the send, the frozen `meta.reply_to`
-snapshot it becomes, and the fold into the agent's copy of the text.
+snapshot it becomes, and `reply_to_message` on the agent's update.
 
-Pins: the snapshot's contents (text, markdown, photo, video, reply to a reply) ·
-the snapshot rides every read path (send, page, SSE, idempotent replay) · an
-unknown id is a 422 · a bot cannot set `reply_to` · a reply's queued update
-carries the quote line ahead of the user's words while the stored text stays
-theirs · a message that is not a reply is queued exactly as before.
+Pins: the snapshot's contents (text, markdown, photo, gallery, mixed media,
+video, voice note, single/multi files, reply to a reply) · the snapshot rides
+every read path (send, page, SSE, idempotent replay) · an unknown id is a 422 ·
+a bot cannot set `reply_to` · a reply's queued update carries the full original
+in `reply_to_message` (one level deep) while `message.text` stays untouched ·
+a message that is not a reply carries `reply_to_message: None`.
 """
 
 from __future__ import annotations
@@ -18,8 +19,7 @@ from jarvis_app_backend import db
 from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
-from jarvis_app_backend.messages.models import ReplyQuote
-from jarvis_app_backend.messages.quote import EXCERPT_MAX_CHARS, fold_reply, plain_excerpt
+from jarvis_app_backend.messages.quote import EXCERPT_MAX_CHARS, plain_excerpt
 
 PASSWORD = "correct horse battery staple"
 AGENT_TOKEN = "the-agent-token-for-this-test"
@@ -215,6 +215,90 @@ async def test_a_voice_note_has_a_label_and_no_thumbnail(client, auth_headers, a
     assert quote["thumbnail"] is None
 
 
+async def test_a_photo_gallery_carries_its_count_and_first_thumbnail(
+    client, auth_headers, agent_headers
+):
+    async def three_photos():
+        return [
+            (
+                await _bot_attachment(
+                    client,
+                    agent_headers,
+                    content_type="image/jpeg",
+                    filename=f"{i}.jpg",
+                    blur_preview=f"B{i}",
+                )
+            )["id"]
+            for i in (1, 2, 3)
+        ]
+
+    bare_ids = await three_photos()
+    bare = await _bot_say(client, agent_headers, attachment_ids=bare_ids)
+    q_bare = (await _send(client, auth_headers, text="hi", reply_to=bare["id"])).json()["meta"][
+        "reply_to"
+    ]
+    assert q_bare["excerpt"] == "3 photos"
+    assert q_bare["thumbnail"]["attachment_id"] == bare_ids[0]
+
+    cap_ids = await three_photos()
+    captioned = await _bot_say(client, agent_headers, text="Trip pics", attachment_ids=cap_ids)
+    q_cap = (await _send(client, auth_headers, text="hi", reply_to=captioned["id"])).json()["meta"][
+        "reply_to"
+    ]
+    assert q_cap["excerpt"] == "3 photos · Trip pics"
+
+
+async def test_a_mixed_gallery_counts_photos_and_videos_separately(
+    client, auth_headers, agent_headers
+):
+    p1 = await _bot_attachment(client, agent_headers, content_type="image/jpeg", filename="1.jpg")
+    p2 = await _bot_attachment(client, agent_headers, content_type="image/jpeg", filename="2.jpg")
+    vid = await _bot_attachment(client, agent_headers, content_type="video/mp4", filename="v.mp4")
+    original = await _bot_say(
+        client, agent_headers, text="Weekend", attachment_ids=[p1["id"], p2["id"], vid["id"]]
+    )
+    quote = (await _send(client, auth_headers, text="fun", reply_to=original["id"])).json()["meta"][
+        "reply_to"
+    ]
+    assert quote["excerpt"] == "2 photos, 1 video · Weekend"
+    assert quote["thumbnail"]["attachment_id"] == p1["id"]
+
+
+async def test_files_prefix_their_caption_and_multi_files_show_count(
+    client, auth_headers, agent_headers
+):
+    async def pdf(name: str) -> str:
+        return (
+            await _bot_attachment(
+                client, agent_headers, content_type="application/pdf", filename=name
+            )
+        )["id"]
+
+    bare = await _bot_say(client, agent_headers, attachment_ids=[await pdf("lab.pdf")])
+    captioned = await _bot_say(
+        client, agent_headers, text="Check this", attachment_ids=[await pdf("lab.pdf")]
+    )
+    multi = await _bot_say(
+        client,
+        agent_headers,
+        text="Reports",
+        attachment_ids=[await pdf("a.pdf"), await pdf("b.pdf"), await pdf("c.pdf")],
+    )
+    q_bare = (await _send(client, auth_headers, text="ok", reply_to=bare["id"])).json()["meta"][
+        "reply_to"
+    ]
+    q_cap = (await _send(client, auth_headers, text="ok", reply_to=captioned["id"])).json()["meta"][
+        "reply_to"
+    ]
+    q_multi = (await _send(client, auth_headers, text="ok", reply_to=multi["id"])).json()["meta"][
+        "reply_to"
+    ]
+    assert q_bare["excerpt"] == "lab.pdf"
+    assert q_cap["excerpt"] == "lab.pdf · Check this"
+    assert q_cap["thumbnail"] is None
+    assert q_multi["excerpt"] == "3 files · Reports"
+
+
 async def test_the_snapshot_is_frozen_not_looked_up_again(
     client, auth_headers, agent_headers, db_path
 ):
@@ -276,66 +360,59 @@ async def test_the_snapshot_rides_page_sse_and_idempotent_replay(
 # ---------------------------------------------------------------- the agent's copy
 
 
-async def test_a_replys_update_is_folded_while_the_stored_text_is_not(
-    client, auth_headers, agent_headers, db_path
+async def test_a_replys_update_carries_reply_to_message_and_keeps_text_untouched(
+    client, auth_headers, agent_headers
 ):
-    original = await _bot_say(client, agent_headers, text="⏰ Dentist, 15:00")
-    conn = db.connect(db_path)
-    conn.execute(
-        "UPDATE messages SET created_at = '2026-10-18T11:02:41+00:00' WHERE id = ?",
-        (original["id"],),
+    p1 = await _bot_attachment(client, agent_headers, content_type="image/jpeg", filename="a.jpg")
+    p2 = await _bot_attachment(client, agent_headers, content_type="image/jpeg", filename="b.jpg")
+    long_text = "⏰ Dentist details: " + "note " * 120
+    original = await _bot_say(
+        client,
+        agent_headers,
+        text=long_text,
+        attachment_ids=[p1["id"], p2["id"]],
+        meta={"source": "reminder"},
     )
-    conn.commit()
-    conn.close()
 
     sent = (await _send(client, auth_headers, text="done, thanks", reply_to=original["id"])).json()
     assert sent["text"] == "done, thanks"
 
     updates = await _updates(client, agent_headers)
     assert len(updates) == 1
-    message = updates[0]["message"]
-    assert (
-        message["text"]
-        == '[In reply to Jarvis (2026-10-18T11:02Z): "⏰ Dentist, 15:00"]\ndone, thanks'
-    )
-    assert message["id"] == sent["id"]
-
-    page = (await client.get("/v1/messages", headers=auth_headers)).json()["items"]
-    assert next(m for m in page if m["id"] == sent["id"])["text"] == "done, thanks"
+    assert updates[0]["message"] == sent
+    assert updates[0]["message"]["text"] == "done, thanks"
+    replied = updates[0]["reply_to_message"]
+    assert replied == original
+    assert replied["text"] == long_text
+    assert [a["id"] for a in replied["attachments"]] == [p1["id"], p2["id"]]
+    assert replied["meta"] == {"source": "reminder"}
 
 
-async def test_a_reply_to_the_users_own_message_folds_as_you(client, auth_headers, agent_headers):
-    first = (await _send(client, auth_headers, text="remind me at five")).json()
+async def test_a_reply_to_a_reply_is_one_level_deep_on_the_update(
+    client, auth_headers, agent_headers
+):
+    first = (await _send(client, auth_headers, text="one")).json()
+    second = (await _send(client, auth_headers, text="two", reply_to=first["id"])).json()
     await _updates(client, agent_headers)
-    await _send(client, auth_headers, text="six", reply_to=first["id"])
+    third = (await _send(client, auth_headers, text="three", reply_to=second["id"])).json()
+
     updates = await _updates(client, agent_headers)
-    texts = [u["message"]["text"] for u in updates]
-    assert texts[-1].startswith("[In reply to You (")
-    assert texts[-1].endswith('"remind me at five"]\nsix')
+    last = updates[-1]
+    assert last["message"]["id"] == third["id"]
+    assert last["message"]["text"] == "three"
+    assert last["reply_to_message"]["id"] == second["id"]
+    assert last["reply_to_message"]["meta"]["reply_to"]["id"] == first["id"]
+    assert "reply_to_message" not in last["reply_to_message"]
 
 
-async def test_a_non_replys_update_is_unchanged(client, auth_headers, agent_headers):
+async def test_a_non_replys_update_has_null_reply_to_message(client, auth_headers, agent_headers):
     sent = (await _send(client, auth_headers, text="hello jarvis")).json()
     updates = await _updates(client, agent_headers)
     assert updates[0]["message"] == sent
+    assert updates[0]["reply_to_message"] is None
 
 
 # ---------------------------------------------------------------- units
-
-
-def test_fold_without_words_is_the_line_alone():
-    quote = ReplyQuote(id=1, role="assistant", excerpt="x")
-    assert (
-        fold_reply(None, quote, "2026-10-18T11:02:41+00:00")
-        == '[In reply to Jarvis (2026-10-18T11:02Z): "x"]'
-    )
-
-
-def test_fold_converts_an_offset_time_to_utc():
-    quote = ReplyQuote(id=1, role="user", excerpt="x")
-    assert fold_reply("y", quote, "2026-10-18T13:02:00+02:00").startswith(
-        "[In reply to You (2026-10-18T11:02Z)"
-    )
 
 
 @pytest.mark.parametrize(

@@ -1,9 +1,10 @@
 """The quote a reply carries: `meta.reply_to`, built from the message being
-answered at send time, and the line that quote becomes in the agent's text.
+answered at send time.
 
 The snapshot is frozen on purpose. The bubble draws it without the original
 being cached, and a later edit to the original must not rewrite what was
-answered. It holds only what the bubble draws.
+answered. It holds only what the bubble draws — the agent receives the full
+original separately on `MessageUpdate.reply_to_message`.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import UTC, datetime
 
 from ..attachments.db import attachment_from_row, get_attachments_for_message
 from ..attachments.models import Attachment
@@ -58,14 +58,40 @@ def _thumbnail(attachments: list[Attachment]) -> ReplyThumbnail | None:
     return None
 
 
-def _attachment_label(attachment: Attachment) -> str:
+def _single_attachment_label(attachment: Attachment) -> str:
     if attachment.kind == "image":
         return "Photo"
     if _is_video(attachment):
         return "Video"
     if attachment.kind == "audio":
         return "Voice note"
-    return attachment.filename or "File"
+    name = (attachment.filename or "").strip()
+    return name or "File"
+
+
+def _attachments_label(attachments: list[Attachment]) -> str:
+    if len(attachments) == 1:
+        return _single_attachment_label(attachments[0])
+    photos = videos = audios = files = 0
+    for attachment in attachments:
+        if attachment.kind == "image":
+            photos += 1
+        elif _is_video(attachment):
+            videos += 1
+        elif attachment.kind == "audio":
+            audios += 1
+        else:
+            files += 1
+    parts: list[str] = []
+    if photos:
+        parts.append("1 photo" if photos == 1 else f"{photos} photos")
+    if videos:
+        parts.append("1 video" if videos == 1 else f"{videos} videos")
+    if audios:
+        parts.append("1 voice note" if audios == 1 else f"{audios} voice notes")
+    if files:
+        parts.append("1 file" if files == 1 else f"{files} files")
+    return ", ".join(parts)
 
 
 def _cap(text: str) -> str:
@@ -75,13 +101,13 @@ def _cap(text: str) -> str:
 
 
 def _excerpt(row: sqlite3.Row, attachments: list[Attachment]) -> str:
-    """What the quote says, never empty. A photo or video reads `Photo · caption`
-    (just `Photo` with none); otherwise the words, else the block's own summary,
-    else a name for what the attachment is."""
+    """What the quote says, never empty. Every attachment kind prefixes any
+    words (`Photo · caption`, `3 photos · caption`, `lab.pdf · caption`,
+    `3 files`); otherwise the words, else the block's own summary, else
+    `Message`."""
     words = plain_excerpt(row["text"] or "")
-    media = next((a for a in attachments if a.kind == "image" or _is_video(a)), None)
-    if media is not None:
-        label = _attachment_label(media)
+    if attachments:
+        label = _attachments_label(attachments)
         return _cap(f"{label} · {words}" if words else label)
     if words:
         return words
@@ -91,8 +117,6 @@ def _excerpt(row: sqlite3.Row, attachments: list[Attachment]) -> str:
             summary = plain_excerpt(blocks[0].get("summary") or "")
             if summary:
                 return summary
-    if attachments:
-        return _attachment_label(attachments[0])
     return "Message"
 
 
@@ -106,18 +130,3 @@ def build_reply_quote(conn: sqlite3.Connection, original: sqlite3.Row) -> ReplyQ
         excerpt=_excerpt(original, attachments),
         thumbnail=_thumbnail(attachments),
     )
-
-
-def _wire_utc(created_at: str) -> str:
-    return datetime.fromisoformat(created_at).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
-
-
-def fold_reply(text: str | None, quote: ReplyQuote, original_created_at: str | None) -> str:
-    """The user's `text` with the quote line ahead of it, as the agent reads it.
-
-    The hub knows no timezone, so the time is wire UTC and the agent converts.
-    A reply with no words of its own is the line alone."""
-    who = "You" if quote.role == "user" else "Jarvis"
-    when = f" ({_wire_utc(original_created_at)})" if original_created_at else ""
-    line = f'[In reply to {who}{when}: "{quote.excerpt}"]'
-    return f"{line}\n{text}" if text else line

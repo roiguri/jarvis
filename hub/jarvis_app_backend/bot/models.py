@@ -46,6 +46,8 @@ class MessageUpdate(BaseModel):
     update_id: int
     type: Literal["message"]
     message: Message
+    # Full original message when `message` is a reply, one level deep; None otherwise.
+    reply_to_message: Message | None = None
 
 
 @contract_model

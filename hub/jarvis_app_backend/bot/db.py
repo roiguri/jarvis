@@ -25,7 +25,6 @@ import sqlite3
 from .. import db
 from ..messages.db import get_message, message_from_row, stamp_delivered
 from ..messages.models import Message
-from ..messages.quote import fold_reply
 
 
 def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -> int:
@@ -33,25 +32,25 @@ def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -
 
     Called inside the *same* transaction as the message insert (see the send
     route), so a message and its update commit together — never one without the
-    other. The payload is the message frozen at enqueue time; the agent reads
-    its text, blocks and attachments, and ignores `delivered_at`, which is the
-    client's receipt and not the agent's concern.
-
-    A reply's frozen `text` is the one thing that differs from the stored
-    message: the quote line goes ahead of the user's words (`fold_reply`), so
-    the agent sees what was answered without knowing `meta.reply_to` exists.
-    The stored and app-facing message keeps the user's own text, and a message
-    that is not a reply is queued exactly as it is.
+    other. The payload freezes `message` as stored (never rewriting `text`) and,
+    when the message is a reply, attaches the full original `Message` as
+    `reply_to_message` (one level deep) so the agent gets every attachment id,
+    the full text, `created_at`, blocks and `meta.source`.
     """
     message = message_from_row(conn, message_row)
-    update = message.model_dump(mode="json")
-    quote = message.meta.reply_to
-    if quote is not None:
-        original = get_message(conn, quote.id)
-        update["text"] = fold_reply(
-            message.text, quote, original["created_at"] if original is not None else None
-        )
-    payload = json.dumps(update)
+    reply_to_message: Message | None = None
+    if message.meta.reply_to is not None:
+        original = get_message(conn, message.meta.reply_to.id)
+        if original is not None:
+            reply_to_message = message_from_row(conn, original)
+    payload = json.dumps(
+        {
+            "message": message.model_dump(mode="json"),
+            "reply_to_message": (
+                reply_to_message.model_dump(mode="json") if reply_to_message is not None else None
+            ),
+        }
+    )
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("message", payload)
     )
@@ -139,7 +138,7 @@ def fetch_and_ack(conn: sqlite3.Connection, offset: int) -> tuple[list[Message],
         ).fetchall()
         newly_stamped: list[Message] = []
         for r in acked:
-            message_id = json.loads(r["payload"])["id"]
+            message_id = json.loads(r["payload"])["message"]["id"]
             stamped = stamp_delivered(conn, message_id)
             if stamped is not None:
                 newly_stamped.append(message_from_row(conn, stamped))

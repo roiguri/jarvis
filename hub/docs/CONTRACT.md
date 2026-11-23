@@ -6,7 +6,7 @@
 JSON Schema plus the endpoint list, generated from the Pydantic models and
 the mounted routes under `backend/jarvis_app_backend`.
 
-`contract_version`: `daadb4a9bdb1443e`
+`contract_version`: `b4798d761570821e`
 
 ## Endpoints
 
@@ -3710,6 +3710,17 @@ the mounted routes under `backend/jarvis_app_backend`.
   "properties": {
     "message": {
       "$ref": "#/$defs/Message"
+    },
+    "reply_to_message": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Message"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "type": {
       "const": "message",

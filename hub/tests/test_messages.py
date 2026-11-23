@@ -111,7 +111,7 @@ async def test_send_enqueues_a_bot_update_for_the_agent(client, auth_headers, db
     conn.close()
     assert len(rows) == 1
     assert rows[0]["type"] == "message"
-    assert json.loads(rows[0]["payload"])["id"] == mid
+    assert json.loads(rows[0]["payload"])["message"]["id"] == mid
 
 
 async def test_send_with_only_blocks_is_accepted(client, auth_headers):

@@ -224,7 +224,7 @@ Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9`, `D21` and `M19`: ARCH §9, S
   - [x] **M19.2** A tapped quote lands on the original *(after `M19.1`)*
   - [x] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
   - [x] **M19.4** Quote thumbnail loader fix & unified attachment/gallery excerpts on the client *(after `M19.3`)*
-  - [ ] **M19.5** `MessageUpdate.reply_to_message` (replaces hub text fold) & unified hub excerpts, plus Track B handoff *(after `M19.4`)*
+  - [x] **M19.5** `MessageUpdate.reply_to_message` (replaces hub text fold) & unified hub excerpts, plus Track B handoff *(after `M19.4`)*
 
 ## Stage 19 — Markdown rendering
 Reasoning for all of these: ARCH §9, Stage 19.
