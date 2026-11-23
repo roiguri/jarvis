@@ -17,7 +17,7 @@ Two modes, same job: prove the change is right before it lands. Blind — you ge
 ## Branch mode — whole branch before merge (was the gate)
 
 1. `git log --oneline main..<branch>` and `git diff main...<branch>` — review the assembled diff, not just the tip.
-2. Check across the branch: **secrets/host identifiers across full history** · **doc drift** (docs read true for what shipped) · **checklist truth** (ticks accurate) · **dead code** · overclaims · no new dependency snuck in.
+2. Check across the branch: **secrets/host identifiers across full history** · **doc drift** (docs read true for what shipped) · **checklist truth** (ticks accurate, one-line entries only — no prose/post-mortems or leftover slice lists, completed items archived, new items placed in Track 1 App-only vs Track 2 Cross-repo) · **dead code** · overclaims · no new dependency snuck in.
 3. Run the suite(s); paste the result.
 4. Verdict: **CLEAR-TO-MERGE** or **HOLD**, findings ranked with `file:line`.
 
