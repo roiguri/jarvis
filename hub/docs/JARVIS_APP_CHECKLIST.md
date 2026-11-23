@@ -1,470 +1,257 @@
-# jarvis-app — Checklist (Track A)
+# jarvis-app — Checklist
 
-Progress + ordering only. Reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** — §9 for planned work, §10 for deferred. The MVP (Stage 0–6.5, shipped before A7 closed it) is archived at **[JARVIS_APP_CHECKLIST_MVP.md](archive/JARVIS_APP_CHECKLIST_MVP.md)**, its *what-it-meant* in the archived **[JARVIS_APP_IMPL.md](archive/JARVIS_APP_IMPL.md)**.
+Progress and ordering **only** — one line per item. Reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** (§9 planned, §10 deferred); invariants live in **`docs/design/*.md`**. Completed history is archived at **[JARVIS_APP_CHECKLIST_MVP.md](archive/JARVIS_APP_CHECKLIST_MVP.md)** (Stage 0–6.5) and **[JARVIS_APP_CHECKLIST_COMPLETED.md](archive/JARVIS_APP_CHECKLIST_COMPLETED.md)** (post-MVP).
 
-**The MVP shipped; everything here is post-MVP.** The stages are **bins, not a sequence** — each collects the work on one surface, and the numbering carries nothing about order or priority. **The codes are the identities** — `P<stage>.<n>` planned · `D<n>` deferred · `M`/`A`/`B` milestone — **append-only: never renumbered, never reused**, so an item can be re-binned without stranding a reference. `(B)` items are Track B, tracked in the **`jarvis-agent`** repo and shown only to mark where they interleave.
+**Structure:** Split by coordination boundary — **App-only** (self-contained in `jarvis-app`, no agent sync) vs **Cross-repo** (requires a contract change or `jarvis-agent` work). **Codes are append-only identities** (`P<stage>.<n>`, `M<n>`, `B<n>`, `D<n>`) — never renumbered, never reused.
 
 **Legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 
 ---
 
-## ⭐ Next tasks *(promoted focus set)*
+## ⭐ Next tasks *(priority shortlist)*
 
-Pulled forward from the bins below — the current shortlist. **These are references, not a new
-home:** each task still lives and is tracked in its bin (the grouping is unchanged). Codes point
-into the sections further down. **The order is the priority**, top to bottom.
+References into the tracks below, ordered by priority within each track.
 
-- **Bugs** *(found on glass while testing `M20`, none caused by it)* — `P16.5` a rejected sign-in says "couldn't reach the hub" instead of asking to sign in again · `P10.6` a notification tap does not move a reader left scrolled up · `P17.12` no unread badge on the search and Settings back arrows · `P16.6` sign-in touches the disk on the main thread
-- **Notifications** — `P10.3` answer a confirmation from its own shade card · `P10.2` heads-up
-  bars, not just a dot
-- **Messages** — `D1` delete a sent message *(promoted from Deferred)* · `P16.2` cancel / clear a
-  stale queued message
-- **Apps** — `P25.39` the reminders app, read-only first · `P25.41` the todo app
-- **Reactions** — `D37` reactions on a message
-- **Commands** — `P18.1` command arguments
-- **Blocks** — `P21.1` card · `P21.2` buttons · `P21.4` the rest of the form vocabulary — scope
-  to be settled first: what blocks need beyond card and buttons
-- **Attachments** — `P23.7` location sharing, as an attachment kind
-- **Voice** — `P23.8` live conversation
-- **OS integrations** — `D35` home-screen widget
-- **Dependencies** — `P22.5` nothing tells us when a deployed dependency goes bad — the problem is recorded, the fix still to be designed
+### App-only *(fast, no agent sync)*
+- **Bugs** — `P16.5` rejected sign-in says "couldn't reach hub" · `P10.6` notification tap doesn't jump when scrolled up · `P17.12` unread badge on search/Settings back arrows · `P16.6` sign-in disk IO on main thread
+- **Notifications** — `P10.3` confirmation shade action-buttons · `P10.2` heads-up bars
+- **Messages** — `P16.2` cancel / clear stale queued message
+- **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
+
+### Cross-repo *(needs `jarvis-agent` / contract sync)*
+- **Notifications** — `M21` notifications inbox
+- **Messages & Reactions** — `D1` delete a sent message · `D37` reactions on a message
+- **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
+- **Commands & Blocks** — `P18.1` command arguments · `P21.1` `card` renderer · `P21.2` `buttons` renderer · `P21.4` rest of `form` field vocabulary
+- **Attachments & Voice** — `P23.7` location sharing · `P23.8` live conversation
 
 ---
 
-## Continuous development — workflow
+## Track 1 — App-only (`jarvis-app`)
 
-The MVP is done. These reshape *how we work* now that development is continuous — moved out of
-the A7 phase (so it could close) to become the first post-MVP work.
+Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
 
-- [x] **A7.postmvp** Reshape the docs for the post-MVP era *(done ahead of A7.skills, user's
-  reorder)* — MVP checklist (Stage 0–6.5) and `IMPL` archived; **IMPL retired** as a doc type,
-  its forward reasoning folded into ARCH §9; `APP_CHANNEL_PLAN` archived (Track B → `jarvis-agent`
-  repo, handoff-coordinated); CLAUDE.md routing table repointed (design/* row added); the
-  `m-push` plan deleted. The below-the-line bins stay as the live backlog (they're post-MVP
-  planned work, not MVP cruft).
-- [x] **A7.skills** Reworked the build skills for bin-based, triaged work — **8 skills, concise
-  step-lists** (prose reasoning pushed to the docs they cite): `jarvis-pilot` (triage small→solo /
-  large→split, + after-merge "update a skill?" prompt), `jarvis-plan`, `jarvis-build`,
-  `jarvis-verify` (review+gate **converged**), `jarvis-deploy-stage`/`-promote` (renamed),
-  `jarvis-dev-device`/`-loop` (new — the phone-install + local-hub loops that kept biting).
-  Removed `jarvis-explain`/`jarvis-amend`. Grouped by name prefix (category subfolders aren't a
-  Claude Code discovery path). IMPL/phase citations gone. Parallelism parked.
+### Chat thread, sending & search
+- [ ] **P16.1** Doomed send retries forever and never reaches failed (§7b) `[bug]`
+- [ ] **P17.8** Thread is empty on fresh install until background-and-return `[bug]`
+- [ ] **P17.12** Unread badge missing on search and Settings back arrows `[bug]`
+- [ ] **P17.9** Jump-FAB entrance ignores reduced motion `[bug]`
+- [ ] **P17.7** Confirmation waiting indicator can still flash at grace boundary `[bug]`
+- [ ] **P16.2** Cancel / clear a queued message
+- [ ] **P16.3** Upload-failure attribution (which photo failed, retry per photo)
+- [ ] **P8.1** Starred messages
+- [ ] **D31** Step to a date
+- [ ] **P8.3** Richer search row for block messages
+- [ ] **P17.3** Collapse repeated per-minute timestamps
+- [ ] **P17.4** Advance-on-read visibility bar
+- [ ] **P17.5** New-message arrival motion
+- [ ] **P17.10** Move system `Toast`s onto the app's action toast
+- [ ] **P17.11** Background download of whole chat history
+- [ ] **P17.13** Jump button's first tap skips to newest when unread start is already visible
+- [ ] **P20.1** Explain why a disabled selection action is unavailable
+- [ ] **P20.2** Snooze a message locally (notification at chosen time; client-local)
 
-## Stage 7 — Streaming
-- [ ] **B5** Streaming chips *(Track B)*
-- [ ] **P7.1** Tool activity, live and kept — the client half of `B5`: chips while a turn runs, **and** a trail of tools used on the finished reply, one collapsed line under the bubble. **A web search's entry carries its sources** (title · URL · site), so expanding it lists the pages read — nothing fetched client-side. The trail is a message field, so a contract change and a Track B handoff. Reasoning in ARCH §9, Stage 7
-- [x] **M7** The "Jarvis is thinking" indicator — design variant `5g`. **Tool-activity chips left this item** and stay with `B5`: dropping the design's gloss removed the only thing that needed a tool label, so the indicator no longer waits on a producer. Reasoning in ARCH §9, Stage 7
-  - [x] **M7.1** The beat arrives, and something shows — `agent_thinking` on the SSE catalog *(contract change)*, the `fake_agent` producer, the client's TTL state, an unstyled row. **The row draws inside the newest message row, not as a list item of its own** — a dedicated item renumbers every index this screen derives scroll anchoring, the unread landing, the sticky pill, the Paging hint and the read cursor from; reasoning in `docs/design/chat.md`
-  - [x] **M7.2** The Orbit Core glyph — standalone in `ui/components/`, hue + speed as parameters, reduce-motion honoured. **Only the resting hue landed**; the two escalating hues arrive with the `tierFor` that first reads them, in `M7.4`
-  - [x] **M7.3** The spellbook, settling, and the entrance — a weighted-random spell per cycle from one pool of 84, landing character by character; plus how glyph and word take the floor together — three variants judged on glass, `Rise` chosen, the other two deleted. **The entrance sits here, not with the glyph**, because each variant times the word against the core and `M7.2` has only the core to show. **Reduce-motion is code-verified, not glass-verified** — the three branches were read, not seen
-  - [x] **M7.4** The tiers escalate — elapsed time drives hue and speed; **which spell is drawn** is not tiered, but its colour is: the word takes the tier hue alongside the glyph, so the row escalates as one object. The clock lives in the ViewModel (survives rotation) and is armed on the turn's first beat, not the grace-delayed show
-  - [x] **M7.5** The changeover — **closed with nothing built.** Asked whether the swap from indicator to reply needed choreographing; the owner ruled **no change to how a message appears**, so the reply keeps landing exactly as every other message does. Kept as a decision, not a gap: the three variants would have needed `ChatScreen` to know a row is *new* rather than merely composed, which the read cursor and scroll anchoring both key off — reopening this buys that cost, not a small animation
-  - [x] **B7** The real agent beats, on staging *(Track B)* — `post_event` + a keep-alive around the turn, mirroring the Telegram router's `keep_typing`. `M7.1`–`M7.4` were proven against `fake_agent`; the staging agent is the first real one, and the reason the task could not skip staging. **Ticked on what this repo can see**: the real staging agent beats, and the whole feature was driven start to finish against it — including the tier flash that only a real turn exposed. The agent-side code lives in `jarvis-agent` and is that repo's to vouch for. **The prod agent was a separate question** and is now answered: it beats too, deployed at promote time
-  - [x] **M7.6** Ship — branch-mode verify, merge, promote to prod. Live on prod and confirmed by the owner on their own device. No migration shipped, so rollback stayed a checkout. **The prod agent got the beat too**, closing `B7`'s open half
+### Markdown & blocks
+- [ ] **P19.1b** Extended markdown coverage (thematic breaks, task lists, indented code)
+- [ ] **P19.2** Syntax highlighting in fenced code *(needs dependency or tokenizer — stop-and-ask)*
+- [ ] **P19.3** Inline-code rounded chip
+- [ ] **P21.5** Scrollable / wrapped collapsed form rows *(needs design)*
+- [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
 
-## Stage 8 — Finding things
-- [x] **M6** Search by word — **shipped end to end**: FTS5 index (`0002`, ordinary table, explicit backfill, column-scoped triggers) · `GET /v1/search` (the branch's one contract bump) · the search destination with five drawn states, prefix match, client-side highlight · offset paging with an honest count header · a tapped hit landing the thread via the `before_id` walk + a re-anchored pager. **The invariants that outlived the bin are in [chat.md](design/chat.md)** (the walk's single stop condition, row-coordinate landing, the anchored pager's absolute refresh key, the highlight's press-clear) **and [navigation.md](design/navigation.md)** (search slides over a thread that declares None). **The bin's plan file is deleted** — the commits are the record. V1 glass found five real bugs a 1695-green suite could not see; the walk verdict was a jump, so no in-flight indicator exists. **Follow-up owed in `jarvis-agent`**: bump its expected contract hash to silence the startup skew warning
-- [ ] **P8.1** Starred messages — **split out of `M6`** *(new)*
-- [x] **P8.2** Pin a message — **built in four slices**: a pin always asks how long (24 h · 7 d · 30 d · until unpinned), one bar above the thread opens on the newest pinned message by thread position with a depth chip, a tap lands it the way a search hit does and steps to the next-older, and Unpin swaps with Pin in the selection bar, with Undo. **The decisions are ARCH §9 `P8.2` and §7; the invariants are [chat.md](design/chat.md) and [selection-menu.md](design/selection-menu.md).** The bin's plan file is deleted — the commits are the record. **One call was reversed on glass**: the bar first ordered by pin time, and the owner moved it to thread position. Client-only — no contract, hub or agent change. Does not close `P8.1`
-- [ ] **D31** Step to a date *(promoted from Deferred, then dropped from the focus set — stays here)*
-- [ ] **P8.3** A richer search row for block messages — today the row falls back to the block's `summary` alone; consider pairing it with representative payload text *(new)*
-- [x] **B4** Rich payloads + first workout card *(Track B)* — the `send_rich`/`OutboundReply` seam; moved from Stage 5 (the Telegram agent sends no cards, so it is not part of the MVP bar). **Renderer: `P21.1`** — B4 is the producer half only
+### Notifications
+- [ ] **P10.6** Notification tap does not jump when reader left chat scrolled up `[bug]`
+- [ ] **P10.2** Floating / heads-up notification bars, not just a dot
+- [ ] **P10.3** Confirmation shade action-buttons (separate card per pending block)
+- [ ] **P10.4** Separate `confirmations` notification channel
+- [ ] **P10.1** Ringtone choice + vibration patterns
+- [ ] **P10.5** Captioned image draws both picture and caption in shade *(unproven)*
 
-## Stage 9 — Settings & appearance
-- [x] **M9** Settings screen + dark theme — **built in five slices**: the "Slate · soft blue" dark palette following the system, a dark Jarvis mark with a full-size splash mark, a Settings screen reached from the drawer floor with a Light / Dark / System picker applied through the per-app night mode (so the splash follows it), and a Notifications link-out, with sign-out moved off the drawer into a pinned bar at the foot of Settings beside a "paired with your hub" About line. **The decisions are ARCH §9 Stage 9; the invariants are [navigation.md](design/navigation.md) and [push.md](design/push.md).** The bin's plan file is deleted — the commits are the record. Client-only — no contract, hub or agent change. **Split out on the way:** the profile card (`P9.7`) and a Data/cache section (`P9.6`)
-- [x] **P9.1** Mark-flight speed — resolved by *replacing* the cold-start mark-flight, not re-timing it. The original flew a 240 dp icon copy into the top bar while shrinking it, and on device the large moving-and-shrinking element read as a glitch (a "zap in place" — cold-start frame starvation). It is now a **native system-splash hand-off**: on a cold start into Chat the splash is held over the thread's first load and then fades out onto the top bar's own icon (`MainActivity`; chat readiness flows up via `onChatContentReady`). The overlay copy, the coordinated fades, and `MarkFlight.kt` are gone — the platform splash does the work.
-- [x] **P9.2** Splash mark-flight scoped to chat — obviated by the hand-off rework above. The splash fade now fires **only** on a cold start into Chat (the exit listener gates on `startDestination == Chat`); every other destination removes the splash instantly. The `markFlightEntrance` machinery that could play where no mark lands is deleted.
-- [x] **P9.3** A visible "staging build" indicator, so the staging app reads as distinct from prod — **closed by marking the debug build**, the one used against staging: an amber wash on its launcher and splash marks and a "DEBUG" corner ribbon on every screen, drawn without taking layout space so debug still previews release exactly. It replaced the chat bar's DEBUG pill. **It marks the build type, not the paired hub** — a debug build paired to prod still says DEBUG. The splash invariant is in [onboarding.md](design/onboarding.md). A release APK built from it has resources identical to the one before
+### Attachments & video
+- [ ] **P15.2** Failed message's images stay stacked instead of collapsing into grid `[bug]`
+- [ ] **P15.15** Update-required freeze does not gate photo preview send `[bug]`
+- [ ] **P12.4** Video bubble poster stays blurred after video is downloaded in viewer `[bug]`
+- [ ] **P12.5** Fast drag in trim editor queues a frame read for every passed position `[bug]`
+- [ ] **P12.6** Video screen-reader gaps (seek line unexposed, viewer arrows say "image") `[bug]`
+- [ ] **P12.1** Mute a video before sending
+- [ ] **P12.2** Raise the 50 MB attachment cap for video *(hub + client)*
+- [ ] **P12.3** Shared over-cap video opens trim editor instead of refusing
+- [ ] **P15.1** Widen attachment mime allowlist (HEIC; *ARCH §4 amendment*)
+- [ ] **P15.7** File preview before send / on receipt
+- [ ] **P15.8** Global media gallery across the thread
+- [ ] **D27** Block the same attachment twice on one message *(promoted from Deferred)*
+- [ ] **D28** Real file-type icons on file chips *(dependency or hand-drawn glyphs; promoted from Deferred)*
+
+### Voice & audio
+- [ ] **P14.1** Voice note audio quality above platform default
+- [ ] **P14.2** Background audio playback with notification
+- [ ] **P14.3** Voice lock affordance animation and travel
+- [ ] **P14.4** `VoiceRecorder` state read outside mutex *(accepted risk — ARCH §7)*
+- [ ] **P14.5** Voice test burns ~6s real time instead of virtual time
+- [ ] **P14.6** `onCleared` cleanup can be skipped *(accepted risk — ARCH §7)*
+- [ ] **P14.7** Replay a voice take before sending
+- [ ] **P14.8** More sensitive voice amplitude presentation
+- [ ] **P14.9** Amplitude waveform on voice-note bubbles
+- [ ] **P23.9** Turn-based Talk mode (on-device STT + TTS over existing transport; absorbs `D39`)
+
+### Apps *(client-only)*
+- **Shared**
+  - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
+  - [ ] **P25.5** Hide an app from the drawer/grid
+  - [ ] **P25.3** Apps response cache *(measure on staging first)*
+- **Memory**
+  - [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
+  - [ ] **P25.8** Memory app loading state better than bare spinner
+  - [ ] **P25.9** Choose which memory files are pinned *(sibling of `P25.5`)*
+  - [ ] **P25.7** Full breadcrumb trail in memory picker *(trigger: 3+ levels deep)*
+- **Travel**
+  - [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns) `[bug]`
+  - [ ] **P25.24** Travel transit route arrow sits low in monospace font `[bug]`
+  - [ ] **M14.9** Travel time grounding — silent resume refresh + "now" line *(needs `timezone`)*
+  - [ ] **P25.25** Travel grey out past itinerary items *(blocked on `M14.9`)*
+  - [ ] **P25.13** Travel "Modify in chat" on itinerary card / day tag *(needs `P25.10`)*
+  - [ ] **P25.14** Travel "Add something" on empty day *(needs `P25.10`)*
+  - [ ] **P25.15** Travel "Find stays" on day with no lodging *(needs `P25.10`)*
+  - [ ] **P25.16** Travel "Set a time in chat" on untimed item *(needs `P25.10`)*
+  - [ ] **P25.26** Travel "Plan a trip" on no-trip screen *(needs `P25.10`)*
+  - [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
+- **Fitness**
+  - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
+
+### Auth, settings & appearance
+- [ ] **P16.5** Rejected sign-in (`401`) shows "Couldn't reach the hub" instead of sign-in prompt (§7b) `[bug]`
+- [ ] **P16.6** Sign-in touches disk on main thread (StrictMode, Keystore token store) `[bug]`
 - [ ] **P9.4** Chat bubble colours
 - [ ] **P9.5** Adjustable text scaling + font options
-- [ ] **P9.6** A Data / cache section in Settings — split out of `M9` so the screen ships only rows that work. Reasoning in ARCH §9, Stage 9 *(new)*
-- [ ] **P9.7** A profile/connection card at the top of Settings (signed-in name and a connection dot, never the hub's host) — deferred out of `M9` by the owner; sign-out moves into it when it lands. Reasoning in ARCH §9, Stage 9 *(new)*
+- [ ] **P9.6** Data / cache section in Settings
+- [ ] **P9.7** Profile / connection card at top of Settings
 
-## Stage 10 — Notification polish
-- [x] **M10** One conversation notification you can act on — `MessagingStyle` at a constant id rebuilt from Room's unread, mark-read and inline reply from the shade, and the picture on the card. **`M10.1`–`M10.6` shipped; the plan file is deleted and the commits are the record.** Invariants live in [push.md](design/push.md) §10–§15. **Two pieces of the original `M10` line stay open**, now `P10.3` and `P10.4`: the confirmation shade action-buttons and the `confirmations` channel split
-  - [x] **M10.1** `push.md` §12 narrowed from *never writes read state* to *never infers it* — a swipe, a tap and a `cancelAll` still mark nothing; a deliberate action button writes the thread's own cursor. Doc only, ahead of the code — tick lands with `M10.2`'s commit
-  - [x] **M10.2** The notification becomes one conversation — constant id, `MessagingStyle`, a shortcut, rebuilt from Room's unread capped at 8 lines *(after `M10.1`)*
-  - [x] **M10.3** Mark read from the shade — a `BroadcastReceiver`, cancelling the one conversation notification *(after `M10.2`)*
-  - [x] **M10.4** The send path leaves `ChatViewModel` — `stageAndEnqueue` lifted to an app-scoped seam a receiver can hold. A pure move
-  - [x] **M10.5** The picture rejoins the card — `MessagingStyle.Message.setData` replaces the `"📷 Photo"` fallback *(after `M10.2`)*
-  - [x] **M10.6** Reply from the shade — `RemoteInput` onto `M10.4`'s seam, the card survives and the thread marks read *(after `M10.3`, `M10.4`)*
-- [ ] **P10.1** Ringtone choice + vibration patterns
-- [ ] **P10.2** Notifications as floating / heads-up bars, not just a dot
-- [ ] **P10.3** Confirmation shade action-buttons — answer a confirmation from its own card, without opening the app. **`M10` settled the rule it needs**: read and handled are different facts, so a mark-read on the conversation card must leave a pending block card standing (`push.md` §12). The card also has to carry which block it answers, which is what makes it a second card rather than a second action on the conversation one
-- [ ] **P10.4** The `confirmations` channel split — a separate channel so a decision can alert differently from a chat message. Costs the one-channel simplicity `push.md` §14 currently rests on
-- [ ] **P10.5** A captioned image draws its picture *and* its caption — today it draws neither, only the marked line (`📷 the caption`), because one `MessagingStyle.Message` renders its image **instead of** its text (`push.md` §15, found on glass). Splitting one hub message into two entries — caption line, picture line — would show both. **What it costs, and why it was not folded into `M10.5`:** the card's 8-line budget stops being 8 messages, the one-line-per-message mapping four slices already reason against is broken, and every captioned image starts fetching. **Unproven:** that two entries render as expected — establish that cheaply before planning around it
-- [ ] **P10.6** A notification tap does not move a reader who left the chat scrolled up — the override arrives off; reproduced on `main`
+### OS integrations & deep links
+- [ ] **D8** Deep links (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) + in-app router *(promoted from Deferred; needed for mini-app ↔ chat/agent navigation & widgets)*
+- [ ] **P11.2** Quick Settings tile (focus composer via `ComposerRequest`)
+- [ ] **P11.1** Persist share arriving while signed out across process death
+- [ ] **P23.1** WearOS complementary app (via Wearable Data Layer, no watch credentials)
 
-## Stage 11 — OS integrations
-- [x] **M11** Share target — a share of text, images or files lands in the composer, built on a `ComposerRequest` seam the three existing pickers were moved onto first, so the door is one caller among five rather than a path of its own. Reasoning in ARCH §9, Stage 11. **The Quick Settings tile split out as `P11.2`**: it is the stage's other half, not this one's
-  - [x] **M11.0** The doc stops promising what we will not build — ARCH §9's Stage 11 said the share payload survives an unauthenticated launch; it will not (`P11.1`), and the stage's own decisions are recorded in its place. Stage 12 gains the cross-reference it needs: promoting video to first-class media re-routes the share target with it
-  - [x] **M11.1** The request exists, and shared text lands in a focused composer — `ComposerRequest` plus a consume-once holder in `AppContainer` that outlives navigation; text appends to the draft (never replaces) with the cursor at the end, and the composer gained the `FocusRequester` it never had. **One glass-found gap, and it was the seam's own**: the activity is `singleTask`, so a share arriving while the menu or an app screen was on top resumed *that* — the text landed and the composer never did. The nav host now routes a waiting request to the chat, which is also what makes an in-app producer work at all, so the fix belonged to the mechanism rather than to share. Two guards the focus needs and the words do not: no voice take running, and a frame's wait for the field's first layout. `ComposerRequest` carries `text` alone — the other fields arrive with their readers. Independent verify: **LAND**
-  - [x] **M11.2** One staging entrance, the three existing pickers moved onto it — **a pure move** (M14.0's rule): the Photo Picker, Camera and Files callbacks now build a `ComposerRequest` and hand it to `ChatViewModel.stage`, which returns one `StagingOutcome` the screen speaks from a single wording. Lifted *unchanged*, the asymmetry included: Files refuses at pick time, media at the preview's send FAB, and both KDocs say that is inherited rather than chosen. `ComposerRequest` gained `attachments` and `landing` here, where they first have readers — **the landing is the producer's, since a SAF-picked image chips while a shared image previews, and the mime type cannot tell them apart**. `partitionSendable` *calls* the existing predicates rather than restating them, so nothing lost its tests and the lift is faithful by construction. **The win beyond tidiness: 10 tests over a refusal ladder that had none**, the oversize message's pluralisation included, because it had been string logic inside a composable. `openMediaPreview` is private now; `addStagedDocuments` stays internal, since four ChatViewModel tests arrange state through it and rewriting tests to suit a refactor is how a pure move stops being one. Independent verify: **LAND**, no findings *(after `M11.1`)*
-  - [x] **M11.3** Shared bytes become ours, and files land in the chips — a shared stream's grant is task-scoped and unpersistable, so bytes are copied into `shared_streams/` on receipt; video rides here as a file. **The copy is also the gate**: no-session, the per-message cap, the allowlist and the size cap are all settled from provider metadata before a byte is spent, which is why refusing needs no sweep — nothing was ever kept. Refusals are spoken from `MainActivity`, since the signed-out one lands while onboarding is on screen and the chat is not there to say it. **Proved on glass by the kill test** — force-stop between share and send, and the upload still succeeds, which a dead grant could not have survived. What this slice shipped about *where the bytes then live* was superseded within the hour by `P15.10`; `docs/design/attachments.md` is the current word *(after `M11.2`)*
-  - [x] **M11.4** Images land in the preview, with the caption already written — routed through `M11.2`'s applier, so a later change to the preview cannot reach back into the share target. Prose that rode along becomes the **caption** rather than the draft (the draft sits behind a fullscreen preview: the same words would be in two places, and the hidden one is not the one that sends), with the caret at its end for free — `TextFieldState` seeds its selection there. **The bug worth remembering: focus was derived from whether the caption currently held text, not from where the preview came from.** A rotation rebuilds the screen, so it re-fired every time — forcing the keyboard back on a user who had just dismissed it, and stealing focus in a *picker*-opened preview the moment they typed a caption by hand, the one case the code's own comment forbade. Found by review; neither glass nor any test could have failed on it. Now `MediaPreviewState.captionFocusPending`, set once at open and claimed once, with the two cases pinned *(after `M11.3`)*
-  - [x] **M11.5** The combinations are honest — **closed with no code, and that is the finding**. The planned mixed-share refusal was decided when a mixture looked like an ordinary path; it is not one. A sender labels a mixed bundle with the fully-wildcard mime type, which matches none of the filters declared here, so Jarvis never appears in that share sheet — checked on the platform. The one case that could still arrive, a bundle mislabelled `image/*` with a document in it, already lands well: `M11.4`'s whole-bundle landing sends it as chips, one message, nothing split or dropped. Building the refusal would have blocked a working send to avoid photos arriving as file chips. ARCH §9 Stage 11 rewritten to say so *(after `M11.4`)*
-- [ ] **P11.2** Quick Settings tile — `M11`'s other half, split out when the share target closed rather than holding that item open. **A tile is a sixth producer of the same seam**: a `ComposerRequest` carrying nothing at all, which routes to the chat and focuses the composer exactly as a share does. Reasoning in ARCH §9, Stage 11
-- [x] **P11.3** A share arriving over search or the photo viewer reaches the chat — search routes back the way an app screen does, and a landing share closes the viewer as it does the drawer. Glass-verified
-- [ ] **P11.1** A share arriving while signed out does not survive process death — text is held in memory and lands after sign-in, a stream is refused at intake; persisting either is what stays deferred. Reasoning in ARCH §9, Stage 11
-- [x] **P11.4** A link shared and sent comes back into the composer as an unsent draft — the system rebuilds the activity from the share that first started the task, after a process death or a relaunch from recents, and the share is read again. Removing the extras only ever reached the app's own copy. The pairing link and the notification tap replay the same way. Reasoning in `navigation.md`. Glass-verified both ways: the same cold share, send and process kill brings the link back on the unfixed build and leaves the composer empty on the fix
-
-## Stage 12 — Video playback
-- [x] **M12** Video, end to end — inline player + the attachment-cap story + **video as first-class media on the send path** (in the gallery picker, play button + duration on its preview slide). All three are blocked by the same 50 MB cap, so they land together rather than shipping a picker whose picks mostly fail (§7b); moved here from M4 at the M4.3 replan. Until then video is still sendable via Files/SAF and renders inbound as a file chip — **shipped**: picked and shared videos land in the preview, an over-cap video opens a trim editor (Media3 `Transformer`, frame-accurate), and in the thread a message's photos and videos share one grid and one viewer. Verified on glass and on staging. Invariants: **[attachments.md](design/attachments.md)**
-- **Video enhancements** — each needs a re-encode or a hub change; reasoning in ARCH §9, Stage 12
-  - [ ] **P12.1** Mute a video before sending it
-  - [ ] **P12.2** Raise the 50 MB attachment cap for video *(new)*
-- **Video follow-ups** — gaps found while shipping `M12`; reasoning in ARCH §9, Stage 12
-  - [ ] **P12.3** A shared video over the cap opens the trim editor rather than being refused *(new)*
-  - [ ] **P12.4** A bubble's poster stays blurred after its video is downloaded in the viewer *(new)*
-  - [ ] **P12.5** A fast drag in the trim editor queues a frame read for every position it passes *(new)*
-  - [ ] **P12.6** Screen readers: the seek line is not exposed, and the viewer's arrows say "image" on a video *(new)*
-
-## Stage 13 — Message provenance
-- [ ] **M13** Automated vs authored messages — contract field first, then the UI
-
-## Stage 14 — Audio
-- **Completed**
-  - [x] **M4.4c** Hands-free recording: slide up to lock, and pause — sliding the thumb up past a threshold latches recording on; the locked bar (discard · dot · timer · waveform · pause/resume · send) survives lifting the finger, and a locked take also ends on its own via the 5-minute cap or backgrounding. Sliced in five on `phase/audio`; coverage is the drag-outcome function, the pause/resume state machine and the amplitude-to-bar-height mapping — the Compose half has none and cannot, in a repo with no Compose harness
-    - [x] **M4.4c.1** The latch — sliding up past the rise (short of half the cancel reach) locks the take; lock rail while holding; locked bar shell (discard · dot · timer · send); release after locking stops nothing. **Retuned on glass:** lock rise 74→130dp, puck clamp 18→36dp. Four glass-only defects, fixed at cause: rail `padding` counted toward the parent's measured size, lifting the input bar (now `offset`); `remember`ed drag state left the mic lifted after discard/send, since lock skips the spring-home; the pill's `Row.clip` cut the puck at the border (split into a paint layer + unclipped content row); stale measurement handles on an unmounted node crashed every lock cycle, now guarded by `isAttached`. Rotation forced the recorder, locked state and clock into `ChatViewModel` — proven on device (`duration_ms` 104539 vs measured 104.40s across a destroy-and-recreate); the recorder starts on `viewModelScope` from the first press since a live encoder can't cross scopes mid-take. The hoist moved `voiceLocked` from Snapshot state to laggy `collectAsState()`, so three guards moved into the ViewModel: a send claims by file identity, `releaseVoiceTake` refuses a locked take, cancel/discard refuse a file a send already claimed. Sliding up and far left also cancels now (M4.4a2 didn't). Coverage: the drag-outcome function (14 cases) and ViewModel orchestration; Compose half has none. **Accepted risk:** a send's claim is taken before its last two suspension points, so a sign-out racing a resolving send can orphan a cache file with no message ever created
-    - [x] **M4.4c.2** Pause and resume — `MediaRecorder.pause()`/`resume()`; `Paused` is a sibling sealed state, not a flag on `Recording`. `VoiceRecorder` owns pause-aware elapsed time; the cap measures active capture only, so an hour paused and four minutes recorded still has a minute to give. **The bug this slice fixes:** `elapsedMs()` was a plain `now - startedAtMs`, subtracting no paused time at all. `MediaRecorder.stop()` from `Paused` with no resume isn't documented, and `VoiceRecorder.stop()` treats any `RuntimeException` as a hard failure (delete the file, land in `Idle`) — verified safe: a paused take sent without resuming produced a real note whose `duration_ms` (28619) matched the frozen timer, proving the catch path wasn't taken. `IconPrimary` (`#5B5348`) joins the palette for the pause glyph
-    - [x] **M4.4c.3** The waveform is real — `getMaxAmplitude()` polled off the main thread at ~16 Hz, flattened but not blanked while paused (§7b). A scrolling window of real samples (newest right, oldest falls off left, each bar frozen history); the mock's per-bar looping animation is not built — decoration, and would itself violate §7b. Rejected: a centre-out mirror (half the width carries nothing), whole-take compression (motion dies out as the take lengthens), an all-bars level meter (no history). `VoiceRecorder.maxAmplitude()` returns `null` unless `Recording`, so the poller stops appending rather than pushing silence. Two invented numbers, judged on glass: the silent-bar floor is 8% of the strip's height; a window under 18 samples draws right-aligned rather than padding fabricated silence. **Coverage:** the pure normalization seam (`normalizedBarHeight`) and `maxAmplitude()`'s null-unless-`Recording` contract; the poller and `Canvas` have none. A pre-existing test defect was fixed here: `ChatViewModelTest`'s `voiceIoDispatcher` was plain `Dispatchers.Unconfined`, so the poller's `delay` ran on real wall-clock time and leaked a live timer for the JVM process's life — fixed by sharing `Dispatchers.Main`'s test scheduler
-    - [x] **M4.4c.4** A take that ends on its own — the cap and backgrounding both stop capture and leave the bar with send and discard live; neither auto-sends. `LockedBar` drew the pause disc unconditionally after the cap; now gated on recorder state. Backgrounding was a live §7b hole — the mic kept recording invisibly. **Central finding:** `MediaRecorder.stop()` at `ON_STOP` does not throw once the OS has torn down the audio session — it hangs indefinitely, so the catch never runs; worse, tapping Send on a stuck take flipped `voiceLocked` false, vanishing the bar though nothing reached the hub. Fixed by moving the stop to `ON_PAUSE`, while the session is alive: `stop()` returns in ~103ms (`durationMs` 11026) and the take sends. A watchdog around `stop()` was rejected — trades a hang for a possibly-unfinalised file. Leaving mid-take stops, not pauses: a paused `MediaRecorder` still holds the mic (indicator lit) and resume can lose the take; stop finalises bytes instead. `onStopOrDispose` fires on any composition leave and `MainActivity` declares no `configChanges`, so the new stop would have fired every rotation, undoing c.1 — gated on `isChangingConfigurations`, proven by forcing `ROTATION_90` and sending after (`duration_ms` 61979). A concurrent-`stop()` race: the cap's and a send's `stop()` land on different `Dispatchers.IO` threads reading a stale `current` — closed with a `Mutex` serialising `start`/`stop`/`pause`/`resume`/`cancel`, making them `suspend`. The pause control derives from `VoiceRecorder.current` (a `StateFlow`), not a mirrored flag tried first. A flat-waveform bug: the pause button leaving the row handed its width to the strip (relaying the same 18 samples as fatter bars) while paused scaled heights to 40%, crushing speech into the 8% floor; fixed by dropping the pause height-scaling and fixing bar width at 4dp, also fixing landscape stretch. Bars now summarise ~155ms spans by peak, so 18 bars hold ~2.8s. Coverage: `peakBarHeight` and ViewModel orchestration; cap-then-background and background-twice are uncovered. **Two accepted risks:** `onCleared` can't be `suspend` — process death leaves only an orphaned temp file; a surviving process (sign-out) with the mutex held by a wedged transition holds the mic, indicator lit, for the process's life (`runBlocking` rejected, would block Main on a proven hang); `elapsedMs()` still reads three fields unsynchronized
-    - [x] **M4.4c.5** Doc reconciliation — IMPL's deferral sentence rewritten to match what ships; ARCH §10's entry deleted, not reworded. Audio gets its own post-MVP section (Stage 14) instead of nesting inside Stage 9, with this M4.4c block under **Completed** ahead of what's still outstanding. ARCH §10's separate voice-note **playback** waveform entry is untouched — a different, still-deferred feature
-- **Outstanding**
-  - [ ] **P14.1** Voice note audio quality is the platform default — reasoning in ARCH §9
-  - [ ] **P14.2** Background audio playback with a notification — reasoning in ARCH §9
-  - [ ] **P14.3** The lock affordance's animation and travel — reasoning in ARCH §9
-  - [ ] **P14.4** `VoiceRecorder`'s state is read outside its mutex — accepted risk; reasoning in ARCH §7
-  - [ ] **P14.5** One voice test burns ~6 real seconds where it should burn virtual time — latent; reasoning in ARCH §9
-  - [ ] **P14.6** `onCleared`'s cleanup can be skipped — accepted risk; reasoning in ARCH §7
-  - [ ] **P14.7** Replay a take before sending it — reasoning in ARCH §9
-  - [ ] **P14.8** Make the amplitude presentation more sensitive — reasoning in ARCH §9
-  - [ ] **P14.9** An amplitude waveform on voice-note bubbles — reasoning in ARCH §9
-  - [ ] **P14.10** Transcribing voice messages — open question; reasoning in ARCH §9
-
-## Stage 15 — Attachments & media
-Reasoning for `P15.1`–`P15.6` and `P15.9`: ARCH §9, Stage 15.
-
-- [ ] **P15.1** Widen the attachment mime allowlist — **HEIC puts this on the common photo path**; needs an ARCH §4 amendment, so stop-and-ask
-- [ ] **P15.2** A failed message's images stay stacked instead of collapsing into the grid
-- [x] **P15.3** Add more pictures from the send preview — a `+` and a camera tile on the strip; an open preview is appended to, never replaced
-- [x] **P15.4** The ✕ on a staged image sits off-centre — target placed by hand, press feedback moved back onto the drawn circle with it
-- [x] **P15.5** The fullscreen viewer's overlay chrome is too translucent — widened on glass to the close-X and Save; ARCH §9 carries the reasoning
-- [x] **P15.6** In-composer image editor — rotate · crop (Free · Original · Square) · draw with undo/redo, one photo at a time from the send preview, side rail in landscape; an edited photo is a new JPEG riding the existing image upload. The shared `ConfirmDialog` was rebuilt as the mock's bottom discard card in the same bin
-- [ ] **P15.7** File preview before send / on receipt
-- [ ] **P15.8** A global media gallery across the thread
-- [x] **P15.9** Pinch-zoom/pan in the pre-send preview — the gesture base is shared with the gallery rather than copied; also fixes the two-finger freeze
-- [x] **P15.11** The preview's caption field does not share the composer's LTR/RTL handling *(found on glass)*
-- [x] **P15.12** The gallery's prev/next arrows take no `safeDrawing` inset, so landscape hides one under the cutout *(found on glass)*
-- [x] **P15.13** The send preview stacks its chrome instead of overlaying it, so landscape leaves the photo a sliver *(found on glass)*
-- [x] **P15.14** A share arriving over an open send preview loses its words, and could send them unseen — one owner per composing surface; invariant in `docs/design/chat.md` *(found on glass, after `P15.3`)*
-- [ ] **P15.15** The update-required freeze does not reach the photo preview — it blocks the thread and the composer, but the preview draws outside that region and its send is not gated, so a photo share while the app is stale opens a preview whose Send goes through. Whether the hub then refuses it is unchecked
-- [x] **P15.10** The send moves what the app owns instead of copying it — **found while building `M11.3`, and it is a correctness fix rather than thrift**: `discard` releases a failed message's bytes by uploaded id, so a left-behind share copy was unreachable to it and would have orphaned for the life of the install. A staged share now holds a plain path rather than a `FileProvider` URI (nothing hands one out, so `shared_streams` left `file_paths.xml`), which is what makes the move expressible — and the same ownership guard fixed the audio path, where a shared `.ogg` had been stranded after every send. A SAF pick still copies: the app never owned that location. Invariants in `docs/design/attachments.md`
-
-## Stage 16 — Sending & delivery
-Reasoning for P16.1–P16.3, P16.5 and P16.6: ARCH §9, Stage 16.
-
-- [x] **P16.4** A send stuck at ✓ after the hub stamped it ✓✓ — ***prod-found***: every offline-queued send, because its ack lands while the stream is still reconnecting and a missed `message_updated` is never refetched. The blocks-only reconnect reconcile now covers every open message, and also runs once after the attach (ARCH §5, `chat.md`). Already-stuck rows heal on first open of the new build
-- [ ] **P16.1** A doomed send retries forever and never reaches failed — **a live §7b violation**, and the reason this stage exists
-- [ ] **P16.2** Cancel a queued message
-- [ ] **P16.3** Upload-failure attribution — which photo failed, and retry on it
-- [ ] **P16.5** A rejected sign-in (`401`) reads as "Couldn't reach the hub" — a §7b violation; the honest state is *signed out, sign in again*
-- [ ] **P16.6** Sign-in touches the disk on the main thread — StrictMode, in the Keystore token store
-
-## Stage 17 — Chat surface & motion
-Reasoning for the `P17.x` items and `M20`: ARCH §9, Stage 17.
-
-- [x] **M16** The apps drawer — the menu stops being a screen and the apps list moves into a drawer over the chat, so an app is one level from the thread rather than two. Verified on glass. Invariants: **[navigation.md](design/navigation.md), which this bin created**. Filed here rather than under Stage 25 because what it settles is the chat's place in the stack; the grid becoming a list is the consequence. **The bin's plan file is deleted**; the commits are the record
-- [x] **M17** Read/unread, refactored — the read cursor got an owner (`ReadSession`), a visit became a foreground return, and a tapped notification lands on the thread from any screen. **Absorbs `P17.1` and `P17.2`.** **`M17.0`–`M17.9` shipped; the plan file is deleted and the commits are the record.** Invariants live in ARCH §6c, [push.md](design/push.md) §10 and §12, and [navigation.md](design/navigation.md)'s *transient state answers back before the screen does* — the event-vs-level rule `M17.5`'s share-versus-pairing regression wrote. **Two of the ten slices closed with no code**, and both were closures of a claim rather than of work: `M17.1` on an analysis later disproved on glass (its gate shipped inside `M17.3`), `M17.8` on a contradiction that turned out to be a mis-citation carried through several docs. Proven on glass throughout, and `M17.6` on staging against real FCM. **`P17.9` left the bin rather than closing with it** — found by review during `M17.9`, it belongs to the chat surface
-  - [x] **M17.0** The docs say what is true — `D8` and `push.md` §12 corrected (the tap carries no destination at all, and `singleTask` resumes whichever screen was on top), §6c gained the foreground-return rule and the interactive gate, ARCH §9 gained the bin. Docs only
-  - [x] **M17.1** The cursor stops advancing when you are not looking — **closed with nothing built, on an analysis glass later disproved.** The closure argued a lifecycle gate was a no-op because layout freezes while stopped; in fact composition coroutines keep running, and the visibility derivation paired *frozen* layout indices with *live* rows — so a background sync re-pointed the old indices at the new messages and the still-armed collector marked them read in the pocket, exactly the §6c text `M17.0` wrote. ARCH was right and the closure contradicted it unnoticed. The gate ships in `M17.3` as `RESUMED`-scoped collectors; the session rule this line moved there was also needed, but was never the whole fix
-  - [x] **M17.2** The read session gets an owner — the landing verdict and the advance guard leave `ChatScreen` for a `ReadSession` of plain Kotlin over plain data, so the policy is reachable from outside a composition and testable at all (12 tests where there were none). A pure move, and **proven on glass against the old build both ways**: the landing, the frozen divider, advance-on-read and the two-stage FAB behave as before, *and* the two known bugs are still exactly as broken — a refactor that quietly fixed one would have been the finding. **The unread predicate did not move** and is `M17.3`'s, which changes what it reads anyway. One inert lifetime change: the advance guard now survives a rotation, which spares a redundant no-op write and nothing else, since the cursor's write is `MAX(lastReadId, :id)`
-  - [x] **M17.3** A visit is a foreground return, and the cursor advances only inside one — re-snapshot on every return; whether it *moves* the reader keys on where they left from, not on elapsed time (an elapsed-time model was built, reviewed green, and cut on the owner's argument — a photo pick is not a departure). Answers `P17.2`, absorbs `M17.1`. **The bug took three correct-but-insufficient landing fixes before glass forced the real mechanism**: composition coroutines outlive a stopped activity, and index-paired visibility re-pointed a frozen layout at background-synced rows — read in the pocket, upstream of any landing logic. Fixed by deletion, not guards: visibility collectors exist only while `RESUMED`, and visibility pairs by row key (`resolveVisibleMessages`, pinned by the test that would have caught it). Both original glitches — the stale-divider jump and pocket-read messages — verified dead on glass, seven cases both ways; 32 tests where this logic had none. **The rebuild path is JVM-tested, not glass-proven**: the attempt destroyed its own precondition (a full dev-DB wipe kills the device row, and every recovery resets the epoch the detection compares), and the surgical way to stage it is recorded in the plan
-  - [x] **M17.7** Unread is visible from inside an app — the `AppHeader` back affordance carries the count, top-**left** of the arrow (the stem leaves that corner open; the right crowds the title). The badge became `ui/components/UnreadBadge` on its second caller, the cap stated once; the count is collected once at the nav host and threaded as a plain value, so no app screen gained its own reach into chat data. Off-chat liveness rides the tickle's sync by design — SSE stays chat-scoped. Verified on glass
-  - [x] **M17.5** One place that says where the app should go — the nav host is the one routing authority; a pure move, proven by the regression review caught in it. **The share stayed out of the intent holder, and that is the finding**: the first version routed it through a consume-once marker, and review built the interleaving that loses a share to a pairing-link overwrite — an *event* (act once, consume) was standing in for a *level* (content-waiting, re-checked on every destination change), and consuming it destroyed what it stood for. The distinction is now `navigation.md`'s rule for everything that lands on this seam later. Consume-once and rotation-replay pinned by JVM tests; pairing and share verified unchanged on glass
-  - [x] **M17.6** A tapped notification lands on the thread, from any screen — and forces the landing (§6c's override, its first caller). Two review rounds each caught a real defect before glass: a forced landing that decided right and never scrolled (`AtBottom` was a no-scroll verdict; it now carries `forced`), and a pre-sign-out notification surviving to route an unauthenticated Chat (sign-out now clears the shade — cause-level, no session gate on top). **Proven on staging against real FCM, all three paths** — which took discovering that staging had run `push_backend: noop` its whole life (flipped to `fcm` by the owner), and that am-start tap simulations without action/data are deduped by the platform and never delivered: three glass rounds measured the simulator, not the app. Deep-link-to-message stays `D8`
-  - [x] **M17.4** The notified cursor resets with the world it describes — the third of three monotonic ceilings learns what the other two already knew. **The rule is the world, not a list of call sites**: the build's own audit of where `read_state` clears found a third moment (an identity switch on sign-in) the plan had not named, which is the same under-enumeration that hid the bug originally. Eligibility untouched — batch scoping is what makes a reset storm-proof — and `markNotified` keeps its monotonic guard: monotonic within a world, reset across worlds. Clears are ordered cache-first at every site, making a tickle racing a reset structurally unable to apply a stale ceiling. **Proven on glass by running the measured failure forwards**: cursor at 364, switch to a hub whose newest id was 53, id 54 notified. Not the original eligibility redesign — that stays closed
-  - [x] **M17.8** First-open read behaviour on a fresh box — **closed with no code, and the finding is that there was never a contradiction.** `P17.1` was filed as "at odds with §7c"; §7c is the backward-compatibility posture and says nothing about unread, and the sentence actually meant — §7's Room note, *"a wipe costs `last_read_id`, everything reads unread once"* — is a parenthetical describing an accepted consequence, not a requirement. A mis-citation had been carried through several docs (this session included) without anyone opening the section. Judged on its own merits the behaviour is right and is now §6c's stated decision: an anchorless cache opens already-read, because the common cause is the same person reinstalling on messages they have read, and the alternative opens them hundreds of messages back with a badge to clear. The Room note was corrected to describe what the app does
-  - [x] **M17.9** The app-screen badge enters with motion — a quiet fade+scale on arrival and one pulse on a count that grows while it is already up, the two cues answering different questions. **The quiet entrance over the conventional spring pop is the owner's call**, and turns on the moment it fires in: a message landing while the reader is deliberately elsewhere. The entrance sits at `AppHeader`'s call site, not inside the shared badge, or the FAB — which already animates at the overlay level — would stack two. Already-nonzero at compose stays at rest (both halves needed: `AnimatedVisibility` has no delta when it starts visible, *and* the pulse's previous-count is seeded live, not zero); reduced motion drops both cues while the count still updates. Glass: entrance, pulse, at-rest, and `99+` on both badges
-- [x] **M20** The thread on absolute positions — Paging placeholders on, one pager never rebuilt, list position = message position; dividers become headers carried by a message and a landing becomes one scroll to an absolute position. Fixes the landing that came up ~116 rows short and the deep-fling loop at the root. **Absorbs `P17.6`.** Reasoning in ARCH §9, Stage 17; invariants in [chat.md](design/chat.md). `quote-reply` waits on this bin
-  - [x] **M20.0** The reversal into ARCH §9 and `chat.md` — doc before code. Docs only
-  - [x] **M20.1** One absolute pager, headers on messages, a landing that is one scroll — fixes the landing and the fling loop together *(after `M20.0`)*
-  - [x] **M20.2** Read state on absolute coordinates — the unread divider pinned to a message id, `decideLanding` on the absolute divider index *(after `M20.1`)*
-  - [x] **M20.3** Edges, and `P17.6` closed — selection resolved from Room, `maxSize`, final placeholder visuals *(after `M20.2`)*
-- [ ] **P17.3** Collapse repeated per-minute timestamps
-- [ ] **P17.4** Advance-on-read visibility bar — the cursor is eager, never wrong; `M17.2` makes it a one-place change
-- [ ] **P17.5** New-message arrival motion
-- [x] **P17.6** Deep fast-fling scroll flicker — **closed by `M20`**: one absolute pager with placeholders, so a deep fling no longer rebuilds the list under the reader
-- [ ] **P17.8** The thread is empty on a fresh install until a background-and-return *(new)*
-- [ ] **P17.9** The jump-FAB's entrance ignores reduced motion — its pulse honours it two lines away *(new, found by review during `M17.9`)*
-- [ ] **P17.7** Confirmation waiting indicator can still flash at the grace boundary — `M5.fix-awaiting-flash` removed it for the common fast-resolve case; a resolution just past the ~250ms grace still flashes briefly. Open, no committed approach
-- [ ] **P17.10** Move the system `Toast`s onto the app's own action toast — `P8.2` introduces it in `ui/components/` for its Undo, and every other message still uses `Toast.makeText`, so the app has two toast looks until this lands *(new, filed during `P8.2`)*
-- [ ] **P17.11** Background download of the whole history — the full transcript on the phone, so scrolling and landing never wait on the network. Next after `M20` and `quote-reply`; reasoning in ARCH §9, Stage 17, design not yet written *(new)*
-- [ ] **P17.12** The unread badge on every back arrow over the chat — search and Settings, not only apps
-- [ ] **P17.13** The jump button's first tap skips to the newest when where the unread begins is already on screen
-- [ ] **D1** Delete a sent message — edit was scoped alongside it; delete is the ask *(promoted from Deferred)*. **Open question from `M19`**: a reply's quote is a snapshot frozen at send time, so a deleted original would keep its words alive in every reply that quoted it (a tap on it already reports the original out of reach). Decide whether deleting also clears those snapshots
-- [ ] **D37** Reactions on a message *(promoted from Deferred)* — **acknowledging, not rating**: a 👍 on a reminder says *got it* without a typed reply costing an agent turn, which holds only if the agent treats a reaction as a signal and starts no turn for it — settle that with the contract. **The shape has precedent**: the Telegram Bot API the hub mirrors has `setMessageReaction` and a `message_reaction` update, so copy it rather than invent one. A contract change in both repos
-
-## Stage 18 — Composer & commands
-Reasoning for `P18.1`–`P18.3`, `P18.5`–`P18.9`, `D21` and `M19`: ARCH §9, Stage 18.
-
-- [ ] **P18.1** Command arguments — **starts with a contract change**, in both repos (§7c); decide the shape first
-- [x] **P18.2** Composer basic formatting — bullets and numbering. Enter at a list line continues it (same bullet, next number, indent and gap kept), splits an item mid-text, and ends the list on a bare marker; later items are not renumbered. Only typing continues a list. Glass-verified on staging; the decisions are ARCH §9, Stage 18
-- [x] **P18.3** Highlight `/commands` in the composer — a declared command opening the draft is drawn semi-bold in its own violet (`commandAccent`), never a typo, an undeclared name or a `/` later in the text; span-only, through `P18.5`'s transformation. The sent bubble is unchanged, to be discussed. Glass-verified on staging
-- [ ] **P18.4** `@`-mention people — may let the agent register contacts the way it registers commands
-- [x] **P18.5** Links drawn in the composer — a typed URL, `www.` host or email is accented and underlined exactly where the renderer would make it live, asked of the renderer's own parser rather than a second finder; inert in the field. Glass-verified on staging
-- [x] **P18.6** The draft becomes the caption when photos are added — lent, not moved: a send clears it, a discard hands back the caption as left. Glass-verified
-- [x] **P18.7** Move the draft's `TextFieldState` into `ChatViewModel`, beside the caption's — the draft restores from disk alone, and a request's words are placed by the ViewModel in one call. Shipped in four slices, each independently verified and glass-checked; the invariants are in [chat.md](design/chat.md)
-- [x] **P18.8** Link preview — the first `https` link's thumbnail, title and site inside the composer pill, and the same compact card on your own sent bubble; phone-only, no contract change. ✕ lasts while the link is in the draft; loading shows only after a short grace; a failure shows nothing. The fetch is a security boundary (credential-free clients, a socket gate on every hop, hard caps, plain text only). Glass-verified on staging; the invariants are in [chat.md](design/chat.md), the decisions in ARCH §9. Multi-link previews are `D53`
-- [x] **P18.9** Your sent message's opening declared `/command` in the command violet — own bubble only, the composer's own test; the command list loads with the chat. Jarvis's replies are untouched. Glass-verified on staging
-- [x] **D21** Save composer draft state in the background — the typed text survives a reboot, a force-stop and a swipe from recents; arrivals append after it, and the restore is silent. Glass-verified, a system kill reopened from recents included *(promoted from Deferred)*
-- [x] **M19** Quote-reply — reply to one message from the selection menu or a sideways swipe; the quote shows in the composer and on the sent bubble, and a tap lands on the original. The link is a hub-built snapshot in `meta.reply_to` for the bubble; the bot update carries `reply_to_message` (full original, one level deep) with `message.text` untouched, so `jarvis-agent` formats the reply context and resolves quoted attachments through its File Store (`[file:…]` + `open_file`). Reasoning in ARCH §9, Stage 18
-  - [x] **M19.0** The decisions into ARCH §9 and the checklist — doc before code
-  - [x] **M19.1** Reply and see it sent, end to end — hub snapshot, client data and outbox, the composer inset surviving with the draft, the quote on the bubble *(after `M19.0`)*
-  - [x] **M19.2** A tapped quote lands on the original *(after `M19.1`)*
-  - [x] **M19.3** Swipe a bubble to reply *(after `M19.1`)*
-  - [x] **M19.4** Quote thumbnail loader fix & unified attachment/gallery excerpts on the client *(after `M19.3`)*
-  - [x] **M19.5** `MessageUpdate.reply_to_message` (replaces hub text fold) & unified hub excerpts, plus Track B handoff *(after `M19.4`)*
-
-## Stage 19 — Markdown rendering
-Reasoning for all of these: ARCH §9, Stage 19.
-
-- [x] **P19.1a** Bare autolinks — and `mailto:` into the link-scheme allowlist
-- [ ] **P19.1b** Extended markdown coverage — thematic breaks · task lists · indented code
-- [ ] **P19.2** Syntax highlighting in fenced code — **needs a new dependency or a hand-rolled tokenizer**, so stop-and-ask
-- [ ] **P19.3** Inline-code chip — rounded, padded, drawn rather than a `SpanStyle` background
-- [ ] **P19.4** Diagrams arrive as images — *agent-side (Track B), no client work*: the agent renders a Mermaid diagram to PNG and sends it as an image attachment, which already draws, opens fullscreen and saves. **A client renderer was declined**: mermaid.js in a WebView per chat row is a new dependency and a heavy, late-sizing list item, to solve what an image already solves. A `mermaid` fence still draws as code
-
-## Stage 20 — Selection & sharing
-- [ ] **P20.1** A disabled selection action says nothing about why — reasoning in ARCH §9, Stage 20; decide the surface before the copy
-- [ ] **P20.2** Snooze a message — a selection action that brings the message back as a notification at a chosen time (later today · this evening · tomorrow). **Client-local by choice**: works offline and needs no agent, at the cost of being invisible to the agent and to `P25.39`, and gone on reinstall. Open at build: exact alarms need a permission Android 14+ no longer grants by default, so the first call is exact vs. inexact delivery
-
-## Stage 21 — Blocks & widgets
-Reasoning for all three: ARCH §9, Stage 21. The envelope, the action endpoint, the resolution path and the
-unknown-kind chip all ship in MVP — these are the renderers MVP accepts on the wire but does not draw.
-
-- [ ] **P21.1** The `card` renderer — pairs with **B4**, the producer that would first send one *(Track B, Stage 8)*
-- [ ] **P21.2** The `buttons` renderer — the affordance; the resolution path ships with `confirmation`
-- [x] **P21.3** The `form` renderer — **starts with the field taxonomy**, a contract decision; brings `values` on the action and local drafts. Sliced in eleven on `form-renderer` (ten planned, plus `7a` found by the renderer). **The plan file is deleted; the commits are the record, and the invariants are in [blocks.md](design/blocks.md).** The framing in §9's Stage 21 header — *renderers only* — understated it: the contract decision was the work rather than incidental to it, and the contract grew twice more than planned, both times because the renderer proved the card could not otherwise tell the truth. The type vocabulary tail was deferred out (**P21.4**)
-  - [x] **P21.3.0** The settled taxonomy into ARCH §9 — doc before code, since §9 framed the taxonomy as the open question and a reader trusts ARCH over a diff. Eight calls recorded with what each refused as well as what it took; the prior-art passage kept intact, its one unanswerable question (a `default` whose type disagreed with its field) now closed by making the disagreement unrepresentable. **The mock is cited by filename**, because the previous attempt at this bin quoted a design nobody could later locate and the plan file holding that pointer is deleted at the close. `blocks.md` deliberately untouched until then, since an invariant written mid-bin is one the later slices rewrite
-  - [x] **P21.3.1** Generalise the block-action machinery — names and one render-state member; no behaviour change. `Locked(outcome)` became `Resolved(serverState)`, so the generic layer stopped interpreting a vocabulary that was only ever one kind's. **The rename nearly unpinned a recorded trade-off**: four assertions that read as render coverage were really covering confirmation's own state words, which the generic function no longer maps — they moved to their own test against `confirmationOutcomeFor` (widened to `internal`), and the fold of an unrecognised state into `expired` was broken on purpose to prove that test bites
-  - [x] **P21.3.2** Extract the shared block chrome — `BlockCard` · `BlockPill` · `BlockFooters`, for the two kinds that exist; `P21.1`/`P21.2` are not designed for here. The card fell from 701 to 362 lines. **The error strip moved into the container unplanned**: it draws below the card rather than inside it and is held a render past its own state so the exit animation has content, which a second kind would have re-derived wrongly. The resolved footer is now parameterised on verb · colour · dashed · chip · glyph rather than on an enum. **Neither slice has any test covering what it draws** — there is no Compose harness — so both were proven on glass together, across all eight confirmation states
-  - [x] **P21.3.3** The wait starts at the tap, not the `202` — **the one behaviour change in the machinery work**, found on glass: a tap drew nothing while the POST was in flight, and both pills stayed clickable and rippled at a tap that was dropped. One waiting state now covers both halves of the wait, since the reader cannot tell a slow hub from a slow agent and the error strip names whichever failed. `blockTapInFlightFlow` deleted — the render state is written at the tap, so the existing guard covers the same double-tap, proven on glass by a fast double-tap queueing exactly one action. **Moving a state earlier turned a silent early-return into a lie:** the no-session path returned without settling, harmless while the card still drew live, and would have stranded a card claiming it was waiting for a request that never left. **Then the retraction itself proved unreadable** — a fast failure dimmed one button and undimmed it within a few frames — so a failure inside the grace window now waits out the window before showing the error, giving the commit a legible beat. A resolution is exempt; the happy path is untouched. Second instance of `P17.7`'s family and the first fixed, so its remedy now has a precedent in the codebase — `P17.7` itself is still open
-  - [x] **P21.3.4** The contract — the taxonomy, `logged|expired`, `values` on the action. No migration; blocks ride as JSON. **`form` had no test coverage at all beforehand**, which is why replacing its whole payload went green on the first run — only the contract-drift check objected, demanding a regenerated `CONTRACT.md`. `rows` replace `fields` outright; a `default` disagreeing with its `type` is unrepresentable rather than checked (a discriminated union on `type`, the technique `Block` itself uses), leaving the `unit`-per-multi-field-row rule as the one genuine `model_validator` — it constrains a row's fields against each other, which no type can express. The field models share a base so `unit` is somewhere that rule can read it for every type that will ever exist. `values` is refused unless it names every declared field, since `null` only means *left empty* while absence is impossible; `int` sits ahead of `float` so a reps count arrives as `8`, not `8.0`. **Written down rather than closed:** a `bool` subclasses `int`, so `true` widens to `1` on both a number default and a submitted value — refusing it needs the hand-written check the union shape exists to avoid. ARCH §5's bullet retired here, in the same commit as the change that falsified it
-  - [x] **P21.3.5** A producer — the `fake_agent` demo, and the Track B handoff ahead of the slice that needs it. `/logset` sends the design's workout form field for field, resolves a submit as `logged`, and expires an untapped one on the sweep that already existed — the store, the sweep and the unknown-handle rule were never about confirmations, so one serves both kinds and only the outcome vocabulary differs. Renaming it from `confirmations` to `pending` surfaced two tests calling the old sweep by name. **Proven end to end on the phone**, which is what `blocks.md` said the unknown-block chip was waiting for: the first genuinely new kind to reach a client that cannot draw it, degrading to the chip instead of a hand-written fixture. The handoff prompt is parked in the bin's plan until it is carried to `jarvis-agent`
-  - [x] **P21.3.6** The card, server-state only — K0 · K3 · K5. The second kind with a renderer, so the shared chrome was tested rather than asserted: it needed two changes and neither was cosmetic. The pill gained `fillWidth`, because a full-width tap box around a label-width shape is the same target/shape mismatch its two-box structure exists to prevent, arriving from the other direction; and the check and expired glyphs moved out of the confirmation card into `BlockFooters.kt`, where the ring takes no colours at all because expiry belongs to the block system rather than to any kind — the cross stayed private, since only a kind offering a negative can reach it. The confirmation's three footers were re-checked on glass to prove the move changed nothing. **Three render rules fall out of the design's own strings rather than being added to the payload**: a row joins its filled boxes, each with its own unit (`8 reps · 60 kg`) — **corrected in `P21.3.7` from the mock's `8 × 60 kg`**, which asserted a relationship only one domain has and discarded the very units the hub's mandatory-`unit` rule exists to preserve, the agent's subtitle carries the domain noun while the renderer appends the state phrase, and a number box filters input instead of validating it — which is what lets the card ship with no field-level error state, the honest position while the design draws none. A `select` field or a `default` disagreeing with its type takes the whole block down to the unknown chip rather than drawing a form with a hole in it. **The one thing this slice could not make honest**: a `logged` card draws the agent's *defaults*, since the hub stores a resolution as a state and never as data — the values are right only while this device still holds the draft in memory
-  - [x] **P21.3.7** Submit — `values` on the wire, K1 · K2 · K6 · K7. **No new chrome was needed**, which is the claim `P21.3.2` made and the first slice able to test it: all four states are the shared rows with a form's collapsed values above them. `values` rides as a `JsonObject` rather than a map of nullables, and that is load-bearing — `protocolJson` sets `explicitNulls = false`, so a map would have dropped exactly the `null`s the hub requires and turned every partly-filled submission into a `422`; a test pins the encoded bytes. Whole numbers stay whole by building the literal rather than handing a `Double` to a serialiser. Seven render states read as four card shapes. **Two corrections landed doc-first before the code**: K7 carries no `Retry`, against the mock — a retry replaying the values captured at the failed tap beside a live button sending the current ones is two controls with two payloads; and the row collapse now keeps every unit joined by ` · ` rather than only the trailing one behind a `×`, because the operator asserted a relationship only one domain has and the discard contradicted the hub's own mandatory-`unit` rule. **Glass turned up two things the plan did not**: `Jarvis hasn't answered` was reached for real when the SSE stream failed to reconnect after a hub restart, proving the timeout against a genuine silence rather than a staged one; and reaching K6 at all needs Tailscale off **and** flight mode — either alone leaves a validated link and lands on K7, which is why K7 is the state verified twice, through two independent failure modes
-  - [x] **P21.3.7a** The hub records what was submitted, so a resolved form is a receipt — added mid-bin, because `P21.3.6` drew `logged` from the agent's `default`s and had nothing truer to draw from. Lettered rather than renumbered: this file and the plan both reference slices by number, and the bin's earlier renumber pass already missed two wrapped ones. **Sent to an independent review before any code**, which returned the decision sound and one gap: `post_action` refused a tap on an already-*resolved* block but never on one with a tap still *outstanding*, so the agent could receive one decision twice — already wrong, and made unsurvivable by this slice, since whichever `values` write lands last decides what the card shows. It needs no adversarial timing, because a request timeout is indistinguishable on the device from a hub that never received the tap; both settle as a failure that correctly returns the card to live controls, so an ordinary retry is the whole of it. Folded in rather than filed: `already_pending` refuses it, and the client reads that as *waiting* rather than as a second failure. `confirmation` inherits it and stops double-sending. The review also corrected the framing — `values` is written by a **client**, not the hub, making it the first field a device-authenticated call persists onto an agent-authored row, which is why refusing it on an agent's send is what makes it evidence at all — and had the echo-back alternative recorded as considered and rejected. **One existing test inverted deliberately** (a repeat tap used to be pinned as enqueuing a second update), and **one trap caught in the wiring**: `settleBlockTap` cancels the timeout job while only the grace promotion arms it, so `already_pending` landing on `Awaiting` would have waited on the agent forever. Proven on glass by force-stopping the app: the card came back holding what was typed, not what the agent proposed
-  - [x] **P21.3.8** Unsubmitted typing survives, in saved instance state — ARCH §4's offline-widget half that had no form to draft before now. **§4's locked decision amended here**: it named Room, and the renderer that finally had a form to draft found `rememberSaveable` covers a rotation, a system-killed background process *and* the row scrolling out of the list — the last being the case that actually happens and that the table was never aimed at. The table is deferred to `D51` with a revisit trigger, since it buys only a swipe-from-recents and a distant cold start while costing a version bump that drops every cached message. *Unsubmitted* typing only, since `P21.3.7a` took the receipt off this table. The `Saver` writes a flat alternating list, keeps an emptied box as empty rather than dropping it — clearing a box is a state the user chose, and restoring it as absent would refill it from the default and undo the clearing — and refuses a malformed list with `null` rather than pairing off what survived, which would invent a draft nobody typed. **Verified on glass: rotation and scroll-out. The system-killed-process case was not exercised** — covered only by the `Saver`'s own round-trip test, and it is the case the mechanism is named for, so a later session may want it
-  - [x] **P21.3.9** Close — `blocks.md` written for both halves at once, and every passage still calling the renderer deferred. Two new sections (the `form` taxonomy, and `values` from the tap through to what the hub keeps), the render section rewritten around *the states are the tap's, not the kind's* with what a kind **inherits** versus **supplies** stated as proven against two kinds rather than as a law, and the render rules a form adds. Corrected in three places that had it wrong once `form` shipped — `blocks.md`'s MVP scope, ARCH §8, and §9's Stage 21 header, whose *renderers only* framing understated the work: the contract decision was the work, and the contract grew twice more than planned. **Branch verify then found the one thing eleven slices of prose had got wrong**: two docs asserted that a field's `unit` composed its *spoken* name for a screen reader, and nothing had ever implemented it — corrected in both rather than rushed into code, since an accessibility behaviour nobody has heard verified is the same unasserted claim moved somewhere less visible (`D52`). The tail deferred out as `P21.4`; the plan file deleted
-  - [x] **P21.3.10+** *(deferred out, as its own entry)* The rest of the type vocabulary — now **P21.4** above, with the design question stated
-- [ ] **P21.4** The rest of the `form` type vocabulary — `select`, `toggle`, `date`, `time`. Deferred out of `P21.3` rather than dropped. **Starts in Claude Design, not in code:** there is no mock for a picker, a switch or an options list anywhere on the Blocks board, and nothing in this repo draws one. Ordered design (Blocks board, Roi approves) → contract (`options` for `select`, `bool` re-entering the submitted-value union with `toggle`) → renderers, and **the four names must not enter the `type` enum until something draws them**, or they are a promise the phone cannot keep — the same rule that kept `type` at `text|number` in `P21.3`. **The design session also settles three questions for `select`**: single or multi-select · option descriptions (one quiet line under a label) · a free-text *Other* the agent can allow — the one that matters most, since an agent's options are a guess and a list with no escape forces a wrong pick
-- [ ] **P21.5** Consider making a form's collapsed rows scrollable rather than truncating. A resolved row draws its value on one line, capped and ellipsised, so a long one cannot be read back in full — which sits awkwardly against `P21.3.7a`, where the hub stores the submitted values so the card is a record of what was entered. **No design agreed.** Whether it scrolls, wraps, stacks, or stays as it is, is open — and `D26` (a horizontally scrolling row nothing announces is too quiet to discover) is the prior art to weigh before choosing
-- [ ] **P21.6** Open decisions in one place — a list of every block whose `state` is still `null`, reached from a small count marker, a tap landing on it the way a search hit does. A client-side filter over rows already held: no contract change. **An orphaned confirmation is listed as open** (§5 accepts it looks live until tapped); the tap answers `expired` and the list corrects itself on contact — an agent-reported live set is the upgrade if stale entries prove annoying
-- [ ] **P21.7** Show when a decision expires — an optional agent-declared expiry on `confirmation` and `form` payloads, passed through by the hub (it still enforces nothing; the agent's `expired` PATCH alone closes a block, §5). Drawn as a fixed time ("Answer by 18:30"), not a ticking countdown; past it with no `expired` yet the card reads *expiring*, never *expired* (§7b). **A contract change** — needs a Track B handoff. Lets `P21.6` sort by soonest deadline
-
-## Stage 22 — Hub reliability
-- [ ] **P22.1** An intermittent hang, ~1 run in 20 of `test_fake_agent.py` never finishes — reasoning in ARCH §9, Stage 22
-- [ ] **P22.2** Serving an attachment whose row exists but whose file is gone raises an unhandled `RuntimeError` (→ 500) rather than a clean 404 — the fetch path trusts `storage_path` points at a real file. Reachable only via a data-integrity break (a moved/deleted file under a live row); surfaced on glass during A7.4b when a stale dev-hub row pointed at an old checkout path
-- [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` is intermittently red with `database is locked` — measured ~2 in 8 on a baseline commit, so it is **not** a regression. Reasoning in ARCH §9, Stage 22
-- [ ] **P22.4** One-shot DB writes are not cancellation-safe — a candidate, not a confirmed defect: whether the codebase-wide bar should rise to `get_updates`'s wrapper is the question. Reasoning in ARCH §9, Stage 22
-- [ ] **P22.5** Nothing tells us when a deployed dependency goes bad — prod ran a vulnerable `certifi` unseen until a manual check. A problem, not yet a plan. Reasoning in ARCH §9, Stage 22
-
-## Stage 23 — Future surfaces *(large, not yet scoped)*
-
-A bin for big bets that don't fit an existing surface. Each is a one-line intent, not a plan, and
-several lean heavily on Track B (the agent side).
-
-- [ ] **P23.1** A wearOS complementary app — three calls to scope from: **no credentials on the watch**, it speaks through the phone over the Wearable Data Layer, so a lost watch reaches nothing and there is no second token to revoke · **a narrow job**: the latest messages, a dictated reply, a confirmation as two buttons — no search, apps or forms · **voice is its best use**, so it is worth more after `P23.9`
-- [ ] **P23.2** Topic threads / sub-channels — branching a topic with the agent; **needs major agent-side support**
-- [ ] **P23.5** Scheduled messages
-- [ ] **P23.6** Folders / tags — likely an app, sharing the starred-messages surface (`M6`)
-- [ ] **P23.7** Location sharing
-- [ ] **P23.8** Live conversation — real-time voice with Jarvis; needs a separate bidirectional transport (WebSocket/WebRTC + a foreground service), nothing in v1 forecloses it. The realtime upgrade over `P23.9`, not the first step to voice
-- [ ] **P23.9** Turn-based Talk mode — listen, send, read the reply aloud, listen again: on-device speech recognition and system TTS over the **existing** transport, so client-only, no contract change. Walkie-talkie, not a call — a turn takes as long as the agent does, so the thinking indicator has to carry the silence (§7b), and speech reads a reduction of the markdown with `summary` for blocks. First slice is `D39`'s read-aloud, folded in here
-- [ ] **P23.10** *Open question, not a request:* the phone as a tool the agent can call (calendar, contacts, location, photos, camera). **It inverts §2** — today nothing commands the phone — and hands a prompt-injectable agent a reach into the device. Before any design: which uses are wanted · which the agent already reaches server-side · read-only or write · foreground-only or background (a background reach costs the persistent service FCM avoids). **Two named ends of the trade:** Health Connect is the most compelling use (a watch-recorded run reaching the fitness app, `M15`, unasked); forwarding phone notifications is the riskiest, since their text is written by any app or sender — a direct injection path into the agent
-
-## Stage 24 — AI features
-Features driven by a model rather than a fixed rule — reply/compose assistance and the Android
-Gemini integration. Each is a one-line intent; several depend on Gemini-side capabilities we don't control.
-
+### Client AI
 - [ ] **P24.1** Smart reply chips
 - [ ] **P24.2** Draft auto-complete + expansion
-- [ ] **P24.3** Let the Android Gemini assistant drive the jarvis app
+- [ ] **P24.3** Let Android Gemini assistant drive jarvis-app
 
-## Stage 25 — Apps
-Reasoning for the bin and for `P25.1`–`P25.4`: ARCH §9, Stage 25. Invariants: `docs/design/apps.md`.
-
-- [x] **A6** Apps registry + query relay — the hub half
-  - [x] **A6.1** The registry — in memory on `app.state`, no table
-  - [x] **A6.2** The query relay — park, enqueue `app_query`, return what `/results` brings
-- [x] **M8** Apps section + first app views — the client half
-  - [x] **M8.0** The seven app icons + the extraction script
-  - [x] **M8.1** The icon grid in the menu panel body *(superseded by `M16`)*
-  - [x] **M8.2** Edit mode — long-press, drag to rearrange, order client-local *(the mode is gone in `M16`; the rearrange survives)*
-  - [x] **M8.3** The memory app — directory listing + markdown detail
-  - [x] **M8.4** Memory app polish — real glyphs, compact pinned tiles, in-picker folder browsing
-- [x] **B6** Agent answers `app_query` *(Track B)*
-  - [x] **B6.1** Declare a manifest, and re-declare on reconnect
-  - [x] **B6.2** `app_query` on its own consumer, below the LLM — apps never delay chat, proven on glass
-  - [x] **B6.3** Memory `list`/`read` as structured JSON, inside the sandbox
-- [x] **M14** The travel app — the second app on the grid, read-only over `GET tile`. Reasoning in ARCH §9, Stage 25; **the invariants that outlived the bin are in [apps.md](design/apps.md), under *The travel app, as the second one*** — `item_type` decides content while `role` decides placement; what has no moment is the day's frame rather than a slot; one card serves both tabs because the timeline wraps it rather than containing it; and a null category draws no chip though the wishlist still files the place. **The bin's plan file is deleted** — the commits are the record, which is what that file said of itself on its first line. **A parallel design track ran alongside every slice**, its gaps enumerated in that same deleted file: the mock drew one populated trip mid-flight and none of the states the payload can produce, so each unmocked state was designed before the slice that drew it. `M14.9` left the bin rather than closing with it, and took the undesigned “now” line along as part of itself
-  - [x] **M14.0** Shared app chrome, before travel needs it — the loading / didn't-answer / error notices **and `CompactPill`** lifted out of memory into `ui/apps/`, with both memory screens migrated onto them. Two callers is the evidence; it also deletes a privately duplicated `Centred`, and travel inherits the pill's already-correct 48 dp box + moved-ripple rather than rewriting it
-  - [x] **M14.1** The tile appears and the trip is real — the catalog entry, the DTO, the trip card, **the three failure states** (from `M14.0`'s shared notices, so the first screen can already fail honestly), and **`fake_agent`'s travel fixture**, without which no later slice can be verified locally *(after `M14.0`)*
-  - [x] **M14.2** The view switch, the date strip, and the day ordered as a schedule — rows deliberately minimal, so the ordering is provable before any card exists. **A compact toggle rather than segmented tabs**, and it is `M14.0`'s shared chrome, not travel's *(after `M14.1`)*
-  - [x] **M14.3** The place card — the card **both tabs use**, built once, plus the category icon and the role-driven time column *(after `M14.2`)*
-  - [x] **M14.4** The Maps action — the only action a card gets *(after `M14.3`)*
-  - [x] **M14.4b** The card that runs off the day — an arrival loses its top border and fades in from above, a departure loses its bottom and fades out below, so a journey across midnight reads as one thing crossing two days. **Glass-found and previously unassigned**: it fell between `M14.5`'s content variants and `M14.6`'s frame and belonged to neither *(after `M14.4`)*
-  - [x] **M14.5** The transit and note cards — content variants inside the one card; branching on `item_type` only, which is the proof it stayed separate from `role`. **The note gained a container and a glyph mid-slice** (note-container mock, `1c`+`1d`): a filled paper slip when the card *is* the note, an outline of the same frame when the note sits inside an ordinary card *(after `M14.3`)*
-  - [x] **M14.6** The day's pinned frame — a stay **and an all-day event** are the day's frame, never slots; the same argument moves both. **Redesigned wholesale by the frame-library mock**: one row model over four contents, and a **handover is one row split in two** rather than two rows, since a day where one bed ends and another begins is one event *(after `M14.3`)*
-  - [x] **M14.7** The wishlist tab — one list narrowed by category in place, reusing `M14.3`'s card unchanged. **The mock's two-hop bucket grid is not built**: it was drawn for a pile spanning three trips, and ours arrives scoped to one. **The mock caught up mid-slice** — it now draws the filter strip and new empty copy, settling the wishlist's two open design questions — its filter strip and its empty copy — from the design rather than from our reading of them *(after `M14.3`, `M14.4`)*
-  - [x] **M14.8** The two states only travel has — no trip, and undated. **Loading/timeout/error ship in `M14.1`**, so no slice ever draws a screen that blanks while the relay is silent. **A third empty state was designed and then disproved mid-slice**: the agent's `day_span` never consults `position`, so a finished trip returns its full history and only an undated trip can arrive dayless — which also corrected a `fake_agent` fixture that had been claiming otherwise *(after `M14.2`)*
-  - [x] **M14.10** Untimed items — the `N more` pill and its drawer, landing together. Supersedes "untimed sort last": an item with no time is not late in the day, it is not on the clock. **The drawer's shell went to `ui/components/` on its first caller** — an owner's call, against the second-caller rule the rest of the bin held to, because scrim/sheet/handle/heading is a whole-app widget rather than travel vocabulary. **The mock's smaller drawer row is not built**: the card is reused unchanged, since the timeline supplies the time column *around* it and a drawer card is therefore already missing nothing *(after `M14.3`)*
-  - [x] **M14.11** The wishlist's city axis — **a tab row above the chip row, both visible**, which is the mock's answer and not this line's original one: a switching single row was the plan's own guess at avoiding two *chip* rows, and a tab rail is a lighter weight that avoids it without hiding either axis. **Pulled up from `P25.18`**, and its design gate was settled from the mock and then twice corrected on glass: the mock's row leads with `Anywhere` and has **no all-cities tab at all**, so nothing showed the whole list — `All` now leads and `Anywhere` moved to the tail; and the rail's trigger is **two tabs that narrow differently**, not two cities, since one city beside placeless saves is three lists and a city count would have stranded them. **The tab rail went to `ui/components/` on its first caller**, which is the kind-not-count rule the same day it was written down *(after `M14.7`)*. **Three facts to start from, established rather than assumed:** `TravelWishlistItemDto` **does not carry `city`** at all, nothing having read it; `city` is **null on every wishlist item of the `before` fixture**, which is Lisbon & Porto — the multi-city destination the axis exists for; and agent-side it is `COALESCE(w.city, p.city)`, where the destination a place is filed under is *deliberately* never guessed from Google's city because Google reports a Tokyo ward rather than the city. **The density question is now answered from the agent's source rather than from staging**: nothing back-fills `wishlist.city` and the travel skill never tells the agent to set it, so the axis draws Google's value — right on a country destination of distinct cities (`Lisboa`, `Porto`), wrong on a big-city one, where wards become several tabs for one city. **Accepted by the owner**, the remedy being an instruction to the agent rather than a client change. Reasoning in ARCH §9, Stage 25
-  - [x] **M14.12** Day tags in the frame — a day-level label ("beach", "rest day") as chips inside the pinned frame, above its rows, each opening its description on tap. **The mock's T3, chosen over three alternatives**, and the reason is scale: a tag is the one thing the frame can hold several of, and chips are the only placement that wraps without costing a line of chrome per tag. **The agent ships first, and that is the wire rather than a preference** — `days[].tags` is new on `jarvis-agent`'s `feat/travel-day-tags`, and since that branch first sent bare strings where the client declares objects, the two shapes cannot overlap in time: a client shipped early fails to parse the *whole* tile. `fake_agent` is what makes the slice buildable before then. **The branch's review is what set the payload's shape**: `{entry_id, title, notes}` rather than a bare name, since a name alone cannot be tapped, cannot carry its description, and cannot tell one tag spanning three days from three sharing a name — and it closed a hole where `update` could convert a place-backed row into a titleless tag, which reached the wire as `tags: [null]` and would have failed the parse. **One scrolling line rather than a wrapping block**, reusing `TravelChipStrip` as its third caller — wrapping spent a whole 48 dp line per overflow, so six tags cost ~144 dp of fixed chrome before a booking appeared, where scrolling costs 48 dp for any number. **Every chip answers the press, including one with no description**, which spends the tap closing whatever was open: both of those reverse calls made earlier in the slice, the second on a §7b reading that inverted on glass — chips read as a set, so one *refusing* the touch reads as broken rather than as empty, and the honesty problem moves rather than disappearing. A description-less tag is still never drawn selected, since selected means *this is the description you are reading*. **The frame now draws for tags alone**, which is the commonest tag case rather than an edge one *(after `M14.6`)*
-- [x] **B8** Agent answers travel `tile` *(Track B)* — **shipped ahead of this bin**: `travel` is declared in the manifest and `GET tile` answers today, which is why `M14.1` can open against the real agent from its first slice
-- [x] **M15** The fitness app — the third app on the grid, read-only over five `GET` entries (`dashboard`, `history`, `session`, `exercises`, `exercise_log`). Verified on glass. Reasoning in ARCH §9, Stage 25. **Built on `travel` rather than `main`**, because the shared scaffolding it needs (`SegmentedSwitch`, `AppNotice`, `AppPill`, the new theme tokens) is `M14`'s and unmerged — so `M15` merges after `M14` does. **The first app that cost the apps surface nothing**: a folder plus one line in `AppCatalog`, no navigation entry, no `when` branch, and `ic_app_fitness.webp` was already in the tree from `M8.0`
-  - [x] **M15.0** The app exists and answers — the catalog entry, the DTO, and the four outcome states from `M14.0`'s shared chrome, so the first screen already fails honestly
-  - [x] **M15.1** The stats card — one grid over all training, a row per plan beside it. **The grid reads the dashboard's own `marks`/`total_year`, not the plans'**: a per-plan card was built first, then the mock's combined strip restored on the owner's call, and then the summing itself proved structurally wrong — a session on a stopped plan or on no plan appears in no plan's array, so no amount of summing reaches it. **The client briefly ran ahead of the merged agent here**, reading a series that existed only on an agent branch — caught by review rather than by anything failing, since the DTO defaults absorb absent keys and the grid would simply have rendered as nothing. Both sides are now on `main`; see `B10`. Columns are the real calendar months each `week_start` falls in *(after `M15.0`)*
-  - [x] **M15.2** Upcoming — the booked-class list. **No registration status and no attending friends**, because the payload carries neither and the agent's plan lists both as designed-ahead-of-the-backend; a WOD Arbox has not posted yet reads as "Not posted yet" rather than blank *(after `M15.0`)*
-  - [x] **M15.3** History, the Workouts tab — `SegmentedSwitch` reused unchanged, and paging on the agent's `next_before` **cursor**, so a session logged between two pages cannot shift the second. `summary` is drawn whole: the agent resolved it, and there is no title to pair it with *(after `M15.0`)*
-  - [x] **M15.4** The Exercises tab — a browse step (`exercises`) with the log fetched per exercise on open (`exercise_log`), mirroring memory's `list`/`read` split. **The search field landed in `ui/components/` as shared**: it is the second filter-a-visible-list control in the app, and `JarvisTextField` is onboarding's labelled *form* field — a different job, not a different skin. **PB is derived client-side** from the heaviest weight, since the agent computes none *(after `M15.3`)*
-  - [x] **M15.5** The states the mock does not draw — no plans, no upcoming, no history, no lifts at all, and the whole tile empty. **"No lifts logged" and "no lift matched your search" are kept apart**, since collapsing them tells a first-time reader their search failed *(after `M15.4`)*
-  - [x] **M15.7** What the payload carries and the mock never drew — a field-by-field audit against the real contract, after the mock had been followed closely enough to hide the gaps. **Five fields were arriving and being discarded**: `source` (Arbox vs logged by hand — the mock *did* show it, and it went out with the friends line), `last_logged_at` (without which the browse list's newest-used-first order reads as arbitrary), `cardio.notes` (a run's own note, a different column from the session's, and one of the two was being lost), `prehab_notes` (the flag said it happened and threw away what), and `plan_id` (which plan a session counted toward). **`tracking_mode` was cut instead of drawn** — nothing branches on it, and the case it distinguishes is already told by a null target. **The sheet also read none of the answer's own `status`/`scheduled_time`**, taking them from the tapped row and never reconciling, so a class resolved between the list load and the tap kept insisting on the stale value
-  - [x] **M15.8**–**M15.17** What glass found after the slices closed, all of it the stats card: the combined grid, the year read from the agent rather than summed from plans, the card sized from the chart, a scrollbar in place of the bottom fade, and the tagline held in the top bar. Plus three fields cut for having no reader, and `SearchField` raised to the 48dp bar
-  - [x] **M15.6** The session sheet — `session` behind a tap on any upcoming or history card, in **`M14.10`'s `BottomDrawer`**, rebased onto rather than rebuilt. **One response shape, not two**: a class that has not happened returns the same object with everything unlogged, which is how *nothing logged yet* is told from *logged, nothing recorded* — so nothing branches on "upcoming". The heading is carried from the tapped row rather than the answer, so the drawer names the session before the payload lands instead of blanking and jumping *(after `M15.5`, rebased onto `M14.10`)*
-- [x] **B9** Agent declares `fitness` and answers its five entries *(Track B)* — **merged to `jarvis-agent`'s `main`** and registered in `gateway/apps/specs.py`. So `M15` had a contract to *read* rather than propose, and `docs/plans/archive/FITNESS_APP_PLAN.md` in that repo is its source of truth
-- [x] **B10** Agent carries the plan-independent year, and the two streak corrections *(Track B)* — **merged to `jarvis-agent`'s `main` and deployed to prod.** `dashboard` returns top-level `total_year`/`marks` counting all completed training (`P25.35`); the streak counts back from *last* week, so an unfinished week no longer reads as a broken run; and each week is judged against the target **in force during that week**, via a new `plan_target_history` table — the durable fix rather than freezing a number at the moment a goal changes, so raising a goal never rewrites whether an elapsed week counted. **This was `M15`'s one hard gate and it is gone**
-- [x] **M18** The collections app — the fourth app on the grid, behind the already-drawn `lists` icon (`ic_app_lists`), and **the first that writes**: two `GET` entries (`home`, `collection`) and three `POST` (`update_item`, `quick_add`, `delete_item`). *(Was `P25.40`.)* Reasoning in ARCH §9, Stage 25. Mock: `Jarvis Collections.dc.html`. **The invariants that outlived the bin are in [apps.md](design/apps.md), under *The collections app, as the fourth one*** — and the first write's own rules under *Writes ride the same relay*. **The bin's plan file is deleted** — the commits are the record.
-  - [x] **M18.1** The tile appears and home is real — the catalog entry, the DTO, the collection rows, archived behind a toggle, the shared failure states, and `fake_agent`'s collections fixture covering every schema shape
-  - [x] **M18.2** The collection screen, read-only — one screen driven by the schema: tabs, the tag filter, section headings, the fields a row carries *(after `M18.1`)*
-  - [x] **M18.3** The detail sheet, read-only *(after `M18.2`)*
-  - [x] **M18.3b** Filter by section and by several tags — found on staging, not in the mock: sections take the single-pick chip row, tags a multi-select sheet *(after `M18.3`)*
-  - [x] **M18.4** The first write — `AppQueryClient.post()`, and status from the row's checkbox and the sheet's state buttons *(after `M18.3b`)*
-  - [x] **M18.5** Quick-add, into a section where the collection has them *(after `M18.4`)*
-  - [x] **M18.6** Delete, behind a lightweight confirm *(after `M18.4`)*
-- [x] **B11** Agent declares `collections` and answers its five entries *(Track B)* — **in prod before the client opened**, so `M18` reads a written contract rather than proposing one
-- [ ] **P25.3** An apps response cache — **trigger is a measurement, and it was never taken**; take it on staging before building anything
-- [x] **P25.19** A better shared app-state notice — **two changes in `ui/apps/`, both inherited by every app**: a wait with nothing behind it takes the whole area below the header instead of the chrome of a listing that never came — **failures on arrival included, since the argument is the same** — and the waiting glyph is now chat's Orbit Core rather than a second, unrelated spinner. **Not `P25.8`**, which is memory's skeleton-rows idea and cannot be shared
-- [ ] **P25.5** Hide an app from the grid — needs a place to un-hide from, so it is a surface of its own, not a flag on `M8.2`'s drag; reasoning in ARCH §9, Stage 25
-- [ ] **P25.39** The reminders app — what the agent will do on its own, read from its scheduler rather than recalled by the model, which can miss one or invent one (§7b): when, the text, whether it repeats. **Read-only first**; cancel goes through chat until `P25.2`'s write path exists. **Open on the agent side:** whether reminders live somewhere listable or only inside the scheduler — that sizes the Track B half
-- [ ] **P25.41** The todo app — a separate app from `M18` (was `P25.40`), since todos carry what a plain list does not. No icon drawn yet; scope not yet set: opens in Claude Design
-- [ ] **P25.42** *Suggestion:* a usage app — token spend and cost by day and by source (chat · heartbeat · reminders), since the agent runs on a per-token API key and self-started turns are where a bill grows unseen. Read-only, an agent-declared app like the others; the agent must first record usage per turn
-
-**Travel app enhancements** *(planned, not now — `M14` ships the read-only screen)*
-**Six of these are one unbuilt mechanism wearing six different buttons**: travel's entry is a `GET`, so each is either a write (`P25.2`) or a sentence pushed into the composer (`P25.10`). **The mock draws all six and the build ships none** — a button that opens chat without the pre-fill is §7b's lie in miniature, so each affected screen must read as complete with the button removed. Reasoning in ARCH §9, Stage 25.
-- [ ] **P25.12** Schedule a wishlist place into the trip — the mock's **Schedule to trip**; a write, so it needs `P25.2`'s POST entry first
-- [ ] **P25.13** Modify an itinerary item from its card — the mock's **Modify in chat**. **A day tag is this same item with nowhere to put the button, and not a seventh one**: agent-side a tag is an ordinary itinerary row that `reschedule`, `update` and `remove` already handle through their generic paths, so nothing new is needed *behind* the control. What is new is only *where it hangs* — a tag has no card, its chip is ~22 dp, and its description slip sits in a frame that is capped fixed chrome, so none of the three surfaces has room the way a card does. `M14.12` carries `entry_id` into the DTO precisely so this stays reachable
-- [ ] **P25.14** "Add something" on an empty day — the empty day is **designed with it and ships without it**
-- [ ] **P25.15** "Find stays" on a day with no lodging — and **whether the "No stay booked" placeholder should exist at all**: an empty lodging list can mean staying with friends, not a gap
-- [ ] **P25.16** "Set a time in chat" on an untimed item — the family's most defensible member, since the drawer's items are defined by the thing it would fix
-- [ ] **P25.26** "Plan a trip" on the no-trip screen — the mock's only control there, and **the state ships without it**: `M14.8` gives the panel a subtitle, which is the weight the button was carrying. The one member of this family that would be the *first* thing on its screen rather than an addition to it
-- [x] **P25.28** The trip's month view — **shipped in three slices** as the mock's **W2**: the trip's weeks as columns with Sunday–Saturday down the side, reached from a mark pinned to the date strip, each cell carrying the bed, a tag and the day's stops, and a tap opening that day in a sheet that steps back into the itinerary. **The invariants that outlived the bin are in [apps.md](design/apps.md)** — a lens over one tile rather than a pushed destination; one derivation of a date's bed, shared with the day frame; a grid that pages the trip's own weeks because `tile` carries no other month; and why the cell shows one tag and the pinned mark no word. **The bin's plan file is deleted** — the commits are the record. **This line's own opening claim was overturned before any code**: it said the cells carry *only the bed and the day's tags, no stops, no times*, written while the mock's five turns were still open, and W2 carries both. Mock: `Jarvis Travel - Month Overview.dc.html`. **Filed on `M14.12`'s back**, since tags are half of what it draws. **No agent work was implied and none was done**: every field it draws was on the wire already, which is what let the whole bin stay client-side
-- [x] **P25.38** The overview chip toggles both ways — the lens had no visible exit but system Back, and the day strip is not composed under the overview, so the chip that opened it vanished on arrival. It now draws at the head of the overview's own header row, glyph and description naming the direction. The measured chip height is hoisted beside the lens state so both states size the same control identically
-- [ ] **P25.37** The overview's page resets on rotation — ***review-found, not glass-found***: the visible page is `rememberSaveable`d on the **page count**, and rotating changes how many columns fit, so a trip long enough to page returns to its default page rather than the weeks you had walked to. **Only reachable at three or more week columns**, which is why the bin's own glass checks never met it — the fixture and the trip they ran against both fit two. **The reset is deliberate and the key is what is wrong**: a raw page index names different weeks at a different column count — page 1 is weeks 3–4 at two columns and weeks 5–8 at four — so carrying the number across would show the wrong part of the trip, which is worse than starting over. **Anchoring on the first visible week was built and reverted, and that is the part worth not repeating**: it stops the reset but not the drift, because a page's first week is a *boundary* and boundaries move with the column count. Rotate while anchored on the last week and that week lands mid-page; page from there and the anchor is retaken from a different alignment, so each rotate-page-rotate cycle walks backwards through the trip. **Glass-found on a seven-week trip**, which is also the first thing to test any future attempt against. **The remedy that removes the class is a sliding window** — hold the leftmost week rather than a page, so the anchored week is always leftmost at any column count and there are no boundaries to realign to. **Deferred by the owner**: a window that slides by a screenful reads as odd screens rather than pages, and a screen with room for more columns should be filling them. Filed at `P25.28`'s close, where its own plan file had claimed the page survives rotation
-- [ ] **P25.17** Rank the wishlist by `priority` — **blocked on a question, not on effort**: sorting by it is only honest if it is the owner's own ranking rather than something inferred. `M14.7` orders by title; the field is not carried
-- [ ] **M14.9** Time grounding — the resume refresh and the "now" line. **Keeps its bin name though it now lives here**, so that every pointer already aimed at it — ARCH §10's, `P25.25`'s, the bin plan's — stays true rather than being chased across three docs *(moved here from the bin)*. **Parked with no decisions taken on any part of it**, including the half that looked easy. **Three facts established before it was parked**, so whoever picks it up does not re-derive them: *the payload-driven half is already shipped* — the travel screen reads no device clock anywhere, so "in X days" and which day is today need nothing; *the refresh cannot reuse `load()`*, which flips to `Loading` and would blank the trip and lose the chosen tab on every resume, so a silent path is a prerequisite rather than a refinement; and *the "now" line needs `TravelTripDto` to grow a `timezone`*, a field nothing has ever read, on top of **the “now” line itself being undesigned**: a marker showing where in the day you currently are, drawn between rows and only ever on the day that `is_today`, still needing its form chosen and its behaviour at the ends decided — before the first item, after the last, and on a day whose items are all untimed and so offer no clock positions to sit between. The one question it dies on is what a **failed** silent refresh does to a screen already showing a trip
-
-- [ ] **P25.24** The transit route's arrow still sits low — *glass-found, and deliberately parked rather than chased*. Folding origin, arrow and destination into one text run fixed the gross drop (as three `Text`s, a substituted font's metrics centred the arrow below the words), but it still reads low beside the place names: `→` is absent from the monospace face, so whichever face supplies it draws it on that face's own idea of the mid-line, which a shared baseline cannot correct. **Two candidate remedies, and choosing between them is the item**: a `baselineShift` on the span, which is a hand-tuned number that may not hold across device fonts, or a vector glyph in `res/drawable` like every other travel mark — exact, but it costs the two ends their independent ellipsis. Reasoning in ARCH §9, Stage 25
-
-- [ ] **P25.25** Grey out an itinerary item the clock has passed — **blocked on `M14.9`, not on effort**: nothing here knows *now* until that slice converts the device clock through `trip.timezone`, and a past-item rule run on the device's own zone is wrong exactly when it is read, which is abroad. **Two questions are the item.** *What counts as passed* — an item with both times is behind its `end_time`, but one with only a start is not past at 20:05 because dinner was 20:00, so it needs a grace period nobody has chosen. And *where the rule applies* — on today it narrows a single day, but on any earlier day every item qualifies, and a wholly grey timeline reads as failed-to-load rather than finished. **The honesty risk is the real constraint (§7b)**: itinerary rows carry **no completion state** — `done_at` exists on the wishlist and nowhere else — so grey can only ever mean *the clock is past this*, never *you did it*, and a treatment that reads as "done" would have the app claiming something it cannot know. Reasoning in ARCH §9, Stage 25
-
-**Fitness app enhancements** *(planned, not now — `M15` ships the read-only screen)*
-**The first two are the same unbuilt mechanisms as travel's family**, wearing fitness's labels: the entry is a `GET`, so one is a write (`P25.2`) and one is a composer pre-fill (`P25.10`). The mock draws all three buttons and the build ships none. **The last two are client work blocked on the payload**, not on effort. Reasoning in ARCH §9, Stage 25.
-- [ ] **P25.36** Cancel a class registration — the mock's **Cancel registration**, its confirm step and its toast. **Not simply `P25.2`**: every write filed so far edits something Jarvis owns, and this one reaches a third-party booking system and frees a spot someone else can take, so the confirm step is load-bearing in a way a memory edit's is not
-- [ ] **P25.29** The fitness composer pre-fills — the header **Ask**, and **Ask Jarvis to modify / about this** on a session. `P25.10`'s mechanism; two entry points, one sentence pushed into the composer
-- [ ] **P25.31** Show a workout's title instead of its summary — **blocked on the payload, and the reason is visible on glass**: `history` carries no title, so `summary` is the whole row, and because the agent derives `summary` as `wod_result` → `notes` → the posted WOD, tapping a row headed *"18:24 Rx"* opens a sheet whose Result block reads *"18:24 Rx"*. The detail earns nothing at its top. Needs `P25.33` first, and a decision about who writes the title — the gym's posted name, the agent's own summarisation, or the owner
-- [ ] **P25.32** Show a personal best on the collapsed exercise row — **blocked on `P25.34`**. Today the best is derived from `exercise_log`, which is one relay round trip *per exercise*, so it can only be drawn once a row is expanded. **It should probably replace `log_count` rather than join it**: "3 entries" says how much has been logged, "140 kg" says how it is going, and the row has space for one number
-
-**Fitness contract refinements** *(Track B — the payload's shape, not the client's drawing of it)*
-**No client work reaches these**: each is a fact the payload cannot carry or carries in only one place. Reasoning in ARCH §9, Stage 25.
-- [ ] **P25.30** Carry `source` on `history` and `session`, not `dashboard.upcoming` alone — the column is on every `workouts` row and only one of the three queries selects it, so **the same class says "Arbox" today while it is booked and says nothing next week once it is logged**. Nothing changed in the database; the client stopped being told. Two words of SQL, and no client change — the sheet already draws `source` wherever it is given one. **Client workarounds were considered and rejected**: caching it from an upcoming row makes provenance appear on some history rows and not others depending on when the app was last open, and inferring it from `session_type` prints a guess as a fact
-- [ ] **P25.33** A `title` column on `workouts` — the storage `P25.31` waits on. Whoever picks it up also decides who writes it
-- [ ] **P25.34** Carry a best weight on the `exercises` entry — the payload `P25.32` waits on. The entry returns `exercise_name`, `last_logged_at` and `log_count` only, and the best is exactly the number a browse list is scanned for
-- [x] **P25.35** Count the year over all training, not over active plans *(agent-side, on `B10`'s branch)* — **`total_year` and the grid both count `WHERE plan_id = ? AND status = 'completed'` across `active` plans only**, so a class with a null `plan_id` (which the payload explicitly permits), a session still sitting at `scheduled` because attendance was never resolved, and *every session of a paused or completed plan* are all missing from it. **History filters differently** — `completed`/`missed`, no plan filter — so the list on that same screen can visibly hold more sessions than the total above it claims. Fixed by a plan-independent weekly series and total on `dashboard` (`B10`); the client consumes it directly and combines nothing
-
-**Travel contract refinements** *(Track B — the payload's shape, not the client's drawing of it)*
-**None is a screen**: each is a state the payload can express or a fact it cannot carry, and no client work reaches any of them. Reasoning in ARCH §9, Stage 25.
-- [ ] **P25.22** A transit leg carries both endpoints or neither — **the client is guarding a state the payload should not express.** `from_location` and `to_location` are independently nullable, so a half route is legal; `M14.5` draws whichever endpoint it has, with no dangling arrow
-- [ ] **P25.23** The wishlist's hidden-saves count — the mock's *"N saves for Rome stay hidden"*, which **no client work can reach**: the payload carries only the current trip's wishlist, so the count does not exist on this side at all. Recorded here because `M14`'s plan file is deleted at its close and this would go with it
-- [ ] **P25.27** Saved places outlive the trip they were saved for — the mock's `SAVED PLACES` list on the no-trip screen, grouped by city. **Sibling of `P25.23`, and unreachable for the same reason stated outright in the agent's source**: the wishlist is selected `WHERE w.destination_id = ?`, so a trip-less answer has no destination to hang saves off and returns `wishlist: []`. The design assumed a wishlist that spans trips; the payload has one that belongs to a destination
-
-**Memory app enhancements** *(the app exists now; these are what using it asked for)*
-- [x] **P25.11** Select and copy text in the file reader — both views
-- [x] **P25.20** The app footer tip — **cut, not moved.** It was first pinned to the screen's bottom edge, which fixed a short folder pulling it up under the last row where it read as a remark about that row; on glass the standing band of text turned out to be the objection rather than its position, so the line went from **both** apps and `footer` left `AppCatalogEntry` and `AppScreenArgs` with it — a field nothing reads is not carried
-- [ ] **P25.21** The picker header jumps when you enter a folder — *glass-found*. `PickerHeader` draws the `‹ All files` pill only below the root, so crossing that boundary moves the header twice: the label shifts right by the pill's width, and the row grows from the label's own height to the pill's 48 dp touch target, taking the divider and the whole listing down with it. **The 48 dp is not the bug** — that is the touch-target rule working — so the fix reserves the space at the root rather than shrinking the control
-- [ ] **P25.1** Search inside the memory app — *moved here from the bin's top level; it was always about this app*
-- [ ] **P25.2** A POST entry point — editing memory from the app; brings the `SOUL.md` write-confirmation rules with it. **This is "let me edit my memory"** — the hard half is agent-side, and the item already carries it *(moved here)*
-- [ ] **P25.8** A loading state better than a bare spinner. **The remedy is deliberately not chosen here** — skeleton rows and keeping the previous listing under a refresh hint are both plausible, and which reads better is a judgement to make against the screen rather than in a checklist
-- [ ] **P25.9** Choose which files are pinned, rather than taking this build's list. **Sibling of `P25.5`** (hiding an app): both are the owner overriding a client-side default, both need somewhere to *un*-choose from, and both ask whether the choice is client-local like the app order or deserves to outlive a reinstall. Whoever builds one should read the other
-- [ ] **P25.10** Send context from an app into the chat composer — the design's **Ask** button and *discuss this selected text* are two entry points to one mechanism, so they are one item. Built apart they would become two ways to start a sentence from an app, with two answers to what happens when a turn is already running
-- [ ] **P25.6** `heartbeat_state.json` is not served usably — **agent-side**, so no pinned card appears for it. The client already refuses to draw a card for a file the listing does not carry, which is why this shows up as an absence rather than a broken tile *(Track B)*
-- [ ] **P25.7** A full breadcrumb trail in the memory picker — every ancestor tappable. `M8.4` ships the mock's back-pill instead, which is enough at two levels; **trigger is the tree getting deeper**, reasoning in ARCH §9, Stage 25
-
-- [ ] **P25.4** A `too_large` error code — an oversized memory file currently answers `invalid_request`/422, which is the least-wrong code in a closed set of two. **Trigger: the day it actually fires**; reasoning in ARCH §9, Stage 25
+### Hub reliability & ops *(hub-only)*
+- [ ] **P22.1** Intermittent hang (~1/20) in `test_fake_agent.py` (SQLite WAL contention)
+- [ ] **P22.2** Missing attachment file raises 500 instead of 404
+- [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` intermittently red (`database is locked`)
+- [ ] **P22.4** Evaluate cancellation-safe one-shot DB writes
+- [ ] **P22.5** Visibility / alerting when a deployed dependency goes bad
 
 ---
 
-# ═══ DEFERRED ═══
+## Track 2 — Cross-repo (App + Agent)
 
-**Not planned** (architecture §10): these may never be built, and a box here is not a commitment. It exists so the deferred list can be reviewed in one pass alongside the planned work, and so an item that *is* picked up has somewhere to be ticked.
+Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deploy.
 
-**The reasoning, the trade accepted, and any revisit trigger live in ARCH §10 — one entry per code, mirrored here by code, never by position.** Codes are append-only; a new deferred item gets the next `D<n>` in both places.
+### Streaming & agent turns
+- [ ] **B5** Streaming tool-activity chips (agent producer) `[agent]`
+- [ ] **P7.1** Tool activity — live chips + kept trail with web-search sources *(client half of `B5`)* `[contract + agent]`
+- [ ] **D9** Cancelling an in-flight run (stop button; requires agent-side concurrent polling) `[contract + agent]` *(promoted from Deferred)*
+
+### Notifications, messages & reactions
+- [ ] **M21** Notifications inbox — fired/past notices in dedicated inbox, unread badge, swipe-to-read/snooze `[contract + agent]`
+- [ ] **M13** Automated vs authored message provenance `[contract + agent]`
+- [ ] **D1** Delete a sent message *(decide reply-quote snapshot cleanup)* `[contract + agent]`
+- [ ] **D37** Reactions on a message (acknowledgement signal, no LLM turn; mirror Bot API) `[contract + agent]`
+
+### Commands & blocks
+- [ ] **P18.1** Command arguments `[contract + agent]`
+- [ ] **P18.4** `@`-mention people (agent-registered contacts) `[contract + agent]`
+- [ ] **P21.1** `card` block renderer *(pairs with shipped `B4`; needs design)* `[agent-paired]`
+- [ ] **P21.2** `buttons` block renderer *(in contract, needs design + agent producer)* `[agent-paired]`
+- [ ] **P21.4** Rest of `form` type vocabulary (`select`, `toggle`, `date`, `time`; *starts in Claude Design*) `[contract + agent]`
+- [ ] **P21.7** Show when a decision expires (agent-declared expiry on `confirmation`/`form`) `[contract + agent]`
+
+### Apps *(new & interactive)*
+- [ ] **P25.39** Reminders app — view upcoming scheduled reminders from agent scheduler (read-only first) `[agent-first]`
+- [ ] **P25.41** Todo app *(separate from Collections; starts in Claude Design)* `[agent-first]`
+- [ ] **P25.42** *Suggestion:* Usage app (token spend & cost by day/source) `[agent-first]`
+- [ ] **P25.1** Search inside memory app (third `GET` entry + client surface) `[agent + client]`
+- [ ] **P25.2** Edit memory from app (`POST` entry + `SOUL.md` confirmation rule) `[agent-first]`
+- [ ] **P25.4** `too_large` error code for oversized memory files *(trigger: when it fires)* `[contract + agent]`
+- [ ] **P25.12** Travel: schedule a wishlist place into trip (`POST` entry) `[agent-first]`
+- [ ] **P25.36** Fitness: cancel a class registration (third-party booking write + confirm) `[agent-first]`
+- [ ] **P25.31** Fitness: show workout title instead of summary *(blocked on `P25.33`)* `[blocked on agent]`
+- [ ] **P25.32** Fitness: show personal best on collapsed exercise row *(blocked on `P25.34`)* `[blocked on agent]`
+
+### Attachments, voice & future surfaces
+- [ ] **P23.7** Location sharing as an attachment kind `[contract + agent]`
+- [ ] **P23.8** Live conversation (bidirectional WebSocket/WebRTC + foreground service) `[contract + agent]`
+- [ ] **P14.10** Transcribing voice messages *(open question)* `[agent]`
+- [ ] **D25** Voice-note waveform on received notes (wire-carried amplitude buckets; cf. `P14.9`) `[contract + agent]` *(promoted from Deferred)*
+- [ ] **P23.2** Topic threads / sub-channels `[major agent]`
+- [ ] **P23.5** Scheduled messages `[contract + agent]`
+- [ ] **P23.6** Folders / tags (likely an app sharing starred-messages surface) `[agent]`
+- [ ] **P23.10** *Open question:* phone as an agent-callable tool (Health Connect, etc.; inverts §2) `[agent + security]`
+
+### Waiting on `jarvis-agent` *(agent-only, zero client work)*
+- [ ] **P19.4** Render Mermaid diagrams to PNG attachments agent-side
+- [ ] **P25.6** Serve `heartbeat_state.json` usably in memory listing
+- [ ] **P25.22** Travel: transit leg carries both endpoints or neither
+- [ ] **P25.23** Travel: wishlist hidden-saves count across other trips
+- [ ] **P25.27** Travel: saved places outlive the trip they were saved for
+- [ ] **P25.30** Fitness: carry `source` on `history` and `session` (not only `dashboard.upcoming`)
+- [ ] **P25.33** Fitness: add `title` column on `workouts` *(unblocks `P25.31`)*
+- [ ] **P25.34** Fitness: carry best weight on `exercises` entry *(unblocks `P25.32`)*
+
+---
+
+## Deferred (`D*`)
+
+Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored by code).
 
 - [ ] **D2** Search match-stepping arrows
 - [ ] **D3** `GET /v1/messages?around_id=`
 - [ ] **D4** Per-device server-side read cursor
 - [ ] **D5** Client-side action outbox
 - [ ] **D7** Token-delta streaming
-- [ ] **D8** Deep links + the in-app router — **not** `jarvisapp://connect`, which ships in M1
-- [ ] **D9** Cancelling an in-flight run (stop button) — needs agent-side concurrent polling, not a hub endpoint
-- [ ] **D10** Close the bot API to the public path — five lines; **revisit on any token exposure**
-- [ ] **D11** Agent-liveness watchdog — hub-side, not an in-app banner
+- [ ] **D10** Close bot API to public path *(revisit on any token exposure)*
+- [ ] **D11** Agent-liveness watchdog (hub-side)
 - [ ] **D12** Agent display name on `/v1/health`
-- [ ] **D13** A `format: "plain"` discriminator on `text`
+- [ ] **D13** `format: "plain"` discriminator on `text`
 - [ ] **D14** Message-menu extras beyond Copy + Share
-- [ ] **D15** A branded, printed pairing QR
-- [x] **D16** A `reset-password` CLI command — **SHIPPED at A7.3** (its A7 revisit trigger fired: the DB stopped being free to wipe)
+- [ ] **D15** Branded, printed pairing QR
 - [ ] **D17** Change password in-app
-- [ ] **D18** Account disable/enable — **revisit when a second person exists**
+- [ ] **D18** Account disable/enable *(revisit when a second person exists)*
 - [ ] **D19** Account deletion / self-serve data wipe
-- [x] **D20** Runtime detection of a rebuilt hub — **SHIPPED at A7.4** via the history epoch (A7.4a hub + A7.4b client); the inert `400` recovery was retired
-- [ ] **D22** Network-state banners — dropped, not deferred-with-intent
-- [ ] **D23** Hide-previews setting — MVP notifications show content on the lock screen
-- [ ] **D24** A `system` notification channel
-- [ ] **D25** Voice-note waveform on a received note — wire-carried; cross-referenced with P14.9
-- [ ] **D26** A scroll indicator for the composer's staged-file row
-- [ ] **D27** Block the same attachment twice on one message
-- [ ] **D28** Real file-type icons — blocked on a dependency
-- [ ] **D29** Any control over auto-downloading inbound media
-- [ ] **D30** The `+` command sheet — the browsable twin of the `/` menu
+- [ ] **D22** Network-state banners *(dropped)*
+- [ ] **D23** Hide-previews lock-screen setting
+- [ ] **D24** `system` notification channel
+- [ ] **D26** Scroll indicator for composer's staged-file row
+- [ ] **D29** Control over auto-downloading inbound media
+- [ ] **D30** `+` command sheet (browsable twin of `/` menu)
 - [ ] **D32** Choose where a saved voice note or document goes
-- [ ] **D33** Know across sessions that an image is already in the gallery
+- [ ] **D33** Know across sessions that an image is already in gallery
 - [ ] **D34** Audio playback speed control
-- [ ] **D35** Home-screen widget — depends on D8
-- [ ] **D36** Assistant hand-off (App Actions) — wake-word by proxy; our own wake word is dropped, not deferred
+- [ ] **D35** Home-screen widget *(depends on `D8`)*
+- [ ] **D36** Google Assistant App Actions (`shortcuts.xml` for "Hey Google, send a message to Jarvis…")
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
-- [ ] **D39** TTS read-aloud — **folded into `P23.9`** as its first slice
-- [ ] **D40** Mixed-kind attachments share badly — **nothing can be done at share time**; reconsider at composition, which reaches Track B
-- [ ] **D41** A cell never learns its bytes arrived after its one check — latent; **revisit on any second writer into the attachment cache**
-- [ ] **D42** The keyboard collapses when a confirmation dialog opens — considered and left
-- [ ] **D43** An upload whose send is refused is never cleaned up hub-side — **`routes/attachments.py` names an orphan sweep that does not exist**; correct that comment whenever this is picked up
-- [ ] **D44** Failed messages stay pinned to the bottom — accepted, not a defect
-- [ ] **D46** A destructive-styling signal on a confirmation or a card action — decided no
-- [ ] **D47** Tap the unknown-block chip to see the block's raw fields — the chip already carries `summary`; a payload dump is a developer affordance on a user surface
-- [ ] **D48** `NtfySender` — the ntfy PushSender backend, not built; the interface keeps ntfy a drop-in for the day a provider swap is actually wanted
-- [ ] **D49** Notification-body bold/italic emphasis — tried and dropped; `StyleSpan` does not render in the notification body on the target device
-- [ ] **D50** Scroll/read cached history while the app is stale — the update-required state (A7.2b) freezes the whole chat behind one blocker so every current *and future* block is disabled by construction; letting the thread still scroll/read while blocking only writes would reintroduce the per-surface split, so it was dropped for that simplicity
-- [ ] **D51** Restore drill — proving a prod backup restores to a working hub. Deferred (decided with the user, at A7): the app is a **secondary channel** (Telegram primary) and its transcript is recoverable via the **agent's own history log**, so the hub is **not** the sole store the drill's premise assumed; the service redeploys from git regardless. Backups still run — only the restore *proof* is deferred. **Revisit:** the app becomes the primary/sole record, or the hub holds sole-copy data with no other home (un-mirrored **attachment blobs** are the live candidate). Premise corrected in [deploy.md §4](design/deploy.md) + ARCH §4
-- [ ] **D53** Previews for more than one link — `P18.8` previews the first link only; design a multi-link preview if one card proves too few
+- [ ] **D39** TTS read-aloud *(folded into `P23.9`)*
+- [ ] **D40** Mixed-kind attachments share badly `[agent]`
+- [ ] **D41** Cell never learns bytes arrived after first check *(revisit on second cache writer)*
+- [ ] **D42** Keyboard collapses when confirmation dialog opens
+- [ ] **D43** Orphaned upload cleanup on refused send
+- [ ] **D44** Failed messages stay pinned to bottom *(accepted)*
+- [ ] **D46** Destructive-styling signal on confirmation/card action *(decided no)*
+- [ ] **D47** Tap unknown-block chip to see raw fields
+- [ ] **D48** `NtfySender` push backend
+- [ ] **D49** Notification-body bold/italic emphasis *(dropped)*
+- [ ] **D50** Scroll/read cached history while app is stale *(dropped)*
+- [ ] **D51** Prod backup restore drill *(revisit if app becomes primary/sole record)*
+- [ ] **D52** Form field accessible name for TalkBack *(revisit for second user / voice control)*
+- [ ] **D53** Previews for more than one link
 
 ---
 
-## Standing gates (every phase)
-
-The bars themselves are defined in the archived [JARVIS_APP_IMPL.md](archive/JARVIS_APP_IMPL.md) (*Standing quality bars*, and each phase's *Verify*). These are just the boxes.
+## Standing gates *(every task)*
 
 - [ ] Hub: contract tests green
-- [ ] Android: demoed against `fake_agent.py` before the real stack
+- [ ] Android: demoed against `fake_agent.py` before real stack
 - [ ] Android: quality bars held — theme tokens · `sp` typography · 48 dp targets · landscape · StrictMode
-- [ ] Track B phases: Telegram regression + gateway conformance review before merge
+- [ ] Cross-repo: Telegram regression + gateway conformance review before merge
