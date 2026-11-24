@@ -2,6 +2,7 @@ package com.jarvis.app.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -33,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -183,18 +186,25 @@ fun ActionToastHost(state: ActionToastState, modifier: Modifier = Modifier) {
 @Composable
 private fun ErrorMark() {
     val scheme = MaterialTheme.colorScheme
-    Box(
+    val markColor = scheme.onError
+    Canvas(
         modifier = Modifier
             .size(ERROR_MARK_SIZE)
             .background(scheme.error, CircleShape)
             .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "!",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            color = scheme.onError,
+        val centerX = size.width / 2f
+        drawLine(
+            color = markColor,
+            start = Offset(centerX, size.height * 0.25f),
+            end = Offset(centerX, size.height * 0.56f),
+            strokeWidth = size.width * 0.135f,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = markColor,
+            radius = size.width * 0.08f,
+            center = Offset(centerX, size.height * 0.74f),
         )
     }
 }

@@ -11,8 +11,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,8 +48,15 @@ import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.components.unreadCountPulsed
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.delay
 
 private val HEADER_ICON = 46.dp
+
+/** Delay before showing the revalidation line so quick refreshes stay invisible. */
+private const val REVALIDATION_DELAY_MS = 250L
+private val REVALIDATION_LINE_HEIGHT = 2.dp
+private const val REVALIDATION_ACTIVE_ALPHA = 0.72f
+private const val REVALIDATION_REDUCED_ALPHA = 0.45f
 
 /** The badge's entrance: a quiet fade with a small scale-up, no overshoot — `Motion.kt`'s design. */
 private const val BADGE_ENTRANCE_MILLIS = 220
@@ -88,44 +100,78 @@ fun AppHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     unreadCount: Int = 0,
+    refreshing: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = LocalJarvisColors.current
-
-    TopBar(modifier = modifier) {
-        BackAffordance(onBack = onBack, unreadCount = unreadCount)
-        Image(
-            painter = painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier
-                .padding(end = 10.dp)
-                .size(HEADER_ICON)
-                .clip(RoundedCornerShape(HEADER_ICON * 0.142f)),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = name,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // Always drawn, even with nothing to say. A subtitle that appears only
-            // once its content arrives moves the title above it on every load — and
-            // this line is filled in by a network answer, so that shift is the norm
-            // rather than the exception.
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = colors.textTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.heightIn(min = 16.dp),
-            )
+    val reducedMotion = rememberReducedMotion()
+    var showProgress by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            delay(REVALIDATION_DELAY_MS)
+            showProgress = true
+        } else {
+            showProgress = false
         }
-        trailing()
+    }
+
+    Box(modifier = modifier) {
+        TopBar(modifier = Modifier) {
+            BackAffordance(onBack = onBack, unreadCount = unreadCount)
+            Image(
+                painter = painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(HEADER_ICON)
+                    .clip(RoundedCornerShape(HEADER_ICON * 0.142f)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // Always drawn, even with nothing to say. A subtitle that appears only
+                // once its content arrives moves the title above it on every load — and
+                // this line is filled in by a network answer, so that shift is the norm
+                // rather than the exception.
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 16.dp),
+                )
+            }
+            trailing()
+        }
+
+        if (showProgress) {
+            if (reducedMotion) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(REVALIDATION_LINE_HEIGHT)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = REVALIDATION_REDUCED_ALPHA)),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(REVALIDATION_LINE_HEIGHT),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = REVALIDATION_ACTIVE_ALPHA),
+                    trackColor = Color.Transparent,
+                )
+            }
+        }
     }
 }
 
