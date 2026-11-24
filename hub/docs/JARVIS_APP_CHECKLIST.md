@@ -97,7 +97,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - **Shared**
   - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
   - [ ] **P25.5** Hide an app from the drawer/grid
-  - [ ] **P25.3** Apps response cache *(measure on staging first)*
 - **Memory**
   - [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
   - [ ] **P25.8** Memory app loading state better than bare spinner

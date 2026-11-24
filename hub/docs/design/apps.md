@@ -56,12 +56,17 @@ declare that supersedes it seconds later. A drafted `apps` table was refused on 
 (`hub-foundations.md`).
 
 **The registry refills only on the agent's reconnect**, and that is what forbids caching the list
-client-side for the process: a fetch inside that window succeeds with an empty body, and a cached
-empty list leaves the screen blank until a force-quit. `AppsCache` therefore holds the last good
-list for instant redraw but re-reads **every time the apps drawer is opened**. A **failed** refresh
-keeps the previous list; an **empty success** replaces it, because that is the hub saying the
-registry really is empty. *A stale list cannot be honest* — "the agent is not offering this" is not
-something a list from ten minutes ago can speak to.
+without refreshing on open: a fetch inside that window succeeds with an empty body, and a
+never-refreshed empty list leaves the screen blank until a force-quit. `AppsCache` therefore
+re-reads **every time the apps drawer is opened** while also persisting its last good manifest in
+DataStore (`DataStoreAppsManifestStore`, cleared on sign-out and genuine account switches) so a
+cold-started drawer populates immediately instead of flashing empty while `GET /v1/apps` is in
+flight. A **failed** refresh keeps the previous list and leaves the store untouched; an **empty
+success** (`200 []`) replaces and saves empty, because that is the hub saying the registry really
+is empty. *A stale list cannot be honest* — "the agent is not offering this" is not something a
+list from ten minutes ago can speak to. Once the refresh lands, `MenuViewModel` triggers at most one
+background `GET` prefetch for the top-ordered app's root entry when its cache entry is missing or
+older than 60 seconds (coalescing automatically if the user opens it mid-flight).
 
 That re-read is no longer something the navigation does for free, and `navigation.md` carries why:
 the drawer is state inside the chat screen rather than a destination, so its view-model outlives
@@ -148,10 +153,13 @@ taken down when the collection is left or its item has a write in flight — che
 new toast arrives, not only when those conditions change — so it is only on screen while it can act.
 
 **An add is the same discipline from the screen's own draft:** nothing is inserted locally, the
-collection and home are re-read, and the draft is cleared only when the agent has said yes, so a refused
+open collection is re-read live (never from cache), and the draft is cleared only when the agent has said yes, so a refused
 add loses nothing the reader typed. Only one add is in flight at a time. **Once an add has landed the
 draft clears whatever the re-read does**: a failed re-read is retried once and then reported plainly
 ("Added to X — couldn't refresh the list"), because the item exists and a retype would duplicate it.
+While a collection is open, item writes mark home dirty (`homeDirty`) and defer `refreshHome()`
+until `closeCollection()` instead of spending a second relayed query on every tap (writes with no
+collection open, such as a post-close Undo, still refresh home immediately).
 
 **A delete carries no Undo, and a landed one is hidden until a fresh answer.** `quick_add` takes a
 title and a section and nothing else, so it cannot give an item back with its notes, fields and status; an
@@ -165,6 +173,31 @@ the error code, not the status.** `not_found` means the thing was deleted elsewh
 so; `invalid_request` carries a sentence written to be shown, so it is shown verbatim; anything else,
 including every hub-owned refusal that shares those statuses, is a generic "couldn't save" with its
 reason.
+
+## Client response cache (`P25.3`)
+
+**Zero hub or agent changes.** `AppQueryCache` sits client-side in its own Room DB
+(`app-query-cache.db`, destructive migration, isolated from `ChatDatabase`) behind a bounded
+synchronized in-memory LRU (`RoomAppQueryCache.DEFAULT_MAX_ENTRIES = 200`), keyed canonically on
+`(ns, entryId, sortedParams)` so the hub remains app-agnostic and stores no app data.
+
+- **Reads cache and coalesce; writes never do.** `AppQueryClient` caches raw JSON on `GET`
+  `NetworkOutcome.Success` only and coalesces concurrent identical `GET`s on
+  `(normalizedBaseUrl, token, cacheKey)` (recovering cleanly if the owning coroutine cancels while
+  another awaits). `POST` writes remain uncached and uncoalesced.
+- **Frame-0 seeding and honest staleness.** Screens seed synchronously via `peekMemory` (falling back
+  to disk `peek`, evicting corrupt JSON) so revisits and cold restarts render without
+  `WaitingGlyph`, then revalidate in the background (`AppHeader` overlays a 250 ms-delayed `2.dp`
+  line without shifting `TopBar` height, static under reduced motion). Failed refreshes over cached
+  content keep the cached screen visible and surface a plain shared `ActionToast` (`"Offline ·
+  updated …"` / `"Couldn't refresh · updated …"`) with `Retry`; `not_found` evicts the stale cache
+  entry and surfaces the missing state (`Gone` in Collections, missing notice in Memory).
+- **Per-app invariants preserved:** Fitness caches page 1 of `history` only (live page 1 replaces
+  cached page 1; `before != null` cursor pages bypass the cache and append live). Collections never
+  lets a cached `peek` clear landed write overlays (`clearLanded`).
+- **Session isolation.** `SessionRepositoryImpl` clears both `AppQueryCache` and `AppsCache` on
+  `signOut()` and genuine `(baseUrl, userId)` switches, keeping them across same-identity
+  re-sign-in.
 
 ## Two invariants that are easy to destroy by accident
 
@@ -210,7 +243,7 @@ android/…/ui/apps/
   AppChipStrip.kt · AppFilterChip.kt · AppNotice.kt · AppPill.kt · AppTime.kt  shared app chrome — see the two-layer test below
   memory/ · travel/ · fitness/ · collections/   ← the one folder, per app
 android/…/data/apps/
-  AppsApi.kt · AppQueryClient.kt · AppOrderStore.kt                          app-agnostic
+  AppsApi.kt · AppQueryCache.kt · AppQueryClient.kt · AppOrderStore.kt       app-agnostic
   MemoryDto.kt · TravelDto.kt · FitnessDto.kt · CollectionsDto.kt   ← each app's payload shapes
 ```
 
