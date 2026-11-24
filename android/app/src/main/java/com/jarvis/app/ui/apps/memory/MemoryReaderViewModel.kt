@@ -8,9 +8,14 @@ import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.MemoryFileDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.apps.appRefreshErrorMessage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
 
@@ -48,10 +53,29 @@ class MemoryReaderViewModel(
     private val _raw = MutableStateFlow(false)
     val raw: StateFlow<Boolean> = _raw.asStateFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    private val _refreshErrors = Channel<String>(Channel.BUFFERED)
+    val refreshErrors: Flow<String> = _refreshErrors.receiveAsFlow()
+
     /** The file's own name, which the screen can title itself with before anything loads. */
     val fileName: String = path.substringAfterLast('/')
 
+    private var lastFetchedAtMs: Long? = null
+    private var inFlight: Job? = null
+
     init {
+        queryClient.peekMemory(
+            ns = ns,
+            entryId = ENTRY_READ,
+            params = readParams(),
+            deserializer = MemoryFileDto.serializer(),
+        )?.let { cached ->
+            _state.value = toLoadedState(cached.value)
+            lastFetchedAtMs = cached.fetchedAtMs
+            _refreshing.value = true
+        }
         load()
     }
 
@@ -60,16 +84,42 @@ class MemoryReaderViewModel(
     }
 
     fun retry() {
-        if (_state.value is MemoryFileUiState.Loading) return
+        if (_refreshing.value || _state.value is MemoryFileUiState.Loading) return
+        if (_state.value !is MemoryFileUiState.Loaded) {
+            _state.value = MemoryFileUiState.Loading
+        }
         load()
     }
 
+    private fun readParams(): Map<String, String> = mapOf(MemoryViewModel.PARAM_PATH to path)
+
     private fun load() {
-        _state.value = MemoryFileUiState.Loading
-        viewModelScope.launch {
+        inFlight?.cancel()
+        if (_state.value is MemoryFileUiState.Loaded) {
+            _refreshing.value = true
+        }
+        inFlight = viewModelScope.launch {
+            if (_state.value !is MemoryFileUiState.Loaded) {
+                queryClient.peek(
+                    ns = ns,
+                    entryId = ENTRY_READ,
+                    params = readParams(),
+                    deserializer = MemoryFileDto.serializer(),
+                )?.let { cached ->
+                    _state.value = toLoadedState(cached.value)
+                    lastFetchedAtMs = cached.fetchedAtMs
+                    _refreshing.value = true
+                }
+            } else {
+                _refreshing.value = true
+            }
+
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _state.value = MemoryFileUiState.Failed("You are not signed in.")
+                _refreshing.value = false
+                if (_state.value !is MemoryFileUiState.Loaded) {
+                    _state.value = MemoryFileUiState.Failed("You are not signed in.")
+                }
                 return@launch
             }
             val outcome = queryClient.get(
@@ -77,19 +127,39 @@ class MemoryReaderViewModel(
                 token = session.token,
                 ns = ns,
                 entryId = ENTRY_READ,
-                params = mapOf(MemoryViewModel.PARAM_PATH to path),
+                params = readParams(),
                 deserializer = MemoryFileDto.serializer(),
             )
-            _state.value = toState(outcome)
+            _refreshing.value = false
+
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    lastFetchedAtMs = now().toEpochMilli()
+                    _state.value = toState(outcome)
+                }
+                else -> {
+                    if (outcome is NetworkOutcome.HttpFailure && outcome.error?.code == CODE_NOT_FOUND) {
+                        queryClient.evict(ns, ENTRY_READ, readParams())
+                        lastFetchedAtMs = null
+                        _state.value = toState(outcome)
+                    } else if (_state.value is MemoryFileUiState.Loaded) {
+                        _refreshErrors.trySend(appRefreshErrorMessage(outcome, lastFetchedAtMs, now()))
+                    } else {
+                        _state.value = toState(outcome)
+                    }
+                }
+            }
         }
     }
 
-    private fun toState(outcome: NetworkOutcome<MemoryFileDto>): MemoryFileUiState = when (outcome) {
-        is NetworkOutcome.Success -> MemoryFileUiState.Loaded(
-            content = outcome.body.content,
-            meta = fileMeta(size = null, modified = outcome.body.modified, now = now())
-                .ifEmpty { "" },
+    private fun toLoadedState(file: MemoryFileDto): MemoryFileUiState.Loaded =
+        MemoryFileUiState.Loaded(
+            content = file.content,
+            meta = fileMeta(size = null, modified = file.modified, now = now()).ifEmpty { "" },
         )
+
+    private fun toState(outcome: NetworkOutcome<MemoryFileDto>): MemoryFileUiState = when (outcome) {
+        is NetworkOutcome.Success -> toLoadedState(outcome.body)
         NetworkOutcome.Timeout -> MemoryFileUiState.TimedOut
         is NetworkOutcome.HttpFailure -> when (outcome.error?.code) {
             CODE_AGENT_TIMEOUT -> MemoryFileUiState.TimedOut

@@ -3,8 +3,11 @@ package com.jarvis.app.ui.menu
 import com.jarvis.app.data.apps.AppDto
 import com.jarvis.app.data.apps.AppEntryDto
 import com.jarvis.app.data.apps.AppOrderStore
+import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.AppsApi
 import com.jarvis.app.data.apps.AppsCache
+import com.jarvis.app.data.apps.AppsManifestStore
+import com.jarvis.app.data.apps.CachedQuery
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
@@ -12,13 +15,18 @@ import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
 import com.jarvis.app.ui.apps.AppCatalogEntry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,6 +79,55 @@ class MenuViewModelTest {
         }
 
         fun current(): List<String> = saved
+    }
+
+    private class FakeManifestStore(var saved: List<AppDto> = emptyList()) : AppsManifestStore {
+        override suspend fun read(): List<AppDto> = saved
+        override suspend fun save(apps: List<AppDto>) { saved = apps }
+        override suspend fun clear() { saved = emptyList() }
+    }
+
+    private class FakeAppQueryClient(
+        var peekResult: CachedQuery<JsonElement>? = null,
+        private val onGet: suspend (ns: String, entryId: String, params: Map<String, String>) -> NetworkOutcome<JsonElement> = { _, _, _ ->
+            NetworkOutcome.Success(JsonNull)
+        },
+    ) : AppQueryClient {
+        val peekCalls = mutableListOf<Pair<String, String>>()
+        val getCalls = mutableListOf<Pair<String, String>>()
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> peek(
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): CachedQuery<T>? {
+            peekCalls += ns to entryId
+            return peekResult as CachedQuery<T>?
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> get(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> {
+            getCalls += ns to entryId
+            return onGet(ns, entryId, params) as NetworkOutcome<T>
+        }
+
+        override suspend fun <T> post(
+            baseUrl: String,
+            token: String,
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): NetworkOutcome<T> = throw NotImplementedError()
     }
 
     private val memory = AppDto(
@@ -227,5 +284,143 @@ class MenuViewModelTest {
 
         assertEquals(0, store.writes)
         assertEquals(emptyList<String>(), store.current())
+    }
+
+    @Test
+    fun `persisted manifest populates state before refresh finishes`() = runTest {
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val freshTravel = AppDto("travel", "Travel", listOf(AppEntryDto("tile", "GET")))
+        val gatedApi = object : AppsApi {
+            override suspend fun list(baseUrl: String, token: String): NetworkOutcome<List<AppDto>> {
+                releaseRefresh.await()
+                return NetworkOutcome.Success(listOf(memory, freshTravel))
+            }
+        }
+        val store = FakeManifestStore(saved = listOf(memory))
+        val vm = MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = AppsCache(gatedApi, store),
+            appOrderStore = FakeAppOrderStore(listOf("travel", "memory")),
+            catalog = threeAppCatalog,
+        )
+
+        runCurrent()
+        assertTrue(vm.state.value.appsLoaded)
+        assertEquals(listOf("memory"), vm.state.value.apps.map { it.ns })
+
+        releaseRefresh.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("travel", "memory"), vm.state.value.apps.map { it.ns })
+    }
+
+    @Test
+    fun `drawer open prefetches top ordered app root entry when cache is missing`() = runTest {
+        val travelWithTile = AppDto("travel", "Travel", listOf(AppEntryDto("tile", "GET")))
+        val queryClient = FakeAppQueryClient(peekResult = null)
+        val vm = MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = appsCache(memory, travelWithTile),
+            appOrderStore = FakeAppOrderStore(listOf("travel", "memory")),
+            catalog = threeAppCatalog,
+            queryClient = queryClient,
+            nowMs = { 100_000L },
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("travel" to "tile"), queryClient.peekCalls)
+        assertEquals(listOf("travel" to "tile"), queryClient.getCalls)
+    }
+
+    @Test
+    fun `drawer open skips prefetch when top app root entry is cached within 60s TTL`() = runTest {
+        val travelWithTile = AppDto("travel", "Travel", listOf(AppEntryDto("tile", "GET")))
+        var now = 100_000L
+        val queryClient = FakeAppQueryClient(
+            peekResult = CachedQuery(JsonNull, fetchedAtMs = 40_001L),
+        )
+        val vm = MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = appsCache(travelWithTile),
+            appOrderStore = FakeAppOrderStore(),
+            catalog = threeAppCatalog,
+            queryClient = queryClient,
+            nowMs = { now },
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("travel" to "tile"), queryClient.peekCalls)
+        assertTrue(queryClient.getCalls.isEmpty())
+
+        // At exact 60_000L boundary, cache is considered stale and refetched.
+        now = 100_001L
+        vm.opened()
+        advanceUntilIdle()
+        assertEquals(listOf("travel" to "tile"), queryClient.getCalls)
+    }
+
+    @Test
+    fun `drawer open skips prefetch when root entry is not declared as GET`() = runTest {
+        val travelWrongEntry = AppDto("travel", "Travel", listOf(AppEntryDto("other", "GET")))
+        val travelPostEntry = AppDto("travel", "Travel", listOf(AppEntryDto("tile", "POST")))
+
+        val client1 = FakeAppQueryClient()
+        MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = appsCache(travelWrongEntry),
+            appOrderStore = FakeAppOrderStore(),
+            catalog = threeAppCatalog,
+            queryClient = client1,
+        )
+        advanceUntilIdle()
+        assertTrue(client1.peekCalls.isEmpty())
+        assertTrue(client1.getCalls.isEmpty())
+
+        val client2 = FakeAppQueryClient()
+        MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = appsCache(travelPostEntry),
+            appOrderStore = FakeAppOrderStore(),
+            catalog = threeAppCatalog,
+            queryClient = client2,
+        )
+        advanceUntilIdle()
+        assertTrue(client2.peekCalls.isEmpty())
+        assertTrue(client2.getCalls.isEmpty())
+    }
+
+    @Test
+    fun `drawer open skips second prefetch while one is already in flight`() = runTest {
+        val travelWithTile = AppDto("travel", "Travel", listOf(AppEntryDto("tile", "GET")))
+        val prefetchEntered = CompletableDeferred<Unit>()
+        val releasePrefetch = CompletableDeferred<Unit>()
+        val queryClient = FakeAppQueryClient(
+            peekResult = null,
+            onGet = { _, _, _ ->
+                prefetchEntered.complete(Unit)
+                releasePrefetch.await()
+                NetworkOutcome.Success(JsonNull)
+            },
+        )
+        val vm = MenuViewModel(
+            sessionRepository = FakeSessionRepository(activeSession("Alex")),
+            appsCache = appsCache(travelWithTile),
+            appOrderStore = FakeAppOrderStore(),
+            catalog = threeAppCatalog,
+            queryClient = queryClient,
+        )
+
+        runCurrent()
+        prefetchEntered.await()
+        assertEquals(1, queryClient.getCalls.size)
+
+        // Second open while the first prefetch is still in flight must not start another.
+        vm.opened()
+        runCurrent()
+        assertEquals(1, queryClient.getCalls.size)
+        assertEquals(1, queryClient.peekCalls.size)
+
+        releasePrefetch.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, queryClient.getCalls.size)
     }
 }

@@ -53,9 +53,13 @@ import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
+import com.jarvis.app.ui.components.ActionToastHost
+import com.jarvis.app.ui.components.ActionToastState
 import com.jarvis.app.ui.components.SearchField
 import com.jarvis.app.ui.components.SegmentedSwitch
+import com.jarvis.app.ui.components.ToastAction
 import com.jarvis.app.ui.components.WaitingGlyph
+import com.jarvis.app.ui.components.rememberActionToastState
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CONTENT_PADDING = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp)
@@ -86,6 +90,18 @@ fun FitnessApp(args: AppScreenArgs) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val everLoaded by vm.everLoaded.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val detail by vm.detail.collectAsStateWithLifecycle()
+
+    val toast = rememberActionToastState()
+    LaunchedEffect(vm) {
+        vm.refreshErrors.collect { err ->
+            toast.show(
+                message = err.message,
+                action = ToastAction("Retry") { vm.retryRefresh(err.target) },
+            )
+        }
+    }
 
     // Survives rotation because it is where you were reading, not what was loaded.
     var tab by rememberSaveable { mutableIntStateOf(TAB_WORKOUTS) }
@@ -108,38 +124,60 @@ fun FitnessApp(args: AppScreenArgs) {
                 subtitle = args.tagline,
                 onBack = args.onBack,
                 unreadCount = args.unreadCount,
+                refreshing = refreshing,
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                    ),
-                ),
+                .padding(padding),
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                when (val current = state) {
-                    // A reload after a successful one keeps the screen it is refreshing; only a
-                    // first load has nothing to show behind the spinner.
-                    FitnessUiState.Loading -> if (!everLoaded) {
-                        FitnessNotice(AppNotice.Loading, vm::retry)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    ),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    when (val current = state) {
+                        // A reload after a successful one keeps the screen it is refreshing; only a
+                        // first load has nothing to show behind the spinner.
+                        FitnessUiState.Loading -> if (!everLoaded) {
+                            FitnessNotice(AppNotice.Loading, vm::retry)
+                        }
+
+                        FitnessUiState.TimedOut -> FitnessNotice(AppNotice.TimedOut, vm::retry)
+
+                        is FitnessUiState.Failed -> FitnessNotice(AppNotice.Failed(current.message), vm::retry)
+
+                        is FitnessUiState.Loaded -> FitnessContent(
+                            dashboard = current.dashboard,
+                            vm = vm,
+                            detail = detail,
+                            toast = toast,
+                            tab = tab,
+                            onTab = { tab = it },
+                        )
                     }
-
-                    FitnessUiState.TimedOut -> FitnessNotice(AppNotice.TimedOut, vm::retry)
-
-                    is FitnessUiState.Failed -> FitnessNotice(AppNotice.Failed(current.message), vm::retry)
-
-                    is FitnessUiState.Loaded -> FitnessContent(
-                        dashboard = current.dashboard,
-                        vm = vm,
-                        tab = tab,
-                        onTab = { tab = it },
-                    )
                 }
+            }
+
+            if (state !is FitnessUiState.Loaded || detail == null) {
+                ActionToastHost(
+                    state = toast,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                            ),
+                        )
+                        .padding(bottom = 16.dp),
+                )
             }
         }
     }
@@ -160,6 +198,8 @@ private fun FitnessNotice(notice: AppNotice, onRetry: () -> Unit) {
 private fun FitnessContent(
     dashboard: FitnessDashboardDto,
     vm: FitnessViewModel,
+    detail: FitnessDetailState?,
+    toast: ActionToastState,
     tab: Int,
     onTab: (Int) -> Unit,
 ) {
@@ -167,7 +207,6 @@ private fun FitnessContent(
     val exercises by vm.exercises.collectAsStateWithLifecycle()
     val openExercise by vm.openExercise.collectAsStateWithLifecycle()
     val log by vm.log.collectAsStateWithLifecycle()
-    val detail by vm.detail.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -283,6 +322,7 @@ private fun FitnessContent(
                 ?.source,
             onDismiss = vm::closeSession,
             onRetry = vm::retryDetail,
+            toast = toast,
         )
     }
 }

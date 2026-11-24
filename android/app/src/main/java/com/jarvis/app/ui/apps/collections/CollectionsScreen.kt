@@ -96,25 +96,43 @@ fun CollectionsApp(args: AppScreenArgs) {
     val adding by vm.adding.collectAsStateWithLifecycle()
     val deleting by vm.deleting.collectAsStateWithLifecycle()
     val gone by vm.gone.collectAsStateWithLifecycle()
+    val refreshingHome by vm.refreshingHome.collectAsStateWithLifecycle()
+    val refreshingCollection by vm.refreshingCollection.collectAsStateWithLifecycle()
 
-    // One toast at a time, for every write. It is drawn on the page, or inside the item sheet
-    // while that is open, since the sheet is a window above the page.
+    // One toast at a time, for writes and background refresh errors. It is drawn on the page, or
+    // inside the item sheet while that is open, since the sheet is a window above the page.
     val toast = rememberActionToastState()
     // The item whose Undo the toast on screen carries, so the button can be taken down the moment
     // it could not act: when that item has another write in flight, and when the collection it
-    // belongs to is left.
+    // belongs to is left. Kept separate from [refreshErrorTarget] so Retry toasts are never
+    // dismissed by the undo guard.
     var undoItem by remember { mutableStateOf<Int?>(null) }
+    var refreshErrorTarget by remember { mutableStateOf<CollectionsRefreshTarget?>(null) }
     val writing by vm.writing.collectAsStateWithLifecycle()
     // Keyed on the toast too, so a toast that arrives later is checked the moment it does.
-    LaunchedEffect(open == null, writing, deleting, gone, toast.current?.id) {
-        val shown = toast.current ?: return@LaunchedEffect
-        if (shown.action != null && !undoCanAct(undoItem, writing, collectionOpen = open != null, deleting = deleting, gone = gone)) {
+    LaunchedEffect(open == null, writing, deleting, gone, toast.current?.id, refreshErrorTarget) {
+        val shown = toast.current
+        if (shown == null) {
+            undoItem = null
+            refreshErrorTarget = null
+            return@LaunchedEffect
+        }
+        val item = undoItem
+        if (item != null && shown.action != null && !undoCanAct(item, writing, collectionOpen = open != null, deleting = deleting, gone = gone)) {
             toast.dismiss(shown.id)
+            undoItem = null
+        } else if (
+            (refreshErrorTarget == CollectionsRefreshTarget.COLLECTION && open == null) ||
+            (refreshErrorTarget == CollectionsRefreshTarget.HOME && open != null)
+        ) {
+            toast.dismiss(shown.id)
+            refreshErrorTarget = null
         }
     }
     LaunchedEffect(vm) {
         launch {
             vm.messages.collect { message ->
+                refreshErrorTarget = null
                 undoItem = message.undo?.itemId
                 toast.show(
                     message.text,
@@ -122,7 +140,30 @@ fun CollectionsApp(args: AppScreenArgs) {
                 )
             }
         }
-        launch { vm.errors.collect { toast.show(it, isError = true) } }
+        launch {
+            vm.errors.collect {
+                undoItem = null
+                refreshErrorTarget = null
+                toast.show(it, isError = true)
+            }
+        }
+        launch {
+            vm.refreshErrors.collect { err ->
+                undoItem = null
+                refreshErrorTarget = err.target
+                toast.show(
+                    message = err.message,
+                    action = ToastAction("Retry") {
+                        refreshErrorTarget = null
+                        if (err.target == CollectionsRefreshTarget.HOME) {
+                            vm.retry()
+                        } else {
+                            vm.retryCollection()
+                        }
+                    },
+                )
+            }
+        }
     }
 
     // Survives rotation because it is where you were reading, not what was loaded.
@@ -158,6 +199,7 @@ fun CollectionsApp(args: AppScreenArgs) {
                         ?: args.tagline,
                     onBack = args.onBack,
                     unreadCount = args.unreadCount,
+                    refreshing = refreshingHome,
                 )
             } else {
                 val detail = (current.state as? CollectionUiState.Loaded)?.detail
@@ -169,6 +211,7 @@ fun CollectionsApp(args: AppScreenArgs) {
                     subtitle = loaded?.let { collectionSubtitle(it) }.orEmpty(),
                     onBack = { vm.back() },
                     unreadCount = args.unreadCount,
+                    refreshing = refreshingCollection,
                 )
             }
         },

@@ -1,6 +1,7 @@
 package com.jarvis.app.data.session
 
 import com.jarvis.app.data.apps.AppQueryCache
+import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.SignInRequest
 import com.jarvis.app.data.auth.SignInResult
@@ -66,6 +67,7 @@ class SessionRepositoryImpl(
     // the thread is and kept exactly where the thread is kept.
     private val composerDraft: ComposerDraft,
     private val appQueryCache: AppQueryCache,
+    private val appsCache: AppsCache? = null,
 ) : SessionRepository {
 
     override suspend fun resolveStartup(): StartupState {
@@ -139,6 +141,7 @@ class SessionRepositoryImpl(
                 notifiedCursorStore.reset()
                 composerDraft.clear()
                 appQueryCache.clear()
+                appsCache?.clear()
             }
         }
         return result
@@ -157,5 +160,6 @@ class SessionRepositoryImpl(
         notifiedCursorStore.reset()
         composerDraft.clear()
         appQueryCache.clear()
+        appsCache?.clear()
     }
 }
