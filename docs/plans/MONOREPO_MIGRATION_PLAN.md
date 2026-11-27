@@ -56,7 +56,7 @@
 
 ---
 
-## Phase 2: Boundary Enforcement, Local Hooks & Path-Filtered CI *(Awaiting Gate Confirmation)*
+## Phase 2: Boundary Enforcement, Local Hooks & Path-Filtered CI *(Completed)*
 
 - [x] Create private GitHub repo `roiguri/jarvis`, set `secrets.GOOGLE_SERVICES_JSON`, and push `main`
 - [x] Add root baseline `ruff.toml` + `agent/ruff.toml` (`TID251`-only) + `hub/ruff.toml` (`TID251` banned-imports for all 23 top-level `agent/` modules; drop stale `"android"` exclude) and add `ruff` to dev-only dependencies (`agent/requirements-dev.txt`, `hub/pyproject.toml`)
@@ -65,11 +65,11 @@
 - [x] Add root `.githooks/pre-commit` (staged-file-aware replacement for `agent/.githooks/pre-commit`) + `.githooks/commit-msg` (enforcing `<type>(<scope>):` with no `Plan:` footers), configure `core.hooksPath = .githooks`, delete stale `agent/.githooks/`
 - [x] Create path-filtered `.github/workflows/ci.yml` (`changes`, `boundaries`, `agent`, `hub`, `android`, and single `CI Gate` aggregator; excludes pure docs while preserving runtime prompts/skills/tests and Hub contract files)
 - [x] Delete stale `agent/.github/` & `hub/.github/` workflows and set `main` branch protection requiring `CI Gate` (admin bypass allowed, force-push & deletion blocked)
-- [ ] **Phase 2 Verification Gate:**
+- [x] **Phase 2 Verification Gate:**
   - [x] Pre-upload security/privacy scan clean (zero secrets, real IPs, tailnet names, or unrelated project refs; local machine paths scrubbed from this tracker)
   - [x] Prove an intentional cross-import fails both `ruff` (`TID251`) and isolated `pytest` (both directions), and unlisted top-level modules fail `check_boundaries.py`
   - [x] Green CI on `roiguri/jarvis` (run `46079728767`) with zero behavioral changes
-  - [ ] User confirmation received before Phase 3
+  - [x] User confirmation received before Phase 3
 
 ---
 
@@ -98,6 +98,7 @@
   - [ ] Audit every doc in `agent/docs/` and `hub/docs/` (the 12 `design/*.md` files span 5 Android-only, 2 Hub-only, 2 Hub+Android, 3 Agent+Hub+Android) plus scripts (`extract_app_icons.py`, `export_contract.py`, `fake_agent*.py`, `agent/scripts/`)
   - [ ] Decide unified root `docs/` vs. per-component `docs/` + root cross-system `docs/`, code-doc drift rules, and Doc Ownership Routing Table
   - [ ] Execute agreed placement (including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
+- [ ] Write root `README.md` (monorepo overview, architecture/component map for `agent/`, `hub/`, `android/`, local dev/test/hook setup, and links to canonical docs)
 - [ ] Write thin root `CLAUDE.md` (conventions, boundary rules, unified private-repo privacy policy reconciling `agent/CLAUDE.md:62` vs `hub/CLAUDE.md:25`, Doc Ownership Routing Table) + scoped `agent/CLAUDE.md`, `hub/CLAUDE.md`, `android/CLAUDE.md`
 - [ ] Clean up stale `backend/`/`docs/`/`scripts/`/`/app/jarvis_code` references in live docs (`hub/README.md`, `agent/DEVELOPMENT.md`, `agent/docs/DEPLOY.md`, `agent/tools/google_health/SETUP.md`, `agent/tools/github/issues.py:26`)
 - [ ] Copy the **6 gitignored skills** from `../jarvis-agent/.claude/skills/` and consolidate with the 8 `hub/.claude/skills/` under root `.claude/skills/` (`agent-*`, `hub-*`, `android-*`, unified `deploy-stage` / `deploy-promote` enforcing staging + Debug APK before prod + Release APK)
