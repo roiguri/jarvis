@@ -36,7 +36,7 @@ from jarvis_app_backend.app import app
 from jarvis_app_backend.auth import db as auth_db
 from jarvis_app_backend.auth import passwords
 
-_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 # `fake_agent` imports its sibling `fake_agent_fitness` the way a script imports
 # a module beside it, which resolves because running a script seeds `sys.path`
 # with the script's own directory. Loading it from a file below does not, so the
