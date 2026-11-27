@@ -23,6 +23,9 @@ object HttpClientFactory {
         .build()
 }
 
+/** A decoded response body alongside its raw JSON text so callers can cache without re-serializing. */
+data class DecodedBody<T>(val value: T, val rawJson: String)
+
 /**
  * Runs a request off the main thread and folds the result — and every way it can
  * fail — into a [NetworkOutcome]. The transport-exception → outcome mapping lives
@@ -50,13 +53,28 @@ class JsonHttp(
         deserializer: DeserializationStrategy<T>,
         slowCallTimeoutMs: Long? = null,
     ): NetworkOutcome<T> = call(request, slowCallTimeoutMs) { bodyText ->
-        try {
-            NetworkOutcome.Success(json.decodeFromString(deserializer, bodyText))
-        } catch (_: SerializationException) {
-            NetworkOutcome.UnexpectedBody
-        } catch (_: IllegalArgumentException) {
-            NetworkOutcome.UnexpectedBody
-        }
+        decodeOutcome(bodyText, deserializer) { NetworkOutcome.Success(it) }
+    }
+
+    /** Same transport and error mapping as [send], retaining the raw JSON text on success. */
+    suspend fun <T> sendWithRaw(
+        request: Request,
+        deserializer: DeserializationStrategy<T>,
+        slowCallTimeoutMs: Long? = null,
+    ): NetworkOutcome<DecodedBody<T>> = call(request, slowCallTimeoutMs) { bodyText ->
+        decodeOutcome(bodyText, deserializer) { NetworkOutcome.Success(DecodedBody(it, bodyText)) }
+    }
+
+    private inline fun <T, R> decodeOutcome(
+        bodyText: String,
+        deserializer: DeserializationStrategy<T>,
+        wrap: (T) -> NetworkOutcome<R>,
+    ): NetworkOutcome<R> = try {
+        wrap(json.decodeFromString(deserializer, bodyText))
+    } catch (_: SerializationException) {
+        NetworkOutcome.UnexpectedBody
+    } catch (_: IllegalArgumentException) {
+        NetworkOutcome.UnexpectedBody
     }
 
     /** For endpoints with no response body (sign-out, the actions POST): any 2xx is success. */

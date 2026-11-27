@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.data.apps.FitnessCardioDto
 import com.jarvis.app.data.apps.FitnessExerciseSetDto
 import com.jarvis.app.data.apps.FitnessSessionDetailDto
+import com.jarvis.app.ui.components.ActionToastHost
+import com.jarvis.app.ui.components.ActionToastState
 import com.jarvis.app.ui.components.BottomDrawer
 import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -74,6 +76,7 @@ fun FitnessSessionSheet(
     source: String?,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
+    toast: ActionToastState? = null,
 ) {
     // **The answer wins once it arrives.** The row's copy is what opens the sheet without a
     // blank frame, but it can be stale — a class resolves from `scheduled` to `completed` on the
@@ -89,32 +92,49 @@ fun FitnessSessionSheet(
         subtitle = subtitle,
         onDismiss = onDismiss,
     ) {
-        when {
-            state.loading -> WaitingGlyph(modifier = Modifier.padding(vertical = 40.dp))
+        // The drawer opens its own window above the page, so a toast on the page sits behind its
+        // scrim; hosting it here ensures refresh notices remain visible while the sheet is open.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+        ) {
+            when {
+                state.loading && state.detail == null ->
+                    WaitingGlyph(modifier = Modifier.padding(vertical = 40.dp))
 
-            state.error != null -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = state.error,
-                    fontSize = 14.sp,
-                    color = LocalJarvisColors.current.textSecondary,
-                )
-                TextButton(onClick = onRetry) {
-                    Text("Try again", fontWeight = FontWeight.ExtraBold)
+                state.error != null && state.detail == null -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = state.error,
+                        fontSize = 14.sp,
+                        color = LocalJarvisColors.current.textSecondary,
+                    )
+                    TextButton(onClick = onRetry) {
+                        Text("Try again", fontWeight = FontWeight.ExtraBold)
+                    }
                 }
-            }
 
-            state.detail != null -> SessionBody(state.detail, planName, source)
+                state.detail != null -> SessionBody(state.detail, planName, source)
+            }
+            if (toast != null) {
+                ActionToastHost(
+                    state = toast,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.SessionBody(
+private fun SessionBody(
     detail: FitnessSessionDetailDto,
     planName: String?,
     source: String?,
@@ -127,9 +147,7 @@ private fun ColumnScope.SessionBody(
 
     Column(
         modifier = Modifier
-            // The drawer keeps its heading fixed and lets only this scroll — `fill = false` so a
-            // short session does not stretch the sheet to its ceiling.
-            .weight(1f, fill = false)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
             .padding(bottom = 22.dp),

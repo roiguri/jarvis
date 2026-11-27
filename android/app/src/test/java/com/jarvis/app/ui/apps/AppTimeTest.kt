@@ -1,5 +1,7 @@
 package com.jarvis.app.ui.apps
 
+import com.jarvis.app.data.network.ApiError
+import com.jarvis.app.data.network.NetworkOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -28,5 +30,38 @@ class AppTimeTest {
     @Test
     fun `a clock skewed into the future reads as just now, never as negative time`() {
         assertEquals("just now", formatAgo("2026-08-05T12:00:30Z", now))
+    }
+
+    @Test
+    fun `instant overload matches string formatting without re-parsing`() {
+        assertEquals("2 min ago", formatAgo(Instant.parse("2026-08-05T11:58:00Z"), now))
+        assertEquals("yesterday", formatAgo(Instant.parse("2026-08-04T09:00:00Z"), now))
+        assertEquals("just now", formatAgo(now.plusSeconds(30), now))
+    }
+
+    @Test
+    fun `appRefreshErrorMessage formats offline and generic errors with optional age`() {
+        val twoMinutesAgo = now.minusSeconds(120).toEpochMilli()
+        val threeHoursAgo = now.minusSeconds(3 * 3600).toEpochMilli()
+
+        assertEquals(
+            "Offline · updated 2 min ago",
+            appRefreshErrorMessage(NetworkOutcome.Offline, twoMinutesAgo, now),
+        )
+        assertEquals("Offline", appRefreshErrorMessage(NetworkOutcome.Offline, null, now))
+
+        assertEquals(
+            "Couldn't refresh · updated 3 h ago",
+            appRefreshErrorMessage(NetworkOutcome.Timeout, threeHoursAgo, now),
+        )
+        assertEquals(
+            "Couldn't refresh · updated 3 h ago",
+            appRefreshErrorMessage(
+                NetworkOutcome.HttpFailure(504, ApiError("agent_timeout", "Timed out")),
+                threeHoursAgo,
+                now,
+            ),
+        )
+        assertEquals("Couldn't refresh", appRefreshErrorMessage(NetworkOutcome.Unreachable, null, now))
     }
 }

@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,8 +78,11 @@ import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.SegmentedSwitch
+import com.jarvis.app.ui.components.ToastAction
 import com.jarvis.app.ui.components.dashedBorder
+import com.jarvis.app.ui.components.rememberActionToastState
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val CARD_RADIUS = 20.dp
@@ -153,6 +157,17 @@ fun TravelApp(args: AppScreenArgs) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val everLoaded by vm.everLoaded.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+
+    val toast = rememberActionToastState()
+    LaunchedEffect(vm) {
+        vm.refreshErrors.collect { message ->
+            toast.show(
+                message = message,
+                action = ToastAction("Retry") { vm.retry() },
+            )
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -170,115 +185,132 @@ fun TravelApp(args: AppScreenArgs) {
                 subtitle = args.tagline,
                 onBack = args.onBack,
                 unreadCount = args.unreadCount,
+                refreshing = refreshing,
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                ),
+                .padding(padding),
         ) {
-            val loaded = state as? TravelUiState.Loaded
-            val trip = loaded?.tile?.trip
-            val days = loaded?.let { inWindowDays(it.tile.days) }.orEmpty()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    ),
+            ) {
+                val loaded = state as? TravelUiState.Loaded
+                val trip = loaded?.tile?.trip
+                val days = loaded?.let { inWindowDays(it.tile.days) }.orEmpty()
 
-            // Keyed on the position, which is the only thing the default turns on: a trip that
-            // gains dates re-opens on the itinerary it now has, while any refetch that leaves
-            // the trip where it was keeps whichever tab was chosen by hand.
-            var tab by rememberSaveable(trip?.position) {
-                mutableStateOf(defaultTravelTab(trip?.position))
-            }
+                // Keyed on the position, which is the only thing the default turns on: a trip that
+                // gains dates re-opens on the itinerary it now has, while any refetch that leaves
+                // the trip where it was keeps whichever tab was chosen by hand.
+                var tab by rememberSaveable(trip?.position) {
+                    mutableStateOf(defaultTravelTab(trip?.position))
+                }
 
-            // Keyed on the days themselves, not on first composition: a refetch that changes
-            // the trip must not leave the strip pointing at a day index from the old one.
-            var selectedDay by rememberSaveable(days.size) {
-                mutableIntStateOf(trip?.let { defaultDayIndex(days, it.position) } ?: 0)
-            }
+                // Keyed on the days themselves, not on first composition: a refetch that changes
+                // the trip must not leave the strip pointing at a day index from the old one.
+                var selectedDay by rememberSaveable(days.size) {
+                    mutableIntStateOf(trip?.let { defaultDayIndex(days, it.position) } ?: 0)
+                }
 
-            // Not keyed on anything: which lens you last read the trip through is a preference for
-            // the visit, and a refetch that leaves you where you were should not put the day view
-            // back under you.
-            var lens by rememberSaveable { mutableStateOf(TravelLens.ITINERARY) }
+                // Not keyed on anything: which lens you last read the trip through is a preference for
+                // the visit, and a refetch that leaves you where you were should not put the day view
+                // back under you.
+                var lens by rememberSaveable { mutableStateOf(TravelLens.ITINERARY) }
 
-            // The pinned toggle chip's own drawn height, kept here rather than inside Itinerary so
-            // it survives the lens swap: the overview draws the same control and must match the
-            // size the day strip measured, not fall back to its own seed the moment that strip is
-            // gone. Not saved across process death, same reasoning as before — a restored figure
-            // from a different font scale or density would be worse than none; until it is
-            // measured again both this and the overview's copy fall back to the same seed, so
-            // neither ever disagrees with the other.
-            var chipDrawnHeightPx by remember { mutableIntStateOf(0) }
+                // The pinned toggle chip's own drawn height, kept here rather than inside Itinerary so
+                // it survives the lens swap: the overview draws the same control and must match the
+                // size the day strip measured, not fall back to its own seed the moment that strip is
+                // gone. Not saved across process death, same reasoning as before — a restored figure
+                // from a different font scale or density would be worse than none; until it is
+                // measured again both this and the overview's copy fall back to the same seed, so
+                // neither ever disagrees with the other.
+                var chipDrawnHeightPx by remember { mutableIntStateOf(0) }
 
-            // Until a tile has arrived once, waiting and failing both take everything below
-            // the header — there is no card yet to keep on screen around the notice, the
-            // same reasoning MemoryListScreen applies to its own pinned row and folder
-            // header.
-            if (!everLoaded) {
-                TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (loaded == null) {
-                        TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
-                    } else if (trip == null) {
-                        NoTrip(modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
-                    } else {
-                        val showingOverview =
-                            tab == TravelTab.ITINERARY && lens == TravelLens.OVERVIEW && days.isNotEmpty()
-                        val landscape = LocalConfiguration.current.orientation ==
-                            Configuration.ORIENTATION_LANDSCAPE
+                // Until a tile has arrived once, waiting and failing both take everything below
+                // the header — there is no card yet to keep on screen around the notice, the
+                // same reasoning MemoryListScreen applies to its own pinned row and folder
+                // header.
+                if (!everLoaded) {
+                    TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (loaded == null) {
+                            TravelStateNotice(state, onRetry = vm::retry, modifier = Modifier.fillMaxSize())
+                        } else if (trip == null) {
+                            NoTrip(modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
+                        } else {
+                            val showingOverview =
+                                tab == TravelTab.ITINERARY && lens == TravelLens.OVERVIEW && days.isNotEmpty()
+                            val landscape = LocalConfiguration.current.orientation ==
+                                Configuration.ORIENTATION_LANDSCAPE
 
-                        // The card is fixed furniture in portrait, where there is height to spare.
-                        // Laid on its side there is not: seven rows of a week need the card's own
-                        // ~99 dp more than the trip needs naming twice, and the grid is one back
-                        // press from the card either way.
-                        if (!(showingOverview && landscape)) {
-                            TripCard(
-                                trip = trip,
-                                tab = tab,
-                                onTabChange = { tab = it },
-                                modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp),
-                            )
-                        }
-                        when (tab) {
-                            TravelTab.ITINERARY ->
-                                if (days.isEmpty()) {
-                                    NoDays(modifier = Modifier.padding(horizontal = 14.dp))
-                                } else if (lens == TravelLens.OVERVIEW) {
-                                    TravelOverview(
-                                        days = days,
-                                        lodging = loaded.tile.lodging,
-                                        // The lens is a way of reading one trip, so opening a day
-                                        // moves the strip's selection rather than carrying a day
-                                        // of its own back to it.
-                                        onOpenDay = { index ->
-                                            selectedDay = index
-                                            lens = TravelLens.ITINERARY
-                                        },
-                                        onExit = { lens = TravelLens.ITINERARY },
-                                        chipDrawnHeightPx = chipDrawnHeightPx,
-                                    )
-                                } else {
-                                    Itinerary(
-                                        days = days,
-                                        selectedDay = selectedDay,
-                                        onSelectDay = { selectedDay = it },
-                                        lodging = loaded.tile.lodging,
-                                        onOpenOverview = { lens = TravelLens.OVERVIEW },
-                                        chipDrawnHeightPx = chipDrawnHeightPx,
-                                        onChipDrawnHeightChanged = { chipDrawnHeightPx = it },
-                                    )
-                                }
-                            TravelTab.WISHLIST -> TravelWishlist(
-                                groups = loaded.tile.wishlist,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            // The card is fixed furniture in portrait, where there is height to spare.
+                            // Laid on its side there is not: seven rows of a week need the card's own
+                            // ~99 dp more than the trip needs naming twice, and the grid is one back
+                            // press from the card either way.
+                            if (!(showingOverview && landscape)) {
+                                TripCard(
+                                    trip = trip,
+                                    tab = tab,
+                                    onTabChange = { tab = it },
+                                    modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp),
+                                )
+                            }
+                            when (tab) {
+                                TravelTab.ITINERARY ->
+                                    if (days.isEmpty()) {
+                                        NoDays(modifier = Modifier.padding(horizontal = 14.dp))
+                                    } else if (lens == TravelLens.OVERVIEW) {
+                                        TravelOverview(
+                                            days = days,
+                                            lodging = loaded.tile.lodging,
+                                            // The lens is a way of reading one trip, so opening a day
+                                            // moves the strip's selection rather than carrying a day
+                                            // of its own back to it.
+                                            onOpenDay = { index ->
+                                                selectedDay = index
+                                                lens = TravelLens.ITINERARY
+                                            },
+                                            onExit = { lens = TravelLens.ITINERARY },
+                                            chipDrawnHeightPx = chipDrawnHeightPx,
+                                        )
+                                    } else {
+                                        Itinerary(
+                                            days = days,
+                                            selectedDay = selectedDay,
+                                            onSelectDay = { selectedDay = it },
+                                            lodging = loaded.tile.lodging,
+                                            onOpenOverview = { lens = TravelLens.OVERVIEW },
+                                            chipDrawnHeightPx = chipDrawnHeightPx,
+                                            onChipDrawnHeightChanged = { chipDrawnHeightPx = it },
+                                        )
+                                    }
+                                TravelTab.WISHLIST -> TravelWishlist(
+                                    groups = loaded.tile.wishlist,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                 }
             }
+            ActionToastHost(
+                state = toast,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    )
+                    .padding(bottom = 16.dp),
+            )
         }
     }
 }

@@ -9,11 +9,16 @@ import com.jarvis.app.data.apps.TravelTileDto
 import com.jarvis.app.data.apps.TravelTripDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.apps.appRefreshErrorMessage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -51,6 +56,7 @@ class TravelViewModel(
     private val sessionRepository: SessionRepository,
     private val queryClient: AppQueryClient,
     private val ns: String,
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<TravelUiState>(TravelUiState.Loading)
@@ -64,24 +70,64 @@ class TravelViewModel(
     private val _everLoaded = MutableStateFlow(false)
     val everLoaded: StateFlow<Boolean> = _everLoaded.asStateFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    private val _refreshErrors = Channel<String>(Channel.BUFFERED)
+    val refreshErrors: Flow<String> = _refreshErrors.receiveAsFlow()
+
+    private var lastFetchedAtMs: Long? = null
     private var inFlight: Job? = null
 
     init {
+        queryClient.peekMemory(
+            ns = ns,
+            entryId = ENTRY_TILE,
+            params = emptyMap(),
+            deserializer = TravelTileDto.serializer(),
+        )?.let { cached ->
+            // Latched before the state it describes so observers never see Loaded with everLoaded false.
+            _everLoaded.value = true
+            _state.value = TravelUiState.Loaded(cached.value)
+            lastFetchedAtMs = cached.fetchedAtMs
+            _refreshing.value = true
+        }
         load()
     }
 
     fun retry() {
-        if (_state.value is TravelUiState.Loading) return
+        if (_refreshing.value || _state.value is TravelUiState.Loading) return
+        if (_state.value !is TravelUiState.Loaded) {
+            _state.value = TravelUiState.Loading
+        }
         load()
     }
 
     private fun load() {
         inFlight?.cancel()
-        _state.value = TravelUiState.Loading
         inFlight = viewModelScope.launch {
+            if (_state.value !is TravelUiState.Loaded) {
+                queryClient.peek(
+                    ns = ns,
+                    entryId = ENTRY_TILE,
+                    params = emptyMap(),
+                    deserializer = TravelTileDto.serializer(),
+                )?.let { cached ->
+                    _everLoaded.value = true
+                    _state.value = TravelUiState.Loaded(cached.value)
+                    lastFetchedAtMs = cached.fetchedAtMs
+                    _refreshing.value = true
+                }
+            } else {
+                _refreshing.value = true
+            }
+
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _state.value = TravelUiState.Failed("You are not signed in.")
+                _refreshing.value = false
+                if (_state.value !is TravelUiState.Loaded) {
+                    _state.value = TravelUiState.Failed("You are not signed in.")
+                }
                 return@launch
             }
             val outcome = queryClient.get(
@@ -92,11 +138,24 @@ class TravelViewModel(
                 params = emptyMap(),
                 deserializer = TravelTileDto.serializer(),
             )
-            val next = toTravelUiState(outcome)
-            // Latched before the state it describes, and with no suspension between them,
-            // so the screen never observes a tile without the flag that admits it exists.
-            if (next is TravelUiState.Loaded) _everLoaded.value = true
-            _state.value = next
+            _refreshing.value = false
+
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    // Latched before the state it describes, and with no suspension between them,
+                    // so the screen never observes a tile without the flag that admits it exists.
+                    _everLoaded.value = true
+                    lastFetchedAtMs = now().toEpochMilli()
+                    _state.value = TravelUiState.Loaded(outcome.body)
+                }
+                else -> {
+                    if (_state.value is TravelUiState.Loaded) {
+                        _refreshErrors.trySend(appRefreshErrorMessage(outcome, lastFetchedAtMs, now()))
+                    } else {
+                        _state.value = toTravelUiState(outcome)
+                    }
+                }
+            }
         }
     }
 

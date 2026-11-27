@@ -12,6 +12,7 @@ import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.ItemResponseDto
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
+import com.jarvis.app.ui.apps.appRefreshErrorMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /**
  * What the home list is showing, or why it is not.
@@ -87,6 +89,15 @@ data class OpenCollection(
     val confirmingDelete: Boolean = false,
 )
 
+/** Which level of the collections app failed a background refresh. */
+enum class CollectionsRefreshTarget { HOME, COLLECTION }
+
+/** A non-fatal background refresh failure while cached content remains visible. */
+data class CollectionsRefreshError(
+    val message: String,
+    val target: CollectionsRefreshTarget,
+)
+
 /**
  * The collections app's two levels: the home list, and one collection opened from it.
  *
@@ -94,14 +105,12 @@ data class OpenCollection(
  * underneath an opened collection, so walking back out costs no wait. Which collection is open
  * is query state — opening one issues a load — so it lives here, and the screen replays it
  * across process death.
- *
- * Home's retry is reachable only from the two failure notices, which replace the whole screen,
- * so a retry never has a loaded list underneath it to keep drawing.
  */
 class CollectionsViewModel(
     private val sessionRepository: SessionRepository,
     private val queryClient: AppQueryClient,
     private val ns: String,
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<CollectionsUiState>(CollectionsUiState.Loading)
@@ -109,6 +118,15 @@ class CollectionsViewModel(
 
     private val _open = MutableStateFlow<OpenCollection?>(null)
     val open: StateFlow<OpenCollection?> = _open.asStateFlow()
+
+    private val _refreshingHome = MutableStateFlow(false)
+    val refreshingHome: StateFlow<Boolean> = _refreshingHome.asStateFlow()
+
+    private val _refreshingCollection = MutableStateFlow(false)
+    val refreshingCollection: StateFlow<Boolean> = _refreshingCollection.asStateFlow()
+
+    private val _refreshErrors = Channel<CollectionsRefreshError>(Channel.BUFFERED)
+    val refreshErrors: Flow<CollectionsRefreshError> = _refreshErrors.receiveAsFlow()
 
     /**
      * The status each recently written item should be drawn in, over the loaded answer and never
@@ -175,6 +193,10 @@ class CollectionsViewModel(
     private var refreshJob: Job? = null
     private val lingerJobs = mutableMapOf<Int, Job>()
 
+    private var homeFetchedAtMs: Long? = null
+    private val collectionFetchedAtMs = mutableMapOf<Int, Long>()
+    private var homeDirty = false
+
     /** Orders re-reads of the open collection, so an older answer never lands over a newer one. */
     private var fetchSeq = 0L
     private var appliedSeq = 0L
@@ -189,6 +211,16 @@ class CollectionsViewModel(
     private val landedAt = mutableMapOf<Int, Long>()
 
     init {
+        queryClient.peekMemory(
+            ns = ns,
+            entryId = ENTRY_HOME,
+            params = emptyMap(),
+            deserializer = CollectionsHomeDto.serializer(),
+        )?.let { cached ->
+            _state.value = toCollectionsUiState(NetworkOutcome.Success(cached.value))
+            homeFetchedAtMs = cached.fetchedAtMs
+            _refreshingHome.value = true
+        }
         load()
     }
 
@@ -325,7 +357,7 @@ class CollectionsViewModel(
                         _writing.value = _writing.value - itemId
                         landedAt[itemId] = fetchSeq
                         if (collectionId != null) refetchOpen(collectionId)
-                        refreshHome()
+                        onWriteLanded()
                         if (kind != WriteKind.Undo && previous != null) {
                             _messages.trySend(
                                 WriteMessage(
@@ -338,7 +370,7 @@ class CollectionsViewModel(
                     WriteResult.Gone -> {
                         dropWrite(itemId, before)
                         if (collectionId != null) refetchOpen(collectionId)
-                        refreshHome()
+                        onWriteLanded()
                         failureMessage(result)?.let { _errors.trySend(it) }
                     }
                     else -> {
@@ -405,7 +437,7 @@ class CollectionsViewModel(
                         // The add has landed, so a retype would make a duplicate: whatever happens
                         // to the re-read, the draft clears and the reader is told it went in.
                         val refreshed = refetchOpen(collectionId) || refetchOpen(collectionId)
-                        refreshHome()
+                        onWriteLanded()
                         if (refreshed) showNewItem(collectionId, sent)
                         _added.trySend(AddedItem(result.itemId, collectionId, refreshed))
                         val where = sent ?: collectionName
@@ -415,7 +447,7 @@ class CollectionsViewModel(
                     }
                     WriteResult.Gone -> {
                         refetchOpen(collectionId)
-                        refreshHome()
+                        onWriteLanded()
                         failureMessage(result, gone = "collection")?.let { _errors.trySend(it) }
                     }
                     else -> failureMessage(result, gone = "collection")?.let { _errors.trySend(it) }
@@ -508,21 +540,25 @@ class CollectionsViewModel(
             token = session.token,
             ns = ns,
             entryId = ENTRY_COLLECTION,
-            params = mapOf(PARAM_COLLECTION_ID to id.toString()),
+            params = collectionParams(id),
             deserializer = CollectionDetailDto.serializer(),
         )
         val next = toCollectionUiState(outcome)
+        if (next is CollectionUiState.Gone) evictCollection(id)
         if (next !is CollectionUiState.Loaded && next !is CollectionUiState.Gone) return false
+        if (next is CollectionUiState.Loaded) {
+            collectionFetchedAtMs[id] = now().toEpochMilli()
+        }
         // An answer was had, which is all a caller asking "did the re-read work" needs — even if
         // the collection was left, or a newer answer got there first, and this one is not applied.
         val current = _open.value ?: return true
         if (current.id != id || seq < appliedSeq) return true
         appliedSeq = seq
         clearLanded(seq)
-        val itemId = current.itemId?.takeIf { shown ->
-            next is CollectionUiState.Loaded && next.detail.items.any { it.itemId == shown }
+        _open.value = when (next) {
+            is CollectionUiState.Loaded -> current.withDetail(next.detail)
+            CollectionUiState.Gone -> current.copy(state = CollectionUiState.Gone, itemId = null, confirmingDelete = false)
         }
-        _open.value = current.copy(state = next, itemId = itemId)
         return true
     }
 
@@ -583,7 +619,7 @@ class CollectionsViewModel(
                         landedAt[itemId] = fetchSeq
                         closeItem()
                         refetchOpen(collectionId)
-                        refreshHome()
+                        onWriteLanded()
                         if (result is WriteResult.Done) {
                             _messages.trySend(WriteMessage("Deleted “$title”"))
                         } else {
@@ -626,16 +662,30 @@ class CollectionsViewModel(
     fun closeCollection() {
         if (_open.value == null) return
         collectionJob?.cancel()
+        _refreshingCollection.value = false
         _open.value = null
         // The overlay belongs to the collection on screen and does not outlive it.
         clearLanded(null)
-        refreshHome()
+        if (_state.value is CollectionsUiState.Loaded) {
+            homeDirty = false
+            refreshHome()
+        } else if (homeDirty) {
+            homeDirty = false
+            if (_state.value !is CollectionsUiState.Loading) _state.value = CollectionsUiState.Loading
+            load()
+        }
     }
 
     fun retryCollection() {
         val current = _open.value ?: return
-        if (current.state is CollectionUiState.Loading) return
-        loadCollection(current.id, current.name, current.itemId, current.filters)
+        if (_refreshingCollection.value || current.state is CollectionUiState.Loading) return
+        loadCollection(
+            id = current.id,
+            name = current.name,
+            itemId = current.itemId,
+            filters = current.filters,
+            preserveLoaded = current.state is CollectionUiState.Loaded,
+        )
     }
 
     /** Re-enters a collection, and the sheet over it, that the screen remembered across process death. */
@@ -644,17 +694,39 @@ class CollectionsViewModel(
     }
 
     fun retry() {
-        if (_state.value is CollectionsUiState.Loading) return
+        if (_refreshingHome.value || _state.value is CollectionsUiState.Loading) return
+        if (_state.value !is CollectionsUiState.Loaded) {
+            _state.value = CollectionsUiState.Loading
+        }
         load()
     }
 
     private fun load() {
         inFlight?.cancel()
-        _state.value = CollectionsUiState.Loading
+        refreshJob?.cancel()
         inFlight = viewModelScope.launch {
+            if (_state.value !is CollectionsUiState.Loaded) {
+                _refreshingHome.value = false
+                queryClient.peek(
+                    ns = ns,
+                    entryId = ENTRY_HOME,
+                    params = emptyMap(),
+                    deserializer = CollectionsHomeDto.serializer(),
+                )?.let { cached ->
+                    _state.value = toCollectionsUiState(NetworkOutcome.Success(cached.value))
+                    homeFetchedAtMs = cached.fetchedAtMs
+                    _refreshingHome.value = true
+                }
+            } else {
+                _refreshingHome.value = true
+            }
+
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _state.value = CollectionsUiState.Failed("You are not signed in.")
+                _refreshingHome.value = false
+                if (_state.value !is CollectionsUiState.Loaded) {
+                    _state.value = CollectionsUiState.Failed("You are not signed in.")
+                }
                 return@launch
             }
             val outcome = queryClient.get(
@@ -665,7 +737,26 @@ class CollectionsViewModel(
                 params = emptyMap(),
                 deserializer = CollectionsHomeDto.serializer(),
             )
-            _state.value = toCollectionsUiState(outcome)
+            _refreshingHome.value = false
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    homeFetchedAtMs = now().toEpochMilli()
+                    homeDirty = false
+                    _state.value = toCollectionsUiState(outcome)
+                }
+                else -> {
+                    if (_state.value is CollectionsUiState.Loaded) {
+                        _refreshErrors.trySend(
+                            CollectionsRefreshError(
+                                message = appRefreshErrorMessage(outcome, homeFetchedAtMs, now()),
+                                target = CollectionsRefreshTarget.HOME,
+                            ),
+                        )
+                    } else {
+                        _state.value = toCollectionsUiState(outcome)
+                    }
+                }
+            }
         }
     }
 
@@ -674,16 +765,62 @@ class CollectionsViewModel(
         name: String,
         itemId: Int? = null,
         filters: CollectionFilters = CollectionFilters(),
+        preserveLoaded: Boolean = false,
     ) {
         collectionJob?.cancel()
         // Any silent re-read started before this one is older than what is about to be asked.
         val loadSeq = ++fetchSeq
         appliedSeq = loadSeq
-        _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
+        val params = collectionParams(id)
+
+        if (preserveLoaded && _open.value?.let { it.id == id && it.state is CollectionUiState.Loaded } == true) {
+            _refreshingCollection.value = true
+        } else {
+            val cached = queryClient.peekMemory(
+                ns = ns,
+                entryId = ENTRY_COLLECTION,
+                params = params,
+                deserializer = CollectionDetailDto.serializer(),
+            )
+            if (cached != null) {
+                // Cached reads are older than any landed write overlay, so they must never clear overlays.
+                _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
+                    .withDetail(cached.value)
+                collectionFetchedAtMs[id] = cached.fetchedAtMs
+                _refreshingCollection.value = true
+            } else {
+                _open.value = OpenCollection(id, name, CollectionUiState.Loading, itemId, filters)
+                _refreshingCollection.value = false
+            }
+        }
+
         collectionJob = viewModelScope.launch {
+            if (_open.value?.state !is CollectionUiState.Loaded) {
+                queryClient.peek(
+                    ns = ns,
+                    entryId = ENTRY_COLLECTION,
+                    params = params,
+                    deserializer = CollectionDetailDto.serializer(),
+                )?.let { cached ->
+                    val current = _open.value
+                    if (current != null && current.id == id && appliedSeq == loadSeq) {
+                        // Cached reads must never clear landed write overlays.
+                        _open.value = current.withDetail(cached.value)
+                        collectionFetchedAtMs[id] = cached.fetchedAtMs
+                        _refreshingCollection.value = true
+                    }
+                }
+            } else {
+                _refreshingCollection.value = true
+            }
+
             val session = sessionRepository.currentSession()
             if (session == null) {
-                _open.value = OpenCollection(id, name, CollectionUiState.Failed("You are not signed in."), itemId, filters)
+                _refreshingCollection.value = false
+                val current = _open.value
+                if (current != null && current.id == id && loadSeq >= appliedSeq && current.state !is CollectionUiState.Loaded) {
+                    _open.value = current.copy(state = CollectionUiState.Failed("You are not signed in."))
+                }
                 return@launch
             }
             val outcome = queryClient.get(
@@ -691,18 +828,69 @@ class CollectionsViewModel(
                 token = session.token,
                 ns = ns,
                 entryId = ENTRY_COLLECTION,
-                params = mapOf(PARAM_COLLECTION_ID to id.toString()),
+                params = params,
                 deserializer = CollectionDetailDto.serializer(),
             )
+            _refreshingCollection.value = false
+
+            val current = _open.value ?: return@launch
+            if (current.id != id || loadSeq < appliedSeq) return@launch
             val next = toCollectionUiState(outcome)
-            // A sheet is kept through a failure so a retry can reopen it, but an answer that no
-            // longer has its item closes it: the sheet would otherwise be drawing stale data.
-            val keep = if (next is CollectionUiState.Loaded && next.detail.items.none { it.itemId == itemId }) null else itemId
-            if (next is CollectionUiState.Loaded || next is CollectionUiState.Gone) clearLanded(loadSeq)
-            _open.value = OpenCollection(id, name, next, keep, _open.value?.filters ?: filters)
-            // The list on screen behind it is what sent us here and it is now known to be stale.
-            if (next is CollectionUiState.Gone) refreshHome()
+            when (next) {
+                is CollectionUiState.Loaded -> {
+                    appliedSeq = loadSeq
+                    clearLanded(loadSeq)
+                    collectionFetchedAtMs[id] = now().toEpochMilli()
+                    // A sheet closes only once an answer arrives that no longer has its item.
+                    _open.value = current.withDetail(next.detail)
+                }
+                CollectionUiState.Gone -> {
+                    evictCollection(id)
+                    appliedSeq = loadSeq
+                    clearLanded(loadSeq)
+                    _open.value = current.copy(state = CollectionUiState.Gone, itemId = null, confirmingDelete = false)
+                    // The list on screen behind it is what sent us here and it is now known to be stale.
+                    refreshHome()
+                }
+                else -> {
+                    if (current.state is CollectionUiState.Loaded) {
+                        _refreshErrors.trySend(
+                            CollectionsRefreshError(
+                                message = appRefreshErrorMessage(outcome, collectionFetchedAtMs[id], now()),
+                                target = CollectionsRefreshTarget.COLLECTION,
+                            ),
+                        )
+                    } else {
+                        _open.value = current.copy(state = next)
+                    }
+                }
+            }
         }
+    }
+
+    /**
+     * Item writes inside an open collection defer home refresh until [closeCollection] so edits
+     * spend one relay query instead of two; writes landed outside an open collection refresh at once.
+     */
+    private fun onWriteLanded() {
+        homeDirty = true
+        if (_open.value == null) refreshHome()
+    }
+
+    private fun collectionParams(id: Int): Map<String, String> = mapOf(PARAM_COLLECTION_ID to id.toString())
+
+    private fun OpenCollection.withDetail(detail: CollectionDetailDto): OpenCollection {
+        val keep = itemId?.takeIf { shown -> detail.items.any { it.itemId == shown } }
+        return copy(
+            state = CollectionUiState.Loaded(detail),
+            itemId = keep,
+            confirmingDelete = if (keep != null) confirmingDelete else false,
+        )
+    }
+
+    private suspend fun evictCollection(id: Int) {
+        queryClient.evict(ns, ENTRY_COLLECTION, collectionParams(id))
+        collectionFetchedAtMs.remove(id)
     }
 
     /**
@@ -713,6 +901,9 @@ class CollectionsViewModel(
      */
     private fun refreshHome() {
         if (_state.value !is CollectionsUiState.Loaded) return
+        // An earlier initial/retry load would otherwise risk landing over this fresher refresh.
+        inFlight?.cancel()
+        _refreshingHome.value = false
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             val session = sessionRepository.currentSession() ?: return@launch
@@ -724,7 +915,11 @@ class CollectionsViewModel(
                 params = emptyMap(),
                 deserializer = CollectionsHomeDto.serializer(),
             )
-            if (outcome is NetworkOutcome.Success) _state.value = toCollectionsUiState(outcome)
+            if (outcome is NetworkOutcome.Success) {
+                homeFetchedAtMs = now().toEpochMilli()
+                homeDirty = false
+                _state.value = toCollectionsUiState(outcome)
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.collections
 
 import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.CachedQuery
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionItemDto
@@ -17,6 +18,7 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -37,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 
 class CollectionsUiStateMappingTest {
 
@@ -302,11 +305,45 @@ private class RoutedClient(
     /** Every write asked for, in order. */
     val posts = mutableListOf<Pair<String, Map<String, String>>>()
 
+    /** Cached responses keyed by `(entryId, params)` for synchronous memory and disk peek tests. */
+    val memoryHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
+    val diskHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
+    val evicted = mutableListOf<Pair<String, Map<String, String>>>()
+
     /** When set, a write waits on it before answering, so a test can hold one in flight. */
-    var writeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var writeGate: CompletableDeferred<Unit>? = null
+
+    /** When set, a home read waits on it before answering. */
+    var homeGate: CompletableDeferred<Unit>? = null
 
     /** When set, a collection read waits on it before answering, so reads can be held in flight. */
-    var collectionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var collectionGate: CompletableDeferred<Unit>? = null
+
+    /** Optional per-call gates for collection reads (consumed FIFO before falling back to [collectionGate]). */
+    val collectionGates = mutableListOf<CompletableDeferred<Unit>>()
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T> peekMemory(
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): CachedQuery<T>? = memoryHits[entryId to params] as CachedQuery<T>?
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T> peek(
+        ns: String,
+        entryId: String,
+        params: Map<String, String>,
+        deserializer: DeserializationStrategy<T>,
+    ): CachedQuery<T>? = diskHits[entryId to params] as CachedQuery<T>?
+
+    override suspend fun evict(ns: String, entryId: String, params: Map<String, String>) {
+        val key = entryId to params
+        evicted += key
+        memoryHits.remove(key)
+        diskHits.remove(key)
+    }
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T> post(
@@ -334,7 +371,11 @@ private class RoutedClient(
         deserializer: DeserializationStrategy<T>,
     ): NetworkOutcome<T> {
         calls += entryId to params
-        if (entryId == "collection") collectionGate?.await()
+        if (entryId == "home") homeGate?.await()
+        if (entryId == "collection") {
+            val gate = collectionGates.removeFirstOrNull() ?: collectionGate
+            gate?.await()
+        }
         val queue = if (entryId == "home") home else collection
         val index = taken.getOrDefault(entryId, 0)
         taken[entryId] = index + 1
@@ -673,22 +714,25 @@ class CollectionsNavigationTest {
     fun `filters outlive a retry but not leaving the collection`() = runTest {
         val client = RoutedClient(
             home = mutableListOf(home("Shopping")),
-            collection = mutableListOf(detail("Shopping", 5), NetworkOutcome.Timeout, detail("Shopping", 5)),
+            collection = mutableListOf(NetworkOutcome.Timeout, detail("Shopping", 5), NetworkOutcome.Timeout, detail("Shopping", 5)),
         )
         val model = vm(client)
         advanceUntilIdle()
         model.openCollection(1, "Shopping")
         advanceUntilIdle()
+        assertEquals(CollectionUiState.TimedOut, model.open.value?.state)
         model.pickSection("Docs")
         model.toggleTag("a")
 
         model.retryCollection()
         advanceUntilIdle()
-        assertEquals(CollectionUiState.TimedOut, model.open.value?.state)
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
         assertEquals(CollectionFilters("Docs", listOf("a")), model.open.value?.filters)
 
+        // Retrying while already loaded keeps both the loaded collection and chosen filters on failure.
         model.retryCollection()
         advanceUntilIdle()
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
         assertEquals(CollectionFilters("Docs", listOf("a")), model.open.value?.filters)
 
         model.closeCollection()
@@ -823,7 +867,7 @@ class CollectionsWriteTest {
     }
 
     @Test
-    fun `a write that lands re-reads the collection and home, then says what happened with an undo`() = runTest {
+    fun `a write that lands re-reads the collection, defers home refresh until close, then says what happened with an undo`() = runTest {
         val r = opened(rig(listOf(detail(false, item(1, "open")), detail(false, item(1, "done"))), listOf(updated(1, "done"))))
         val homeBefore = r.client.calls.count { it.first == "home" }
         val messages = mutableListOf<WriteMessage>()
@@ -834,9 +878,13 @@ class CollectionsWriteTest {
 
         assertEquals("done", r.statusOf(1))
         assertEquals(2, r.client.calls.count { it.first == "collection" })
-        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(homeBefore, r.client.calls.count { it.first == "home" })
         assertEquals(listOf(WriteMessage("Marked done", UndoStatus(1, "open"))), messages)
         assertEquals(emptyMap<Int, String>(), r.model.pending.value)
+
+        r.model.closeCollection()
+        advanceUntilIdle()
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
     }
 
     @Test
@@ -1373,7 +1421,7 @@ class CollectionsWriteTest {
     }
 
     @Test
-    fun `a success re-reads the collection and home, says where it went and announces the new item`() = runTest {
+    fun `a success re-reads the collection, defers home refresh until close, says where it went and announces the new item`() = runTest {
         val r = opened(
             rig(
                 listOf(sectioned(true, false, sectionItem(1, "Docs")), sectioned(true, false, sectionItem(1, "Docs"), sectionItem(9, "Docs"))),
@@ -1392,9 +1440,13 @@ class CollectionsWriteTest {
         assertEquals(listOf(AddedItem(9, collectionId = 1, listRefreshed = true)), added)
         assertEquals(listOf(WriteMessage("Added to Docs")), messages)
         assertEquals(2, r.client.calls.count { it.first == "collection" })
-        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(homeBefore, r.client.calls.count { it.first == "home" })
         assertEquals(false, r.model.adding.value)
         assertEquals(true, (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.any { it.itemId == 9 })
+
+        r.model.closeCollection()
+        advanceUntilIdle()
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
     }
 
     @Test
@@ -1645,7 +1697,7 @@ class CollectionsWriteTest {
     }
 
     @Test
-    fun `a success closes the sheet, re-reads, says what went, offers no undo and hides nothing afterwards`() = runTest {
+    fun `a success closes the sheet, re-reads, defers home refresh until close, says what went, offers no undo and hides nothing afterwards`() = runTest {
         val r = opened(rig(listOf(detail(false, item(1, "open"), item(2, "open")), detail(false, item(2, "open"))), listOf(deleted(1))))
         val messages = mutableListOf<WriteMessage>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { r.model.messages.collect { messages += it } }
@@ -1660,10 +1712,14 @@ class CollectionsWriteTest {
         assertEquals(false, r.model.open.value?.confirmingDelete)
         assertEquals(listOf(WriteMessage("Deleted “item 1”", undo = null)), messages)
         assertEquals(2, r.client.calls.count { it.first == "collection" })
-        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
+        assertEquals(homeBefore, r.client.calls.count { it.first == "home" })
         assertEquals(listOf(2), (r.model.open.value?.state as CollectionUiState.Loaded).detail.items.map { it.itemId })
         assertEquals(emptySet<Int>(), r.model.gone.value)
         assertEquals(emptySet<Int>(), r.model.deleting.value)
+
+        r.model.closeCollection()
+        advanceUntilIdle()
+        assertEquals(homeBefore + 1, r.client.calls.count { it.first == "home" })
     }
 
     @Test
@@ -1886,5 +1942,712 @@ class CollectionsWriteTest {
 
         assertEquals(emptyMap<Int, String>(), r.model.pending.value)
         assertEquals("done", r.statusOf(1))
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CollectionsSwrTest {
+
+    @Before
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class FakeSession(private val session: ActiveSession?) : SessionRepository {
+        override suspend fun resolveStartup(): StartupState = throw NotImplementedError()
+        override suspend fun currentSession(): ActiveSession? = session
+        override suspend fun signIn(
+            baseUrl: String,
+            username: String,
+            password: String,
+            deviceName: String,
+        ): SignInResult = throw NotImplementedError()
+
+        override suspend fun signOut() = Unit
+    }
+
+    private val session = ActiveSession(
+        connection = Connection(
+            baseUrl = "https://jarvis.example.com",
+            userId = "alex",
+            displayName = "Alex",
+            deviceId = "d_1",
+        ),
+        token = "tok",
+    )
+
+    private val fixedNow: Instant = Instant.parse("2026-08-06T12:00:00Z")
+
+    private fun homeDto(vararg names: String) = CollectionsHomeDto(
+        names.mapIndexed { i, n -> CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z") },
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun homeOutcome(vararg names: String) =
+        NetworkOutcome.Success(homeDto(*names)) as NetworkOutcome<Any>
+
+    private fun item(id: Int, status: String) = CollectionItemDto(
+        itemId = id,
+        title = "item $id",
+        status = status,
+        closed = status == "done",
+    )
+
+    private fun detailDto(name: String, vararg items: CollectionItemDto) = CollectionDetailDto(
+        CollectionHeaderDto(
+            name = name,
+            schema = CollectionSchemaDto(status = SchemaStatusDto(listOf("open", "done"), listOf("done"))),
+        ),
+        items.toList(),
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun detailOutcome(name: String, vararg items: CollectionItemDto) =
+        NetworkOutcome.Success(detailDto(name, *items)) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun updated(id: Int, status: String) =
+        NetworkOutcome.Success(ItemResponseDto(item(id, status))) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun deleted(id: Int) =
+        NetworkOutcome.Success(ItemDeletedDto(id)) as NetworkOutcome<Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun notFound(message: String) =
+        NetworkOutcome.HttpFailure(404, ApiError("not_found", message)) as NetworkOutcome<Any>
+
+    private fun vm(client: RoutedClient, repo: SessionRepository = FakeSession(session)) =
+        CollectionsViewModel(repo, client, ns = "collections", now = { fixedNow })
+
+    @Test
+    fun `home sync memory hit starts Loaded with refreshingHome true then swaps fresh data`() = runTest {
+        val cached = homeDto("Cached")
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(mutableListOf(homeOutcome("Fresh"))).apply {
+            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            homeGate = gate
+        }
+
+        val model = vm(client)
+
+        assertTrue(model.refreshingHome.value)
+        assertEquals(listOf("Cached"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingHome.value)
+        assertEquals(listOf("Fresh"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+    }
+
+    @Test
+    fun `home disk hit emits Loaded before network completes then swaps fresh data`() = runTest {
+        val cached = homeDto("Disk")
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(mutableListOf(homeOutcome("Fresh"))).apply {
+            diskHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+            homeGate = gate
+        }
+
+        val model = vm(client)
+        assertEquals(CollectionsUiState.Loading, model.state.value)
+        assertFalse(model.refreshingHome.value)
+
+        runCurrent()
+
+        assertTrue(model.refreshingHome.value)
+        assertEquals(listOf("Disk"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingHome.value)
+        assertEquals(listOf("Fresh"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+    }
+
+    @Test
+    fun `cold home load without cache keeps refreshingHome false while Loading`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(mutableListOf(homeOutcome("Fresh"))).apply {
+            homeGate = gate
+        }
+
+        val model = vm(client)
+        runCurrent()
+
+        assertEquals(CollectionsUiState.Loading, model.state.value)
+        assertFalse(model.refreshingHome.value)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingHome.value)
+        assertTrue(model.state.value is CollectionsUiState.Loaded)
+    }
+
+    @Test
+    fun `warm home offline keeps cached Loaded clears refreshingHome and emits HOME error`() = runTest {
+        val cached = homeDto("Cached")
+        val client = RoutedClient(mutableListOf(NetworkOutcome.Offline)).apply {
+            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+        }
+        val model = vm(client)
+        val errors = mutableListOf<CollectionsRefreshError>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(listOf("Cached"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+        assertFalse(model.refreshingHome.value)
+        assertEquals(
+            listOf(CollectionsRefreshError("Offline · updated 2 min ago", CollectionsRefreshTarget.HOME)),
+            errors,
+        )
+    }
+
+    @Test
+    fun `warm home timeout keeps cached Loaded and emits Couldn't refresh HOME error`() = runTest {
+        val cached = homeDto("Cached")
+        val client = RoutedClient(mutableListOf(NetworkOutcome.Timeout)).apply {
+            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(180).toEpochMilli())
+        }
+        val model = vm(client)
+        val errors = mutableListOf<CollectionsRefreshError>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(listOf("Cached"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+        assertFalse(model.refreshingHome.value)
+        assertEquals(
+            listOf(CollectionsRefreshError("Couldn't refresh · updated 3 min ago", CollectionsRefreshTarget.HOME)),
+            errors,
+        )
+    }
+
+    @Test
+    fun `home retry while showing cached data refreshes without blanking and ignores duplicate retry`() = runTest {
+        val cached = homeDto("Cached")
+        val client = RoutedClient(mutableListOf(NetworkOutcome.Offline, homeOutcome("Fresh"))).apply {
+            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+        assertFalse(model.refreshingHome.value)
+
+        val retryGate = CompletableDeferred<Unit>()
+        client.homeGate = retryGate
+        model.retry()
+        runCurrent()
+
+        assertEquals(listOf("Cached"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+        assertTrue(model.refreshingHome.value)
+
+        // Duplicate retry while already refreshing is ignored.
+        model.retry()
+        runCurrent()
+        assertEquals(2, client.calls.count { it.first == "home" })
+
+        retryGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("Fresh"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+        assertFalse(model.refreshingHome.value)
+    }
+
+    @Test
+    fun `collection sync memory hit opens Loaded immediately then swaps fresh data`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val fresh = detailDto("Fresh", item(1, "done"))
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGate = gate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+
+        assertTrue(model.refreshingCollection.value)
+        assertEquals(CollectionUiState.Loaded(cached), model.open.value?.state)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingCollection.value)
+        assertEquals(CollectionUiState.Loaded(fresh), model.open.value?.state)
+    }
+
+    @Test
+    fun `collection disk hit emits Loaded before network completes and preserves filters`() = runTest {
+        val cached = detailDto("Disk", item(1, "open"))
+        val fresh = detailDto("Fresh", item(1, "open"), item(2, "open"))
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+        ).apply {
+            diskHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+            collectionGate = gate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        assertEquals(CollectionUiState.Loading, model.open.value?.state)
+        assertFalse(model.refreshingCollection.value)
+
+        runCurrent()
+
+        assertTrue(model.refreshingCollection.value)
+        assertEquals(CollectionUiState.Loaded(cached), model.open.value?.state)
+
+        model.pickSection("Docs")
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingCollection.value)
+        assertEquals(CollectionUiState.Loaded(fresh), model.open.value?.state)
+        assertEquals(CollectionFilters(section = "Docs"), model.open.value?.filters)
+    }
+
+    @Test
+    fun `cold collection load without cache keeps refreshingCollection false while Loading`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(detailOutcome("Fresh", item(1, "open"))),
+        ).apply {
+            collectionGate = gate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        runCurrent()
+
+        assertEquals(CollectionUiState.Loading, model.open.value?.state)
+        assertFalse(model.refreshingCollection.value)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(model.refreshingCollection.value)
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
+    }
+
+    @Test
+    fun `restore with memory hit keeps sheet when item exists and closes when absent`() = runTest {
+        val cached = detailDto("Cached", item(5, "open"))
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Success(cached) as NetworkOutcome<Any>),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGate = gate
+        }
+
+        val keepModel = vm(client)
+        keepModel.restore(1, 5)
+        assertEquals(5, keepModel.open.value?.itemId)
+        assertTrue(keepModel.open.value?.state is CollectionUiState.Loaded)
+
+        val dropModel = vm(client)
+        dropModel.restore(1, 99)
+        assertNull(dropModel.open.value?.itemId)
+        assertTrue(dropModel.open.value?.state is CollectionUiState.Loaded)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `background revalidation preserves item sheet opened while cached collection is refreshing`() = runTest {
+        val cached = detailDto("Cached", item(5, "open"))
+        val fresh = detailDto("Fresh", item(5, "open"), item(6, "open"))
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGate = gate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        model.openItem(5)
+        assertEquals(5, model.open.value?.itemId)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(CollectionUiState.Loaded(fresh), model.open.value?.state)
+        assertEquals(5, model.open.value?.itemId)
+    }
+
+    @Test
+    fun `warm collection offline keeps cached Loaded clears refreshingCollection and emits COLLECTION error`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Offline),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        val errors = mutableListOf<CollectionsRefreshError>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(CollectionUiState.Loaded(cached), model.open.value?.state)
+        assertFalse(model.refreshingCollection.value)
+        assertEquals(
+            listOf(CollectionsRefreshError("Offline · updated 2 min ago", CollectionsRefreshTarget.COLLECTION)),
+            errors,
+        )
+    }
+
+    @Test
+    fun `retryCollection while showing cached data refreshes in place preserving filters and itemId`() = runTest {
+        val cached = detailDto("Cached", item(5, "open"))
+        val fresh = detailDto("Fresh", item(5, "done"))
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Offline, NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+
+        model.pickSection("Docs")
+        model.openItem(5)
+        // Simulate memory eviction so retry must preserve Loaded in place without relying on peekMemory.
+        client.memoryHits.clear()
+        val retryGate = CompletableDeferred<Unit>()
+        client.collectionGate = retryGate
+
+        model.retryCollection()
+        runCurrent()
+
+        assertEquals(CollectionUiState.Loaded(cached), model.open.value?.state)
+        assertTrue(model.refreshingCollection.value)
+        assertEquals(5, model.open.value?.itemId)
+        assertEquals(CollectionFilters(section = "Docs"), model.open.value?.filters)
+
+        model.retryCollection()
+        runCurrent()
+        assertEquals(2, client.calls.count { it.first == "collection" })
+
+        retryGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(CollectionUiState.Loaded(fresh), model.open.value?.state)
+        assertFalse(model.refreshingCollection.value)
+        assertEquals(5, model.open.value?.itemId)
+        assertEquals(CollectionFilters(section = "Docs"), model.open.value?.filters)
+    }
+
+    @Test
+    fun `not_found on cached collection evicts cache moves to Gone and refreshes home`() = runTest {
+        val cached = detailDto("Cached", item(5, "open"))
+        val key = "collection" to mapOf("collection_id" to "1")
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping", "Wine"), homeOutcome("Wine")),
+            collection = mutableListOf(notFound("No collection 1.")),
+        ).apply {
+            memoryHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            diskHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        val errors = mutableListOf<CollectionsRefreshError>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        model.openCollection(1, "Shopping")
+        assertTrue(model.open.value?.state is CollectionUiState.Loaded)
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(CollectionUiState.Gone, model.open.value?.state)
+        assertNull(model.open.value?.itemId)
+        assertFalse(model.refreshingCollection.value)
+        assertEquals(listOf(key), client.evicted)
+        assertFalse(key in client.memoryHits)
+        assertFalse(key in client.diskHits)
+        assertEquals(listOf("Wine"), (model.state.value as CollectionsUiState.Loaded).home.live.map { it.name })
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun `not_found during refetchOpen evicts cached collection`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val key = "collection" to mapOf("collection_id" to "1")
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(NetworkOutcome.Success(cached) as NetworkOutcome<Any>, notFound("No collection 1.")),
+            writes = mutableListOf(notFound("No collection 1.")),
+        ).apply {
+            memoryHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        advanceUntilIdle()
+
+        model.addItem("Milk", null)
+        advanceUntilIdle()
+
+        assertEquals(CollectionUiState.Gone, model.open.value?.state)
+        assertEquals(listOf(key), client.evicted)
+    }
+
+    @Test
+    fun `closing a revalidating collection clears refreshingCollection`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val gate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(detailOutcome("Fresh", item(1, "open"))),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGate = gate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        assertTrue(model.refreshingCollection.value)
+
+        model.closeCollection()
+        assertFalse(model.refreshingCollection.value)
+        assertNull(model.open.value)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(model.refreshingCollection.value)
+    }
+
+    @Test
+    fun `stale background revalidation does not clear landed write overlay when refetch fails`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val staleGate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(
+                NetworkOutcome.Timeout,
+                detailOutcome("PreWrite", item(1, "open")),
+            ),
+            writes = mutableListOf(updated(1, "done")),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGates += staleGate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        // Background revalidation (loadSeq = 1) is paused in flight while user toggles item 1.
+        model.openCollection(1, "Shopping")
+        runCurrent()
+        model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals(mapOf(1 to "done"), model.pending.value)
+
+        // Now the pre-write revalidation completes with "open"; it must not clear the landed overlay.
+        staleGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(mapOf(1 to "done"), model.pending.value)
+        val loaded = (model.open.value?.state as CollectionUiState.Loaded).detail
+        assertEquals("PreWrite", loaded.collection.name)
+        assertEquals("open", loaded.items.first().status)
+    }
+
+    @Test
+    fun `stale background revalidation does not overwrite newer refetchOpen answer`() = runTest {
+        val cached = detailDto("Cached", item(1, "open"))
+        val staleGate = CompletableDeferred<Unit>()
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Shopping")),
+            collection = mutableListOf(
+                detailOutcome("PostWrite", item(1, "done")),
+                detailOutcome("PreWrite", item(1, "open")),
+            ),
+            writes = mutableListOf(updated(1, "done")),
+        ).apply {
+            memoryHits["collection" to mapOf("collection_id" to "1")] =
+                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            collectionGates += staleGate
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+
+        model.openCollection(1, "Shopping")
+        runCurrent()
+        model.toggleItem(1)
+        advanceUntilIdle()
+
+        assertEquals("done", ((model.open.value?.state as CollectionUiState.Loaded).detail.items.first().status))
+        assertEquals(emptyMap<Int, String>(), model.pending.value)
+
+        staleGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("done", ((model.open.value?.state as CollectionUiState.Loaded).detail.items.first().status))
+    }
+
+    @Test
+    fun `retryCollection keeps pending and gone overlays on offline failure then clears on fresh success`() = runTest {
+        val initial = detailDto("Packing", item(1, "open"), item(2, "open"))
+        val fresh = detailDto("Packing", item(1, "done"))
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Packing")),
+            collection = mutableListOf(
+                NetworkOutcome.Success(initial) as NetworkOutcome<Any>,
+                NetworkOutcome.Timeout,
+                NetworkOutcome.Timeout,
+                NetworkOutcome.Offline,
+                NetworkOutcome.Success(fresh) as NetworkOutcome<Any>,
+            ),
+            writes = mutableListOf(updated(1, "done"), deleted(2)),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        model.openCollection(1, "Packing")
+        advanceUntilIdle()
+
+        model.toggleItem(1)
+        advanceUntilIdle()
+        model.openItem(2)
+        model.askDelete()
+        model.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(mapOf(1 to "done"), model.pending.value)
+        assertEquals(setOf(2), model.gone.value)
+
+        model.retryCollection()
+        advanceUntilIdle()
+        assertEquals(mapOf(1 to "done"), model.pending.value)
+        assertEquals(setOf(2), model.gone.value)
+
+        model.retryCollection()
+        advanceUntilIdle()
+        assertEquals(emptyMap<Int, String>(), model.pending.value)
+        assertEquals(emptySet<Int>(), model.gone.value)
+        assertEquals(listOf(item(1, "done")), (model.open.value?.state as CollectionUiState.Loaded).detail.items)
+    }
+
+    @Test
+    fun `live refresh updates fetched timestamp for subsequent refresh errors`() = runTest {
+        var clock = fixedNow
+        val fresh = detailDto("Packing", item(1, "open"))
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Packing")),
+            collection = mutableListOf(
+                NetworkOutcome.Success(fresh) as NetworkOutcome<Any>,
+                NetworkOutcome.Offline,
+            ),
+        )
+        val model = CollectionsViewModel(FakeSession(session), client, ns = "collections", now = { clock })
+        advanceUntilIdle()
+        model.openCollection(1, "Packing")
+        advanceUntilIdle()
+
+        clock = fixedNow.plusSeconds(240)
+        val errors = mutableListOf<CollectionsRefreshError>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+        model.retryCollection()
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(
+            listOf(CollectionsRefreshError("Offline · updated 4 min ago", CollectionsRefreshTarget.COLLECTION)),
+            errors,
+        )
+    }
+
+    @Test
+    fun `multiple writes inside open collection defer home refresh until closeCollection and post-close undo refreshes immediately`() = runTest {
+        val initial = detailDto("Packing", item(1, "open"), item(2, "open"))
+        val afterToggle = detailDto("Packing", item(1, "done"), item(2, "open"))
+        val afterAdd = detailDto("Packing", item(1, "done"), item(2, "open"), item(3, "open"))
+        val afterDelete = detailDto("Packing", item(1, "done"), item(3, "open"))
+        val client = RoutedClient(
+            home = mutableListOf(homeOutcome("Packing"), homeOutcome("Packing"), homeOutcome("Packing")),
+            collection = mutableListOf(
+                NetworkOutcome.Success(initial) as NetworkOutcome<Any>,
+                NetworkOutcome.Success(afterToggle) as NetworkOutcome<Any>,
+                NetworkOutcome.Success(afterAdd) as NetworkOutcome<Any>,
+                NetworkOutcome.Success(afterDelete) as NetworkOutcome<Any>,
+            ),
+            writes = mutableListOf(updated(1, "done"), updated(3, "open"), deleted(2), updated(1, "open")),
+        )
+        val model = vm(client)
+        advanceUntilIdle()
+        assertEquals(1, client.calls.count { it.first == "home" })
+
+        model.openCollection(1, "Packing")
+        advanceUntilIdle()
+
+        model.toggleItem(1)
+        advanceUntilIdle()
+        model.addItem("Socks", null)
+        advanceUntilIdle()
+        model.openItem(2)
+        model.askDelete()
+        model.confirmDelete()
+        advanceUntilIdle()
+
+        // Three landed writes inside an open collection caused zero home queries.
+        assertEquals(1, client.calls.count { it.first == "home" })
+
+        model.closeCollection()
+        advanceUntilIdle()
+        assertEquals(2, client.calls.count { it.first == "home" })
+
+        // Undo fired after leaving the collection refreshes home immediately.
+        model.undo(UndoStatus(1, "open"))
+        advanceUntilIdle()
+        assertEquals(3, client.calls.count { it.first == "home" })
     }
 }

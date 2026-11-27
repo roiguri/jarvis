@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.data.apps.AppDto
 import com.jarvis.app.data.apps.AppOrderStore
+import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.AppsCache
+import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.apps.AppCatalogEntry
@@ -13,11 +16,13 @@ import com.jarvis.app.ui.apps.AppRowModel
 import com.jarvis.app.ui.apps.appRows
 import com.jarvis.app.ui.apps.applySavedOrder
 import com.jarvis.app.ui.apps.moveItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 
 data class MenuUiState(
     val apps: List<AppRowModel> = emptyList(),
@@ -38,6 +43,8 @@ class MenuViewModel(
     // Defaulted, and injectable for the same reason `appRows` takes it: the shipped
     // catalog holds one app, so rearranging cannot be exercised against it at all.
     private val catalog: Map<String, AppCatalogEntry> = AppCatalog.entries,
+    private val queryClient: AppQueryClient? = null,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MenuUiState())
@@ -45,6 +52,7 @@ class MenuViewModel(
 
     /** The owner's arrangement, as read from disk and then as they rearrange it. */
     private var savedOrder: List<String> = emptyList()
+    private var prefetchJob: Job? = null
 
     init {
         opened()
@@ -83,7 +91,19 @@ class MenuViewModel(
 
         viewModelScope.launch {
             savedOrder = appOrderStore.order()
-            _state.update { it.copy(apps = applySavedOrder(it.apps, savedOrder)) }
+            if (_state.value.apps.isEmpty()) {
+                val persisted = appsCache.loadPersisted()
+                if (persisted.isNotEmpty()) {
+                    _state.update {
+                        it.copy(
+                            apps = applySavedOrder(appRows(persisted, catalog), savedOrder),
+                            appsLoaded = true,
+                        )
+                    }
+                }
+            } else {
+                _state.update { it.copy(apps = applySavedOrder(it.apps, savedOrder)) }
+            }
 
             val session = sessionRepository.currentSession()
             if (session == null) {
@@ -91,10 +111,51 @@ class MenuViewModel(
                 return@launch
             }
             val declared = appsCache.refresh(session.connection.baseUrl, session.token)
+            val orderedRows = applySavedOrder(appRows(declared, catalog), savedOrder)
             _state.update {
-                it.copy(apps = applySavedOrder(appRows(declared, catalog), savedOrder), appsLoaded = true)
+                it.copy(apps = orderedRows, appsLoaded = true)
             }
+            maybePrefetchTopApp(session, declared, orderedRows)
         }
+    }
+
+    private fun maybePrefetchTopApp(
+        session: ActiveSession,
+        declared: List<AppDto>,
+        orderedRows: List<AppRowModel>,
+    ) {
+        val client = queryClient ?: return
+        val topNs = orderedRows.firstOrNull()?.ns ?: return
+        val entryId = rootEntryIdFor(topNs) ?: return
+        val declaredGet = declared
+            .firstOrNull { it.ns == topNs }
+            ?.entries
+            ?.any { it.id == entryId && it.method == "GET" } == true
+        if (!declaredGet) return
+        if (prefetchJob?.isActive == true) return
+
+        prefetchJob = viewModelScope.launch {
+            val cached = client.peek(topNs, entryId, emptyMap(), JsonElement.serializer())
+            if (cached != null && nowMs() - cached.fetchedAtMs < PREFETCH_TTL_MS) {
+                return@launch
+            }
+            client.get(
+                baseUrl = session.connection.baseUrl,
+                token = session.token,
+                ns = topNs,
+                entryId = entryId,
+                params = emptyMap(),
+                deserializer = JsonElement.serializer(),
+            )
+        }
+    }
+
+    private fun rootEntryIdFor(ns: String): String? = when (ns) {
+        "travel" -> "tile"
+        "memory" -> "list"
+        "fitness" -> "dashboard"
+        "collections" -> "home"
+        else -> null
     }
 
     /**
@@ -112,13 +173,21 @@ class MenuViewModel(
     }
 
     companion object {
+        const val PREFETCH_TTL_MS = 60_000L
+
         fun factory(
             sessionRepository: SessionRepository,
             appsCache: AppsCache,
             appOrderStore: AppOrderStore,
+            queryClient: AppQueryClient? = null,
         ) = viewModelFactory {
             initializer {
-                MenuViewModel(sessionRepository, appsCache, appOrderStore)
+                MenuViewModel(
+                    sessionRepository = sessionRepository,
+                    appsCache = appsCache,
+                    appOrderStore = appOrderStore,
+                    queryClient = queryClient,
+                )
             }
         }
     }

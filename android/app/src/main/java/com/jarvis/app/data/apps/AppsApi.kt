@@ -1,11 +1,21 @@
 package com.jarvis.app.data.apps
 
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.jarvis.app.data.model.protocolJson
 import com.jarvis.app.data.network.JsonHttp
 import com.jarvis.app.data.network.NetworkOutcome
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import okhttp3.Request
 
 /** One callable entry point on an app, as the agent declared it. */
@@ -49,6 +59,58 @@ class AppsApiImpl(private val http: JsonHttp) : AppsApi {
 }
 
 /**
+ * Disk persistence for the last declared app manifest so the drawer can populate on frame 1 of
+ * a cold start before `GET /v1/apps` answers.
+ */
+interface AppsManifestStore {
+    suspend fun read(): List<AppDto>
+    suspend fun save(apps: List<AppDto>)
+    suspend fun clear()
+}
+
+internal val Context.appsManifestDataStore by preferencesDataStore(name = "apps_manifest")
+
+class DataStoreAppsManifestStore(
+    context: Context,
+    private val json: Json = protocolJson,
+) : AppsManifestStore {
+    private val dataStore = context.applicationContext.appsManifestDataStore
+
+    override suspend fun read(): List<AppDto> {
+        val raw = try {
+            dataStore.data
+                .map { prefs -> prefs[MANIFEST_JSON] }
+                .first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return emptyList()
+        } ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            json.decodeFromString(ListSerializer(AppDto.serializer()), raw)
+        } catch (_: SerializationException) {
+            emptyList()
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+    }
+
+    override suspend fun save(apps: List<AppDto>) {
+        val raw = json.encodeToString(ListSerializer(AppDto.serializer()), apps)
+        dataStore.edit { prefs -> prefs[MANIFEST_JSON] = raw }
+    }
+
+    override suspend fun clear() {
+        dataStore.edit { it.clear() }
+    }
+
+    private companion object {
+        val MANIFEST_JSON = stringPreferencesKey("apps_manifest_json")
+    }
+}
+
+/**
  * Holds the last good app list and re-reads it every time the menu is opened.
  *
  * This deliberately does NOT fetch once per process the way the slash menu does. The
@@ -66,22 +128,67 @@ class AppsApiImpl(private val http: JsonHttp) : AppsApi {
  * would be inventing bad news. An empty *success* does replace, because that is the
  * server telling us the registry really is empty.
  */
-class AppsCache(private val api: AppsApi) {
+class AppsCache(
+    private val api: AppsApi,
+    private val store: AppsManifestStore? = null,
+) {
 
     private val lock = Mutex()
+    private val refreshLock = Mutex()
     @Volatile private var lastGood: List<AppDto> = emptyList()
+    private var hasRefreshed = false
+    private var clearEpoch = 0L
 
     /** What was last seen, for drawing something immediately while [refresh] is in flight. */
     fun lastKnown(): List<AppDto> = lastGood
 
-    suspend fun refresh(baseUrl: String, token: String): List<AppDto> = lock.withLock {
-        when (val outcome = api.list(baseUrl, token)) {
-            is NetworkOutcome.Success -> outcome.body.also { lastGood = it }
-            is NetworkOutcome.HttpFailure -> lastGood
-            NetworkOutcome.Offline -> lastGood
-            NetworkOutcome.Timeout -> lastGood
-            NetworkOutcome.Unreachable -> lastGood
-            NetworkOutcome.UnexpectedBody -> lastGood
+    /**
+     * Loads the persisted manifest when [lastKnown] is empty and no [refresh] has succeeded yet,
+     * ensuring a stale disk copy never overwrites a completed refresh (even an empty `200 []`).
+     */
+    suspend fun loadPersisted(): List<AppDto> = lock.withLock {
+        val manifestStore = store ?: return@withLock lastGood
+        if (hasRefreshed || lastGood.isNotEmpty()) {
+            return@withLock lastGood
+        }
+        val persisted = runCatching { manifestStore.read() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrElse { emptyList() }
+        if (!hasRefreshed && lastGood.isEmpty() && persisted.isNotEmpty()) {
+            lastGood = persisted
+        }
+        lastGood
+    }
+
+    suspend fun refresh(baseUrl: String, token: String): List<AppDto> = refreshLock.withLock {
+        val startEpoch = lock.withLock { clearEpoch }
+        val outcome = api.list(baseUrl, token)
+        lock.withLock {
+            if (clearEpoch != startEpoch) return@withLock lastGood
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    hasRefreshed = true
+                    lastGood = outcome.body
+                    runCatching { store?.save(outcome.body) }
+                        .onFailure { if (it is CancellationException) throw it }
+                    outcome.body
+                }
+                is NetworkOutcome.HttpFailure -> lastGood
+                NetworkOutcome.Offline -> lastGood
+                NetworkOutcome.Timeout -> lastGood
+                NetworkOutcome.Unreachable -> lastGood
+                NetworkOutcome.UnexpectedBody -> lastGood
+            }
+        }
+    }
+
+    suspend fun clear() {
+        lock.withLock {
+            clearEpoch++
+            hasRefreshed = false
+            lastGood = emptyList()
+            runCatching { store?.clear() }
+                .onFailure { if (it is CancellationException) throw it }
         }
     }
 }

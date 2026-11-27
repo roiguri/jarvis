@@ -53,7 +53,10 @@ import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
 import com.jarvis.app.ui.apps.CompactPill
+import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.ScreenNotice
+import com.jarvis.app.ui.components.ToastAction
+import com.jarvis.app.ui.components.rememberActionToastState
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
@@ -98,7 +101,18 @@ private fun MemoryListScreen(args: AppScreenArgs) {
     val pinned by vm.pinned.collectAsStateWithLifecycle()
     val everLoaded by vm.everLoaded.collectAsStateWithLifecycle()
     val path by vm.path.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val colors = LocalJarvisColors.current
+
+    val toast = rememberActionToastState()
+    LaunchedEffect(vm) {
+        vm.refreshErrors.collect { message ->
+            toast.show(
+                message = message,
+                action = ToastAction("Retry") { vm.retry() },
+            )
+        }
+    }
 
     // The folder is the screen's own state now, so the platform no longer restores it for
     // us. Saved here and replayed into the model, which is the whole cost of browsing in
@@ -124,75 +138,92 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 subtitle = args.tagline,
                 onBack = args.onBack,
                 unreadCount = args.unreadCount,
+                refreshing = refreshing,
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                ),
+                .padding(padding),
         ) {
-            // Until a listing has arrived once, waiting and failing both take everything
-            // below the header: a pinned row and a folder header drawn above them are the
-            // furniture of a listing that never came, and reading them as one that came back
-            // empty is the lie this screen must not tell. The header itself stays, and with
-            // it the way out — either state can end in a timeout, and a screen that cannot
-            // be left is a trap.
-            val current = state
-            val chrome: @Composable () -> Unit = {
-                PickerChrome(
-                    pinned = pinned,
-                    path = path,
-                    count = (current as? MemoryUiState.Loaded)?.rows?.size,
-                    onUp = vm::goToRoot,
-                    onOpenPinned = args.onOpenFile,
-                    colors = colors,
-                )
-            }
-
-            if (!everLoaded) {
-                MemoryStateNotice(
-                    state = current,
-                    onRetry = vm::retry,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else if (current is MemoryUiState.Loaded && !current.isEmpty) {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    item { chrome() }
-                    items(current.rows, key = { it.name }) { row ->
-                        FileRow(
-                            row = row,
-                            onClick = {
-                                if (row.isDirectory) vm.open(row.name) else {
-                                    val child = if (path.isEmpty()) {
-                                        row.name
-                                    } else {
-                                        "$path/${row.name}"
-                                    }
-                                    args.onOpenFile(child)
-                                }
-                            },
-                            colors = colors,
-                        )
-                        HorizontalDivider(color = colors.borderDivider)
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    ),
+            ) {
+                // Until a listing has arrived once, waiting and failing both take everything
+                // below the header: a pinned row and a folder header drawn above them are the
+                // furniture of a listing that never came, and reading them as one that came back
+                // empty is the lie this screen must not tell. The header itself stays, and with
+                // it the way out — either state can end in a timeout, and a screen that cannot
+                // be left is a trap.
+                val current = state
+                val chrome: @Composable () -> Unit = {
+                    PickerChrome(
+                        pinned = pinned,
+                        path = path,
+                        count = (current as? MemoryUiState.Loaded)?.rows?.size,
+                        onUp = vm::goToRoot,
+                        onOpenPinned = args.onOpenFile,
+                        colors = colors,
+                    )
                 }
-            } else {
-                // No rows to scroll, so the chrome is fixed and the notice takes everything
-                // under it. A list would leave the glyph pinned just below the divider with
-                // the space it should be centred in sitting empty beneath it.
-                Column(modifier = Modifier.fillMaxSize()) {
-                    chrome()
+
+                if (!everLoaded) {
                     MemoryStateNotice(
                         state = current,
                         onRetry = vm::retry,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                     )
+                } else if (current is MemoryUiState.Loaded && !current.isEmpty) {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item { chrome() }
+                        items(current.rows, key = { it.name }) { row ->
+                            FileRow(
+                                row = row,
+                                onClick = {
+                                    if (row.isDirectory) vm.open(row.name) else {
+                                        val child = if (path.isEmpty()) {
+                                            row.name
+                                        } else {
+                                            "$path/${row.name}"
+                                        }
+                                        args.onOpenFile(child)
+                                    }
+                                },
+                                colors = colors,
+                            )
+                            HorizontalDivider(color = colors.borderDivider)
+                        }
+                    }
+                } else {
+                    // No rows to scroll, so the chrome is fixed and the notice takes everything
+                    // under it. A list would leave the glyph pinned just below the divider with
+                    // the space it should be centred in sitting empty beneath it.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        chrome()
+                        MemoryStateNotice(
+                            state = current,
+                            onRetry = vm::retry,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
+            ActionToastHost(
+                state = toast,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    )
+                    .padding(bottom = 16.dp),
+            )
         }
     }
 }

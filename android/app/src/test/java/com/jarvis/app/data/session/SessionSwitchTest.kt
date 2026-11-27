@@ -2,6 +2,15 @@ package com.jarvis.app.data.session
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.jarvis.app.data.apps.AppDto
+import com.jarvis.app.data.apps.AppEntryDto
+import com.jarvis.app.data.apps.AppQueryCache
+import com.jarvis.app.data.apps.AppQueryCacheDatabase
+import com.jarvis.app.data.apps.AppsApi
+import com.jarvis.app.data.apps.AppsCache
+import com.jarvis.app.data.apps.AppsManifestStore
+import com.jarvis.app.data.apps.RoomAppQueryCache
+import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.SignInRequest
 import com.jarvis.app.data.auth.SignInResponse
@@ -48,7 +57,11 @@ import org.robolectric.annotation.Config
 class SessionSwitchTest {
 
     private lateinit var db: ChatDatabase
+    private lateinit var appQueryDb: AppQueryCacheDatabase
     private lateinit var cache: MessageCache
+    private lateinit var appQueryCache: AppQueryCache
+    private lateinit var appsManifestStore: FakeAppsManifestStore
+    private lateinit var appsCache: AppsCache
     private lateinit var cursorStore: FakeNotifiedCursorStore
     private lateinit var draftStore: FakeDraftStore
     private lateinit var composerDraft: ComposerDraft
@@ -59,7 +72,20 @@ class SessionSwitchTest {
             ApplicationProvider.getApplicationContext(),
             ChatDatabase::class.java,
         ).allowMainThreadQueries().build()
+        appQueryDb = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            AppQueryCacheDatabase::class.java,
+        ).allowMainThreadQueries().build()
         cache = RoomMessageCache(db, cacheDir = { error("no discard in this file's fixtures") })
+        appQueryCache = RoomAppQueryCache(appQueryDb.queries())
+        appsManifestStore = FakeAppsManifestStore()
+        appsCache = AppsCache(
+            api = object : AppsApi {
+                override suspend fun list(baseUrl: String, token: String) =
+                    NetworkOutcome.Success(listOf(sampleApp))
+            },
+            store = appsManifestStore,
+        )
         cursorStore = FakeNotifiedCursorStore()
         draftStore = FakeDraftStore()
         // Nothing here edits the draft, so the scope its delayed writes would run on is never used.
@@ -67,7 +93,23 @@ class SessionSwitchTest {
     }
 
     @After
-    fun tearDown() = db.close()
+    fun tearDown() {
+        db.close()
+        appQueryDb.close()
+    }
+
+    private val sampleApp = AppDto(
+        ns = "travel",
+        name = "Travel",
+        entries = listOf(AppEntryDto(id = "tile", method = "GET")),
+    )
+
+    private class FakeAppsManifestStore : AppsManifestStore {
+        var saved: List<AppDto> = emptyList()
+        override suspend fun read(): List<AppDto> = saved
+        override suspend fun save(apps: List<AppDto>) { saved = apps }
+        override suspend fun clear() { saved = emptyList() }
+    }
 
     private class FakeAuthApi(private val result: SignInResult) : AuthApi {
         val revoked = mutableListOf<Pair<String, String>>()
@@ -137,7 +179,11 @@ class SessionSwitchTest {
         val api = FakeAuthApi(result)
         val connections = FakeConnectionStore(connection)
         val tokens = FakeTokenStore(token)
-        return Triple(SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft), api, connections to tokens)
+        return Triple(
+            SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft, appQueryCache, appsCache),
+            api,
+            connections to tokens,
+        )
     }
 
     @Test
@@ -188,7 +234,7 @@ class SessionSwitchTest {
                 return true
             }
         }
-        val repo = SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft)
+        val repo = SessionRepositoryImpl(api, connections, tokens, cache, cursorStore, composerDraft, appQueryCache, appsCache)
 
         repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
 
@@ -372,11 +418,103 @@ class SessionSwitchTest {
             override suspend fun signIn(baseUrl: String, request: SignInRequest) = throw NotImplementedError()
             override suspend fun signOut(baseUrl: String, token: String): Boolean = throw java.io.IOException("unreachable")
         }
-        val repo = SessionRepositoryImpl(unreachable, connections, tokens, cache, cursorStore, composerDraft)
+        val repo = SessionRepositoryImpl(unreachable, connections, tokens, cache, cursorStore, composerDraft, appQueryCache, appsCache)
         cursorStore.markNotified(108)
 
         repo.signOut()
 
         assertEquals(0, cursorStore.lastNotifiedId())
+    }
+
+    @Test
+    fun `a switch to a different server clears appQueryCache`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appQueryCache.put("travel-tile", """{"trip":null}""", 100L)
+
+        repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
+
+        assertEquals(null, appQueryCache.getMemory("travel-tile"))
+        assertEquals(null, appQueryCache.get("travel-tile"))
+    }
+
+    @Test
+    fun `a different account on the same server clears appQueryCache`() = runTest {
+        val morganSession = newSession.copy(user = UserInfo("morgan", "Morgan"))
+        val (repo, _, _) = subject(SignInResult.Ok(morganSession), oldConnection, "old-token")
+        appQueryCache.put("travel-tile", """{"trip":null}""", 100L)
+
+        repo.signIn(oldConnection.baseUrl, "morgan", "pw", "Pixel")
+
+        assertEquals(null, appQueryCache.getMemory("travel-tile"))
+        assertEquals(null, appQueryCache.get("travel-tile"))
+    }
+
+    @Test
+    fun `re-signing in as the same identity keeps appQueryCache including trailing slash`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appQueryCache.put("travel-tile", """{"trip":null}""", 100L)
+
+        repo.signIn("${oldConnection.baseUrl}/", "alex", "pw", "Pixel")
+
+        assertEquals("""{"trip":null}""", appQueryCache.getMemory("travel-tile")?.bodyJson)
+        assertEquals("""{"trip":null}""", appQueryCache.get("travel-tile")?.bodyJson)
+    }
+
+    @Test
+    fun `signing out clears appQueryCache`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appQueryCache.put("travel-tile", """{"trip":null}""", 100L)
+
+        repo.signOut()
+
+        assertEquals(null, appQueryCache.getMemory("travel-tile"))
+        assertEquals(null, appQueryCache.get("travel-tile"))
+    }
+
+    @Test
+    fun `a switch to a different server clears appsCache`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appsCache.refresh(oldConnection.baseUrl, "old-token")
+        assertEquals(listOf(sampleApp), appsCache.lastKnown())
+        assertEquals(listOf(sampleApp), appsManifestStore.read())
+
+        repo.signIn("https://new.example.ts.net", "alex", "pw", "Pixel")
+
+        assertEquals(emptyList<AppDto>(), appsCache.lastKnown())
+        assertEquals(emptyList<AppDto>(), appsManifestStore.read())
+    }
+
+    @Test
+    fun `a different account on the same server clears appsCache`() = runTest {
+        val morganSession = newSession.copy(user = UserInfo("morgan", "Morgan"))
+        val (repo, _, _) = subject(SignInResult.Ok(morganSession), oldConnection, "old-token")
+        appsCache.refresh(oldConnection.baseUrl, "old-token")
+
+        repo.signIn(oldConnection.baseUrl, "morgan", "pw", "Pixel")
+
+        assertEquals(emptyList<AppDto>(), appsCache.lastKnown())
+        assertEquals(emptyList<AppDto>(), appsManifestStore.read())
+    }
+
+    @Test
+    fun `re-signing in as the same identity keeps appsCache including trailing slash`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appsCache.refresh(oldConnection.baseUrl, "old-token")
+
+        repo.signIn("${oldConnection.baseUrl}/", "alex", "pw", "Pixel")
+
+        assertEquals(listOf(sampleApp), appsCache.lastKnown())
+        assertEquals(listOf(sampleApp), appsManifestStore.read())
+    }
+
+    @Test
+    fun `signing out clears appsCache`() = runTest {
+        val (repo, _, _) = subject(SignInResult.Ok(newSession), oldConnection, "old-token")
+        appsCache.refresh(oldConnection.baseUrl, "old-token")
+
+        repo.signOut()
+
+        assertEquals(emptyList<AppDto>(), appsCache.lastKnown())
+        assertEquals(emptyList<AppDto>(), appsManifestStore.read())
     }
 }

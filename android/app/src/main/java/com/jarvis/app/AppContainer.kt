@@ -11,12 +11,17 @@ import com.jarvis.app.data.actions.ActionsApiImpl
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.apps.AppOrderStore
+import com.jarvis.app.data.apps.AppQueryCache
+import com.jarvis.app.data.apps.AppQueryCacheDatabase
 import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.AppQueryClientImpl
 import com.jarvis.app.data.apps.AppsApi
 import com.jarvis.app.data.apps.AppsApiImpl
 import com.jarvis.app.data.apps.AppsCache
+import com.jarvis.app.data.apps.AppsManifestStore
 import com.jarvis.app.data.apps.DataStoreAppOrderStore
+import com.jarvis.app.data.apps.DataStoreAppsManifestStore
+import com.jarvis.app.data.apps.RoomAppQueryCache
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
@@ -111,8 +116,20 @@ class AppContainer(context: Context) {
     val connectionStore: ConnectionStore by lazy { DataStoreConnectionStore(appContext) }
     val secureTokenStore: SecureTokenStore by lazy { KeystoreTokenStore(appContext) }
 
+    private val appQueryCacheDatabase by lazy { AppQueryCacheDatabase.open(appContext) }
+    val appQueryCache: AppQueryCache by lazy { RoomAppQueryCache(appQueryCacheDatabase.queries()) }
+
     val sessionRepository: SessionRepository by lazy {
-        SessionRepositoryImpl(authApi, connectionStore, secureTokenStore, messageCache, notifiedCursorStore, composerDraft)
+        SessionRepositoryImpl(
+            authApi,
+            connectionStore,
+            secureTokenStore,
+            messageCache,
+            notifiedCursorStore,
+            composerDraft,
+            appQueryCache,
+            appsCache,
+        )
     }
 
     private val chatDatabase by lazy { ChatDatabase.open(appContext) }
@@ -166,11 +183,12 @@ class AppContainer(context: Context) {
         )
     }
     private val appsApi: AppsApi by lazy { AppsApiImpl(jsonHttp) }
-    val appsCache: AppsCache by lazy { AppsCache(appsApi) }
+    private val appsManifestStore: AppsManifestStore by lazy { DataStoreAppsManifestStore(appContext) }
+    val appsCache: AppsCache by lazy { AppsCache(appsApi, appsManifestStore) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }
 
     val themePreferenceStore: ThemePreferenceStore by lazy { DataStoreThemePreferenceStore(appContext) }
-    val appQueryClient: AppQueryClient by lazy { AppQueryClientImpl(jsonHttp) }
+    val appQueryClient: AppQueryClient by lazy { AppQueryClientImpl(jsonHttp, appQueryCache) }
     val actionsApi: ActionsApi by lazy { ActionsApiImpl(jsonHttp) }
     val pushApi: PushApi by lazy { PushApiImpl(jsonHttp) }
     val pushTokenRegistrar: PushTokenRegistrar by lazy { PushTokenRegistrar(sessionRepository, pushApi) }

@@ -307,6 +307,7 @@ fun JarvisNavHost(
                     container.sessionRepository,
                     container.appsCache,
                     container.appOrderStore,
+                    container.appQueryClient,
                 ),
             )
             val menuState by menuVm.state.collectAsStateWithLifecycle()

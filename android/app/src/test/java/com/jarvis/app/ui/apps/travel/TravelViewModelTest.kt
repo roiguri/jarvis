@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.apps.travel
 
 import com.jarvis.app.data.apps.AppQueryClient
+import com.jarvis.app.data.apps.CachedQuery
 import com.jarvis.app.data.apps.TravelTileDto
 import com.jarvis.app.data.apps.TravelTripDto
 import com.jarvis.app.data.auth.SignInResult
@@ -10,11 +11,16 @@ import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import com.jarvis.app.ui.apps.appRefreshErrorMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.DeserializationStrategy
@@ -24,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 
 class TravelPillAndSubtitleTest {
 
@@ -235,8 +242,28 @@ class TravelViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): NetworkOutcome<T> = throw NotImplementedError()
 
+        var memoryHit: CachedQuery<Any>? = null
+        var diskHit: CachedQuery<Any>? = null
+        var getGate: CompletableDeferred<Unit>? = null
+
         val calls = mutableListOf<Pair<String, Map<String, String>>>()
         private var index = 0
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> peekMemory(
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): CachedQuery<T>? = memoryHit as CachedQuery<T>?
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> peek(
+            ns: String,
+            entryId: String,
+            params: Map<String, String>,
+            deserializer: DeserializationStrategy<T>,
+        ): CachedQuery<T>? = diskHit as CachedQuery<T>?
 
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T> get(
@@ -248,6 +275,7 @@ class TravelViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): NetworkOutcome<T> {
             calls += entryId to params
+            getGate?.await()
             val outcome = outcomes[minOf(index, outcomes.lastIndex)]
             index++
             return outcome as NetworkOutcome<T>
@@ -264,11 +292,13 @@ class TravelViewModelTest {
         token = "tok",
     )
 
+    private val fixedNow: Instant = Instant.parse("2026-08-06T12:00:00Z")
+
     private fun tile(trip: TravelTripDto?) =
         NetworkOutcome.Success(TravelTileDto(trip = trip)) as NetworkOutcome<Any>
 
-    private fun trip() = TravelTripDto(
-        destination = "Lisbon & Porto",
+    private fun trip(destination: String = "Lisbon & Porto") = TravelTripDto(
+        destination = destination,
         destinationName = "Portugal",
         startDate = "2027-05-02",
         endDate = "2027-05-05",
@@ -279,7 +309,8 @@ class TravelViewModelTest {
     private fun vm(
         client: FakeQueryClient,
         repo: SessionRepository = FakeSession(session),
-    ) = TravelViewModel(repo, client, ns = "travel")
+        now: () -> Instant = { fixedNow },
+    ) = TravelViewModel(repo, client, ns = "travel", now = now)
 
     @Test
     fun `the query asks for tile with no parameters`() = runTest {
@@ -337,5 +368,132 @@ class TravelViewModelTest {
 
         assertTrue(model.state.value is TravelUiState.Failed)
         assertTrue(client.calls.isEmpty())
+    }
+
+    @Test
+    fun `sync memory hit starts Loaded with everLoaded and refreshing true then swaps fresh data`() = runTest {
+        val cachedTile = TravelTileDto(trip = trip("Cached Kyoto"))
+        val freshTile = TravelTileDto(trip = trip("Fresh Kyoto"))
+        val gate = CompletableDeferred<Unit>()
+        val client = FakeQueryClient(NetworkOutcome.Success(freshTile)).apply {
+            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
+            getGate = gate
+        }
+
+        val model = vm(client)
+
+        assertTrue(model.everLoaded.value)
+        assertTrue(model.refreshing.value)
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(TravelUiState.Loaded(freshTile), model.state.value)
+        assertFalse(model.refreshing.value)
+    }
+
+    @Test
+    fun `disk hit emits Loaded before network completes then swaps fresh data`() = runTest {
+        val cachedTile = TravelTileDto(trip = trip("Disk Lisbon"))
+        val freshTile = TravelTileDto(trip = trip("Fresh Lisbon"))
+        val gate = CompletableDeferred<Unit>()
+        val client = FakeQueryClient(NetworkOutcome.Success(freshTile)).apply {
+            diskHit = CachedQuery(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
+            getGate = gate
+        }
+
+        val model = vm(client)
+        assertFalse(model.everLoaded.value)
+
+        testScheduler.runCurrent()
+
+        assertTrue(model.everLoaded.value)
+        assertTrue(model.refreshing.value)
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(TravelUiState.Loaded(freshTile), model.state.value)
+        assertFalse(model.refreshing.value)
+    }
+
+    @Test
+    fun `warm load offline keeps cached Loaded clears refreshing and emits Offline error`() = runTest {
+        val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
+        val client = FakeQueryClient(NetworkOutcome.Offline).apply {
+            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
+        }
+        val model = vm(client)
+        val errors = mutableListOf<String>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+        assertFalse(model.refreshing.value)
+        assertEquals(listOf("Offline · updated 2 min ago"), errors)
+    }
+
+    @Test
+    fun `warm load timeout keeps cached Loaded clears refreshing and emits refresh error`() = runTest {
+        val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
+        val client = FakeQueryClient(NetworkOutcome.Timeout).apply {
+            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(180).toEpochMilli())
+        }
+        val model = vm(client)
+        val errors = mutableListOf<String>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.refreshErrors.collect { errors += it }
+        }
+
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+        assertFalse(model.refreshing.value)
+        assertEquals(listOf("Couldn't refresh · updated 3 min ago"), errors)
+    }
+
+    @Test
+    fun `retry while showing cached data refreshes without blanking to Loading`() = runTest {
+        val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
+        val freshTile = TravelTileDto(trip = trip("Fresh Lisbon"))
+        val client = FakeQueryClient(NetworkOutcome.Offline, NetworkOutcome.Success(freshTile)).apply {
+            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
+        }
+        val model = vm(client)
+        advanceUntilIdle()
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+        assertFalse(model.refreshing.value)
+
+        val retryGate = CompletableDeferred<Unit>()
+        client.getGate = retryGate
+        model.retry()
+        testScheduler.runCurrent()
+
+        assertEquals(TravelUiState.Loaded(cachedTile), model.state.value)
+        assertTrue(model.refreshing.value)
+
+        // Repeated retry while already refreshing is ignored.
+        model.retry()
+        testScheduler.runCurrent()
+        assertEquals(2, client.calls.size)
+
+        retryGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(TravelUiState.Loaded(freshTile), model.state.value)
+        assertFalse(model.refreshing.value)
+    }
+
+    @Test
+    fun `appRefreshErrorMessage omits timestamp when lastFetchedAtMs is null`() {
+        assertEquals("Offline", appRefreshErrorMessage(NetworkOutcome.Offline, null, fixedNow))
+        assertEquals("Couldn't refresh", appRefreshErrorMessage(NetworkOutcome.Timeout, null, fixedNow))
     }
 }
