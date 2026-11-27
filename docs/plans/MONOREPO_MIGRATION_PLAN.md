@@ -27,7 +27,7 @@
 
 - [x] Clone `jarvis-agent` (`main`) and rewrite history into `agent/` via `git filter-repo`
 - [x] Clone `jarvis-app` (`main`) and rewrite history into `hub/` (`backend/` + `docs/` + `scripts/` + root files) and `android/`
-- [x] Merge both histories into `/home/roiguri/projects/private/jarvis` (`main`, commit `aa08c8c9`)
+- [x] Merge both histories into `<workspace>/jarvis` (`main`, commit `aa08c8c9`)
 - [x] Add minimal root `.gitignore` and commit this live tracker (`docs/plans/MONOREPO_MIGRATION_PLAN.md`)
 - [x] Apply minimal subdirectory path fixups (`85e78b07`): `android/app/build.gradle.kts`, `hub/tests/test_contract_drift.py`, `hub/tests/test_fake_agent.py`
 - [x] Split `android/.gitignore` out of `hub/.gitignore` and fix `backend/` prefixes (`90b911c1`)
@@ -44,7 +44,7 @@
 
 - [x] Rebuild local `jarvis` merge via `git filter-repo` appending `Original-Repo:` + `Original-Commit:` trailers to all 1,461 imported commits (`497` agent + `964` app); re-apply non-code scaffolding cleanly on top (`70e8b10d`, `9c7fa973`, `ae5ed70b`)
 - [x] Fix `agent/main.py:169` (`git status --porcelain -- .`) so sibling edits don't falsely mark `agent` `(uncommitted)` (`58e76abd`)
-- [x] Create local gitignored `android/local.properties` (`sdk.dir=/home/roiguri/Android/Sdk`) and verify Python `3.11.12` in `agent/venv` for CI/prod parity
+- [x] Create local gitignored `android/local.properties` (`sdk.dir=<ANDROID_SDK>`) and verify Python `3.11.12` in `agent/venv` for CI/prod parity
 - [x] **Deployable Binary & Boot-Smoke Parity (local — zero server/phone deploys):**
   - [x] Build `./gradlew assembleDebug` + `./gradlew assembleRelease` in both `jarvis/android/` and `jarvis-app/android/`; diff unpacked manifests, `classes*.dex`, `resources.arsc`, signing certs, and `BuildConfig.CONTRACT_VERSION` (`b4798d761570821e`)
   - [x] Install `jarvis/hub` in isolated `hub/.venv`, boot against scratch SQLite DB, assert `GET /v1/health` returns `service: "jarvis-app-hub"` and `contract_version: "b4798d761570821e"`
@@ -99,7 +99,7 @@
   - [ ] Execute agreed placement (including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
 - [ ] Write thin root `CLAUDE.md` (conventions, boundary rules, unified private-repo privacy policy reconciling `agent/CLAUDE.md:62` vs `hub/CLAUDE.md:25`, Doc Ownership Routing Table) + scoped `agent/CLAUDE.md`, `hub/CLAUDE.md`, `android/CLAUDE.md`
 - [ ] Clean up stale `backend/`/`docs/`/`scripts/`/`/app/jarvis_code` references in live docs (`hub/README.md`, `agent/DEVELOPMENT.md`, `agent/docs/DEPLOY.md`, `agent/tools/google_health/SETUP.md`, `agent/tools/github/issues.py:26`)
-- [ ] Copy the **6 gitignored skills** from `/home/roiguri/projects/private/jarvis-agent/.claude/skills/` and consolidate with the 8 `hub/.claude/skills/` under root `.claude/skills/` (`agent-*`, `hub-*`, `android-*`, unified `deploy-stage` / `deploy-promote` enforcing staging + Debug APK before prod + Release APK)
+- [ ] Copy the **6 gitignored skills** from `../jarvis-agent/.claude/skills/` and consolidate with the 8 `hub/.claude/skills/` under root `.claude/skills/` (`agent-*`, `hub-*`, `android-*`, unified `deploy-stage` / `deploy-promote` enforcing staging + Debug APK before prod + Release APK)
 - [ ] Move `hub/.claude/settings.json` hook to root `.claude/settings.json`, settle `.agents/skills` tracking vs gitignore, document/migrate gitignored local assets (`jarvis-agent/.env`, `evals/results/`, `jarvis-app/backend/.dev-hub/` path updates)
 - [ ] Create labels (`area:{agent,hub,android,contract,repo}`, `type:*`, `priority:*`), add `.github/ISSUE_TEMPLATE/`, port `.github/workflows/todo-issues.yml` repo-wide, write dry-runnable issue-transfer + remap script (6 `TODO(#176)` markers, `docs/plans/*.md`, plus bare `#N` refs in `GATEWAY.md:228,305,593`, `RUNTIME.md:313`, `DEVELOPMENT.md:267`)
 - [ ] **Phase 4 Verification Gate:**
@@ -150,6 +150,7 @@
 
 - [ ] Migrate `hub/docs/JARVIS_APP_CHECKLIST.md` into `roiguri/jarvis` GitHub Issues (`area:hub` / `area:android`) and archive the checklist
 - [ ] Repackage `agent/` into an installable `agent/src/jarvis_agent/` package with `agent/pyproject.toml`
+- [ ] Optionally enable broader Ruff lint/format rules (`E`, `F`, `I`, `UP`, `B`) on `agent/ruff.toml` (currently `TID251`-only during migration)
 
 ---
 
@@ -170,5 +171,5 @@
 - **Committed fixes:** `2e78bec5` (`android/app/build.gradle.kts`, `hub/tests/test_contract_drift.py`, `hub/tests/test_fake_agent.py`), `58e76abd` (`agent/main.py`)
 - **`agent/` (`agent/venv`, Python `3.11.12`):** `697 passed` (`pytest -q`); `import main` + scratch `.env` smoke passed; `git -C agent status --porcelain -- .` isolates `M agent/main.py` from sibling `hub/`/`android/` edits; all 4 CI guards (`check_paths.py`, `check_channel_agnostic.py`, `check_command_replies.py`, `check_timezone_anchors.py`) exited 0
 - **`hub/` (`hub/.venv`, Python `3.12.3`):** `605 passed` + `scripts/export_contract.py --check` current; live uvicorn `/v1/health` returned `{"service": "jarvis-app-hub", "contract_version": "b4798d761570821e", "history_epoch": "6f12b542e57a4f1a9f82d45f62c2afed"}`
-- **`android/` (`local.properties` -> `/home/roiguri/Android/Sdk`, `google-services.json` copied):** `./gradlew testDebugUnitTest assembleDebug assembleRelease` `BUILD SUCCESSFUL`; Debug APK (`333/333` ZIP entries SHA-256 identical) & Release APK (`220/220` ZIP entries SHA-256 identical) match `jarvis-app/android/` with identical `apksigner` SHA-256 `09e6a4f61507ec7fea841a5cd6998a786cc80536505eee76b2d21ce9981c12e8`, identical `aapt2 dump badging`, and `BuildConfig.CONTRACT_VERSION = "b4798d761570821e"`
+- **`android/` (`local.properties` -> `<ANDROID_SDK>`, `google-services.json` copied):** `./gradlew testDebugUnitTest assembleDebug assembleRelease` `BUILD SUCCESSFUL`; Debug APK (`333/333` ZIP entries SHA-256 identical) & Release APK (`220/220` ZIP entries SHA-256 identical) match `jarvis-app/android/` with identical `apksigner` SHA-256 `09e6a4f61507ec7fea841a5cd6998a786cc80536505eee76b2d21ce9981c12e8`, identical `aapt2 dump badging`, and `BuildConfig.CONTRACT_VERSION = "b4798d761570821e"`
 - **Old repos untouched:** `jarvis-agent` (`09b4af5`) and `jarvis-app` (`c0e2f32`) clean (`git status --porcelain` empty).
