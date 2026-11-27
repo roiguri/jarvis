@@ -1,16 +1,14 @@
-# Lint config for the Python tree.
-line-length = 100
-target-version = "py311"
-
-exclude = [".venv", "android"]
+# Lint config for the Hub Python tree.
+extend = "../ruff.toml"
 
 [lint]
 select = [
-    "E",   # pycodestyle errors
-    "F",   # pyflakes (unused imports/vars)
-    "I",   # import sorting
-    "UP",  # pyupgrade
-    "B",   # bugbear
+    "E",      # pycodestyle errors
+    "F",      # pyflakes (unused imports/vars)
+    "I",      # import sorting
+    "UP",     # pyupgrade
+    "B",      # bugbear
+    "TID251", # banned cross-component imports
 ]
 ignore = [
     "E501",  # line length is enforced by the formatter, not the linter
@@ -23,3 +21,28 @@ ignore = [
 
 [lint.isort]
 known-first-party = ["jarvis_app_backend"]
+
+[lint.flake8-tidy-imports.banned-api]
+"agent".msg = "hub/ must not import agent/ module 'agent' — keep agent/ and hub/ independently deployable."
+"compaction".msg = "hub/ must not import agent/ module 'compaction'."
+"config".msg = "hub/ must not import top-level agent/ module 'config' (use jarvis_app_backend.config)."
+"daily_log".msg = "hub/ must not import agent/ module 'daily_log'."
+"dream".msg = "hub/ must not import agent/ module 'dream'."
+"episodes".msg = "hub/ must not import agent/ package 'episodes'."
+"evals".msg = "hub/ must not import agent/ package 'evals'."
+"files".msg = "hub/ must not import agent/ package 'files'."
+"gateway".msg = "hub/ must not import agent/ package 'gateway'."
+"heartbeat".msg = "hub/ must not import agent/ module 'heartbeat'."
+"heartbeat_state".msg = "hub/ must not import agent/ module 'heartbeat_state'."
+"homes".msg = "hub/ must not import agent/ module 'homes'."
+"llm".msg = "hub/ must not import agent/ module 'llm'."
+"main".msg = "hub/ must not import top-level agent/ module 'main'."
+"memory_suggestions".msg = "hub/ must not import agent/ module 'memory_suggestions'."
+"observability".msg = "hub/ must not import agent/ package 'observability'."
+"pending_mirrors".msg = "hub/ must not import agent/ module 'pending_mirrors'."
+"reply_context".msg = "hub/ must not import agent/ module 'reply_context'."
+"timeutils".msg = "hub/ must not import agent/ module 'timeutils'."
+"tools".msg = "hub/ must not import agent/ package 'tools'."
+"triggers".msg = "hub/ must not import agent/ package 'triggers'."
+"turn_budget".msg = "hub/ must not import agent/ module 'turn_budget'."
+"turn_context".msg = "hub/ must not import agent/ module 'turn_context'."

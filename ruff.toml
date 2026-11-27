@@ -1,0 +1,12 @@
+# Shared baseline Ruff configuration for the Jarvis monorepo.
+# Subtrees (agent/ruff.toml, hub/ruff.toml) extend this file with their own
+# lint rules and cross-component TID251 import boundaries.
+line-length = 100
+target-version = "py311"
+
+exclude = [
+    ".venv",
+    "venv",
+    ".git",
+    "__pycache__",
+]
