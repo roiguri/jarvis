@@ -1,0 +1,11 @@
+# Android build outputs & local config
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+
+# Firebase config for the Android client: carries the project id/number and a
+# package-restricted API key. CI writes it from the GOOGLE_SERVICES_JSON secret;
+# it lives on the dev box, never in git.
+app/google-services.json
