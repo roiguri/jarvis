@@ -166,7 +166,7 @@ def _running_provenance() -> dict:
         return {
             "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
             "sha": _git("rev-parse", "--short", "HEAD") or "unknown",
-            "dirty": bool(_git("status", "--porcelain")),
+            "dirty": bool(_git("status", "--porcelain", "--", ".")),
             "subject": _git("log", "-1", "--format=%s") or "unknown",
             "date": _git("log", "-1", "--format=%cs") or "unknown",  # %cs = YYYY-MM-DD
             "deploy": tag if tag.startswith("deploy-") else "none",
