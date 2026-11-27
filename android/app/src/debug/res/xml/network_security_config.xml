@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG-ONLY. Permits cleartext HTTP to loopback so the dev loop can reach the
+  backend at http://localhost:‹port› via `adb reverse` (10.0.2.2 is the emulator's
+  host loopback). The release build carries no cleartext allowance — the shipped
+  path is the Tailscale Funnel URL over TLS.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

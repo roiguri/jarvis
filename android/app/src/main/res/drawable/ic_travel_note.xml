@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Stroke-only glyph, tinted at draw time, see TravelPlaceCard.kt.
+
+  A page with its bottom-right corner turned up. Not a category badge and never drawn as one:
+  it says "this row is a remark", where a badge would claim a kind a note does not have.
+
+  Heavier stroke than the category glyphs (2.1 against 1.9) because it is drawn bare beside the
+  title rather than centred in a tinted chip, with no fill behind it to hold it together.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The sheet, with the corner cut back to where the fold begins. -->
+    <path
+        android:pathData="M5 4.5h14v11l-4.5 4.5H5z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- The turned-up flap: the two edges the fold exposes. -->
+    <path
+        android:pathData="M19 15.5h-4.5V20"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Stroke-only category glyph, tinted at draw time, see TravelCategoryIcon.kt.
+
+  A luggage tag, deliberately not a map pin: the Maps action on the same card already draws a
+  pin, and two pins a few dp apart read as the same thing said twice.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The tag body: a rectangle with one corner cut back to the hole. -->
+    <path
+        android:pathData="M10.4 3.5h8.1a2 2 0 0 1 2 2v8.1a2 2 0 0 1-0.59 1.41l-5 5a2 2 0 0 1-2.83 0l-7.5-7.5a2 2 0 0 1 0-2.83l5-5a2 2 0 0 1 1.41-0.59z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- The eyelet. -->
+    <path
+        android:pathData="M15.2 8.3a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0 -2.8 0"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

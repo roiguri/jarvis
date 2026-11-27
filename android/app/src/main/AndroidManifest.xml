@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The camera is one way to add a photo, not a reason the app cannot run: without this the
+         CAMERA permission would imply the device must have one. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
+         runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
+         post once it is. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Package-visibility (Android 11+): without this, resolving an implicit
+         ACTION_IMAGE_CAPTURE intent can fail even with a camera app installed, and the
+         Camera tile would silently do nothing. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".JarvisApplication"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.JarvisApp">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.JarvisApp.Starting">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jarvisapp" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/ogg" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/ogg" />
+            </intent-filter>
+        </activity>
+
+        <!-- The system starts this service to deliver FCM callbacks even with the app
+             process dead, which is the whole point of a closed-app tickle. -->
+        <service
+            android:name=".messaging.JarvisMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- The shade's own Mark-read and Reply buttons (Notifier.markReadAction,
+             Notifier.replyAction) — unexported and targeted only by component, so nothing else
+             on device can trigger a read-cursor advance or a message send by broadcasting the
+             same action string. -->
+        <receiver
+            android:name=".messaging.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- On-demand WorkManager init: remove the default initializer so it does not run
+             before JarvisApplication (its Configuration.Provider) has built the container
+             the send worker's factory needs. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!-- Hands a downloaded attachment's cache file to the system viewer as a content://
+             URI (AttachmentFileCache.kt) — never a file:// path, which Android N+ forbids
+             exposing to another app. grantUriPermissions is what lets that one URI, not the
+             whole provider, be read by whichever app the user's ACTION_VIEW resolves to.
+             Reused, not duplicated, for a camera capture's own output URI (CameraCapture.kt)
+             — a second cache path on the same provider (file_paths.xml), not a second provider. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

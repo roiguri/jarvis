@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Jarvis mark, cropped to head-and-shoulders on its own cream paper. The
+     launcher's mask supplies the circle, which is why the badge's drawn ring and
+     "JARVIS" nameplate are cropped away rather than painted out. The PNGs are
+     generated, never hand-edited: regenerate them from the source mark. Launcher only: the
+     in-app and splash mark is jarvis_mark, which follows night mode. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/warm_cream" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

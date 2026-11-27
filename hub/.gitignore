@@ -1,0 +1,37 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# The hub's runtime storage: the SQLite file and the attachment blobs. Rebuilt on
+# start, never committed.
+backend/storage/
+
+# The operator's local config. Holds `public_base_url` — a `*.ts.net` host
+# identifier that must never land in git (CLAUDE.md). It lives on the box, not
+# in the repo; nothing here reads a committed one.
+backend/config.yaml
+config.yaml
+*.local.yaml
+.env
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Firebase config for the Android client: carries the project id/number and a
+# package-restricted API key (a project-identifier rule, CLAUDE.md). CI writes it
+# from the GOOGLE_SERVICES_JSON secret; it lives on the dev box, never in git.
+android/app/google-services.json
+
+# Local dev hub (persistent throwaway stack for driving the Android app)
+backend/.dev-hub/
+android/.kotlin/
+
+# Local agent-discovery symlinks (e.g. .agents/skills -> ../.claude/skills)
+.agents/

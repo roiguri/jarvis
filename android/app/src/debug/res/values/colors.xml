@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The debug marker outside Compose: Color.kt's `DebugAmber` at ~35% alpha, laid over the
+         launcher and splash marks so the mark stays legible through it. Must stay equal to
+         `DebugAmber` — one amber across the icon, the splash and the in-app ribbon is what makes
+         the build recognisable. -->
+    <color name="debug_icon_wash">#5AF0A030</color>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose owns the real theming (ui/theme/Theme.kt). This is the window
+         theme: its background must match the Compose background, or a cold start
+         flashes. -->
+    <style name="Theme.JarvisApp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!-- The launch theme. The splash icon is an adaptive icon (splash_icon), never a plain
+         bitmap: an adaptive icon is what keeps the platform on its with-background 240dp
+         canvas, centred on the screen, which WelcomeScreen reproduces exactly. A plain
+         drawable here would switch to the no-background sizing and silently break that
+         match. It is separate from the launcher icon so it can follow night mode. -->
+    <style name="Theme.JarvisApp.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/splash_icon</item>
+        <item name="windowSplashScreenBackground">@color/window_background</item>
+        <item name="postSplashScreenTheme">@style/Theme.JarvisApp</item>
+    </style>
+</resources>

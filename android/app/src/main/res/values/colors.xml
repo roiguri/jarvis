@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The one colour that must exist outside Compose. Compose reads
+         ui/theme/Color.kt; this is here only for the pre-Compose launch window and
+         the launcher icon's background layer. It must stay equal to the Compose
+         background (Color.kt's `Background`), or the app flashes on cold start. -->
+    <color name="warm_cream">#F8F4ED</color>
+
+    <!-- The window and splash background. Equals Color.kt's `Background` here and `DarkPaper` in
+         values-night, so neither flashes the wrong theme on a cold start. Separate from
+         warm_cream because the launcher icon's background layer must not follow night mode;
+         the splash icon's background layer uses this one so it does. -->
+    <color name="window_background">#F8F4ED</color>
+
+    <!-- A notification's accent tint is read by the framework outside Compose too — must
+         stay equal to Color.kt's `Accent`, the same reasoning warm_cream above already states. -->
+    <color name="notification_accent">#5B7893</color>
+</resources>
