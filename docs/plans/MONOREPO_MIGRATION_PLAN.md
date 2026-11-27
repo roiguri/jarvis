@@ -56,18 +56,19 @@
 
 ---
 
-## Phase 2: Boundary Enforcement, Local Hooks & Path-Filtered CI
+## Phase 2: Boundary Enforcement, Local Hooks & Path-Filtered CI *(Awaiting Gate Confirmation)*
 
-- [ ] Create private GitHub repo `roiguri/jarvis`, set `secrets.GOOGLE_SERVICES_JSON`, and push `main`
-- [ ] Add root baseline `ruff.toml` + `agent/ruff.toml` + `hub/ruff.toml` (`TID251` banned-imports; drop stale `"android"` exclude in `hub/ruff.toml`)
-- [ ] Add `scripts/ci/check_boundaries.py` to enforce dependency manifests (`agent/requirements*.txt`, `hub/pyproject.toml`)
-- [ ] Fix `agent/scripts/ci/check_timezone_anchors.py:71` to skip `".venv"`
-- [ ] Add root `.githooks/pre-commit` (replacing `agent/.githooks/pre-commit`) + optional `.githooks/commit-msg` (enforcing `<type>(<scope>):` with no plan footers), configure `core.hooksPath = .githooks`, delete stale `agent/.githooks/`
-- [ ] Create path-filtered `.github/workflows/ci.yml` (`boundaries`, `agent` on Python 3.11 with `working-directory: agent` + `cache-dependency-path: agent/requirements*.txt` + pytest + all 4 `agent/scripts/ci/*.py` checks, `hub` with `./hub[dev]`, `android` with `platforms;android-37.0` + `GOOGLE_SERVICES_JSON` + `testDebugUnitTest` + `assembleDebug`; never run bare `pytest` from root)
-- [ ] Delete stale `agent/.github/` & `hub/.github/` workflows and set branch-protection required checks
+- [x] Create private GitHub repo `roiguri/jarvis`, set `secrets.GOOGLE_SERVICES_JSON`, and push `main`
+- [x] Add root baseline `ruff.toml` + `agent/ruff.toml` (`TID251`-only) + `hub/ruff.toml` (`TID251` banned-imports for all 23 top-level `agent/` modules; drop stale `"android"` exclude) and add `ruff` to dev-only dependencies (`agent/requirements-dev.txt`, `hub/pyproject.toml`)
+- [x] Add `scripts/ci/check_boundaries.py` to enforce dependency manifests (`agent/requirements*.txt`, `hub/pyproject.toml`), Ruff `TID251` module completeness, and Android cross-directory path guard
+- [x] Fix `agent/scripts/ci/check_timezone_anchors.py:71` to skip `".venv"`
+- [x] Add root `.githooks/pre-commit` (staged-file-aware replacement for `agent/.githooks/pre-commit`) + `.githooks/commit-msg` (enforcing `<type>(<scope>):` with no `Plan:` footers), configure `core.hooksPath = .githooks`, delete stale `agent/.githooks/`
+- [x] Create path-filtered `.github/workflows/ci.yml` (`changes`, `boundaries`, `agent`, `hub`, `android`, and single `CI Gate` aggregator; excludes pure docs while preserving runtime prompts/skills/tests and Hub contract files)
+- [x] Delete stale `agent/.github/` & `hub/.github/` workflows and set `main` branch protection requiring `CI Gate` (admin bypass allowed, force-push & deletion blocked)
 - [ ] **Phase 2 Verification Gate:**
-  - [ ] Prove an intentional cross-import fails both `ruff` and `pytest`
-  - [ ] Green CI on `roiguri/jarvis` with zero behavioral changes
+  - [x] Pre-upload security/privacy scan clean (zero secrets, real IPs, tailnet names, or unrelated project refs; local machine paths scrubbed from this tracker)
+  - [x] Prove an intentional cross-import fails both `ruff` (`TID251`) and isolated `pytest` (both directions), and unlisted top-level modules fail `check_boundaries.py`
+  - [x] Green CI on `roiguri/jarvis` (run `46079728767`) with zero behavioral changes
   - [ ] User confirmation received before Phase 3
 
 ---
@@ -173,3 +174,10 @@
 - **`hub/` (`hub/.venv`, Python `3.12.3`):** `605 passed` + `scripts/export_contract.py --check` current; live uvicorn `/v1/health` returned `{"service": "jarvis-app-hub", "contract_version": "b4798d761570821e", "history_epoch": "6f12b542e57a4f1a9f82d45f62c2afed"}`
 - **`android/` (`local.properties` -> `<ANDROID_SDK>`, `google-services.json` copied):** `./gradlew testDebugUnitTest assembleDebug assembleRelease` `BUILD SUCCESSFUL`; Debug APK (`333/333` ZIP entries SHA-256 identical) & Release APK (`220/220` ZIP entries SHA-256 identical) match `jarvis-app/android/` with identical `apksigner` SHA-256 `09e6a4f61507ec7fea841a5cd6998a786cc80536505eee76b2d21ce9981c12e8`, identical `aapt2 dump badging`, and `BuildConfig.CONTRACT_VERSION = "b4798d761570821e"`
 - **Old repos untouched:** `jarvis-agent` (`09b4af5`) and `jarvis-app` (`c0e2f32`) clean (`git status --porcelain` empty).
+
+### Phase 2 (2026-11-28)
+- **Commits:** `17b4dd0c` (Ruff `TID251` configs, dev deps, `scripts/ci/check_boundaries.py`, `.venv` skip in `check_timezone_anchors.py`), `5de7c1ef` (root `.githooks/pre-commit` + `.githooks/commit-msg`, removed `agent/.githooks/`), `4fae9c4d` (path-filtered `.github/workflows/ci.yml` + `CI Gate`, removed `agent/.github/` and `hub/.github/`), `7da85069` (scrubbed local paths + tracked optional Agent Ruff follow-up)
+- **Pre-upload security & privacy scan:** 1,135 tracked files + full git history scanned — 0 leaked secrets/keys/tokens, 0 sensitive files in history, 0 real IPs or `.ts.net` tailnet hostnames, 0 non-test security smells, 0 unrelated project references.
+- **Negative boundary & hook proofs:** `agent` -> `jarvis_app_backend` and `hub` -> `gateway` each failed both `ruff` (`TID251`) and isolated `pytest` (`ModuleNotFoundError`); simulated unlisted `agent/` module failed `check_boundaries.py`; `.githooks/commit-msg` rejected freeform/trailing-period/`Plan:` messages and passed all 4 Phase 2 commits live.
+- **GitHub repo & CI:** Private `roiguri/jarvis` created (`roiguri/jarvis-archive` untouched); `secrets.GOOGLE_SERVICES_JSON` set; full CI run `46079728767` succeeded (`Detect Changed Areas` 7s, `Boundaries` 7s, `Hub` 51s, `Agent` 1m11s, `Android` 16m44s + `apk-debug` artifact, `CI Gate` 4s).
+- **Branch protection (`main`):** Required status check `CI Gate` (strict), PRs required (0 approvals), `enforce_admins: false`, `allow_force_pushes: false`, `allow_deletions: false`.
