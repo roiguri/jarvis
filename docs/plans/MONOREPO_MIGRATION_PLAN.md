@@ -1,0 +1,165 @@
+# Jarvis Monorepo Migration Plan & Progress Tracker
+
+> **Source of truth for migration progress.** Each phase ends with a verification gate and stops for user confirmation before proceeding.
+> **Core Principle — Prove As-Is First, Redesign Second:** Phases 1–5 are strictly lift-and-shift (zero wire-contract or behavioral changes). Every live rollout proves **staging + Debug APK** before touching **prod + Release APK**. Phase 6 (Contract Split) starts only after the monorepo is proven in CI, staging, and prod.
+
+## Source Baseline & Audited Facts (Old Repos Read-Only Until Phase 5 Archive)
+
+- `jarvis-agent` (`main`): `09b4af5`
+- `jarvis-app` (`main`): `c0e2f32`
+- Initial monorepo merge commit: `aa08c8c9` *(to be rebuilt in Phase 1b with `Original-Repo:` + `Original-Commit:` trailers)*
+- **GitHub signature image (`agent/tools/github/issues.py:21-31`):** Safe — uses globally public `https://github.com/user-attachments/assets/ae9ed3b2-8f81-4099-a87f-a6dcd9056d5e`; source `agent/docs/assets/jarvis-signature.jpg` preserved.
+- **Two-LXC topology:** Agent runs on **LXC 106** (`jarvis_user`); Hub runs on a **sibling LXC** (`jarvisapp`) with a per-repo read-only SSH deploy key via `core.sshCommand`.
+- **Complete gitignored local-asset inventory** *(excluding venvs, caches, Gradle builds)*:
+  - `jarvis-agent`: `.claude/` (6 skills + `settings.local.json` + `runtime-refactor-oracle.md`), `.agents/` symlink, `.env`, `evals/results/` (26 runs).
+  - `jarvis-app`: `.agents/` symlink, `.claude/scheduled_tasks.lock` (ephemeral), `android/app/google-services.json` *(copied)*, `android/local.properties`, `backend/.dev-hub/` (`dev_stack.sh:19`, `seed_dev_voice_notes.py:54`, `.dev-hub/config.yaml`).
+
+## Monorepo Conventions (Summary)
+
+- **Canonical areas:** `agent`, `hub`, `android`, `contract`, `cross`, `repo`
+- **Commit format:** `<type>(<scope>): <imperative ≤72 chars, no period>` + durable *why* in body + optional permanent GitHub Issue footer (`Closes #N` / `Fixes #N` / `Refs #N`) ONLY. **Never** add `Plan:` footers or reference temporary plans/phases/checklists in commits (pointers go one-way: plans → commits/PRs/issues).
+- **Prod deploy tags (staging never tagged):** `agent-deploy-YYYY-MM-DD-N`, `hub-deploy-YYYY-MM-DD-N`, optional `android-release-YYYY-MM-DD-N` (always query with `--match '<component>-deploy-*'`).
+- **Issue/PR labels:** `area:{agent,hub,android,contract,repo}` + `type:*` + `priority:*`.
+
+---
+
+## Phase 1: Initial Local Merge & Unit-Test Baseline *(Completed)*
+
+- [x] Clone `jarvis-agent` (`main`) and rewrite history into `agent/` via `git filter-repo`
+- [x] Clone `jarvis-app` (`main`) and rewrite history into `hub/` (`backend/` + `docs/` + `scripts/` + root files) and `android/`
+- [x] Merge both histories into `/home/roiguri/projects/private/jarvis` (`main`, commit `aa08c8c9`)
+- [x] Add minimal root `.gitignore` and commit this live tracker (`docs/plans/MONOREPO_MIGRATION_PLAN.md`)
+- [x] Apply minimal subdirectory path fixups (`85e78b07`): `android/app/build.gradle.kts`, `hub/tests/test_contract_drift.py`, `hub/tests/test_fake_agent.py`
+- [x] Split `android/.gitignore` out of `hub/.gitignore` and fix `backend/` prefixes (`90b911c1`)
+- [x] **Phase 1 Verification Gate:**
+  - [x] `git log --follow` verified on files in `agent/`, `hub/`, and `android/`
+  - [x] `agent/` full `pytest` suite passes in isolated `agent/venv` (697 passed)
+  - [x] `hub/` full `pytest` suite (605 passed) + `export_contract.py --check` pass in isolated `hub/.venv`
+  - [x] `android/` `./gradlew testDebugUnitTest` passes
+  - [x] 6 parallel read-only semantic audits completed
+
+---
+
+## Phase 1b: Provenance Rebuild, Local Semantic Fixes & Deployable Binary Parity *(Next — Local-Only)*
+
+- [ ] Rebuild local `jarvis` merge via `git filter-repo` appending `Original-Repo:` + `Original-Commit:` trailers to all 1,466 historical commits; re-apply Phase 1 fixups cleanly on top
+- [ ] Fix `agent/main.py:169` (`git status --porcelain -- .`) so sibling edits don't falsely mark `agent` `(uncommitted)`
+- [ ] Create local gitignored `android/local.properties` (`sdk.dir=/home/roiguri/Android/Sdk`) and check Python 3.11 availability for `agent/venv` parity with CI/prod
+- [ ] **Deployable Binary & Boot-Smoke Parity (local — zero server/phone deploys):**
+  - [ ] Build `./gradlew assembleDebug` + `./gradlew assembleRelease` in both `jarvis/android/` and `jarvis-app/android/`; diff unpacked manifests, `classes*.dex`, `resources.arsc`, signing certs, and `BuildConfig.CONTRACT_VERSION` (`b4798d761570821e`)
+  - [ ] Install `jarvis/hub` in isolated `hub/.venv`, boot against scratch SQLite DB, assert `GET /v1/health` returns `service: "jarvis-app-hub"` and `contract_version: "b4798d761570821e"`
+  - [ ] Run `agent/` pre-restart smoke (`JARVIS_ROOT=<tmp> python -c "import main"`) + all 4 `agent/scripts/ci/check_*.py` guards (`check_paths.py`, `check_channel_agnostic.py`, `check_command_replies.py`, `check_timezone_anchors.py`)
+- [ ] **Phase 1b Verification Gate:**
+  - [ ] Sample `git log` confirms `Original-Repo:` + `Original-Commit:` trailers
+  - [ ] Binary-diff & boot-smoke parity results verified
+  - [ ] User confirmation received before Phase 2
+
+---
+
+## Phase 2: Boundary Enforcement, Local Hooks & Path-Filtered CI
+
+- [ ] Create private GitHub repo `roiguri/jarvis`, set `secrets.GOOGLE_SERVICES_JSON`, and push `main`
+- [ ] Add root baseline `ruff.toml` + `agent/ruff.toml` + `hub/ruff.toml` (`TID251` banned-imports; drop stale `"android"` exclude in `hub/ruff.toml`)
+- [ ] Add `scripts/ci/check_boundaries.py` to enforce dependency manifests (`agent/requirements*.txt`, `hub/pyproject.toml`)
+- [ ] Fix `agent/scripts/ci/check_timezone_anchors.py:71` to skip `".venv"`
+- [ ] Add root `.githooks/pre-commit` (replacing `agent/.githooks/pre-commit`) + optional `.githooks/commit-msg` (enforcing `<type>(<scope>):` with no plan footers), configure `core.hooksPath = .githooks`, delete stale `agent/.githooks/`
+- [ ] Create path-filtered `.github/workflows/ci.yml` (`boundaries`, `agent` on Python 3.11 with `working-directory: agent` + `cache-dependency-path: agent/requirements*.txt` + pytest + all 4 `agent/scripts/ci/*.py` checks, `hub` with `./hub[dev]`, `android` with `platforms;android-37.0` + `GOOGLE_SERVICES_JSON` + `testDebugUnitTest` + `assembleDebug`; never run bare `pytest` from root)
+- [ ] Delete stale `agent/.github/` & `hub/.github/` workflows and set branch-protection required checks
+- [ ] **Phase 2 Verification Gate:**
+  - [ ] Prove an intentional cross-import fails both `ruff` and `pytest`
+  - [ ] Green CI on `roiguri/jarvis` with zero behavioral changes
+  - [ ] User confirmation received before Phase 3
+
+---
+
+## Phase 3: Two-LXC Staging Deploy & Debug APK Live Proof *(Staging First)*
+
+- [ ] Update all 4 `deploy-*` → `agent-deploy-*` consumers in lockstep:
+  - [ ] `agent/deploy/deploy.sh` & `agent/deploy/deploy-staging.sh`
+  - [ ] `agent/deploy/rollback.sh` (also scope `[format-change]` `git log` & `git status` with `-- .`)
+  - [ ] `agent/deploy/backup_state.sh:148` (tag prefix + parameterize `CODE_DIR="${JARVIS_CODE_DIR:-$ROOT/jarvis_code}"`) + `agent/tests/test_backup_prune.py`
+  - [ ] `agent/main.py:165,172` (`git describe --tags --exact-match --match "agent-deploy-*" HEAD` + `startswith("agent-deploy-")`)
+- [ ] Update `agent/deploy/jarvis.service` & `jarvis-staging.service` (`WorkingDirectory` → `.../agent`, `venv` → `.../agent/venv`)
+- [ ] Add `hub/deploy/deploy.sh` & `hub/deploy/deploy-staging.sh` (`hub-deploy-*`; verify `JARVIS_APP_CONFIG` on hub LXC)
+- [ ] Add optional two-LXC transactional coordinator `deploy/deploy-lockstep.sh` (agent LXC 106 + hub sibling LXC)
+- [ ] Mint fresh per-repo SSH deploy keys for `roiguri/jarvis` (read-only hub LXC; read/write agent LXC) and set `core.sshCommand` on staging checkouts
+- [ ] Re-point staging checkouts on both LXCs to `roiguri/jarvis`, rebuild staging venvs, deploy staging
+- [ ] Build & install **Debug APK** (`./gradlew installDebug`) from `jarvis/android/` pointed at staging hub
+- [ ] **Phase 3 Verification Gate:**
+  - [ ] Staging `/v1/health` + live round-trip (Debug APK ↔ staging hub ↔ staging agent) verified
+  - [ ] User confirmation received before Phase 4
+
+---
+
+## Phase 4: Docs & Scripts Architecture Review, `CLAUDE.md`, Skills & Issues Setup *(Dedicated Docs Design Phase)*
+
+- [ ] **Interactive Docs & Scripts Conventions Review (before moving files):**
+  - [ ] Audit every doc in `agent/docs/` and `hub/docs/` (the 12 `design/*.md` files span 5 Android-only, 2 Hub-only, 2 Hub+Android, 3 Agent+Hub+Android) plus scripts (`extract_app_icons.py`, `export_contract.py`, `fake_agent*.py`, `agent/scripts/`)
+  - [ ] Decide unified root `docs/` vs. per-component `docs/` + root cross-system `docs/`, code-doc drift rules, and Doc Ownership Routing Table
+  - [ ] Execute agreed placement (including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
+- [ ] Write thin root `CLAUDE.md` (conventions, boundary rules, unified private-repo privacy policy reconciling `agent/CLAUDE.md:62` vs `hub/CLAUDE.md:25`, Doc Ownership Routing Table) + scoped `agent/CLAUDE.md`, `hub/CLAUDE.md`, `android/CLAUDE.md`
+- [ ] Clean up stale `backend/`/`docs/`/`scripts/`/`/app/jarvis_code` references in live docs (`hub/README.md`, `agent/DEVELOPMENT.md`, `agent/docs/DEPLOY.md`, `agent/tools/google_health/SETUP.md`, `agent/tools/github/issues.py:26`)
+- [ ] Copy the **6 gitignored skills** from `/home/roiguri/projects/private/jarvis-agent/.claude/skills/` and consolidate with the 8 `hub/.claude/skills/` under root `.claude/skills/` (`agent-*`, `hub-*`, `android-*`, unified `deploy-stage` / `deploy-promote` enforcing staging + Debug APK before prod + Release APK)
+- [ ] Move `hub/.claude/settings.json` hook to root `.claude/settings.json`, settle `.agents/skills` tracking vs gitignore, document/migrate gitignored local assets (`jarvis-agent/.env`, `evals/results/`, `jarvis-app/backend/.dev-hub/` path updates)
+- [ ] Create labels (`area:{agent,hub,android,contract,repo}`, `type:*`, `priority:*`), add `.github/ISSUE_TEMPLATE/`, port `.github/workflows/todo-issues.yml` repo-wide, write dry-runnable issue-transfer + remap script (6 `TODO(#176)` markers, `docs/plans/*.md`, plus bare `#N` refs in `GATEWAY.md:228,305,593`, `RUNTIME.md:313`, `DEVELOPMENT.md:267`)
+- [ ] **Phase 4 Verification Gate:**
+  - [ ] Review docs/scripts placement, `CLAUDE.md` hierarchy, unified skills, issue templates, and dry-run issue-transfer output
+  - [ ] Confirm no dangling old-repo paths remain
+  - [ ] User confirmation received before Phase 5
+
+---
+
+## Phase 5: Two-LXC Prod Cutover, Release APK, Issue Transfer & Archive *(As-Is Parity)*
+
+- [ ] Operator configures fresh SSH deploy keys on prod checkouts (agent LXC 106 + hub sibling LXC), re-points prod checkouts to `roiguri/jarvis`, rebuilds prod venvs, runs prod deploys (zero wire-contract changes required)
+- [ ] Operator installs/verifies **Release APK** (`./gradlew installRelease`, in-place) as needed and confirms prod `/v1/health` + live phone round-trip
+- [ ] Run scripted `gh issue transfer` for all 44 open issues (41 agent + 3 app) into `roiguri/jarvis`, apply labels, commit remapped `TODO(#N)` markers + live doc `#N` refs, verify `todo-issues.yml`
+- [ ] **Pre-archive unmerged branch audit** (decide port vs. drop before archiving):
+  - [ ] `jarvis-agent` — `feat/arbox-registration` (`8b206b3`: confirmation-gated Arbox class registration, UNFINISHED — writes 403)
+  - [ ] `jarvis-app` — `notifications-inbox` (`547c8e5`: M21.0 notifications inbox decisions in ARCH and plan)
+- [ ] Archive `roiguri/jarvis-agent` and `roiguri/jarvis-app` on GitHub (read-only)
+- [ ] **Phase 5 Verification Gate:**
+  - [ ] Prod running cleanly from `roiguri/jarvis` with identical behavior
+  - [ ] All 44 open issues live with `area:*` labels and updated refs
+  - [ ] Old repos archived
+  - [ ] User confirmation received before Phase 6
+
+---
+
+## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract)
+
+*Starts only after the monorepo is fully proven in CI, staging, and prod.*
+
+- [ ] Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, CI `bot-contract` + `integration` jobs)
+- [ ] Move `/bot/v1/*` Pydantic models + route constants into `packages/bot-contract` with auto-computed structural `BOT_CONTRACT_VERSION` (stripping `description`, `title`, `examples`)
+- [ ] Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`
+- [ ] Refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`hub/docs/CLIENT_CONTRACT.md` + `hub/docs/client_contract_version.txt`); update `android/app/build.gradle.kts:16` + Android CI triggers (keeping `HUB_SERVICE = "jarvis-app-hub"` aligned)
+- [ ] Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `agent/docs/architecture/channels/jarvis-app/contract.md`, add root `docs/BOT_CONTRACT.md`
+- [ ] Update `hub/scripts/fake_agent*.py` to import `jarvis_bot_contract`
+- [ ] Add `tests/integration/` testing real `agent/` gateway against `hub/` FastAPI `TestClient` in-process
+- [ ] **Phase 6 Verification Gate:**
+  - [ ] Docstring edit produces zero hash change
+  - [ ] `/bot/v1/*` change leaves `client_contract_version.txt` untouched
+  - [ ] `agent`, `hub`, `bot-contract`, and `tests/integration` all pass
+  - [ ] Deployed via `deploy/deploy-lockstep.sh` to **staging + Debug APK** first, then **prod + Release APK**
+  - [ ] User confirmation received; archive this plan and promote follow-ups to GitHub Issues
+
+---
+
+## Tracked Follow-Ups (Post-Migration)
+
+- [ ] Migrate `hub/docs/JARVIS_APP_CHECKLIST.md` into `roiguri/jarvis` GitHub Issues (`area:hub` / `area:android`) and archive the checklist
+- [ ] Repackage `agent/` into an installable `agent/src/jarvis_agent/` package with `agent/pyproject.toml`
+
+---
+
+## Gate Evidence Log
+
+### Phase 1 (2026-11-27)
+- **Commits:** `aa08c8c9` (history merge), `5e20d10b` (root `.gitignore` + tracker), `85e78b07` (3 relative path fixups), `90b911c1` (split `android/.gitignore` & fix `hub/.gitignore`)
+- **`git log --follow`:** `agent/agent.py` (63 commits), `hub/jarvis_app_backend/app.py` (19 commits), `android/app/build.gradle.kts` (24 commits)
+- **`hub/` isolated venv (`hub/.venv`):** `605 passed` + `scripts/export_contract.py --check` current
+- **`agent/` isolated venv (`agent/venv`):** `697 passed` (696 passed in parallel run + `tests/test_triggers.py` `27 passed` solo after CPU-contention misfire)
+- **`android/`:** `./gradlew testDebugUnitTest --no-daemon` `BUILD SUCCESSFUL` (with gitignored `android/app/google-services.json` copied from `jarvis-app`; remember `GOOGLE_SERVICES_JSON` secret in Phase 2 CI)
+- **Read-only semantic audits:** 6 parallel audits completed (`android/`, `hub/`, `agent` core, `agent` deploy/scripts/parity, `agent` gateway/tools/tests, docs/skills/workflows/git metadata)
+- **Old repos untouched:** `jarvis-agent` (`09b4af5`) and `jarvis-app` (`c0e2f32`) clean and unmodified.
