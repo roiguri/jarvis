@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""commit-msg — validate monorepo commit message conventions.
+
+Expected header:
+    <type>(<scope>): <imperative summary, <=72 chars, no trailing period>
+
+Allowed types : feat, fix, refactor, docs, test, chore, ci, perf
+Allowed scopes: agent, hub, android, contract, cross, repo (optional /subarea)
+Forbidden     : ephemeral `Plan:` footers (pointers go plan -> commit, never reverse)
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+HEADER_RE = re.compile(
+    r"^(feat|fix|refactor|docs|test|chore|ci|perf)"
+    r"\((agent|hub|android|contract|cross|repo)(/[a-z0-9._-]+)?\): "
+    r"[^\s].*$"
+)
+ALLOW_AUTO_RE = re.compile(r"^(Merge |Revert |fixup! |squash! |amend! )")
+PLAN_FOOTER_RE = re.compile(r"(?i)^plan\s*:")
+
+
+def main() -> int:
+    msg_path = Path(sys.argv[1])
+    raw_lines = msg_path.read_text(encoding="utf-8").splitlines()
+    lines = [line for line in raw_lines if not line.startswith("#")]
+
+    # Strip leading blank lines.
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        print("commit-msg: empty commit message.", file=sys.stderr)
+        return 1
+
+    header = lines[0]
+    if ALLOW_AUTO_RE.match(header):
+        return 0
+
+    errors: list[str] = []
+    if not HEADER_RE.match(header):
+        errors.append(
+            "Header must match `<type>(<scope>): <summary>`.\n"
+            "  Types : feat, fix, refactor, docs, test, chore, ci, perf\n"
+            "  Scopes: agent, hub, android, contract, cross, repo (optional /subarea)\n"
+            f"  Got   : {header!r}"
+        )
+    if len(header) > 72:
+        errors.append(f"Header exceeds 72 characters ({len(header)} chars): {header!r}")
+    if header.endswith("."):
+        errors.append(f"Header must not end with a period: {header!r}")
+
+    for lineno, line in enumerate(lines[1:], 2):
+        if PLAN_FOOTER_RE.match(line.strip()):
+            errors.append(
+                f"Line {lineno}: do not include ephemeral `Plan:` footers in commits ({line!r})."
+            )
+
+    if errors:
+        print("commit-msg: commit message check FAILED:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        print(
+            "commit-msg: fix the message, or bypass with 'git commit --no-verify' if you truly must.",
+            file=sys.stderr,
+        )
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

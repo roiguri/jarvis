@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# pre-commit — fast staged-file-aware monorepo guardrails.
+#
+# Active once per checkout via:
+#     git config core.hooksPath .githooks
+#
+# Runs fast static/boundary checks (~1-2s). Slower checks (pytest suites,
+# check_command_replies.py, Android Gradle builds) run in GitHub CI.
+# Bypass only in a genuine emergency with: git commit --no-verify
+set -euo pipefail
+
+REPO="$(git rev-parse --show-toplevel)"
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+if [[ -z "$STAGED" ]]; then
+    exit 0
+fi
+
+fail() {
+    echo "pre-commit: $1 FAILED — commit blocked." >&2
+    echo "pre-commit: fix it, or bypass with 'git commit --no-verify' if you truly must." >&2
+    exit 1
+}
+
+# 1. Monorepo boundary check (always fast, stdlib-only).
+if ! out="$(python3 "$REPO/scripts/ci/check_boundaries.py" 2>&1)"; then
+    echo "$out" >&2
+    fail "boundary"
+fi
+
+run_agent=0
+run_hub=0
+
+while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    case "$path" in
+        ruff.toml)
+            run_agent=1
+            run_hub=1
+            ;;
+        agent/docs/*|agent/CLAUDE.md|agent/README.md|agent/DEVELOPMENT.md|agent/tools/google_health/SETUP.md)
+            ;;
+        agent/*)
+            run_agent=1
+            ;;
+        hub/docs/CONTRACT.md|hub/docs/contract_version.txt)
+            run_hub=1
+            ;;
+        hub/docs/*|hub/CLAUDE.md|hub/README.md|hub/.claude/*)
+            ;;
+        hub/*)
+            run_hub=1
+            ;;
+    esac
+done <<< "$STAGED"
+
+# 2. Agent static guards + boundary Ruff check.
+if [[ "$run_agent" -eq 1 ]]; then
+    AGENT_PY="$REPO/agent/venv/bin/python"
+    [[ -x "$AGENT_PY" ]] || AGENT_PY="python3"
+    AGENT_RUFF="$REPO/agent/venv/bin/ruff"
+    [[ -x "$AGENT_RUFF" ]] || AGENT_RUFF="$(command -v ruff || true)"
+
+    if ! out="$(cd "$REPO/agent" && "$AGENT_PY" scripts/ci/check_paths.py 2>&1)"; then
+        echo "$out" >&2
+        fail "agent path-isolation"
+    fi
+    if ! out="$(cd "$REPO/agent" && "$AGENT_PY" scripts/ci/check_channel_agnostic.py 2>&1)"; then
+        echo "$out" >&2
+        fail "agent channel-agnostic"
+    fi
+    if ! out="$(cd "$REPO/agent" && "$AGENT_PY" scripts/ci/check_timezone_anchors.py 2>&1)"; then
+        echo "$out" >&2
+        fail "agent timezone-anchors"
+    fi
+    if [[ -n "$AGENT_RUFF" ]]; then
+        if ! out="$(cd "$REPO/agent" && "$AGENT_RUFF" check . 2>&1)"; then
+            echo "$out" >&2
+            fail "agent ruff boundary"
+        fi
+    else
+        echo "pre-commit: NOTE — ruff not found in agent/venv or PATH; skipping local agent ruff check." >&2
+    fi
+fi
+
+# 3. Hub Ruff lint + format check.
+if [[ "$run_hub" -eq 1 ]]; then
+    HUB_RUFF="$REPO/hub/.venv/bin/ruff"
+    [[ -x "$HUB_RUFF" ]] || HUB_RUFF="$(command -v ruff || true)"
+
+    if [[ -n "$HUB_RUFF" ]]; then
+        if ! out="$(cd "$REPO/hub" && "$HUB_RUFF" check . 2>&1)"; then
+            echo "$out" >&2
+            fail "hub ruff lint"
+        fi
+        if ! out="$(cd "$REPO/hub" && "$HUB_RUFF" format --check . 2>&1)"; then
+            echo "$out" >&2
+            fail "hub ruff format"
+        fi
+    else
+        echo "pre-commit: NOTE — ruff not found in hub/.venv or PATH; skipping local hub ruff check." >&2
+    fi
+fi
