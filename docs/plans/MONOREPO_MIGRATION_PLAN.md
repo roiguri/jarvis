@@ -127,19 +127,19 @@
 
 ---
 
-## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract) *(Awaiting Final Gate Confirmation)*
+## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract) *(Completed)*
 
 *Starts only after the monorepo is fully proven in CI, staging, and prod. Cross-component `tests/integration/` moved to Phase 7 per user decision.*
 
 - [x] **PR 1 (`#54`):** Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, `/bot/v1/*` models + route constants + structural `BOT_CONTRACT_VERSION` stripping `description`/`title`/`examples`, `docs/contracts/BOT_CONTRACT.md`, unit tests, CI `bot-contract` job)
 - [x] **PR 2 (`#55`):** Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`; refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`docs/contracts/CLIENT_CONTRACT.md` + `docs/contracts/client_contract_version.txt`); update `android/app/build.gradle.kts`, `hub/scripts/fake_agent*.py`, `hub/deploy/deploy*.sh`, and CI triggers
 - [x] **PR 3 (`#56`):** Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `docs/agent/architecture/channels/jarvis-app/contract.md`, update `agent/deploy/deploy*.sh` and CI `Agent` install
-- [ ] **Phase 6 Verification Gate:**
+- [x] **Phase 6 Verification Gate:**
   - [x] Docstring edit produces zero hash change on both contracts
   - [x] `/bot/v1/*` change leaves `client_contract_version.txt` untouched
   - [x] `bot-contract`, `hub`, `agent`, and `android` CI jobs all pass
   - [x] Deployed via pre-build APK → deploy → `adb install -r` to **staging + Debug APK** first, then **prod + Release APK**
-  - [ ] User confirmation received before Phase 7
+  - [x] User confirmation received before Phase 7
 
 ---
 
