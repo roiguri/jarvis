@@ -147,11 +147,11 @@
 
 *Post-migration polish — each of Phases 7–10 has its own verification gate.*
 
-- [ ] Audit, consolidate, and refresh all live docs under `docs/{system,agent,hub,android}/`, root, and component `CLAUDE.md`/`README.md` (retire/replace working `JARVIS_APP_ARCHITECTURE.md`, trim/deduplicate long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`, fix stale paths/links)
-- [ ] Evaluate and adopt a lightweight g3doc-style markdown site renderer (e.g. MkDocs Material / Starlight — navigation, search, Mermaid diagrams)
-- [ ] Add automated doc-health checks in CI (`scripts/ci/check_docs.py`: broken relative links, orphan/unindexed docs, doc hygiene rules)
+- [x] Audit, consolidate, and refresh all live docs under `docs/{system,agent,hub,android}/`, root, and component `CLAUDE.md`/`README.md` (retire/replace working `JARVIS_APP_ARCHITECTURE.md`, trim/deduplicate long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`, fix stale paths/links) *(PR #57 `70fa8150`, PR #58 `a2bb4303`, PR #59 `f187f9ad`)*
+- [x] Evaluate and adopt a lightweight g3doc-style markdown site renderer (MkDocs Material with Jarvis brand theme, top tabs, breadcrumbs, search, Mermaid, `./scripts/docs.sh`, and path-filtered strict CI build) *(PR #60 `88ee2fb2`)*
+- [x] Add automated doc-health checks in CI (`scripts/ci/check_docs.py`: broken relative links, stale paths, orphan/unindexed docs, Mermaid semicolon trap + unit tests) *(PR #59 `f187f9ad`)*
 - [ ] **Phase 7 Verification Gate:**
-  - [ ] Consolidated docs reviewed & merged via small focused PRs, g3doc-style site renders cleanly, CI doc-health guard green
+  - [x] Consolidated docs reviewed & merged via small focused PRs, g3doc-style site renders cleanly, CI doc-health guard green
   - [ ] User confirmation received before Phase 8
 
 ---
