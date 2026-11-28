@@ -93,20 +93,20 @@
 
 ---
 
-## Phase 4: Docs & Scripts Architecture Review, `CLAUDE.md`, Skills & Issues Setup *(PRs Open for Review)*
+## Phase 4: Docs & Scripts Architecture Review, `CLAUDE.md`, Skills & Issues Setup *(Completed)*
 
 - [x] **Interactive Docs & Scripts Conventions Review (before moving files):**
   - [x] Audit every doc in `agent/docs/` and `hub/docs/` (the 12 `design/*.md` files span 5 Android-only, 2 Hub-only, 2 Hub+Android, 3 Agent+Hub+Android) plus scripts (`extract_app_icons.py`, `export_contract.py`, `fake_agent*.py`, `agent/scripts/`)
   - [x] Decide unified root `docs/` (`contracts/`, `system/`, `agent/`, `hub/`, `android/`, `plans/`, `archive/{agent,app}/`), per-component `scripts/`, lean `CLAUDE.md` + `docs/README.md` ownership table
   - [x] Execute mechanical file moves & path updates on `main` (`aa787928`, including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
-- [x] Write root `README.md`, `docs/README.md`, thin root `CLAUDE.md`, updated `agent/CLAUDE.md` & `hub/CLAUDE.md`, new `android/CLAUDE.md`, and clean up stale paths in live docs *(PR #1 — `docs/phase4-readme-claude`)*
-- [x] Consolidate remaining skills into root `.claude/skills/` (`pilot`, `plan`, `build`, `verify`, `app-dev-loop`, `agent-code-review`, `agent-cost-review`, `agent-heartbeat-assert`, `pr-review-sorter`), add tracked `.agents/skills` symlink, move `.claude/settings.json` to root, remove `hub/.claude/`, update `agent/.env.example` (verified via `check_env.sh`), add `hub/config.example.yaml` *(PR #2 — `docs/phase4-skills-and-templates`)*
+- [x] Write root `README.md`, `docs/README.md`, thin root `CLAUDE.md`, updated `agent/CLAUDE.md` & `hub/CLAUDE.md`, new `android/CLAUDE.md`, and clean up stale paths in live docs *(PR #1 — `35bca256`)*
+- [x] Consolidate remaining skills into root `.claude/skills/` (`pilot`, `plan`, `build`, `verify`, `app-dev-loop`, `agent-code-review`, `agent-cost-review`, `agent-heartbeat-assert`, `pr-review-sorter`), add tracked `.agents/skills` symlink, move `.claude/settings.json` to root, remove `hub/.claude/`, update `agent/.env.example` (verified via `check_env.sh`), add `hub/config.example.yaml` *(PR #2 — `bf289010`)*
 - [x] Copy gitignored local dev assets (`agent/.env`, `agent/evals/results/`, `hub/.dev-hub/` with path updates)
-- [x] Create 13 monorepo labels (`area:*`, `type:*`, `priority:*`) on `roiguri/jarvis`; add `.github/ISSUE_TEMPLATE/`, multi-language `.github/workflows/todo-issues.yml`, and dry-runnable `scripts/migration/transfer_issues.py` *(PR #3 — `chore/phase4-issues-setup`)*
-- [ ] **Phase 4 Verification Gate:**
-  - [ ] Review and merge Phase 4 PRs (#1, #2, #3) and dry-run issue-transfer output
-  - [ ] Confirm green CI and no dangling old-repo paths remain
-  - [ ] User confirmation received before Phase 5
+- [x] Create 13 monorepo labels (`area:*`, `type:*`, `priority:*`) on `roiguri/jarvis`; add `.github/ISSUE_TEMPLATE/`, multi-language `.github/workflows/todo-issues.yml`, and dry-runnable `scripts/migration/transfer_issues.py` *(PR #3 — `ec228502`)*
+- [x] **Phase 4 Verification Gate:**
+  - [x] Review and merge Phase 4 PRs (#1, #2, #3) and dry-run issue-transfer output
+  - [x] Confirm green CI and no dangling old-repo paths remain
+  - [x] User confirmation received before Phase 5
 
 ---
 
