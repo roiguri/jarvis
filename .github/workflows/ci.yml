@@ -142,15 +142,15 @@ jobs:
                   if p not in agent_docs_excluded:
                       agent = True
 
-              # Hub (plus client contract artifacts in docs/contracts/)
-              if p in hub_contract_files:
+              # Hub (plus client contract artifacts & wire fixtures in docs/contracts/)
+              if p in hub_contract_files or p.startswith("docs/contracts/fixtures/"):
                   hub = True
               elif p.startswith("hub/"):
                   if not p.startswith("hub/.claude/") and p not in hub_docs_excluded:
                       hub = True
 
-              # Android (also re-runs if client_contract_version.txt changes)
-              if p == "docs/contracts/client_contract_version.txt":
+              # Android (also re-runs if client_contract_version.txt or wire fixtures change)
+              if p == "docs/contracts/client_contract_version.txt" or p.startswith("docs/contracts/fixtures/"):
                   android = True
               elif p.startswith("android/"):
                   if p not in android_docs_excluded:
@@ -249,7 +249,9 @@ jobs:
         run: pytest tests -q
 
       - name: Contract drift check
-        run: python scripts/export_contract.py --check
+        run: |
+          python scripts/export_contract.py --check
+          python scripts/export_wire_fixtures.py --check
 
   android:
     name: Android (unit tests + lint + debug APK)
