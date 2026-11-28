@@ -15,16 +15,11 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
 
 ## Preconditions
 
-1. **Local checks green** for every touched component:
-   - **Always:** `python3 scripts/ci/check_boundaries.py`
+1. **Tests & contract checks green on the current commit** *(fast guards — `check_boundaries.py`, Ruff, `check_paths.py`, `check_channel_agnostic.py`, `check_timezone_anchors.py` — already ran in `.githooks/pre-commit`; skip any suite below that already passed on this exact commit)*:
    - **If `agent/` changed:**
-     - `cd agent && venv/bin/ruff check . && venv/bin/pytest -q`
-     - `cd agent && venv/bin/python scripts/ci/check_paths.py`
-     - `cd agent && venv/bin/python scripts/ci/check_channel_agnostic.py`
+     - `cd agent && venv/bin/pytest -q`
      - `cd agent && venv/bin/python scripts/ci/check_command_replies.py`
-     - `cd agent && venv/bin/python scripts/ci/check_timezone_anchors.py`
    - **If `hub/` changed:**
-     - `cd hub && .venv/bin/ruff check . && .venv/bin/ruff format --check .`
      - `cd hub && .venv/bin/pytest tests -q`
      - `cd hub && .venv/bin/python scripts/export_contract.py --check`
    - **If `android/` changed:**
