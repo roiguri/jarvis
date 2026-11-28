@@ -37,7 +37,14 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
    # or --force-with-lease after rebasing onto origin/main
    ```
 
-2. **Stage Hub** *(when `hub/` changed; requires user approval)*:
+2. **Pre-build Debug APK & verify ADB** *(when `android/` or `docs/contracts/contract_version.txt` changed — do this BEFORE restarting staging Hub so the Debug app doesn't freeze during a 2–3 minute Gradle build)*:
+   ```bash
+   cd android && ./gradlew assembleDebug --no-daemon
+   ~/Android/Sdk/platform-tools/adb devices -l
+   ```
+   Confirm the phone is online and note its `<serial>` (see the `android-device` skill).
+
+3. **Stage Hub** *(when `hub/` changed; requires user approval)*:
    - Prepare & smoke-check on the Hub LXC (runs as `jarvisapp`, read-only deploy key pinned via `core.sshCommand`, never restarts):
      ```bash
      ssh jarvis-app "/opt/jarvis-hub-staging/repo/hub/deploy/deploy-staging.sh <branch>"
@@ -53,7 +60,13 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
      ```
    - *(Note: If staging Hub's DB was ever wiped, restart staging Agent afterwards so its in-memory `bot_updates` poll offset resets.)*
 
-3. **Stage Agent** *(when `agent/` changed; requires user approval)*:
+4. **Install pre-built Debug APK immediately in-place** *(when `android/` or `docs/contracts/contract_version.txt` changed; requires user approval on phone — run right after step 3 to prevent `D50` freeze)*:
+   - See the `android-device` skill. **Always install in-place — never uninstall first** (uninstalling wipes the device token and forces re-onboarding):
+     ```bash
+     ~/Android/Sdk/platform-tools/adb -s <serial> install -r android/app/build/outputs/apk/debug/app-debug.apk
+     ```
+
+5. **Stage Agent** *(when `agent/` changed; requires user approval)*:
    - Prepare & smoke-check on LXC 106 (auto-drops to `jarvis_user`, checks `import main` under `JARVIS_ROOT=/app/jarvis_staging` + `check_paths.py` + systemd unit, never restarts):
      ```bash
      ssh pve "pct exec 106 -- /app/jarvis_staging/code/agent/deploy/deploy-staging.sh <branch>"
@@ -68,13 +81,7 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
      - `root   : /app/jarvis_staging`
      - `proactive : heartbeat=off reminders=off webhook=off`
 
-4. **Install Debug APK in-place** *(when `android/` or `docs/contracts/contract_version.txt` changed; requires user approval on phone)*:
-   - See the `android-device` skill. **Always install in-place — never uninstall first** (uninstalling wipes the device token and forces re-onboarding):
-     ```bash
-     cd android && ./gradlew installDebug --no-daemon
-     ```
-
-5. **Prove live on staging:**
+6. **Prove live on staging:**
    - User sends a test message from the Debug APK (`com.jarvis.app.debug`, pointed at staging `:8443`) and/or staging Telegram bot and confirms the reply and behavior.
    - Inspect live logs if needed:
      ```bash
@@ -82,7 +89,7 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
      ssh pve "pct exec <hub-ctid> -- journalctl -u jarvis-hub-staging -n 100 --no-pager"
      ```
 
-6. **Open PR & merge to `main`** *(only after staging proves it; ask before merging)*:
+7. **Open PR & merge to `main`** *(only after staging proves it; ask before merging)*:
    - Rebase onto `origin/main` first (`main` branch protection requires up-to-date branches).
    - `gh pr create --base main --fill`
    - Wait for **`CI Gate`** to pass green (path-filtered jobs: `Boundaries`, plus triggered `Agent` / `Hub` / `Android`). Never merge red or use admin bypass to skip a failing check.

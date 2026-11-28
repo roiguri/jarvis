@@ -17,7 +17,7 @@ Host identifiers are always placeholders — real values live in `~/.ssh/config`
 
 - **ADB binary:** `~/Android/Sdk/platform-tools/adb` (or `$ANDROID_HOME/platform-tools/adb`). Never mix two different `adb` binaries/servers on the same machine.
 - **Side-by-side app IDs:** Debug (`com.jarvis.app.debug`, pointed at staging `:8443` or local `:8000`) and Release (`com.jarvis.app`, pointed at prod `:443`) coexist on the same phone.
-- **Always install in-place — never uninstall first.** `./gradlew installDebug` and `./gradlew installRelease` upgrade over the existing app and keep DataStore (device token + paired `base_url`). Uninstalling or running `pm clear` drops both and forces a full re-onboard. Use `pm clear` only when a clean slate is explicitly desired.
+- **Always install in-place — never uninstall first.** `adb install -r`, `./gradlew installDebug`, and `./gradlew installRelease` all upgrade over the existing app and keep DataStore (device token + paired `base_url`). Uninstalling or running `pm clear` drops both and forces a full re-onboard. Use `pm clear` only when a clean slate is explicitly desired.
 - **Staging + Debug APK first:** Always prove changes on staging + Debug APK before building/installing Release APK against prod.
 
 ## Common Commands
@@ -29,13 +29,23 @@ Host identifiers are always placeholders — real values live in `~/.ssh/config`
    *(If multiple devices/emulators are attached, always pin `ANDROID_SERIAL=<serial>` for Gradle and `adb -s <serial>` for ADB commands so installs never hit the wrong target.)*
 
 2. **Build & install in-place:**
-   ```bash
-   # Staging / development (Debug APK -> com.jarvis.app.debug):
-   cd android && ./gradlew installDebug --no-daemon
+   - **Coordinated with a Hub deploy (preferred — avoids a 2–3 min freeze window):** pre-build the APK first, deploy/restart Hub, then install the pre-built APK immediately (~2s):
+     ```bash
+     # Staging / development (Debug APK -> com.jarvis.app.debug):
+     cd android && ./gradlew assembleDebug --no-daemon
+     # ... deploy & restart Hub ...
+     ~/Android/Sdk/platform-tools/adb -s <serial> install -r android/app/build/outputs/apk/debug/app-debug.apk
 
-   # Production (Release APK -> com.jarvis.app; requires explicit user approval):
-   cd android && ./gradlew installRelease --no-daemon
-   ```
+     # Production (Release APK -> com.jarvis.app; requires explicit user approval):
+     cd android && ./gradlew assembleRelease --no-daemon
+     # ... deploy & restart Hub ...
+     ~/Android/Sdk/platform-tools/adb -s <serial> install -r android/app/build/outputs/apk/release/app-release.apk
+     ```
+   - **Android-only change (one-shot convenience):**
+     ```bash
+     cd android && ./gradlew installDebug --no-daemon
+     # or ./gradlew installRelease --no-daemon (prod; requires explicit user approval)
+     ```
 
 3. **Run unit tests + lint locally:**
    ```bash
