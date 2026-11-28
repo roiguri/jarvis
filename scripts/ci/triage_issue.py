@@ -34,13 +34,15 @@ AREA_LABELS: frozenset[str] = frozenset(
     {"area:agent", "area:hub", "area:android", "area:contract", "area:repo"}
 )
 PRIORITY_LABELS: frozenset[str] = frozenset(
-    {"priority:urgent", "priority:high", "priority:medium", "priority:low"}
+    {"priority:urgent", "priority:high", "priority:medium", "priority:low", "priority:nit"}
 )
 CROSS_STACK_LABEL = "cross-stack"
 
 TOPICS: tuple[str, ...] = (
     "Chat & UX",
     "Mini-Apps",
+    "Media & Voice",
+    "Notifications & OS",
     "Memory & Dream",
     "Skills & Tools",
     "Runtime & Transport",

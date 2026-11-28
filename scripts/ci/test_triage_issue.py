@@ -128,6 +128,14 @@ class TestTriageIssue(unittest.TestCase):
             )
         )
 
+    def test_nit_priority_and_new_topics(self) -> None:
+        body = "### Affected Area(s)\n\n- [x] `area:android`\n\n### Topic\n\nMedia & Voice\n\n### Priority\n\npriority:nit\n"
+        form = parse_issue_form(body)
+        self.assertEqual(form.topic, "Media & Voice")
+        self.assertEqual(form.priority, "priority:nit")
+        plan = plan_triage_updates(existing_labels={"type:bug"}, form=form)
+        self.assertEqual(plan.labels_to_add, ("area:android", "priority:nit"))
+
 
 if __name__ == "__main__":
     unittest.main()
