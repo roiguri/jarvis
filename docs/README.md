@@ -37,12 +37,9 @@ docs/
 
 ## Local Docs Site Preview (MkDocs Material)
 
-Browse all live docs locally with sidebar navigation, instant search, and rendered Mermaid diagrams using [`mkdocs.yml`](../mkdocs.yml):
+Browse all live docs locally with top tabs, sidebar navigation, instant search, and rendered Mermaid diagrams using [`mkdocs.yml`](../mkdocs.yml):
 
 ```bash
-python3 -m venv .venv-docs
-.venv-docs/bin/pip install -r docs/requirements.txt
-NO_MKDOCS_2_WARNING=1 .venv-docs/bin/mkdocs serve    # http://127.0.0.1:8000
+./scripts/docs.sh          # auto-bootstraps .venv-docs & serves at http://127.0.0.1:8001
+./scripts/docs.sh build    # strict build check (same as CI)
 ```
-
-Verify the strict build (`NO_MKDOCS_2_WARNING=1 .venv-docs/bin/mkdocs build --strict`) before merging changes to `docs/` or `mkdocs.yml`.

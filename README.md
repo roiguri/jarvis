@@ -66,4 +66,4 @@ Start at **[`docs/README.md`](docs/README.md)** for the full index and ownership
 - **Hub:** [`hub/README.md`](hub/README.md), [`docs/hub/deploy.md`](docs/hub/deploy.md), [`docs/hub/hub-foundations.md`](docs/hub/hub-foundations.md)
 - **Android:** [`docs/android/`](docs/android/)
 - **Active Plans:** [`docs/plans/`](docs/plans/)
-- **Local Docs Site:** Run `.venv-docs/bin/mkdocs serve` (see [`docs/README.md`](docs/README.md#local-docs-site-preview-mkdocs-material)) for sidebar navigation, full-text search, and Mermaid rendering via [`mkdocs.yml`](mkdocs.yml).
+- **Local Docs Site:** Run `./scripts/docs.sh` (see [`docs/README.md`](docs/README.md#local-docs-site-preview-mkdocs-material)) for top-tab navigation, full-text search, and Mermaid rendering via [`mkdocs.yml`](mkdocs.yml).
