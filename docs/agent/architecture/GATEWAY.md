@@ -97,6 +97,14 @@ The Outbox standardizes what the call sites used to hand-roll:
 
 `send_to_owner` remains the channel-level seam: no caller knows `ALLOWED_USER_ID`, `chat_id`, or any channel-specific addressing. The channel reads its own owner-config env (via the factory) at construction time and addresses internally.
 
+**Webhook media notifier batching (`gateway/webhook/notifier.py`).** Media-ready pushes from Sonarr/Radarr + Jellyfin aggregate into one notification per batch, keyed `"{SeriesTitle}__S{NN}"` (episodes) or `"Movies"`:
+
+1. Arr `Download` event → `record_arr_download(key, count)` sets `expected`.
+2. Jellyfin `ItemAdded` → `add_ready_item(key, name)` increments `ready`.
+3. `ready >= expected > 0` → immediate dispatch through the Outbox (`EVENT_MEDIA`).
+4. Otherwise a silence-timer fallback fires (`SILENCE_SERIES = 600s` for series, `SILENCE_MOVIE = 120s` for movies).
+5. Jellyfin-before-Arr ordering is safe — `expected` is re-checked on every `record_arr_download` call.
+
 ### Plane 3 — Confirmation (destructive tool → user → action)
 
 Destructive tools (`delete_memory`, `delete_sonarr_series_with_files`, etc.) cannot run silently. They must ask the owner first. The flow:
