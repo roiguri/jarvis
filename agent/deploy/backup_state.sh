@@ -26,7 +26,7 @@ ROOT="${JARVIS_ROOT:-/app}"
 MEMORY_DIR="$ROOT/jarvis_memory"
 DATA_DIR="$ROOT/jarvis_data"
 BACKUP_DIR="$ROOT/backups"
-CODE_DIR="$ROOT/jarvis_code"
+CODE_DIR="${JARVIS_CODE_DIR:-$ROOT/jarvis_code}"
 SERVICE="${JARVIS_SERVICE:-jarvis.service}"
 KEEP_DEFAULT=10
 KEEP_DEPLOYS=5   # rollback floor: the newest tarballs keyed to a deploy tag that still exists
@@ -140,12 +140,12 @@ cmd_prune() {
     done
     [[ -d "$BACKUP_DIR" ]] || { log "no backup dir at $BACKUP_DIR — nothing to prune"; return 0; }
 
-    # deploy-* tags that still exist: the newest KEEP_DEPLOYS tarballs keyed to one are kept,
+    # agent-deploy-* tags that still exist: the newest KEEP_DEPLOYS tarballs keyed to one are kept,
     # so rollback.sh can auto-pick the matching state for the last few deploys. Older deploys
     # fall back to the container backup (rollback.sh lists what is left when none matches).
     local tags=""
     if git -C "$CODE_DIR" rev-parse >/dev/null 2>&1; then
-        tags="$(git -C "$CODE_DIR" tag -l 'deploy-*')"
+        tags="$(git -C "$CODE_DIR" tag -l 'agent-deploy-*')"
     fi
 
     local all=()

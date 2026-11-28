@@ -13,8 +13,8 @@
 # for you (that stops the service and is the owner's conscious call).
 #
 # Usage:
-#   deploy/rollback.sh                     list recent deploy-* tags, newest first
-#   deploy/rollback.sh <deploy-tag> [why]  roll back to that tag
+#   agent/deploy/rollback.sh                           list recent agent-deploy-* tags, newest first
+#   agent/deploy/rollback.sh <agent-deploy-tag> [why]  roll back to that tag
 
 set -euo pipefail
 
@@ -42,39 +42,39 @@ die() { echo "rollback: ERROR: $*" >&2; exit 1; }
 cd "$REPO"
 git fetch --quiet --tags origin 2>/dev/null || true
 
-# No arg: list recent deploy tags and exit.
+# No arg: list recent agent deploy tags and exit.
 if [[ $# -eq 0 ]]; then
-    echo "Recent deploy tags (newest first):" >&2
+    echo "Recent agent deploy tags (newest first):" >&2
     git for-each-ref --sort=-creatordate \
         --format='  %(refname:short)  %(creatordate:short)  %(subject)' \
-        'refs/tags/deploy-*' | head -15 >&2
+        'refs/tags/agent-deploy-*' | head -15 >&2
     echo >&2
-    echo "Roll back with:  deploy/rollback.sh <tag> [reason]" >&2
+    echo "Roll back with:  agent/deploy/rollback.sh <tag> [reason]" >&2
     exit 0
 fi
 
 TAG="$1"; shift
 REASON="${*:-(no reason given)}"
 
-[[ "$TAG" == deploy-* ]] || die "'$TAG' is not a deploy-* tag."
+[[ "$TAG" == agent-deploy-* ]] || die "'$TAG' is not an agent-deploy-* tag."
 git rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null || die "no such tag: $TAG"
-[[ -z "$(git status --porcelain)" ]] || die "working tree is dirty — commit or stash first."
+[[ -z "$(git status --porcelain -- .)" ]] || die "working tree is dirty — commit or stash first."
 
 old_head="$(git rev-parse --short HEAD)"
-undone="$(git log --oneline "$TAG"..HEAD || true)"
-[[ -n "$undone" ]] || die "HEAD is already at or behind $TAG — nothing to roll back."
+undone="$(git log --oneline "$TAG"..HEAD -- . || true)"
+[[ -n "$undone" ]] || die "HEAD is already at or behind $TAG (for agent/) — nothing to roll back."
 
-say "rolling back to $TAG; this undoes:"
+say "rolling back to $TAG; this undoes (agent/):"
 echo "$undone" | sed 's/^/    /' >&2
 
-# Detect a persisted-format change among the commits being undone, and find the
+# Detect a persisted-format change among the agent commits being undone, and find the
 # tarball that predates the FIRST undone deploy (its pre-pull snapshot) — computed
 # BEFORE the checkout moves HEAD.
 FORMAT_CHANGE=0
 restore_tarball=""
 if echo "$undone" | grep -qiE '\[format-change\]'; then
     FORMAT_CHANGE=1
-    first_undone="$(git tag -l 'deploy-*' --merged HEAD --no-merged "$TAG" 2>/dev/null | sort | head -1 || true)"
+    first_undone="$(git tag -l 'agent-deploy-*' --merged HEAD --no-merged "$TAG" 2>/dev/null | sort | head -1 || true)"
     [[ -n "$first_undone" ]] && \
         restore_tarball="$(ls -1t "$BACKUP_DIR"/state-"$first_undone"-*.tar.gz 2>/dev/null | head -1 || true)"
 fi
@@ -99,7 +99,7 @@ rollback: done — service NOT restarted (that's yours).
     now at : $TAG ($new_head)  [DETACHED]
     undid  : $(echo "$undone" | grep -c .) commit(s) back from $old_head
     restart: pct exec 106 -- systemctl restart $SERVICE
-    note   : the tree is detached; deploy/deploy.sh refuses until you pass --force
+    note   : the tree is detached; agent/deploy/deploy.sh refuses until you pass --force
              (which returns you to main and clears the rollback marker).
 EOF
 
@@ -111,7 +111,7 @@ rollback: !! FORMAT CHANGE UNDONE — the old code will read new-format data.
        !! Restore the matching state BEFORE restarting:
 EOF
     if [[ -n "$restore_tarball" ]]; then
-        echo "       !!   deploy/backup_state.sh --restore $restore_tarball" >&2
+        echo "       !!   agent/deploy/backup_state.sh --restore $restore_tarball" >&2
     else
         echo "       !!   couldn't auto-pick the tarball; choose the pre-change one from:" >&2
         ls -1t "$BACKUP_DIR"/state-*.tar.gz 2>/dev/null | head -6 | sed 's/^/       !!     /' >&2

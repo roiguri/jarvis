@@ -8,11 +8,11 @@
 # Flow:
 #   refuse if rolled-back/detached (unless --force) → clean-tree check → snapshot
 #   state keyed to the tag-to-be → fetch → checkout main → pull --ff-only origin
-#   main → tag deploy-YYYY-MM-DD-N (push) → sync deps if requirements.txt moved →
+#   main → tag agent-deploy-YYYY-MM-DD-N (push) → sync deps if requirements.txt moved →
 #   import smoke check → path-isolation check → assert the unit declares
 #   JARVIS_ROOT → prune old backups → print the restart hand-off.
 #
-# Usage: deploy/deploy.sh [--force]
+# Usage: agent/deploy/deploy.sh [--force]
 #   --force   deploy even from a detached/rolled-back HEAD (see step 0).
 
 set -euo pipefail
@@ -67,14 +67,14 @@ fi
 # 1. Clean working tree — a deploy must not fold uncommitted edits into the pull.
 [[ -z "$(git status --porcelain)" ]] || die "working tree is dirty — commit or stash first."
 
-# 2. Compute the tag-to-be (deploy-DATE-N) and snapshot state under that label,
+# 2. Compute the tag-to-be (agent-deploy-DATE-N) and snapshot state under that label,
 #    BEFORE the pull. Rollback restores code; this tarball restores data if the new
 #    code changed a persisted format (see docs/DEPLOY.md).
 git fetch --quiet --tags origin
 today="$(date -u +%Y-%m-%d)"
 n=1
-while git rev-parse -q --verify "refs/tags/deploy-${today}-${n}" >/dev/null; do n=$((n + 1)); done
-TAG="deploy-${today}-${n}"
+while git rev-parse -q --verify "refs/tags/agent-deploy-${today}-${n}" >/dev/null; do n=$((n + 1)); done
+TAG="agent-deploy-${today}-${n}"
 say "tag-to-be: $TAG"
 req_before="$(sha256sum "$REQ" 2>/dev/null | cut -d' ' -f1 || true)"
 
@@ -140,5 +140,5 @@ deploy: ready — service NOT restarted (that's yours).
     landed : $new_sha on main
     tag    : $TAG
     restart: pct exec 106 -- systemctl restart $SERVICE
-    verify : scripts/jrestart.sh   (or watch journalctl for the 'Running code:' block)
+    verify : pct exec 106 -- $REPO/scripts/jrestart.sh   (or watch journalctl for the 'Running code:' block)
 EOF

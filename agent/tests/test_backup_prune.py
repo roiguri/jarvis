@@ -43,7 +43,7 @@ def _prune(root, *args):
 
 
 def test_keeps_newest_n_and_last_deploys(root):
-    deploys = [f"deploy-2026-10-{d:02d}-1" for d in range(1, 9)]  # 8 deploys, oldest first
+    deploys = [f"agent-deploy-2026-10-{d:02d}-1" for d in range(1, 9)]  # 8 deploys, oldest first
     manual = [f"manual{i}" for i in range(4)]
     _make(root, deploys + manual, deploys)
     left = _prune(root, "3")
@@ -53,12 +53,26 @@ def test_keeps_newest_n_and_last_deploys(root):
 
 def test_untagged_deploy_label_gets_no_floor(root):
     # a snapshot whose deploy aborted before tagging is just an old tarball
-    _make(root, ["deploy-2026-10-01-1", "deploy-2026-10-02-1", "x1", "x2"], ["deploy-2026-10-02-1"])
-    assert _prune(root, "2") == {"x1", "x2", "deploy-2026-10-02-1"}
+    _make(
+        root,
+        ["agent-deploy-2026-10-01-1", "agent-deploy-2026-10-02-1", "x1", "x2"],
+        ["agent-deploy-2026-10-02-1"],
+    )
+    assert _prune(root, "2") == {"x1", "x2", "agent-deploy-2026-10-02-1"}
+
+
+def test_hub_deploy_tags_do_not_get_agent_floor(root):
+    # hub-deploy-* tags in the shared monorepo must not count toward agent's deploy floor
+    _make(
+        root,
+        ["hub-deploy-2026-10-01-1", "agent-deploy-2026-10-02-1", "x1", "x2"],
+        ["hub-deploy-2026-10-01-1", "agent-deploy-2026-10-02-1"],
+    )
+    assert _prune(root, "2") == {"x1", "x2", "agent-deploy-2026-10-02-1"}
 
 
 def test_dry_run_deletes_nothing(root):
-    labels = [f"deploy-2026-10-{d:02d}-1" for d in range(1, 15)]
+    labels = [f"agent-deploy-2026-10-{d:02d}-1" for d in range(1, 15)]
     _make(root, labels, labels)
     before = set(os.listdir(root / "backups"))
     r = subprocess.run(["bash", SCRIPT, "--prune", "--dry-run", "2"], capture_output=True,

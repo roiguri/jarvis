@@ -10,16 +10,16 @@ StartLimitBurst=5
 Type=simple
 User=jarvis_user
 Group=jarvis_user
-WorkingDirectory=/app/jarvis_code
+WorkingDirectory=/app/jarvis_code/agent
 # Point directly to the Python executable inside the virtual environment
-ExecStart=/app/jarvis_code/venv/bin/python3 /app/jarvis_code/main.py
+ExecStart=/app/jarvis_code/agent/venv/bin/python3 /app/jarvis_code/agent/main.py
 Restart=always
 RestartSec=30
 TimeoutStopSec=30
 StandardOutput=journal
 StandardError=journal
 # Ensure the venv is in the path
-Environment="PATH=/app/jarvis_code/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PATH=/app/jarvis_code/agent/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # Instance identity: JARVIS_ROOT is the single declared fact — every state path
 # (memory, data, secrets) derives from it and the process refuses to start if it
 # is unset. The three toggles are this instance's opt-in to proactive behavior;

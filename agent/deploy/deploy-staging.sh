@@ -11,7 +11,7 @@
 #   import smoke check under JARVIS_ROOT=/app/jarvis_staging → path-isolation check →
 #   assert unit declares JARVIS_ROOT=/app/jarvis_staging → print restart hand-off.
 #
-# Usage: deploy/deploy-staging.sh <branch>
+# Usage: agent/deploy/deploy-staging.sh <branch>
 #   <branch>  pushed branch name on origin (e.g. feat/quote-reply, or main).
 
 set -euo pipefail
@@ -37,7 +37,7 @@ fi
 
 case "${1:-}" in
     --help | -h) grep '^#' "$0" | grep -v '^#!' | sed 's/^# \?//'; exit 0 ;;
-    "")          echo "deploy-staging: ERROR: branch name required (e.g. deploy/deploy-staging.sh feat/my-branch)" >&2; exit 2 ;;
+    "")          echo "deploy-staging: ERROR: branch name required (e.g. agent/deploy/deploy-staging.sh feat/my-branch)" >&2; exit 2 ;;
     -*)          echo "deploy-staging: unknown arg '$1' (see --help)" >&2; exit 2 ;;
 esac
 if [[ $# -gt 1 ]]; then

@@ -161,15 +161,16 @@ def _running_provenance() -> dict:
         ).stdout.strip()
 
     try:
-        # --exact-match exits non-zero (empty stdout) when HEAD is not on a tag.
-        tag = _git("describe", "--tags", "--exact-match", "HEAD")
+        # --exact-match exits non-zero (empty stdout) when HEAD is not on an agent deploy tag.
+        # --match scopes to agent-deploy-* so a hub-deploy-* tag on the same SHA cannot collide.
+        tag = _git("describe", "--tags", "--exact-match", "--match", "agent-deploy-*", "HEAD")
         return {
             "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
             "sha": _git("rev-parse", "--short", "HEAD") or "unknown",
             "dirty": bool(_git("status", "--porcelain", "--", ".")),
             "subject": _git("log", "-1", "--format=%s") or "unknown",
             "date": _git("log", "-1", "--format=%cs") or "unknown",  # %cs = YYYY-MM-DD
-            "deploy": tag if tag.startswith("deploy-") else "none",
+            "deploy": tag if tag.startswith("agent-deploy-") else "none",
             # Detached HEAD = a rollback (rollback.sh checks out a deploy tag). Loud
             # in the block so a rolled-back prod says so on every boot, not silently.
             "detached": not _git("symbolic-ref", "-q", "HEAD"),

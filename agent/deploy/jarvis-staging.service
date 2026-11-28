@@ -10,16 +10,16 @@ StartLimitBurst=5
 Type=simple
 User=jarvis_user
 Group=jarvis_user
-WorkingDirectory=/app/jarvis_staging/code
+WorkingDirectory=/app/jarvis_staging/code/agent
 # Point directly to the Python executable inside the staging virtual environment
-ExecStart=/app/jarvis_staging/code/venv/bin/python3 /app/jarvis_staging/code/main.py
+ExecStart=/app/jarvis_staging/code/agent/venv/bin/python3 /app/jarvis_staging/code/agent/main.py
 Restart=always
 RestartSec=30
 TimeoutStopSec=30
 StandardOutput=journal
 StandardError=journal
 # Ensure the staging venv is in the path
-Environment="PATH=/app/jarvis_staging/code/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PATH=/app/jarvis_staging/code/agent/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # Instance identity only — no proactive toggles. All three default off in code, so
 # staging is inert (no heartbeat, no reminders, no webhook) and never messages the
 # owner. Add a single JARVIS_*_ENABLED=true line here only for a run that
