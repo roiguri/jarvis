@@ -110,40 +110,36 @@
 
 ---
 
-## Phase 5: Two-LXC Prod Cutover, Release APK, Issue Transfer & Archive *(As-Is Parity — Awaiting Final Gate Confirmation)*
+## Phase 5: Two-LXC Prod Cutover, Release APK, Issue Transfer & Archive *(Completed)*
 
 - [x] Operator configures fresh SSH deploy keys on prod checkouts (agent LXC 106 + hub sibling LXC), re-points prod checkouts to `roiguri/jarvis`, rebuilds prod venvs, runs prod deploys (zero wire-contract changes required)
 - [x] Operator installs/verifies **Release APK** (`./gradlew installRelease`, in-place) as needed and confirms prod `/v1/health` + live phone round-trip
-- [x] Run scripted `gh issue transfer` for all 43 open issues (39 agent + 4 app) into `roiguri/jarvis`, apply normalized labels + rewrite body `#N` cross-refs, commit remapped `TODO(#N)` markers + live doc `#N` refs *(PR #48)*, and wire up GitHub Project #2 (`Jarvis`) + deterministic form-parser & `cross-stack` triage workflow *(PR #49, PR #51)*
+- [x] Run scripted `gh issue transfer` for all 43 open issues (39 agent + 4 app) into `roiguri/jarvis`, apply normalized labels + rewrite body `#N` cross-refs, commit remapped `TODO(#N)` markers + live doc `#N` refs *(PR #48)*, and wire up GitHub Project #2 (`Jarvis`) + deterministic form-parser & `cross-stack` triage workflow *(PR #49, PR #51, PR #53)*
 - [x] **Pre-archive unmerged branch audit** (decided: leave both archived in old repos):
   - [x] `jarvis-agent` — `feat/arbox-registration` (`8b206b3`: confirmation-gated Arbox class registration, UNFINISHED — writes 403)
   - [x] `jarvis-app` — `notifications-inbox` (`547c8e5`: M21.0 notifications inbox decisions in ARCH and plan)
 - [x] Archive `roiguri/jarvis-agent` and `roiguri/jarvis-app` on GitHub (read-only)
-- [ ] **Phase 5 Verification Gate:**
+- [x] **Phase 5 Verification Gate:**
   - [x] Prod running cleanly from `roiguri/jarvis` with identical behavior
   - [x] All 43 open issues live (`#5`–`#47`) with clean `area:*`/`type:*`/`priority:*`/`cross-stack` labels, Project #2 `Topic` groupings, and verified form-triage automation
   - [x] Old repos archived (`roiguri/jarvis-agent`, `roiguri/jarvis-app`)
-  - [ ] User confirmation received before Phase 6
+  - [x] User confirmation received before Phase 6
 
 ---
 
 ## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract)
 
-*Starts only after the monorepo is fully proven in CI, staging, and prod.*
+*Starts only after the monorepo is fully proven in CI, staging, and prod. Cross-component `tests/integration/` moved to Phase 7 per user decision.*
 
-- [ ] Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, CI `bot-contract` + `integration` jobs)
-- [ ] Move `/bot/v1/*` Pydantic models + route constants into `packages/bot-contract` with auto-computed structural `BOT_CONTRACT_VERSION` (stripping `description`, `title`, `examples`)
-- [ ] Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`
-- [ ] Refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`hub/docs/CLIENT_CONTRACT.md` + `hub/docs/client_contract_version.txt`); update `android/app/build.gradle.kts:16` + Android CI triggers (keeping `HUB_SERVICE = "jarvis-app-hub"` aligned)
-- [ ] Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `agent/docs/architecture/channels/jarvis-app/contract.md`, add root `docs/BOT_CONTRACT.md`
-- [ ] Update `hub/scripts/fake_agent*.py` to import `jarvis_bot_contract`
-- [ ] Add `tests/integration/` testing real `agent/` gateway against `hub/` FastAPI `TestClient` in-process
+- [ ] **PR 1:** Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, `/bot/v1/*` models + route constants + structural `BOT_CONTRACT_VERSION` stripping `description`/`title`/`examples`, `docs/contracts/BOT_CONTRACT.md`, unit tests, CI `bot-contract` job)
+- [ ] **PR 2:** Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`; refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`docs/contracts/CLIENT_CONTRACT.md` + `docs/contracts/client_contract_version.txt`); update `android/app/build.gradle.kts`, `hub/scripts/fake_agent*.py`, `hub/deploy/deploy*.sh`, and CI triggers
+- [ ] **PR 3:** Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `docs/agent/architecture/channels/jarvis-app/contract.md`, update `agent/deploy/deploy*.sh` and CI `Agent` install
 - [ ] **Phase 6 Verification Gate:**
-  - [ ] Docstring edit produces zero hash change
+  - [ ] Docstring edit produces zero hash change on both contracts
   - [ ] `/bot/v1/*` change leaves `client_contract_version.txt` untouched
-  - [ ] `agent`, `hub`, `bot-contract`, and `tests/integration` all pass
-  - [ ] Deployed via `deploy/deploy-lockstep.sh` to **staging + Debug APK** first, then **prod + Release APK**
-  - [ ] User confirmation received; archive this plan and promote follow-ups to GitHub Issues
+  - [ ] `bot-contract`, `hub`, `agent`, and `android` CI jobs all pass
+  - [ ] Deployed via pre-build APK → deploy → `adb install -r` to **staging + Debug APK** first, then **prod + Release APK**
+  - [ ] User confirmation received before Phase 7
 
 ---
 
