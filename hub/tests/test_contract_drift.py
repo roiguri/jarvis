@@ -1,7 +1,12 @@
-"""The CI drift gate, exercised in-process: `docs/CONTRACT.md` must equal
-what `render_contract()` produces right now. Red here means someone changed a
-model or a route without running `python scripts/export_contract.py` and
-committing the result — the same check `--check` runs in CI.
+"""Contract drift, structural-hashing, and `/bot/v1/*` parity checks.
+
+Verifies:
+1. `docs/contracts/CLIENT_CONTRACT.md` and `docs/contracts/client_contract_version.txt`
+   match the live `/v1/*` routes and models.
+2. No `/bot/*` routes leak into `CLIENT_CONTRACT.md` (bot changes never trip Android).
+3. Docstring/description edits produce zero `contract_version()` hash change.
+4. Every live FastAPI `/bot/*` route matches `jarvis_bot_contract.BOT_ENDPOINTS`.
+5. Broken endpoint/model discovery fails loudly instead of writing a stub contract.
 """
 
 from __future__ import annotations
@@ -9,29 +14,93 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from jarvis_bot_contract import BOT_ENDPOINTS
+from pydantic import BaseModel, Field
 
-from jarvis_app_backend.contract import _discover_endpoints, render_contract
+from jarvis_app_backend.app import app
+from jarvis_app_backend.contract import (
+    _discover_endpoints,
+    contract_version,
+    render_contract,
+)
 
-CONTRACT_PATH = Path(__file__).resolve().parents[2] / "docs" / "contracts" / "CONTRACT.md"
+CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "docs" / "contracts"
+CONTRACT_PATH = CONTRACTS_DIR / "CLIENT_CONTRACT.md"
+VERSION_PATH = CONTRACTS_DIR / "client_contract_version.txt"
 
 
-def test_contract_md_is_current():
-    assert CONTRACT_PATH.exists(), "run `python scripts/export_contract.py`"
+def test_client_contract_artifacts_are_current():
+    assert CONTRACT_PATH.exists(), "run `python hub/scripts/export_contract.py`"
+    assert VERSION_PATH.exists(), "run `python hub/scripts/export_contract.py`"
     assert CONTRACT_PATH.read_text() == render_contract()
+    assert VERSION_PATH.read_text() == contract_version() + "\n"
+
+
+def test_client_contract_excludes_bot_routes():
+    from jarvis_app_backend.contract import _render_body
+
+    endpoints = _discover_endpoints()
+    assert all(not path.startswith("/bot/") for _, path, _ in endpoints)
+    body = _render_body()
+    assert "/bot/v1/" not in body
+    for bot_only in ("BotSendRequest", "MessageUpdate", "AppQueryResult"):
+        assert f"### {bot_only}" not in body
+
+
+def test_bot_routes_match_shared_bot_contract():
+    """Guard against adding or removing a `/bot/*` route on Hub without updating
+    `packages/bot-contract`."""
+    mounted_bot_endpoints = sorted(
+        (method.upper(), path)
+        for path, ops in app.openapi().get("paths", {}).items()
+        if path.startswith("/bot/")
+        for method in ops
+        if method.upper() not in {"HEAD", "OPTIONS"}
+    )
+    assert mounted_bot_endpoints == sorted(BOT_ENDPOINTS)
+
+
+def test_docstring_edit_produces_zero_client_contract_hash_change(monkeypatch):
+    import jarvis_app_backend.contract as contract_module
+
+    class Original(BaseModel):
+        """Original docstring."""
+
+        value: str = Field(description="Original field description")
+
+    class Reworded(BaseModel):
+        """Completely different docstring."""
+
+        value: str = Field(
+            description="Rewritten description",
+            title="Different Title",
+            examples=["demo"],
+        )
+
+    monkeypatch.setattr(contract_module, "_MODELS", {"Probe": Original})
+    monkeypatch.setattr(
+        contract_module,
+        "_discover_endpoints",
+        lambda: [("GET", "/v1/probe", "Original summary")],
+    )
+    v1 = contract_version()
+
+    monkeypatch.setattr(contract_module, "_MODELS", {"Probe": Reworded})
+    monkeypatch.setattr(
+        contract_module,
+        "_discover_endpoints",
+        lambda: [("GET", "/v1/probe", "Completely different route summary")],
+    )
+    v2 = contract_version()
+
+    assert v1 == v2
 
 
 def test_render_refuses_to_produce_a_zero_endpoint_stub(monkeypatch):
-    """The failure this pins: a broken interpreter (e.g. one missing a
-    dependency `jarvis_app_backend.app` needs) makes `_discover_endpoints`
-    catch `ModuleNotFoundError` and return `[]`, indistinguishable from an
-    honestly-empty app. Rendering that must raise, not silently write the
-    `_No endpoints are mounted yet._` stub over a real, populated
-    `CONTRACT.md` — which a stale `--check` would then rubber-stamp as
-    current."""
     import jarvis_app_backend.contract as contract_module
 
     monkeypatch.setattr(contract_module, "_discover_endpoints", lambda: [])
-    with pytest.raises(RuntimeError, match="zero mounted endpoints"):
+    with pytest.raises(RuntimeError, match="zero mounted client endpoints"):
         render_contract()
 
 
@@ -44,19 +113,11 @@ def test_render_refuses_to_produce_a_zero_model_stub(monkeypatch):
 
 
 def test_discover_endpoints_finds_the_real_apps_routes():
-    """Pins the discovery mechanism itself, not just its rendered output —
-    this is what a fresh install with a newer FastAPI silently lost: the app
-    had routes, but `app.routes` duck-typing found none of them."""
     endpoints = _discover_endpoints()
     assert ("GET", "/v1/health", "Health") in endpoints
 
 
 def test_discover_endpoints_raises_rather_than_silently_emptying(monkeypatch):
-    """A mounted app whose schema yields no paths is a discovery bug, not an
-    honestly-empty app — this must fail loudly instead of handing the CI gate
-    an empty contract to rubber-stamp."""
-    from jarvis_app_backend.app import app
-
     monkeypatch.setattr(app, "openapi", lambda: {"paths": {}})
     with pytest.raises(RuntimeError):
         _discover_endpoints()

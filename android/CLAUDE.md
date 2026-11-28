@@ -14,7 +14,7 @@ cd android
 ./gradlew installDebug --no-daemon           # In-place install on phone/emulator
 ```
 
-- `BuildConfig.CONTRACT_VERSION` is read from `../docs/contracts/contract_version.txt` at build time.
+- `BuildConfig.CONTRACT_VERSION` is read from `../docs/contracts/client_contract_version.txt` at build time.
 - **Always install in-place — never uninstall first.** Uninstalling or running `pm clear` drops the device token and paired `base_url` and forces a full re-onboard. See the `android-device` skill.
 
 ## Android Quality Bars (Non-Negotiable)

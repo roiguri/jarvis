@@ -8,7 +8,8 @@ Android-specific rules live in [`android/CLAUDE.md`](../android/CLAUDE.md).
 
 - Architecture & invariants: [`docs/system/JARVIS_APP_ARCHITECTURE.md`](../docs/system/JARVIS_APP_ARCHITECTURE.md), [`docs/hub/`](../docs/hub/), [`docs/system/`](../docs/system/)
 - Interim app task checklist: [`docs/hub/JARVIS_APP_CHECKLIST.md`](../docs/hub/JARVIS_APP_CHECKLIST.md)
-- Wire contract (**generated — never hand-edit**): [`docs/contracts/CONTRACT.md`](../docs/contracts/CONTRACT.md) + [`contract_version.txt`](../docs/contracts/contract_version.txt)
+- Client wire contract (**generated — never hand-edit**): [`docs/contracts/CLIENT_CONTRACT.md`](../docs/contracts/CLIENT_CONTRACT.md) + [`client_contract_version.txt`](../docs/contracts/client_contract_version.txt)
+- Bot wire contract (**shared package — never hand-edit doc**): [`packages/bot-contract/`](../packages/bot-contract/) + [`docs/contracts/BOT_CONTRACT.md`](../docs/contracts/BOT_CONTRACT.md)
 
 ```bash
 cd hub

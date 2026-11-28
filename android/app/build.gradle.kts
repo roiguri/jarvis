@@ -10,10 +10,10 @@ plugins {
 // the committed one-line artifact (scripts/export_contract.py writes it, CI
 // drift-checks it). It exists so a runtime check can compare it to the hub's
 // reported contract_version and catch a build that can no longer talk to the
-// hub. Read here rather than parsing docs/CONTRACT.md: this file is the hash and
-// nothing else, so there is nothing to misparse.
+// hub. Read here rather than parsing docs/contracts/CLIENT_CONTRACT.md: this file
+// is the hash and nothing else, so there is nothing to misparse.
 val contractVersion: String =
-    rootProject.projectDir.parentFile.resolve("docs/contracts/contract_version.txt").readText().trim()
+    rootProject.projectDir.parentFile.resolve("docs/contracts/client_contract_version.txt").readText().trim()
 
 android {
     namespace = "com.jarvis.app"

@@ -1,26 +1,15 @@
-"""The slash-menu commands the agent declares and the client reads.
-
-`POST /bot/v1/commands` replaces the list; `GET /v1/commands` returns it. This
-lives in memory on `app.state`, not in a table: the agent re-declares its
-commands on every connect, so nothing needs to survive a hub restart — an empty
-menu until the agent declares again is the correct, honest state (§7b), not a
-loss. The commands are the agent's; none are baked into the hub, so a swapped-in
-agent brings its own and the menu follows.
-"""
+"""The slash-menu commands the agent declares (`POST /bot/v1/commands`) and the
+client reads (`GET /v1/commands`). `Command` lives in `jarvis_bot_contract` and
+is registered on the `/v1/*` client contract here; `CommandRegistry` is hub
+runtime state."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from jarvis_bot_contract import Command
 
 from .contract import contract_model
 
-
-@contract_model
-class Command(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    description: str
+contract_model(Command)
 
 
 class CommandRegistry:
@@ -37,3 +26,6 @@ class CommandRegistry:
 
     def all(self) -> list[Command]:
         return self._commands
+
+
+__all__ = ["Command", "CommandRegistry"]

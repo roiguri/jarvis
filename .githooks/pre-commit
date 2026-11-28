@@ -43,7 +43,7 @@ while IFS= read -r path; do
         agent/*)
             run_agent=1
             ;;
-        docs/contracts/CONTRACT.md|docs/contracts/contract_version.txt)
+        docs/contracts/CLIENT_CONTRACT.md|docs/contracts/client_contract_version.txt)
             run_hub=1
             ;;
         hub/CLAUDE.md|hub/README.md|hub/.claude/*)

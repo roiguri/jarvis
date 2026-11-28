@@ -86,7 +86,7 @@ uvicorn jarvis_app_backend.app:app --host 127.0.0.1 --port 8000 --no-proxy-heade
   (`fcm` or `noop`), and `fcm_project_id` + `fcm_credentials_path` when `push_backend: fcm`.
 - **`--no-proxy-headers` is non-negotiable** behind Funnel (`docs/hub/deploy.md §2`).
 - Tests: `.venv/bin/pytest tests -q`. Contract: `.venv/bin/python scripts/export_contract.py` regenerates
-  `docs/contracts/CONTRACT.md` + `docs/contracts/contract_version.txt`; `--check` gates drift in CI.
+  `docs/contracts/CLIENT_CONTRACT.md` + `docs/contracts/client_contract_version.txt`; `--check` gates drift in CI.
 - Schema changes are **migrations** (`hub/jarvis_app_backend/migrations/NNNN_*.sql`),
   applied automatically on boot — never a manual wipe.
 - The onboarding deep link: `jarvis-app print-qr` emits `jarvisapp://connect?base_url=…`.
@@ -106,7 +106,7 @@ cd android
   one phone can hold a staging-facing debug build and a prod-facing release build at once.
 - The hub URL is **not baked in** — it is supplied at onboarding via the
   `jarvisapp://connect?base_url=…` deep link, so the same build points at any hub.
-- The build bakes `BuildConfig.CONTRACT_VERSION` from `docs/contracts/contract_version.txt`. If it does
+- The build bakes `BuildConfig.CONTRACT_VERSION` from `docs/contracts/client_contract_version.txt`. If it does
   not match the hub's `/v1/health` `contract_version`, the app shows a non-dismissable
   **"Update the app"** and freezes the chat — the staleness tripwire (`§7c`). Build against the
   same ref the hub runs.

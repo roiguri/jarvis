@@ -75,6 +75,16 @@ from datetime import UTC, datetime
 import fake_agent_collections as collection_fixtures
 import fake_agent_fitness as fitness
 import httpx
+from jarvis_bot_contract import (
+    BOT_APP_QUERY_RESULTS_PATH,
+    BOT_APPS_PATH,
+    BOT_ATTACHMENTS_PATH,
+    BOT_COMMANDS_PATH,
+    BOT_EVENTS_PATH,
+    BOT_MESSAGE_PATCH_PATH,
+    BOT_MESSAGES_PATH,
+    BOT_UPDATES_PATH,
+)
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 
@@ -3140,19 +3150,22 @@ MARKDOWN_LIST_DEPTH_GUARD = (
 
 
 async def _get_updates(client: httpx.AsyncClient, offset: int) -> list[dict]:
-    r = await client.get("/bot/v1/updates", params={"offset": offset, "timeout": POLL_TIMEOUT_S})
+    r = await client.get(BOT_UPDATES_PATH, params={"offset": offset, "timeout": POLL_TIMEOUT_S})
     r.raise_for_status()
     return r.json()
 
 
 async def _bot_send(client: httpx.AsyncClient, body: dict) -> dict:
-    r = await client.post("/bot/v1/messages", json=body)
+    r = await client.post(BOT_MESSAGES_PATH, json=body)
     r.raise_for_status()
     return r.json()
 
 
 async def _bot_patch(client: httpx.AsyncClient, message_id: int, state: str) -> None:
-    r = await client.patch(f"/bot/v1/messages/{message_id}", json={"state": state})
+    r = await client.patch(
+        BOT_MESSAGE_PATCH_PATH.format(message_id=message_id),
+        json={"state": state},
+    )
     r.raise_for_status()
 
 
@@ -3161,7 +3174,7 @@ async def _upload_attachment(
 ) -> dict:
     data = {k: str(v) for k, v in fields.items() if v is not None}
     r = await client.post(
-        "/bot/v1/attachments",
+        BOT_ATTACHMENTS_PATH,
         files={"file": (filename, content, content_type)},
         data=data,
     )
@@ -3226,7 +3239,7 @@ async def _send_gallery_bundle(client: httpx.AsyncClient, count: int) -> None:
 
 
 async def _emit_chip(client: httpx.AsyncClient, chip_type: str, data: dict) -> None:
-    r = await client.post("/bot/v1/events", json={"type": chip_type, "data": data})
+    r = await client.post(BOT_EVENTS_PATH, json={"type": chip_type, "data": data})
     r.raise_for_status()
 
 
@@ -3243,12 +3256,12 @@ async def _thinking_beat_loop(client: httpx.AsyncClient) -> None:
 
 
 async def _declare_commands(client: httpx.AsyncClient) -> None:
-    r = await client.post("/bot/v1/commands", json=COMMANDS)
+    r = await client.post(BOT_COMMANDS_PATH, json=COMMANDS)
     r.raise_for_status()
 
 
 async def _declare_apps(client: httpx.AsyncClient) -> None:
-    r = await client.post("/bot/v1/apps", json=APPS)
+    r = await client.post(BOT_APPS_PATH, json=APPS)
     r.raise_for_status()
 
 
@@ -3400,7 +3413,10 @@ async def _answer_app_query(
 
     # A 404 here means nobody is waiting any more — the query timed out, or the
     # hub restarted since it was queued. Expected, not an error to retry.
-    r = await client.post(f"/bot/v1/apps/{update['query_id']}/results", json=body)
+    r = await client.post(
+        BOT_APP_QUERY_RESULTS_PATH.format(query_id=update["query_id"]),
+        json=body,
+    )
     if r.status_code not in (204, 404):
         r.raise_for_status()
 
