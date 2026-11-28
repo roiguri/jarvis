@@ -283,6 +283,10 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest
 
+      - name: Screenshot regression tests (Roborazzi)
+        working-directory: android
+        run: ./gradlew verifyRoborazziDebug --tests "com.jarvis.app.ui.ScreenshotRegressionTest"
+
       - name: Lint
         working-directory: android
         run: ./gradlew lintDebug
