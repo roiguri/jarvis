@@ -101,7 +101,7 @@ POLICIES: dict[str, ScopePolicy] = {
         budget=TurnBudget(deadline_s=300, max_llm_calls=15, max_input_tokens=600_000,
                           call_timeout_s=180),
         wrap_up_notice=(
-            # TODO(#176): when the review applies changes, this notice and the
+            # TODO(#37): when the review applies changes, this notice and the
             # budget must leave room for the writes.
             "[System notice: this run is close to its limits.] Stop looking things up. "
             "Write the note now with the suggestions you have."

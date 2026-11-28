@@ -31,11 +31,11 @@ JOB = "memory_suggestions"          # names the send in its notification metadat
 THREAD_ID = "dream"                 # tags the turn's records; the turn keeps no conversation
 NOTHING = "Nothing to suggest."
 PREFERENCES_FILE = "dream_preferences.md"
-# TODO(#176): when the review applies changes, the note reports what changed:
+# TODO(#37): when the review applies changes, the note reports what changed:
 # reword the title (in send) and this footer.
 FOOTER = "Suggestions only — apply one only when Roi asks."
 
-# TODO(#176): when the review applies changes, rewrite the prompt's "change
+# TODO(#37): when the review applies changes, rewrite the prompt's "change
 # nothing" and "suggest" wording.
 PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "dream.md")
 WEEKLY_PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "dream_weekly.md")

@@ -288,7 +288,7 @@ _HEARTBEAT_FRAMING = (
     "You are a scheduled background tick, not a live chat — be terse and act "
     "only on tasks that are due."
 )
-# TODO(#176): when the review applies changes, drop "change nothing" here.
+# TODO(#37): when the review applies changes, drop "change nothing" here.
 _DREAM_FRAMING = (
     "You are running the morning memory review in the background, not a live "
     "chat. Look things up if you need to, but change nothing; your final answer "
