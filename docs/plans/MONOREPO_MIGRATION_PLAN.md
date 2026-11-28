@@ -93,21 +93,19 @@
 
 ---
 
-## Phase 4: Docs & Scripts Architecture Review, `CLAUDE.md`, Skills & Issues Setup *(Dedicated Docs Design Phase)*
+## Phase 4: Docs & Scripts Architecture Review, `CLAUDE.md`, Skills & Issues Setup *(PRs Open for Review)*
 
-- [ ] **Interactive Docs & Scripts Conventions Review (before moving files):**
-  - [ ] Audit every doc in `agent/docs/` and `hub/docs/` (the 12 `design/*.md` files span 5 Android-only, 2 Hub-only, 2 Hub+Android, 3 Agent+Hub+Android) plus scripts (`extract_app_icons.py`, `export_contract.py`, `fake_agent*.py`, `agent/scripts/`)
-  - [ ] Decide unified root `docs/` vs. per-component `docs/` + root cross-system `docs/`, code-doc drift rules, and Doc Ownership Routing Table
-  - [ ] Execute agreed placement (including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
-- [ ] Write root `README.md` (monorepo overview, architecture/component map for `agent/`, `hub/`, `android/`, local dev/test/hook setup, and links to canonical docs)
-- [ ] Write thin root `CLAUDE.md` (conventions, boundary rules, unified private-repo privacy policy reconciling `agent/CLAUDE.md:62` vs `hub/CLAUDE.md:25`, Doc Ownership Routing Table) + scoped `agent/CLAUDE.md`, `hub/CLAUDE.md`, `android/CLAUDE.md`
-- [ ] Clean up stale `backend/`/`docs/`/`scripts/`/`/app/jarvis_code` references in live docs (`hub/README.md`, `agent/DEVELOPMENT.md`, `agent/docs/DEPLOY.md`, `agent/tools/google_health/SETUP.md`, `agent/tools/github/issues.py:26`)
-- [ ] Copy the **6 gitignored skills** from `../jarvis-agent/.claude/skills/` and consolidate with the 8 `hub/.claude/skills/` under root `.claude/skills/` (`agent-*`, `hub-*`, `android-*`, unified `deploy-stage` / `deploy-promote` enforcing staging + Debug APK before prod + Release APK)
-- [ ] Move `hub/.claude/settings.json` hook to root `.claude/settings.json`, settle `.agents/skills` tracking vs gitignore, document/migrate gitignored local assets (`jarvis-agent/.env`, `evals/results/`, `jarvis-app/backend/.dev-hub/` path updates)
-- [ ] Create labels (`area:{agent,hub,android,contract,repo}`, `type:*`, `priority:*`), add `.github/ISSUE_TEMPLATE/`, port `.github/workflows/todo-issues.yml` repo-wide, write dry-runnable issue-transfer + remap script (6 `TODO(#176)` markers, `docs/plans/*.md`, plus bare `#N` refs in `GATEWAY.md:228,305,593`, `RUNTIME.md:313`, `DEVELOPMENT.md:267`)
+- [x] **Interactive Docs & Scripts Conventions Review (before moving files):**
+  - [x] Audit every doc in `agent/docs/` and `hub/docs/` (the 12 `design/*.md` files span 5 Android-only, 2 Hub-only, 2 Hub+Android, 3 Agent+Hub+Android) plus scripts (`extract_app_icons.py`, `export_contract.py`, `fake_agent*.py`, `agent/scripts/`)
+  - [x] Decide unified root `docs/` (`contracts/`, `system/`, `agent/`, `hub/`, `android/`, `plans/`, `archive/{agent,app}/`), per-component `scripts/`, lean `CLAUDE.md` + `docs/README.md` ownership table
+  - [x] Execute mechanical file moves & path updates on `main` (`aa787928`, including moving `hub/scripts/extract_app_icons.py` → `android/scripts/extract_app_icons.py`)
+- [x] Write root `README.md`, `docs/README.md`, thin root `CLAUDE.md`, updated `agent/CLAUDE.md` & `hub/CLAUDE.md`, new `android/CLAUDE.md`, and clean up stale paths in live docs *(PR #1 — `docs/phase4-readme-claude`)*
+- [x] Consolidate remaining skills into root `.claude/skills/` (`pilot`, `plan`, `build`, `verify`, `app-dev-loop`, `agent-code-review`, `agent-cost-review`, `agent-heartbeat-assert`, `pr-review-sorter`), add tracked `.agents/skills` symlink, move `.claude/settings.json` to root, remove `hub/.claude/`, update `agent/.env.example` (verified via `check_env.sh`), add `hub/config.example.yaml` *(PR #2 — `docs/phase4-skills-and-templates`)*
+- [x] Copy gitignored local dev assets (`agent/.env`, `agent/evals/results/`, `hub/.dev-hub/` with path updates)
+- [x] Create 13 monorepo labels (`area:*`, `type:*`, `priority:*`) on `roiguri/jarvis`; add `.github/ISSUE_TEMPLATE/`, multi-language `.github/workflows/todo-issues.yml`, and dry-runnable `scripts/migration/transfer_issues.py` *(PR #3 — `chore/phase4-issues-setup`)*
 - [ ] **Phase 4 Verification Gate:**
-  - [ ] Review docs/scripts placement, `CLAUDE.md` hierarchy, unified skills, issue templates, and dry-run issue-transfer output
-  - [ ] Confirm no dangling old-repo paths remain
+  - [ ] Review and merge Phase 4 PRs (#1, #2, #3) and dry-run issue-transfer output
+  - [ ] Confirm green CI and no dangling old-repo paths remain
   - [ ] User confirmation received before Phase 5
 
 ---
@@ -149,11 +147,25 @@
 
 ---
 
-## Tracked Follow-Ups (Post-Migration)
+## Phase 7: Repo Health, Documentation Hygiene & Test Coverage
 
-- [ ] Migrate `hub/docs/JARVIS_APP_CHECKLIST.md` into `roiguri/jarvis` GitHub Issues (`area:hub` / `area:android`) and archive the checklist
-- [ ] Repackage `agent/` into an installable `agent/src/jarvis_agent/` package with `agent/pyproject.toml`
-- [ ] Optionally enable broader Ruff lint/format rules (`E`, `F`, `I`, `UP`, `B`) on `agent/ruff.toml` (currently `TID251`-only during migration)
+*Post-migration polish once the contract split is proven in prod.*
+
+- [ ] **Documentation Consolidation, Interconnection & g3doc-Style Docs Site:**
+  - [ ] Audit, consolidate, and refresh all docs under `docs/{system,agent,hub,android}/` into an ordered, non-overlapping set
+  - [ ] Evaluate and adopt a lightweight markdown-to-site renderer (e.g., MkDocs Material / Starlight — g3doc-like navigation, search, mermaid diagrams)
+  - [ ] Add automated doc-health checks in CI (broken relative links, orphan/unindexed docs, doc-vs-code freshness rules)
+- [ ] **Smart Unified Task Tracking (Checklist → Structured Backlog Views):**
+  - [ ] Design structured views preserving topic / status / cross-stack vs. single-component filtering (GitHub Projects v2 saved views vs. Linear vs. rendered view)
+  - [ ] Migrate open items from `docs/hub/JARVIS_APP_CHECKLIST.md` + `docs/system/JARVIS_APP_ARCHITECTURE.md §§9–10` (plus `EMAIL_CHANNEL_PLAN.md` / `T5` if desired) into the unified tracker and archive the checklist
+- [ ] **Test Coverage, Linting & Security Hygiene:**
+  - [ ] Audit missing unit tests across `agent/`, `hub/`, and `android/` and expand cross-component integration tests in `tests/integration/`
+  - [ ] Optionally enable broader Ruff lint/format rules (`E`, `F`, `I`, `UP`, `B`) on `agent/ruff.toml`
+  - [ ] Triage and resolve Dependabot dependency alerts on `roiguri/jarvis`
+  - [ ] Optionally repackage `agent/` into an installable `agent/src/jarvis_agent/` package with `agent/pyproject.toml`
+- [ ] **Phase 7 Verification Gate:**
+  - [ ] Doc health checks green, unified task tracker live, test coverage & security review complete
+  - [ ] User confirmation received; archive this migration plan
 
 ---
 

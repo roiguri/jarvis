@@ -1,0 +1,30 @@
+name: Cross-System Change
+description: Coordinate a change spanning multiple components (agent + hub + android / contract)
+labels: ["type:enhancement", "area:contract"]
+body:
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Components Touched
+      description: Add every matching `area:*` label on the right sidebar.
+      options:
+        - label: "`area:agent` (agent/)"
+        - label: "`area:hub` (hub/)"
+        - label: "`area:android` (android/)"
+        - label: "`area:contract` (/bot/v1/* or /v1/*)"
+    validations:
+      required: true
+  - type: textarea
+    id: contract_impact
+    attributes:
+      label: Contract & Migration Impact
+      description: Does `/bot/v1/*` change? Does `/v1/*` (`contract_version.txt`) change? Is a forward-only SQLite migration needed?
+    validations:
+      required: true
+  - type: textarea
+    id: rollout
+    attributes:
+      label: Staging & Rollout Plan
+      description: Order of staging deploys (Hub, Agent, Debug APK) and live verification criteria before prod promote.
+    validations:
+      required: true

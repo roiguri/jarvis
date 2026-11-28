@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a bug in agent, hub, android, or contracts
+labels: ["type:bug"]
+body:
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Affected Area(s)
+      description: Add matching `area:*` labels on the right sidebar (`area:agent`, `area:hub`, `area:android`, `area:contract`, `area:repo`).
+      options:
+        - label: "`area:agent` (agent/)"
+        - label: "`area:hub` (hub/)"
+        - label: "`area:android` (android/)"
+        - label: "`area:contract` (docs/contracts/)"
+        - label: "`area:repo` (CI, hooks, docs, skills)"
+  - type: dropdown
+    id: env
+    attributes:
+      label: Environment
+      options:
+        - Local dev
+        - Staging (+ Debug APK)
+        - Production (+ Release APK)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug, expected behavior, and reproduction steps. Never paste secrets, tokens, real hostnames, or IPs.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs / Evidence
+      description: Redacted journalctl/logcat snippets or failing test output.
