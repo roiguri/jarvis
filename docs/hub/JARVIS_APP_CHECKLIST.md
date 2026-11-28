@@ -17,35 +17,12 @@ References into the tracks below, ordered by priority within each track.
 
 ### Cross-repo *(needs `jarvis-agent` / contract sync)*
 - **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
-- **Attachments & Voice** — `P23.7` location sharing · `P23.8` live conversation
 
 ---
 
 ## Track 1 — App-only (`jarvis-app`)
 
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
-
-### Attachments & video
-- [ ] **P12.1** Mute a video before sending
-- [ ] **P12.2** Raise the 50 MB attachment cap for video *(hub + client)*
-- [ ] **P12.3** Shared over-cap video opens trim editor instead of refusing
-- [ ] **P15.1** Widen attachment mime allowlist (HEIC; *ARCH §4 amendment*)
-- [ ] **P15.7** File preview before send / on receipt
-- [ ] **P15.8** Global media gallery across the thread
-- [ ] **D27** Block the same attachment twice on one message *(promoted from Deferred)*
-- [ ] **D28** Real file-type icons on file chips *(dependency or hand-drawn glyphs; promoted from Deferred)*
-
-### Voice & audio
-- [ ] **P14.1** Voice note audio quality above platform default
-- [ ] **P14.2** Background audio playback with notification
-- [ ] **P14.3** Voice lock affordance animation and travel
-- [ ] **P14.4** `VoiceRecorder` state read outside mutex *(accepted risk — ARCH §7)*
-- [ ] **P14.5** Voice test burns ~6s real time instead of virtual time
-- [ ] **P14.6** `onCleared` cleanup can be skipped *(accepted risk — ARCH §7)*
-- [ ] **P14.7** Replay a voice take before sending
-- [ ] **P14.8** More sensitive voice amplitude presentation
-- [ ] **P14.9** Amplitude waveform on voice-note bubbles
-- [ ] **P23.9** Turn-based Talk mode (on-device STT + TTS over existing transport; absorbs `D39`)
 
 ### Apps *(client-only)*
 - **Shared**
@@ -96,11 +73,7 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 - [ ] **P25.31** Fitness: show workout title instead of summary *(blocked on `P25.33`)* `[blocked on agent]`
 - [ ] **P25.32** Fitness: show personal best on collapsed exercise row *(blocked on `P25.34`)* `[blocked on agent]`
 
-### Attachments, voice & future surfaces
-- [ ] **P23.7** Location sharing as an attachment kind `[contract + agent]`
-- [ ] **P23.8** Live conversation (bidirectional WebSocket/WebRTC + foreground service) `[contract + agent]`
-- [ ] **P14.10** Transcribing voice messages *(open question)* `[agent]`
-- [ ] **D25** Voice-note waveform on received notes (wire-carried amplitude buckets; cf. `P14.9`) `[contract + agent]` *(promoted from Deferred)*
+### Future surfaces
 - [ ] **P23.2** Topic threads / sub-channels `[major agent]`
 - [ ] **P23.5** Scheduled messages `[contract + agent]`
 - [ ] **P23.6** Folders / tags (likely an app sharing starred-messages surface) `[agent]`
