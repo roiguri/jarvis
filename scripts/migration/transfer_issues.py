@@ -45,6 +45,42 @@ LABEL_REMAP = {
     "low": "priority:low",
 }
 
+# Explicit per-issue label sets for issues that lacked type:* labels or span
+# multiple components (verified against each issue body prior to transfer).
+EXACT_AREA_OVERRIDES: dict[tuple[str, int], list[str]] = {
+    ("roiguri/jarvis-app", 2): ["area:android", "type:enhancement"],
+    ("roiguri/jarvis-app", 34): ["area:agent", "type:enhancement"],
+    ("roiguri/jarvis-app", 36): [
+        "area:agent",
+        "area:hub",
+        "area:android",
+        "area:contract",
+        "type:enhancement",
+    ],
+    ("roiguri/jarvis-app", 40): ["area:agent", "area:hub", "area:android", "type:enhancement"],
+}
+
+EXTRA_LABELS: dict[tuple[str, int], list[str]] = {
+    ("roiguri/jarvis-agent", 31): ["type:enhancement"],
+    ("roiguri/jarvis-agent", 67): ["type:chore"],
+    ("roiguri/jarvis-agent", 94): ["area:hub"],
+    ("roiguri/jarvis-agent", 101): ["area:hub", "type:enhancement"],
+    ("roiguri/jarvis-agent", 121): ["area:android"],
+    ("roiguri/jarvis-agent", 130): ["type:bug"],
+    ("roiguri/jarvis-agent", 131): ["type:enhancement"],
+    ("roiguri/jarvis-agent", 186): ["area:hub", "area:android", "type:enhancement"],
+    ("roiguri/jarvis-agent", 187): ["type:chore"],
+    ("roiguri/jarvis-agent", 193): ["type:chore"],
+    ("roiguri/jarvis-agent", 198): ["type:enhancement"],
+    ("roiguri/jarvis-agent", 207): ["type:refactor"],
+    ("roiguri/jarvis-agent", 210): ["type:chore"],
+}
+
+# Cross-repo bare #N refs where the original issue referenced a sibling repo.
+CROSS_REPO_BODY_REFS: dict[tuple[str, int, int], str] = {
+    ("roiguri/jarvis-app", 36, 81): "roiguri/jarvis-agent#81",
+}
+
 
 def _gh_json(*args: str):
     out = subprocess.check_output(["gh", *args], text=True)
@@ -62,33 +98,56 @@ def _list_open_issues(repo: str) -> list[dict]:
         "--limit",
         "200",
         "--json",
-        "number,title,labels,url",
+        "number,title,labels,url,body",
     )
 
 
 def _compute_labels(source_repo: str, default_area: str, issue: dict) -> list[str]:
-    labels: set[str] = set()
-    title_lower = issue["title"].lower()
-    raw_names = [lbl["name"].lower() for lbl in issue.get("labels", [])]
-
-    if source_repo == "roiguri/jarvis-app":
-        if any(k in title_lower for k in ("android", "compose", "apk", "screen", "ui", "notification")):
-            labels.add("area:android")
-        if any(k in title_lower for k in ("hub", "backend", "api", "sqlite", "migration", "push")):
-            labels.add("area:hub")
-        if not labels:
-            labels.add(default_area)
+    key = (source_repo, issue["number"])
+    if key in EXACT_AREA_OVERRIDES:
+        labels = set(EXACT_AREA_OVERRIDES[key])
     else:
-        labels.add(default_area)
+        labels = set()
+        title_lower = issue["title"].lower()
+        if source_repo == "roiguri/jarvis-app":
+            if any(k in title_lower for k in ("android", "compose", "apk", "screen", "ui", "notification")):
+                labels.add("area:android")
+            if any(k in title_lower for k in ("hub", "backend", "api", "sqlite", "migration", "push")):
+                labels.add("area:hub")
+            if not labels:
+                labels.add(default_area)
+        else:
+            labels.add(default_area)
 
-    for name in raw_names:
-        normalized = re.sub(r"^(area|type|priority):\s+", r"\1:", name)
+    for lbl in issue.get("labels", []):
+        normalized = re.sub(r"^(area|type|priority):\s+", r"\1:", lbl["name"].lower())
         if normalized in LABEL_REMAP:
             labels.add(LABEL_REMAP[normalized])
         elif normalized.startswith(("area:", "type:", "priority:")):
             labels.add(normalized)
 
+    labels.update(EXTRA_LABELS.get(key, []))
     return sorted(labels)
+
+
+def _rewrite_body_refs(
+    source_repo: str,
+    old_num: int,
+    body: str,
+    mapping: dict[str, dict[str, int]],
+) -> str:
+    """Rewrite bare #N issue/PR refs in a transferred body so none silently point to the wrong issue."""
+    source_map = mapping.get(source_repo, {})
+
+    def _repl(match: re.Match[str]) -> str:
+        ref = int(match.group(1))
+        if (source_repo, old_num, ref) in CROSS_REPO_BODY_REFS:
+            return CROSS_REPO_BODY_REFS[(source_repo, old_num, ref)]
+        if str(ref) in source_map:
+            return f"#{source_map[str(ref)]}"
+        return f"{source_repo}#{ref}"
+
+    return re.sub(r"(?<![A-Za-z0-9_/])#([0-9]+)\b", _repl, body)
 
 
 def _scan_code_todos() -> list[tuple[str, int, int, str]]:
@@ -200,6 +259,24 @@ def main() -> int:
     if args.map_out:
         args.map_out.write_text(json.dumps(mapping, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote mapping to {args.map_out}")
+
+    # Rewrite bare #N cross-references inside transferred issue bodies
+    rewritten_bodies = 0
+    for repo, issue, _ in all_plans:
+        old_num = issue["number"]
+        new_num = mapping[repo][str(old_num)]
+        body = issue.get("body") or ""
+        new_body = _rewrite_body_refs(repo, old_num, body, mapping)
+        if new_body != body:
+            subprocess.run(
+                ["gh", "issue", "edit", str(new_num), "--repo", TARGET_REPO, "--body-file", "-"],
+                input=new_body,
+                text=True,
+                check=True,
+            )
+            rewritten_bodies += 1
+            print(f"Rewrote #N cross-refs in {TARGET_REPO}#{new_num} (was {repo}#{old_num})")
+    print(f"Updated {rewritten_bodies} transferred issue bodies with remapped #N refs.")
 
     # Remap TODO(#N) markers and live doc refs for transferred agent issues
     agent_map = {int(k): v for k, v in mapping["roiguri/jarvis-agent"].items()}

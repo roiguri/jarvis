@@ -15,7 +15,7 @@ from timeutils import ISRAEL_TZ
 
 logger = logging.getLogger(__name__)
 
-# TODO(#176): when the review applies changes, reconsider the time: an
+# TODO(#37): when the review applies changes, reconsider the time: an
 # overnight run would land them before the first chat of the day.
 RUN_AT = time(8, 30)            # Israel time: yesterday is complete
 CATCH_UP_UNTIL = time(12, 0)    # a process started after RUN_AT runs the missed job until then
