@@ -1,0 +1,27 @@
+name: Feature / Enhancement
+description: Propose a new capability or improvement
+labels: ["type:enhancement"]
+body:
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Affected Area(s)
+      description: Add matching `area:*` labels on the right sidebar.
+      options:
+        - label: "`area:agent` (agent/)"
+        - label: "`area:hub` (hub/)"
+        - label: "`area:android` (android/)"
+        - label: "`area:contract` (docs/contracts/)"
+        - label: "`area:repo` (CI, hooks, docs, skills)"
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Motivation
+      description: What problem does this solve, and what does done look like?
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Design Notes / Constraints
+      description: Relevant owning docs (see docs/README.md), schema/migration impact, or contract changes.
