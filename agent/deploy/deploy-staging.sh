@@ -21,6 +21,8 @@ ROOT="/app/jarvis_staging"                  # staging instance root (smoke check
 SERVICE="jarvis-staging.service"
 VENV="$REPO/venv"
 REQ="$REPO/requirements.txt"
+BOT_CONTRACT_DIR="$(cd "$REPO/.." && pwd)/packages/bot-contract"
+BOT_CONTRACT_PYPROJECT="$BOT_CONTRACT_DIR/pyproject.toml"
 COMMITTED_UNIT="$REPO/deploy/jarvis-staging.service"
 CHECK_PATHS="$REPO/scripts/ci/check_paths.py"
 CHECK_ENV="$REPO/scripts/check_env.sh"
@@ -62,6 +64,7 @@ git rev-parse -q --verify "refs/remotes/origin/${BRANCH}" >/dev/null \
     || die "branch 'origin/${BRANCH}' not found — push it first."
 
 req_before="$(sha256sum "$REQ" 2>/dev/null | cut -d' ' -f1 || true)"
+bc_before="$(sha256sum "$BOT_CONTRACT_PYPROJECT" 2>/dev/null | cut -d' ' -f1 || true)"
 
 # 3. Point the local branch directly at origin/<branch> (handles both fast-forwards and rebases).
 say "checkout -B ${BRANCH} origin/${BRANCH}"
@@ -69,13 +72,20 @@ git checkout --quiet -B "$BRANCH" "origin/${BRANCH}"
 new_sha="$(git rev-parse --short HEAD)"
 say "staging is now at ${new_sha} on ${BRANCH}"
 
-# 4. Sync deps only if requirements.txt changed.
+# 4. Sync deps if requirements.txt or packages/bot-contract changed (or bot-contract is missing).
 req_after="$(sha256sum "$REQ" 2>/dev/null | cut -d' ' -f1 || true)"
 if [[ "$req_before" != "$req_after" ]]; then
     say "requirements.txt changed — pip install"
     "$VENV/bin/pip" install --quiet -r "$REQ" || die "pip install failed — NOT safe to restart."
 else
     say "requirements.txt unchanged — skipping pip"
+fi
+
+bc_after="$(sha256sum "$BOT_CONTRACT_PYPROJECT" 2>/dev/null | cut -d' ' -f1 || true)"
+bc_src="$("$VENV/bin/python" -c 'import pathlib, jarvis_bot_contract; print(pathlib.Path(jarvis_bot_contract.__file__).resolve())' 2>/dev/null || true)"
+if [[ "$bc_before" != "$bc_after" || -z "$bc_src" || "$bc_src" != "$BOT_CONTRACT_DIR/"* ]]; then
+    say "installing editable $BOT_CONTRACT_DIR"
+    "$VENV/bin/pip" install --quiet -e "$BOT_CONTRACT_DIR" || die "pip install -e bot-contract failed — NOT safe to restart."
 fi
 
 # 5. Import smoke check under the staging root.

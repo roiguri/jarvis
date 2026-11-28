@@ -17,15 +17,14 @@ import contextlib
 import logging
 import re
 
+from jarvis_bot_contract import BOT_CONTRACT_VERSION, ULID_BODY
+
 from gateway.apps import AppError, dispatch, list_apps
 from gateway.base import InboundMessage, OnMessage, ReplyContext, ResolveAttachment
 from gateway.blocks import BlockAction, render_submission
 from gateway.commands import list_commands
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
-from gateway.channels.jarvis_app.client import (
-    HubClient,
-    PINNED_CONTRACT_VERSION,
-)
+from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
 
 logger = logging.getLogger(__name__)
@@ -52,7 +51,7 @@ _THINKING_TTL_MS = 10_000
 
 # The hub pins attachment ids to this shape. The id names the cache file, so a
 # value that doesn't match is rejected before it can reach a filesystem path.
-_ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
+_ATT_ID_RE = re.compile(rf"^att_{ULID_BODY}$")
 
 # The hub's wire vocabulary is image | audio | file, where "file" is everything
 # else — so a PDF and a video arrive under the same tag. The neutral vocabulary
@@ -179,20 +178,20 @@ class JarvisAppInboundRouter:
             logger.info("declared %d apps to the jarvis-app hub", len(apps))
 
     async def _check_contract(self) -> None:
-        """Warn (never fail) if the hub's contract_version differs from the one
-        this adapter was written against. Silently skipped if the hub is down —
-        the poll loop's degraded mode reports that."""
+        """Warn (never fail) if the hub's bot_contract_version differs from the
+        shared `jarvis_bot_contract.BOT_CONTRACT_VERSION`. Silently skipped if the
+        hub is down — the poll loop's degraded mode reports that."""
         try:
             health = await self._client.get_health()
         except Exception:
             return
-        reported = health.get("contract_version")
-        if reported != PINNED_CONTRACT_VERSION:
+        reported = health.get("bot_contract_version")
+        if reported != BOT_CONTRACT_VERSION:
             logger.warning(
-                "jarvis-app hub contract_version %r != pinned %r — proceeding, "
+                "jarvis-app hub bot_contract_version %r != local %r — proceeding, "
                 "payloads may skew",
                 reported,
-                PINNED_CONTRACT_VERSION,
+                BOT_CONTRACT_VERSION,
             )
 
     async def _fetch_loop(self) -> None:
