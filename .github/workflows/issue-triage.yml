@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Issue number to triage (fills missing labels + Project Topic)"
+        description: "Issue number to triage from form fields + sync cross-stack"
         required: true
         type: number
 
@@ -32,17 +32,16 @@ jobs:
             --repo "${{ github.repository }}" \
             --issue "${{ github.event.issue.number }}"
 
-  ai-triage:
-    name: AI Issue Triage
+  triage-from-form:
+    name: Apply Issue Form Labels & Project Topic
     if: (github.event_name == 'issues' && github.event.action == 'opened') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
-      models: read
     steps:
       - uses: actions/checkout@v7
-      - name: Run GitHub Models triage
+      - name: Apply labels and Project Topic from issue form
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}

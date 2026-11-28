@@ -6,13 +6,37 @@ body:
     id: areas
     attributes:
       label: Affected Area(s)
-      description: Add matching `area:*` labels on the right sidebar.
+      description: Checked areas are auto-applied as `area:*` (and `cross-stack` when 2+ or `area:contract`) labels on submit.
       options:
         - label: "`area:agent` (agent/)"
         - label: "`area:hub` (hub/)"
         - label: "`area:android` (android/)"
         - label: "`area:contract` (docs/contracts/)"
         - label: "`area:repo` (CI, hooks, docs, skills)"
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      description: Sets the `Topic` grouping in the Jarvis GitHub Project automatically.
+      options:
+        - Chat & UX
+        - Mini-Apps
+        - Memory & Dream
+        - Skills & Tools
+        - Runtime & Transport
+        - Infra & Ops
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: Optional — auto-applied as a `priority:*` label when selected.
+      options:
+        - priority:urgent
+        - priority:high
+        - priority:medium
+        - priority:low
   - type: textarea
     id: goal
     attributes:
