@@ -26,7 +26,7 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
      - `cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug`
 2. **Contract gate (check both surfaces):**
    - **Bot API (`/bot/v1/*` or `agent/gateway/channels/jarvis_app/`):** If payload shape or bot routes changed, stage **both** Hub staging and Agent staging together before proving.
-   - **Client contract (`hub/docs/contract_version.txt`):** If this hash changed *at all*, the Debug APK freezes (`D50` tripwire) the instant staging Hub restarts until you reinstall `installDebug` in-place.
+   - **Client contract (`docs/contracts/contract_version.txt`):** If this hash changed *at all*, the Debug APK freezes (`D50` tripwire) the instant staging Hub restarts until you reinstall `installDebug` in-place.
 3. **Evals (when Agent behavior changed):** If prompts, `SKILL.md`, tool docstrings, model, or heartbeat logic changed, remind the user to run `cd agent && venv/bin/python -m evals.run` (or `--case`).
 
 ## Steps
@@ -68,7 +68,7 @@ Staging runs the branch; prod runs `main` only. **Never touch prod here.**
      - `root   : /app/jarvis_staging`
      - `proactive : heartbeat=off reminders=off webhook=off`
 
-4. **Install Debug APK in-place** *(when `android/` or `hub/docs/contract_version.txt` changed; requires user approval on phone)*:
+4. **Install Debug APK in-place** *(when `android/` or `docs/contracts/contract_version.txt` changed; requires user approval on phone)*:
    - See the `android-device` skill. **Always install in-place — never uninstall first** (uninstalling wipes the device token and forces re-onboarding):
      ```bash
      cd android && ./gradlew installDebug --no-daemon

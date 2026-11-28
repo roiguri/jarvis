@@ -11,7 +11,7 @@ description: >-
 Mechanics for building/installing APKs from `android/` and talking to the physical phone via ADB.
 Host identifiers are always placeholders — real values live in `~/.ssh/config` and `tailscale status`, never in tracked files.
 
-*(For local dev-hub + `fake_agent` + headless emulator iteration before testing on the physical phone, see the dev-loop workflow skill.)*
+*(For local dev-hub + `fake_agent` + headless emulator iteration before testing on the physical phone, see the `app-dev-loop` skill.)*
 
 ## Core Rules
 

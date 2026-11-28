@@ -1,0 +1,25 @@
+# Jarvis Hub configuration template (hub/jarvis_app_backend/config.py)
+# Copy to /opt/<hub-dir>/config.yaml (never commit real values) and point
+# JARVIS_APP_CONFIG=/opt/<hub-dir>/config.yaml in the systemd unit.
+
+# Required: ABSOLUTE path where SQLite DB and attachment blobs live (outside the git checkout).
+storage_dir: /opt/jarvis-hub/storage
+
+# Public Tailscale Funnel HTTPS URL the Android app connects to (no trailing slash).
+# Prod uses :443 (default); staging uses :8443.
+public_base_url: https://<hub>.<tailnet>.ts.net
+
+# Single static bearer secret guarding /bot/v1/* (mint with `jarvis-app generate-agent-token`).
+# Must be distinct between prod and staging — never share across environments.
+agent_token: <replace-with-generated-agent-token>
+
+# Push notification backend: "fcm" (real push on prod & staging), "noop", or "recording" (tests).
+push_backend: fcm
+
+# Required when push_backend is "fcm":
+fcm_project_id: <firebase-project-id>
+fcm_credentials_path: /opt/jarvis-hub/fcm-service-account.json
+
+# Optional attachment limits (defaults shown):
+# attachment_max_bytes: 52428800
+# attachment_count_cap: 10

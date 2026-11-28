@@ -17,7 +17,7 @@ Ship `origin/main` (staging-proven, **`CI Gate`** green) to **production**.
 
 Check **both** contract surfaces before promoting:
 1. **Bot API (`/bot/v1/*` or `agent/gateway/channels/jarvis_app/`):** Coordinate prod Hub and prod Agent so both move together onto the same `main` SHA.
-2. **Client contract (`hub/docs/contract_version.txt`):** If this hash changed *at all*, the Release APK on the user's phone freezes (`D50`) the instant prod Hub restarts. Keep the gap between Hub restart and `installRelease` to seconds.
+2. **Client contract (`docs/contracts/contract_version.txt`):** If this hash changed *at all*, the Release APK on the user's phone freezes (`D50`) the instant prod Hub restarts. Keep the gap between Hub restart and `installRelease` to seconds.
 
 ## Promote Steps *(require explicit user request / approval)*
 
@@ -46,7 +46,7 @@ Check **both** contract surfaces before promoting:
      ```
    - *(Optional)* Mirror the local `hub-deploy-YYYY-MM-DD-N` tag to GitHub from the laptop using the one-liner printed by `deploy.sh`.
 
-4. **Install Release APK in-place** *(when `android/` or `hub/docs/contract_version.txt` changed — run immediately after step 3)*:
+4. **Install Release APK in-place** *(when `android/` or `docs/contracts/contract_version.txt` changed — run immediately after step 3)*:
    ```bash
    cd android && ./gradlew installRelease --no-daemon
    ```
