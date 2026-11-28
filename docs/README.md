@@ -10,13 +10,13 @@ All documentation lives under `docs/` so every component shares one discoverable
 |---|---|---|
 | Client wire contract (`/v1/*`) | [`docs/contracts/CLIENT_CONTRACT.md`](contracts/CLIENT_CONTRACT.md) + [`client_contract_version.txt`](contracts/client_contract_version.txt) | **Generated** by `hub/scripts/export_contract.py` — never hand-edit |
 | Bot wire contract (`/bot/v1/*`) | [`packages/bot-contract/`](../packages/bot-contract/) + [`docs/contracts/BOT_CONTRACT.md`](contracts/BOT_CONTRACT.md) | **Generated** by `packages/bot-contract/scripts/export_bot_contract.py` — never hand-edit |
-| System decisions & working log *(interim)* | [`docs/system/JARVIS_APP_ARCHITECTURE.md`](system/JARVIS_APP_ARCHITECTURE.md) | Working design/decision record (scheduled for consolidation) |
+| System architecture & topology | [`docs/system/ARCHITECTURE.md`](system/ARCHITECTURE.md) | Monorepo components, two-LXC topology, split contracts, standing principles |
 | Cross-component subsystem invariants | [`docs/system/`](system/) | `apps.md`, `blocks.md`, `hub-bot-api.md`, `attachments.md`, `push.md` |
 | Agent runtime, gateway, memory, heartbeat, triggers, observability | [`docs/agent/architecture/`](agent/architecture/) | `GATEWAY.md`, `RUNTIME.md`, `MEMORY.md`, `HEARTBEAT.md`, `TRIGGERS.md`, `OBSERVABILITY.md` |
 | Agent deployment, rollback & backups | [`docs/agent/DEPLOY.md`](agent/DEPLOY.md) + [`agent/DEVELOPMENT.md`](../agent/DEVELOPMENT.md) | LXC 106 systemd units, staging/prod scripts, `agent-deploy-*` tags |
 | External integrations (Arbox, Google Health) | [`docs/agent/integrations/arbox_api.md`](agent/integrations/arbox_api.md), [`agent/tools/google_health/SETUP.md`](../agent/tools/google_health/SETUP.md) | Integration-specific notes |
 | Hub invariants & deployment | [`docs/hub/hub-foundations.md`](hub/hub-foundations.md), [`docs/hub/deploy.md`](hub/deploy.md) | Tailscale Funnel, `--no-proxy-headers`, editable install, staging/prod |
-| Hub / Android task backlog *(interim)* | [`docs/hub/JARVIS_APP_CHECKLIST.md`](hub/JARVIS_APP_CHECKLIST.md) | Progress & ordering only (planned unification with Issues in Phase 7) |
+| Hub / Android task backlog *(interim)* | [`docs/hub/JARVIS_APP_CHECKLIST.md`](hub/JARVIS_APP_CHECKLIST.md) | Interim backlog (being migrated to GitHub Issues) |
 | Android UI & client invariants | [`docs/android/`](android/) | `chat.md`, `navigation.md`, `onboarding.md`, `richtext.md`, `selection-menu.md` |
 | Active multi-step execution plans | [`docs/plans/`](plans/) | Temporary scaffolding while in flight; archive/delete when shipped |
 | Historical reference (read-only) | [`docs/archive/`](archive/) | `archive/agent/` and `archive/app/` — superseded history, not live truth |

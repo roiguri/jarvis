@@ -1,6 +1,6 @@
 # jarvis-app — Checklist
 
-Progress and ordering **only** — one line per item. Reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](JARVIS_APP_ARCHITECTURE.md)** (§9 planned, §10 deferred); invariants live in **`docs/design/*.md`**. Completed history is archived at **[JARVIS_APP_CHECKLIST_MVP.md](archive/JARVIS_APP_CHECKLIST_MVP.md)** (Stage 0–6.5) and **[JARVIS_APP_CHECKLIST_COMPLETED.md](archive/JARVIS_APP_CHECKLIST_COMPLETED.md)** (post-MVP).
+Progress and ordering **only** — one line per item. Historical `P*`/`D*` reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](../archive/app/JARVIS_APP_ARCHITECTURE.md)** (§9 planned, §10 deferred); durable invariants live in **[`docs/system/`](../system/)**, **[`docs/hub/`](./)**, and **[`docs/android/`](../android/)**. Completed history is archived at **[JARVIS_APP_CHECKLIST_MVP.md](../archive/app/JARVIS_APP_CHECKLIST_MVP.md)** (Stage 0–6.5) and **[JARVIS_APP_CHECKLIST_COMPLETED.md](../archive/app/JARVIS_APP_CHECKLIST_COMPLETED.md)** (post-MVP).
 
 **Structure:** Split by coordination boundary — **App-only** (self-contained in `jarvis-app`, no agent sync) vs **Cross-repo** (requires a contract change or `jarvis-agent` work). **Codes are append-only identities** (`P<stage>.<n>`, `M<n>`, `B<n>`, `D<n>`) — never renumbered, never reused.
 

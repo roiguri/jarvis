@@ -19,6 +19,7 @@ flowchart LR
 |---|---|
 | [`agent/`](agent/) | Python assistant runtime, gateway, tools, deploy scripts & tests |
 | [`hub/`](hub/) | FastAPI hub package (`jarvis_app_backend`), `fake_agent.py`, deploy scripts & tests |
+| [`packages/bot-contract/`](packages/bot-contract/) | Shared `/bot/v1/*` Pydantic wire models, route constants & structural version hash |
 | [`android/`](android/) | Android Gradle project (`compileSdk 37.0`) and icon scripts |
 | [`docs/`](docs/README.md) | Unified documentation tree (contracts, system, agent, hub, android, active plans, archive) |
 | [`scripts/ci/`](scripts/ci/) | Monorepo-wide CI & boundary guards (`check_boundaries.py`) |
@@ -34,13 +35,13 @@ flowchart LR
 2. **Agent (`agent/`, Python 3.11 isolated venv):**
    ```bash
    python3.11 -m venv agent/venv
-   agent/venv/bin/pip install -r agent/requirements-dev.txt
+   agent/venv/bin/pip install -e packages/bot-contract -r agent/requirements.txt -r agent/requirements-dev.txt
    (cd agent && venv/bin/pytest -q)
    ```
 3. **Hub (`hub/`, isolated venv):**
    ```bash
    python3 -m venv hub/.venv
-   hub/.venv/bin/pip install -e "hub[dev]"
+   hub/.venv/bin/pip install -e packages/bot-contract -e "hub[dev]"
    (cd hub && .venv/bin/pytest tests -q && .venv/bin/python scripts/export_contract.py --check)
    ```
 4. **Android (`android/`, Java 17 + Android SDK `platforms;android-37.0`):**
@@ -59,8 +60,8 @@ flowchart LR
 
 Start at **[`docs/README.md`](docs/README.md)** for the full index and ownership routing table:
 
+- **System Architecture:** [`docs/system/ARCHITECTURE.md`](docs/system/ARCHITECTURE.md) + subsystem invariants in [`docs/system/`](docs/system/) (`hub-bot-api.md`, `apps.md`, `blocks.md`, `attachments.md`, `push.md`)
 - **Contracts:** [`docs/contracts/CLIENT_CONTRACT.md`](docs/contracts/CLIENT_CONTRACT.md) (`/v1/*`) & [`docs/contracts/BOT_CONTRACT.md`](docs/contracts/BOT_CONTRACT.md) (`/bot/v1/*`) (generated — never hand-edit)
-- **System / Cross-Component:** [`docs/system/`](docs/system/) (`hub-bot-api.md`, `apps.md`, `blocks.md`, `attachments.md`, `push.md`, plus interim working doc `JARVIS_APP_ARCHITECTURE.md`)
 - **Agent:** [`agent/README.md`](agent/README.md), [`agent/DEVELOPMENT.md`](agent/DEVELOPMENT.md), [`docs/agent/DEPLOY.md`](docs/agent/DEPLOY.md), [`docs/agent/architecture/`](docs/agent/architecture/)
 - **Hub:** [`hub/README.md`](hub/README.md), [`docs/hub/deploy.md`](docs/hub/deploy.md), [`docs/hub/hub-foundations.md`](docs/hub/hub-foundations.md)
 - **Android:** [`docs/android/`](docs/android/)

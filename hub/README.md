@@ -4,11 +4,10 @@ A personal-agent hub (FastAPI + SQLite) serving the Android client (`android/`) 
 Jarvis agent (`agent/`). The hub is the "Telegram-Bot-API clone for one bot and one user":
 the Android app is the client, and `agent/` connects *out* to the hub over a long-poll.
 
-The docs live in [`../docs/`](../docs/README.md) — start with [`../docs/hub/deploy.md`](../docs/hub/deploy.md)
-(how the hub is served) and [`../docs/hub/hub-foundations.md`](../docs/hub/hub-foundations.md)
-(core invariants; historical/working design decisions also live in
-[`../docs/system/JARVIS_APP_ARCHITECTURE.md`](../docs/system/JARVIS_APP_ARCHITECTURE.md)). This file is the **setup**: what
-you need to stand the hub up from a clean checkout, and how a change ships.
+The docs live in [`../docs/`](../docs/README.md) — start with [`../docs/system/ARCHITECTURE.md`](../docs/system/ARCHITECTURE.md)
+(monorepo architecture), [`../docs/hub/deploy.md`](../docs/hub/deploy.md) (how the hub is served),
+and [`../docs/hub/hub-foundations.md`](../docs/hub/hub-foundations.md) (core invariants). This file
+is the **setup**: what you need to stand the hub up from a clean checkout, and how a change ships.
 
 > **Host identifiers are placeholders here** (`‹hub›.‹tailnet›.ts.net`, `‹svc-user›`,
 > `‹ctid›`, `‹port›`) and never committed anywhere — real values live on the machines, in
@@ -74,7 +73,7 @@ Never in git. Named here; the value lives where noted.
 ```bash
 cd hub
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e .                    # editable: the package loads schema.sql relative to __file__
+pip install -e ../packages/bot-contract -e .  # editable: schema.sql loads relative to __file__
 cp config.example.yaml config.yaml  # fill in absolute storage_dir, public_base_url, agent_token
 export JARVIS_APP_CONFIG=$PWD/config.yaml
 jarvis-app create-user <username>   # prompts for a password; the app logs in with this
