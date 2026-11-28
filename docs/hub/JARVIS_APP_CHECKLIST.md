@@ -13,13 +13,10 @@ Progress and ordering **only** — one line per item. Historical `P*`/`D*` reaso
 References into the tracks below, ordered by priority within each track.
 
 ### App-only *(fast, no agent sync)*
-- **Notifications** — `P10.3` confirmation shade action-buttons · `P10.2` heads-up bars
 - **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
 
 ### Cross-repo *(needs `jarvis-agent` / contract sync)*
-- **Notifications** — `M21` notifications inbox
 - **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
-- **Commands & Blocks** — `P18.1` command arguments · `P21.1` `card` renderer · `P21.2` `buttons` renderer · `P21.4` rest of `form` field vocabulary
 - **Attachments & Voice** — `P23.7` location sharing · `P23.8` live conversation
 
 ---
@@ -27,17 +24,6 @@ References into the tracks below, ordered by priority within each track.
 ## Track 1 — App-only (`jarvis-app`)
 
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
-
-### Blocks
-- [ ] **P21.5** Scrollable / wrapped collapsed form rows *(needs design)*
-- [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
-
-### Notifications
-- [ ] **P10.2** Floating / heads-up notification bars, not just a dot
-- [ ] **P10.3** Confirmation shade action-buttons (separate card per pending block)
-- [ ] **P10.4** Separate `confirmations` notification channel
-- [ ] **P10.1** Ringtone choice + vibration patterns
-- [ ] **P10.5** Captioned image draws both picture and caption in shade *(unproven)*
 
 ### Attachments & video
 - [ ] **P12.1** Mute a video before sending
@@ -112,17 +98,8 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 - [ ] **P7.1** Tool activity — live chips + kept trail with web-search sources *(client half of `B5`)* `[contract + agent]`
 - [ ] **D9** Cancelling an in-flight run (stop button; requires agent-side concurrent polling) `[contract + agent]` *(promoted from Deferred)*
 
-### Notifications & provenance
-- [ ] **M21** Notifications inbox — fired/past notices in dedicated inbox, unread badge, swipe-to-read/snooze `[contract + agent]`
+### Provenance
 - [ ] **M13** Automated vs authored message provenance `[contract + agent]`
-
-### Commands & blocks
-- [ ] **P18.1** Command arguments `[contract + agent]`
-- [ ] **P18.4** `@`-mention people (agent-registered contacts) `[contract + agent]`
-- [ ] **P21.1** `card` block renderer *(pairs with shipped `B4`; needs design)* `[agent-paired]`
-- [ ] **P21.2** `buttons` block renderer *(in contract, needs design + agent producer)* `[agent-paired]`
-- [ ] **P21.4** Rest of `form` type vocabulary (`select`, `toggle`, `date`, `time`; *starts in Claude Design*) `[contract + agent]`
-- [ ] **P21.7** Show when a decision expires (agent-declared expiry on `confirmation`/`form`) `[contract + agent]`
 
 ### Apps *(new & interactive)*
 - [ ] **P25.39** Reminders app — view upcoming scheduled reminders from agent scheduler (read-only first) `[agent-first]`
