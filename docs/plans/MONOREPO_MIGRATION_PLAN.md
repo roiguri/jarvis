@@ -73,21 +73,22 @@
 
 ---
 
-## Phase 3: Two-LXC Staging Deploy & Debug APK Live Proof *(Staging First)*
+## Phase 3: Two-LXC Staging Deploy & Debug APK Live Proof *(Awaiting Live Phone Round-Trip & Gate Confirmation)*
 
-- [ ] Update all 4 `deploy-*` → `agent-deploy-*` consumers in lockstep:
-  - [ ] `agent/deploy/deploy.sh` & `agent/deploy/deploy-staging.sh`
-  - [ ] `agent/deploy/rollback.sh` (also scope `[format-change]` `git log` & `git status` with `-- .`)
-  - [ ] `agent/deploy/backup_state.sh:148` (tag prefix + parameterize `CODE_DIR="${JARVIS_CODE_DIR:-$ROOT/jarvis_code}"`) + `agent/tests/test_backup_prune.py`
-  - [ ] `agent/main.py:165,172` (`git describe --tags --exact-match --match "agent-deploy-*" HEAD` + `startswith("agent-deploy-")`)
-- [ ] Update `agent/deploy/jarvis.service` & `jarvis-staging.service` (`WorkingDirectory` → `.../agent`, `venv` → `.../agent/venv`)
-- [ ] Add `hub/deploy/deploy.sh` & `hub/deploy/deploy-staging.sh` (`hub-deploy-*`; verify `JARVIS_APP_CONFIG` on hub LXC)
-- [ ] Add optional two-LXC transactional coordinator `deploy/deploy-lockstep.sh` (agent LXC 106 + hub sibling LXC)
-- [ ] Mint fresh per-repo SSH deploy keys for `roiguri/jarvis` (read-only hub LXC; read/write agent LXC) and set `core.sshCommand` on staging checkouts
-- [ ] Re-point staging checkouts on both LXCs to `roiguri/jarvis`, rebuild staging venvs, deploy staging
-- [ ] Build & install **Debug APK** (`./gradlew installDebug`) from `jarvis/android/` pointed at staging hub
+- [x] Update all 4 `deploy-*` → `agent-deploy-*` consumers in lockstep (`697b9d66`):
+  - [x] `agent/deploy/deploy.sh` & `agent/deploy/deploy-staging.sh`
+  - [x] `agent/deploy/rollback.sh` (also scope `[format-change]` `git log` & `git status` with `-- .`)
+  - [x] `agent/deploy/backup_state.sh:148` (tag prefix + parameterize `CODE_DIR="${JARVIS_CODE_DIR:-$ROOT/jarvis_code}"`) + `agent/tests/test_backup_prune.py`
+  - [x] `agent/main.py:165,172` (`git describe --tags --exact-match --match "agent-deploy-*" HEAD` + `startswith("agent-deploy-")`)
+- [x] Update `agent/deploy/jarvis.service` & `jarvis-staging.service` (`WorkingDirectory` → `.../agent`, `venv` → `.../agent/venv`)
+- [x] Add `hub/deploy/deploy.sh` & `hub/deploy/deploy-staging.sh` (`34848c2f`; local `hub-deploy-*` tags keeping Hub LXC deploy key read-only; verifies `JARVIS_APP_CONFIG`, `--no-proxy-headers`, and absolute `storage_dir`)
+- [x] ~~Add optional two-LXC transactional coordinator `deploy/deploy-lockstep.sh`~~ *(deferred to Phase 6 when `/bot/v1/*` lockstep changes arrive)*
+- [x] Mint fresh per-repo SSH deploy keys for `roiguri/jarvis` (`jarvis-hub-lxc-ro` read-only; `jarvis-agent-lxc106-rw` read-write) and pin `core.sshCommand` on both staging checkouts
+- [x] Re-point staging checkouts on both LXCs to `roiguri/jarvis` (reversible move-aside + fresh full clones), rebuild Agent staging Python 3.11 venv + reinstall Hub editable `-e ./hub`, deploy & restart staging
+- [x] Build & install **Debug APK** (`./gradlew installDebug --no-daemon`, in-place) from `jarvis/android/` onto Pixel 11 Pro
+- [x] Write unified operational skills in `.claude/skills/` (`deploy-stage`, `deploy-promote`, `android-device`) while staging/rollback/device details are fresh
 - [ ] **Phase 3 Verification Gate:**
-  - [ ] Staging `/v1/health` + live round-trip (Debug APK ↔ staging hub ↔ staging agent) verified
+  - [ ] Staging `/v1/health` (verified) + live round-trip on phone (Debug APK ↔ staging hub ↔ staging agent) verified by user
   - [ ] User confirmation received before Phase 4
 
 ---
@@ -182,3 +183,12 @@
 - **Negative boundary & hook proofs:** `agent` -> `jarvis_app_backend` and `hub` -> `gateway` each failed both `ruff` (`TID251`) and isolated `pytest` (`ModuleNotFoundError`); simulated unlisted `agent/` module failed `check_boundaries.py`; `.githooks/commit-msg` rejected freeform/trailing-period/`Plan:` messages and passed all 4 Phase 2 commits live.
 - **GitHub repo & CI:** Private `roiguri/jarvis` created (`roiguri/jarvis-archive` untouched); `secrets.GOOGLE_SERVICES_JSON` set; full CI run `46079728767` succeeded (`Detect Changed Areas` 7s, `Boundaries` 7s, `Hub` 51s, `Agent` 1m11s, `Android` 16m44s + `apk-debug` artifact, `CI Gate` 4s).
 - **Branch protection (`main`):** Required status check `CI Gate` (strict), PRs required (0 approvals), `enforce_admins: false`, `allow_force_pushes: false`, `allow_deletions: false`.
+
+### Phase 3 (2026-11-28)
+- **Commits:** `697b9d66` (Agent `agent-deploy-*` tags, rollback `-- .` scoping, `backup_state.sh` `JARVIS_CODE_DIR` + tests, `jarvis*.service` `.../agent` paths), `34848c2f` (Hub fail-closed `hub/deploy/deploy-staging.sh` + `deploy.sh`)
+- **CI run `46128943196`:** `Detect Changed Areas` (12s), `Boundaries` (7s), `Hub` (53s), `Agent` (1m7s), `Android` skipped (0s), `CI Gate` (2s) — all passed.
+- **Deploy keys (`roiguri/jarvis`):** `jarvis-agent-lxc106-rw` (read-write, LXC 106) and `jarvis-hub-lxc-ro` (read-only, Hub LXC); pinned via `core.sshCommand` on staging checkouts only (prod keys/checkouts untouched).
+- **Hub staging cutover:** Moved old `repo` aside (`repo.old-jarvis-app`), fresh clone of `roiguri/jarvis`, ran `hub/deploy/deploy-staging.sh main --reinstall` (`34848c2f`), restarted `jarvis-hub-staging.service` (`active`); `/v1/health` before & after identical: `service: "jarvis-app-hub"`, `contract_version: "b4798d761570821e"`, `history_epoch: "2ca25ba4f6ed55c1a5fadbd4303f3f9b"` (zero DB/data loss).
+- **Agent staging cutover (LXC 106):** Moved old `code` aside (`code.old-jarvis-agent`), fresh clone of `roiguri/jarvis`, built Python `3.11.2` venv in `code/agent/venv`, installed updated `jarvis-staging.service`, ran `agent/deploy/deploy-staging.sh main` + `jrestart-staging.sh` (`active`, `branch: main @ 34848c2f`, `root: /app/jarvis_staging`, `proactive: all off`, `190 MB` file store preserved, `declared 13 slash commands` + `declared 4 apps` to staging Hub).
+- **Debug APK:** `./gradlew installDebug --no-daemon` installed in-place on Pixel 11 Pro (`BUILD SUCCESSFUL`).
+- **Operational skills:** Added unified `.claude/skills/{deploy-stage,deploy-promote,android-device}/SKILL.md`.
