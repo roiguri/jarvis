@@ -30,7 +30,7 @@ For the documentation index and ownership routing table, see [`docs/README.md`](
 
 ## Privacy & Security Policy
 
-Even though this repository is private:
+Treat this repository as if it were public:
 - **Never commit** secrets, API keys, tokens, credentials, private keys, personal emails, local `/home/<user>` paths, hostnames, IPs, `*.ts.net` tailnet names, or Hub container/service identifiers. Use placeholders (`<hub>.<tailnet>.ts.net`, `<hub-ctid>`, `<port>`).
 - Existing `agent/deploy/` systemd units and scripts keep `jarvis_user` and `LXC 106` scoped there only.
 - Never read `/app/secrets/.env` or print secret values from `config.yaml` / `.env` files.

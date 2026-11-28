@@ -9,7 +9,7 @@ All documentation lives under `docs/` so every component shares one discoverable
 | Topic / Question | Owning Doc | Notes |
 |---|---|---|
 | Wire contract (`/v1/*` + `/bot/v1/*`) | [`docs/contracts/CONTRACT.md`](contracts/CONTRACT.md) + [`contract_version.txt`](contracts/contract_version.txt) | **Generated** by `hub/scripts/export_contract.py` — never hand-edit |
-| System architecture & locked decisions | [`docs/system/JARVIS_APP_ARCHITECTURE.md`](system/JARVIS_APP_ARCHITECTURE.md) | Durable *what & why* for Hub + Android + Bot API |
+| System decisions & working log *(interim)* | [`docs/system/JARVIS_APP_ARCHITECTURE.md`](system/JARVIS_APP_ARCHITECTURE.md) | Working design/decision record (scheduled for consolidation) |
 | Cross-component subsystem invariants | [`docs/system/`](system/) | `apps.md`, `blocks.md`, `hub-bot-api.md`, `attachments.md`, `push.md` |
 | Agent runtime, gateway, memory, heartbeat, triggers, observability | [`docs/agent/architecture/`](agent/architecture/) | `GATEWAY.md`, `RUNTIME.md`, `MEMORY.md`, `HEARTBEAT.md`, `TRIGGERS.md`, `OBSERVABILITY.md` |
 | Agent deployment, rollback & backups | [`docs/agent/DEPLOY.md`](agent/DEPLOY.md) + [`agent/DEVELOPMENT.md`](../agent/DEVELOPMENT.md) | LXC 106 systemd units, staging/prod scripts, `agent-deploy-*` tags |

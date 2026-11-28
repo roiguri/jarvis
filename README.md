@@ -1,6 +1,6 @@
 # Jarvis
 
-Private monorepo for **Jarvis** — a personal AI assistant spanning three independently deployable components:
+Monorepo for **Jarvis** — a personal AI assistant spanning three independently deployable components:
 
 - **[`agent/`](agent/)** — Stateful LangGraph + Gemini assistant runtime, channel-agnostic gateway (Telegram + Jarvis App long-poll), proactive heartbeat/reminders, memory/episode/file stores, and domain tools. Runs on its own LXC with its own Python 3.11 venv.
 - **[`hub/`](hub/)** — FastAPI + SQLite message hub (`jarvis_app_backend`) exposing `/v1/*` to Android over Tailscale Funnel and `/bot/v1/*` to the agent via long-poll, plus FCM push notifications. Runs on a separate LXC with its own Python 3.11 venv.
@@ -60,7 +60,7 @@ flowchart LR
 Start at **[`docs/README.md`](docs/README.md)** for the full index and ownership routing table:
 
 - **Contracts:** [`docs/contracts/CONTRACT.md`](docs/contracts/CONTRACT.md) (generated — never hand-edit)
-- **System / Cross-Component:** [`docs/system/JARVIS_APP_ARCHITECTURE.md`](docs/system/JARVIS_APP_ARCHITECTURE.md), [`docs/system/hub-bot-api.md`](docs/system/hub-bot-api.md), [`docs/system/apps.md`](docs/system/apps.md), [`docs/system/blocks.md`](docs/system/blocks.md)
+- **System / Cross-Component:** [`docs/system/`](docs/system/) (`hub-bot-api.md`, `apps.md`, `blocks.md`, `attachments.md`, `push.md`, plus interim working doc `JARVIS_APP_ARCHITECTURE.md`)
 - **Agent:** [`agent/README.md`](agent/README.md), [`agent/DEVELOPMENT.md`](agent/DEVELOPMENT.md), [`docs/agent/DEPLOY.md`](docs/agent/DEPLOY.md), [`docs/agent/architecture/`](docs/agent/architecture/)
 - **Hub:** [`hub/README.md`](hub/README.md), [`docs/hub/deploy.md`](docs/hub/deploy.md), [`docs/hub/hub-foundations.md`](docs/hub/hub-foundations.md)
 - **Android:** [`docs/android/`](docs/android/)
