@@ -12,6 +12,7 @@ from scripts.ci.triage_issue import (
     plan_cross_stack_sync,
     plan_triage_updates,
     should_be_cross_stack,
+    should_mark_not_planned,
 )
 
 SAMPLE_BUG_FORM = """\
@@ -116,6 +117,16 @@ class TestTriageIssue(unittest.TestCase):
         self.assertIn("`cross-stack`", synced)
         self.assertIn("Topic: `Chat & UX`", synced)
         self.assertNotIn("not yet synced", synced)
+
+    def test_not_planned_predicate(self) -> None:
+        self.assertTrue(should_mark_not_planned({"state": "closed", "state_reason": "not_planned"}))
+        self.assertFalse(should_mark_not_planned({"state": "closed", "state_reason": "completed"}))
+        self.assertFalse(should_mark_not_planned({"state": "open", "state_reason": "not_planned"}))
+        self.assertFalse(
+            should_mark_not_planned(
+                {"state": "closed", "state_reason": "not_planned", "pull_request": {}}
+            )
+        )
 
 
 if __name__ == "__main__":

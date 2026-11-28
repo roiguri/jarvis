@@ -255,22 +255,24 @@ def _graphql(query: str, variables: dict[str, Any], token: str) -> dict[str, Any
     return resp["data"]
 
 
-def _sync_project_topic(
+def _sync_project_single_select(
     *,
     owner: str,
     project_number: int,
     issue_node_id: str,
-    topic: str,
+    field_name: str,
+    option_name: str,
     project_token: str,
+    overwrite_existing: bool = False,
 ) -> bool:
-    """Add issue to User Project v2 (idempotent) and set Topic if currently unset."""
+    """Add issue to User Project v2 (idempotent) and set a single-select field."""
     data = _graphql(
         """
-        query($owner: String!, $number: Int!) {
+        query($owner: String!, $number: Int!, $fieldName: String!) {
           user(login: $owner) {
             projectV2(number: $number) {
               id
-              field(name: "Topic") {
+              field(name: $fieldName) {
                 ... on ProjectV2SingleSelectField {
                   id
                   options { id name }
@@ -280,42 +282,51 @@ def _sync_project_topic(
           }
         }
         """,
-        {"owner": owner, "number": project_number},
+        {"owner": owner, "number": project_number, "fieldName": field_name},
         project_token,
     )
     project = (data.get("user") or {}).get("projectV2")
     if not project:
-        print(f"Project #{project_number} not found for user {owner}; skipping Topic sync.")
+        print(f"Project #{project_number} not found for user {owner}; skipping {field_name} sync.")
         return False
 
     field = project.get("field") or {}
     field_id = field.get("id")
     options = {opt["name"]: opt["id"] for opt in field.get("options", [])}
-    option_id = options.get(topic)
+    option_id = options.get(option_name)
     if not field_id or not option_id:
-        print(f"Topic field/option {topic!r} not found in Project #{project_number}; skipping.")
+        print(
+            f"{field_name} option {option_name!r} not found in Project #{project_number}; skipping."
+        )
         return False
 
     added = _graphql(
         """
-        mutation($projectId: ID!, $contentId: ID!) {
+        mutation($projectId: ID!, $contentId: ID!, $fieldName: String!) {
           addProjectV2ItemById(input: {projectId: $projectId, contentId: $contentId}) {
             item {
               id
-              fieldValueByName(name: "Topic") {
+              fieldValueByName(name: $fieldName) {
                 ... on ProjectV2ItemFieldSingleSelectValue { name }
               }
             }
           }
         }
         """,
-        {"projectId": project["id"], "contentId": issue_node_id},
+        {
+            "projectId": project["id"],
+            "contentId": issue_node_id,
+            "fieldName": field_name,
+        },
         project_token,
     )
     item = added["addProjectV2ItemById"]["item"]
-    existing_topic = (item.get("fieldValueByName") or {}).get("name")
-    if existing_topic:
-        print(f"Project item already has Topic={existing_topic!r}; leaving untouched.")
+    existing_val = (item.get("fieldValueByName") or {}).get("name")
+    if existing_val == option_name:
+        print(f"Project item already has {field_name}={option_name!r}.")
+        return True
+    if existing_val and not overwrite_existing:
+        print(f"Project item already has {field_name}={existing_val!r}; leaving untouched.")
         return True
 
     _graphql(
@@ -341,8 +352,64 @@ def _sync_project_topic(
         },
         project_token,
     )
-    print(f"Set Project #{project_number} Topic -> {topic!r}")
+    print(f"Set Project #{project_number} {field_name} -> {option_name!r}")
     return True
+
+
+def _sync_project_topic(
+    *,
+    owner: str,
+    project_number: int,
+    issue_node_id: str,
+    topic: str,
+    project_token: str,
+) -> bool:
+    return _sync_project_single_select(
+        owner=owner,
+        project_number=project_number,
+        issue_node_id=issue_node_id,
+        field_name="Topic",
+        option_name=topic,
+        project_token=project_token,
+        overwrite_existing=False,
+    )
+
+
+def should_mark_not_planned(issue: dict[str, Any]) -> bool:
+    """Return True iff the issue is closed with GitHub state_reason == 'not_planned'."""
+    return (
+        "pull_request" not in issue
+        and issue.get("state") == "closed"
+        and issue.get("state_reason") == "not_planned"
+    )
+
+
+def cmd_sync_not_planned(repo: str, issue_number: int, token: str) -> int:
+    issue = _github_get_issue(repo, issue_number, token)
+    if not should_mark_not_planned(issue):
+        print(
+            f"{repo}#{issue_number} is not closed as not_planned "
+            f"(state={issue.get('state')!r}, reason={issue.get('state_reason')!r}); skipping."
+        )
+        return 0
+
+    project_token = os.environ.get("PROJECT_TOKEN", "").strip()
+    project_num_raw = os.environ.get("JARVIS_PROJECT_NUMBER", "").strip()
+    if not (project_token and project_num_raw.isdigit()):
+        print("PROJECT_TOKEN or JARVIS_PROJECT_NUMBER not configured; skipping Not Planned sync.")
+        return 0
+
+    owner = repo.split("/", 1)[0]
+    _sync_project_single_select(
+        owner=owner,
+        project_number=int(project_num_raw),
+        issue_node_id=issue["node_id"],
+        field_name="Status",
+        option_name="Not Planned",
+        project_token=project_token,
+        overwrite_existing=True,
+    )
+    return 0
 
 
 def cmd_sync_cross_stack(repo: str, issue_number: int, token: str) -> int:
@@ -418,6 +485,10 @@ def main() -> int:
     p_sync.add_argument("--repo", required=True)
     p_sync.add_argument("--issue", type=int, required=True)
 
+    p_not_planned = sub.add_parser("sync-not-planned")
+    p_not_planned.add_argument("--repo", required=True)
+    p_not_planned.add_argument("--issue", type=int, required=True)
+
     p_triage = sub.add_parser("triage")
     p_triage.add_argument("--repo", required=True)
     p_triage.add_argument("--issue", type=int, required=True)
@@ -431,6 +502,8 @@ def main() -> int:
 
     if args.command == "sync-cross-stack":
         return cmd_sync_cross_stack(args.repo, args.issue, token)
+    if args.command == "sync-not-planned":
+        return cmd_sync_not_planned(args.repo, args.issue, token)
     return cmd_triage(args.repo, args.issue, token, dry_run=args.dry_run)
 
 

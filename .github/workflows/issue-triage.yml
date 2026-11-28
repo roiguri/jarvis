@@ -2,7 +2,7 @@ name: Issue Triage
 
 on:
   issues:
-    types: [opened, labeled, unlabeled]
+    types: [opened, labeled, unlabeled, closed]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -50,3 +50,22 @@ jobs:
           python3 scripts/ci/triage_issue.py triage \
             --repo "${{ github.repository }}" \
             --issue "${{ github.event.issue.number || inputs.issue_number }}"
+
+  sync-not-planned:
+    name: Move Closed (Not Planned) to Not Planned Column
+    if: github.event_name == 'issues' && github.event.action == 'closed' && github.event.issue.state_reason == 'not_planned'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set Project Status to Not Planned
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          JARVIS_PROJECT_NUMBER: ${{ vars.JARVIS_PROJECT_NUMBER }}
+        run: |
+          python3 scripts/ci/triage_issue.py sync-not-planned \
+            --repo "${{ github.repository }}" \
+            --issue "${{ github.event.issue.number }}"
