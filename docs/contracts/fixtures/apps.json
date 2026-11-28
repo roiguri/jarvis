@@ -1,0 +1,22 @@
+[
+  {
+    "ns": "memory",
+    "name": "Memory",
+    "entries": [
+      {
+        "id": "list",
+        "method": "GET",
+        "params": [
+          "path"
+        ]
+      },
+      {
+        "id": "read",
+        "method": "GET",
+        "params": [
+          "path"
+        ]
+      }
+    ]
+  }
+]

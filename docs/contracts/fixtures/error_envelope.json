@@ -1,0 +1,34 @@
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Request body failed validation.",
+    "detail": {
+      "errors": [
+        {
+          "type": "missing",
+          "loc": [
+            "body",
+            "client_msg_id"
+          ],
+          "msg": "Field required"
+        },
+        {
+          "type": "missing",
+          "loc": [
+            "body",
+            "client_ts"
+          ],
+          "msg": "Field required"
+        },
+        {
+          "type": "extra_forbidden",
+          "loc": [
+            "body",
+            "unexpected_field"
+          ],
+          "msg": "Extra inputs are not permitted"
+        }
+      ]
+    }
+  }
+}

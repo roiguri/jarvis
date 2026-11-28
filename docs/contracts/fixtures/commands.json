@@ -1,0 +1,10 @@
+[
+  {
+    "name": "help",
+    "description": "Show available commands"
+  },
+  {
+    "name": "clear",
+    "description": "Start a fresh conversation"
+  }
+]
