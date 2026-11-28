@@ -143,25 +143,53 @@
 
 ---
 
-## Phase 7: Repo Health, Documentation Hygiene & Test Coverage
+## Phase 7: Documentation Hygiene, Consolidation & g3doc-Style Docs Site
 
-*Post-migration polish once the contract split is proven in prod.*
+*Post-migration polish — each of Phases 7–10 has its own verification gate.*
 
-- [ ] **Documentation Consolidation, Interconnection & g3doc-Style Docs Site:**
-  - [ ] Audit, consolidate, and refresh all docs under `docs/{system,agent,hub,android}/` into an ordered, non-overlapping set (including retiring/replacing the working `JARVIS_APP_ARCHITECTURE.md` doc and trimming/deduplicating long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`)
-  - [ ] Evaluate and adopt a lightweight markdown-to-site renderer (e.g., MkDocs Material / Starlight — g3doc-like navigation, search, mermaid diagrams)
-  - [ ] Add automated doc-health checks in CI (broken relative links, orphan/unindexed docs, doc-vs-code freshness rules)
-- [ ] **Smart Unified Task Tracking (Checklist → Structured Backlog Views):**
-  - [ ] Design structured views preserving topic / status / cross-stack vs. single-component filtering (GitHub Projects v2 saved views vs. Linear vs. rendered view)
-  - [ ] Migrate open items from `docs/hub/JARVIS_APP_CHECKLIST.md` + `docs/system/JARVIS_APP_ARCHITECTURE.md §§9–10` (plus `EMAIL_CHANNEL_PLAN.md` / `T5` if desired) into the unified tracker and archive the checklist
-- [ ] **Test Coverage, Linting & Security Hygiene:**
-  - [ ] Audit missing unit tests across `agent/`, `hub/`, and `android/` and expand cross-component integration tests in `tests/integration/`
-  - [ ] Optionally enable broader Ruff lint/format rules (`E`, `F`, `I`, `UP`, `B`) on `agent/ruff.toml`
-  - [ ] Triage and resolve Dependabot dependency alerts on `roiguri/jarvis`
-  - [ ] Optionally repackage `agent/` into an installable `agent/src/jarvis_agent/` package with `agent/pyproject.toml`
+- [ ] Audit, consolidate, and refresh all live docs under `docs/{system,agent,hub,android}/`, root, and component `CLAUDE.md`/`README.md` (retire/replace working `JARVIS_APP_ARCHITECTURE.md`, trim/deduplicate long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`, fix stale paths/links)
+- [ ] Evaluate and adopt a lightweight g3doc-style markdown site renderer (e.g. MkDocs Material / Starlight — navigation, search, Mermaid diagrams)
+- [ ] Add automated doc-health checks in CI (`scripts/ci/check_docs.py`: broken relative links, orphan/unindexed docs, doc hygiene rules)
 - [ ] **Phase 7 Verification Gate:**
-  - [ ] Doc health checks green, unified task tracker live, test coverage & security review complete
-  - [ ] User confirmation received; archive this migration plan
+  - [ ] Consolidated docs reviewed & merged via small focused PRs, g3doc-style site renders cleanly, CI doc-health guard green
+  - [ ] User confirmation received before Phase 8
+
+---
+
+## Phase 8: Checklist → GitHub Issues Migration
+
+- [ ] Audit open items in `docs/hub/JARVIS_APP_CHECKLIST.md` and `JARVIS_APP_ARCHITECTURE.md §§9–10` (plus any other active plan checklists) and deduplicate against live issues `#5`–`#47`
+- [ ] Create remaining real items in `roiguri/jarvis` Issues + **Project #2** with `area:*`, `type:*`, `priority:*`, `cross-stack`, and `Topic`
+- [ ] Archive `JARVIS_APP_CHECKLIST.md` into `docs/archive/app/` and update doc index
+- [ ] **Phase 8 Verification Gate:**
+  - [ ] All active backlog items live in `roiguri/jarvis` Issues + Project #2; checklist archived
+  - [ ] User confirmation received before Phase 9
+
+---
+
+## Phase 9: Test Enhancements & Cross-Component Integration Tests
+
+- [ ] Add `tests/integration/` testing real `agent/` gateway (`JarvisAppChannel` + `JarvisAppInboundRouter`) against real `hub/` FastAPI `TestClient` in-process + CI `Integration` job
+- [ ] Audit missing unit/integration tests and high-risk untested failure modes across `agent/`, `hub/`, and `android/` and close the top gaps
+- [ ] **Phase 9 Verification Gate:**
+  - [ ] `tests/integration/` green in CI; targeted unit/integration test gaps closed across components
+  - [ ] User confirmation received before Phase 10
+
+---
+
+## Phase 10: Software Factory, Security & Quality Gates
+
+- [ ] Triage and resolve Dependabot dependency alerts on `roiguri/jarvis` (staging → prod verification for any runtime bumps)
+- [ ] Design & adopt "software factory" guardrails (discuss & select):
+  - [ ] Broader Ruff lint/format rules (`E`, `F`, `I`, `UP`, `B`) on `agent/ruff.toml`
+  - [ ] Static type checking (`mypy` / `pyright`) for Python (`packages/bot-contract`, `hub/`, `agent/`)
+  - [ ] Kotlin/Android static analysis (`detekt` / `ktlint`)
+  - [ ] Secret & dependency scanning (`gitleaks`, `pip-audit`) in pre-commit / CI
+  - [ ] Agent development/verification workflow polish (`pilot` / `plan` / `build` / `verify` skills, automated checks, PR hygiene)
+  - [ ] Decide keep vs. skip on optional `agent/src/jarvis_agent/` repackaging
+- [ ] **Phase 10 Verification Gate:**
+  - [ ] All chosen software-factory gates green in CI, security hygiene complete, prod verified if deps changed
+  - [ ] User confirmation received; archive this migration plan (and optionally clean up `*.old-jarvis-*` LXC backups)
 
 ---
 
