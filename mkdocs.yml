@@ -1,0 +1,118 @@
+site_name: Jarvis Docs
+repo_url: https://github.com/roiguri/jarvis
+repo_name: roiguri/jarvis
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+site_dir: site
+dev_addr: 127.0.0.1:8001
+
+exclude_docs: |
+  archive/**
+  plans/**
+  overrides/**
+  requirements.txt
+
+# scripts/ci/check_docs.py strictly validates all relative links across the
+# entire monorepo (including links from docs/ into agent/, hub/, and packages/).
+# Keep MkDocs strict on nav completeness, anchors, and build errors while
+# downgrading links that intentionally point outside docs_dir.
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: info
+  links:
+    not_found: info
+    anchors: warn
+    unrecognized_links: ignore
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  logo: assets/jarvis-mark.png
+  favicon: assets/jarvis-mark.png
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.instant
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.path
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.view
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: README.md
+  - System:
+      - Architecture: system/ARCHITECTURE.md
+      - Bot API: system/hub-bot-api.md
+      - Blocks & Actions: system/blocks.md
+      - Mini-Apps: system/apps.md
+      - Attachments & Voice: system/attachments.md
+      - Push & Notifications: system/push.md
+  - Agent:
+      - Gateway: agent/architecture/GATEWAY.md
+      - Memory: agent/architecture/MEMORY.md
+      - Runtime: agent/architecture/RUNTIME.md
+      - Heartbeat: agent/architecture/HEARTBEAT.md
+      - Triggers: agent/architecture/TRIGGERS.md
+      - Observability: agent/architecture/OBSERVABILITY.md
+      - Deploy Runbook: agent/DEPLOY.md
+      - Arbox Integration: agent/integrations/arbox_api.md
+  - Hub:
+      - Foundations: hub/hub-foundations.md
+      - Deploy Invariants: hub/deploy.md
+      - Backlog Checklist (Interim): hub/JARVIS_APP_CHECKLIST.md
+  - Android:
+      - Chat: android/chat.md
+      - Navigation: android/navigation.md
+      - Onboarding: android/onboarding.md
+      - Rich Text & Markdown: android/richtext.md
+      - Selection Menu: android/selection-menu.md
+  - Wire Contracts:
+      - Client Contract (/v1/*): contracts/CLIENT_CONTRACT.md
+      - Bot Contract (/bot/v1/*): contracts/BOT_CONTRACT.md

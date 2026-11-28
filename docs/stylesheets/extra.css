@@ -1,0 +1,446 @@
+/* Jarvis Docs Theme — derived from Android Color.kt
+ * Light: warm paper (#F3EEE5) + elevated ivory reading surface (#FFFEFA) + dusty blue accent (#5B7893)
+ * Dark : cool slate paper (#0E1217) + elevated slate reading surface (#181E26) + lifted blue accent (#86B2F0)
+ */
+
+/* --------------------------------------------------------------------------
+ * 1. Palette Tokens
+ * -------------------------------------------------------------------------- */
+
+[data-md-color-scheme="default"] {
+  --jarvis-paper: #f3eee5;
+  --jarvis-sidebar-bg: #ebe4d8;
+  --jarvis-content-bg: #fffefa;
+  --jarvis-surface-raised: #f7f3eb;
+  --jarvis-nav-hover: rgba(28, 24, 21, 0.055);
+  --jarvis-nav-active-bg: #fffefa;
+  --jarvis-ink: #1c1815;
+  --jarvis-ink-secondary: #5b5348;
+  --jarvis-ink-muted: #8a8072;
+  --jarvis-accent: #5b7893;
+  --jarvis-accent-strong: #445f78;
+  --jarvis-accent-soft: rgba(91, 120, 147, 0.12);
+  --jarvis-command: #6e50a6;
+  --jarvis-border: rgba(28, 24, 21, 0.11);
+  --jarvis-border-strong: rgba(28, 24, 21, 0.18);
+  --jarvis-shadow: 0 1px 3px rgba(28, 24, 21, 0.05), 0 8px 24px rgba(28, 24, 21, 0.04);
+
+  --md-default-bg-color: var(--jarvis-paper);
+  --md-default-fg-color: var(--jarvis-ink);
+  --md-default-fg-color--light: var(--jarvis-ink-secondary);
+  --md-default-fg-color--lighter: var(--jarvis-ink-muted);
+  --md-default-fg-color--lightest: var(--jarvis-border);
+
+  --md-primary-fg-color: #12161c;
+  --md-primary-fg-color--light: #1e2530;
+  --md-primary-fg-color--dark: #0c0f14;
+  --md-primary-bg-color: #f8f4ed;
+  --md-primary-bg-color--light: rgba(248, 244, 237, 0.78);
+
+  --md-accent-fg-color: var(--jarvis-accent);
+  --md-typeset-a-color: var(--jarvis-accent-strong);
+  --md-code-bg-color: #f4efe6;
+  --md-code-fg-color: #241f1b;
+  --md-footer-bg-color: #12161c;
+  --md-footer-bg-color--dark: #0c0f14;
+}
+
+[data-md-color-scheme="slate"] {
+  --jarvis-paper: #0e1217;
+  --jarvis-sidebar-bg: #131820;
+  --jarvis-content-bg: #181e26;
+  --jarvis-surface-raised: #202833;
+  --jarvis-nav-hover: rgba(233, 237, 242, 0.06);
+  --jarvis-nav-active-bg: #222b37;
+  --jarvis-ink: #e9edf2;
+  --jarvis-ink-secondary: #c5ccd5;
+  --jarvis-ink-muted: #8a94a2;
+  --jarvis-accent: #86b2f0;
+  --jarvis-accent-strong: #a2c5f5;
+  --jarvis-accent-soft: rgba(134, 178, 240, 0.13);
+  --jarvis-command: #c3a8f0;
+  --jarvis-border: rgba(233, 237, 242, 0.09);
+  --jarvis-border-strong: rgba(233, 237, 242, 0.16);
+  --jarvis-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 28px rgba(0, 0, 0, 0.22);
+
+  --md-default-bg-color: var(--jarvis-paper);
+  --md-default-fg-color: var(--jarvis-ink);
+  --md-default-fg-color--light: var(--jarvis-ink-secondary);
+  --md-default-fg-color--lighter: var(--jarvis-ink-muted);
+  --md-default-fg-color--lightest: var(--jarvis-border);
+
+  --md-primary-fg-color: #12161c;
+  --md-primary-fg-color--light: #1b2129;
+  --md-primary-fg-color--dark: #0a0d11;
+  --md-primary-bg-color: #e9edf2;
+  --md-primary-bg-color--light: rgba(233, 237, 242, 0.72);
+
+  --md-accent-fg-color: var(--jarvis-accent);
+  --md-typeset-a-color: var(--jarvis-accent);
+  --md-code-bg-color: #12171e;
+  --md-code-fg-color: #dde3eb;
+  --md-footer-bg-color: #0b0e13;
+  --md-footer-bg-color--dark: #07090d;
+}
+
+/* --------------------------------------------------------------------------
+ * 2. Header, Tabs & Brand Mark
+ * -------------------------------------------------------------------------- */
+
+.md-header {
+  background-color: #12161c;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+.md-header__button.md-logo {
+  margin: 0.1rem 0.25rem 0.1rem 0.2rem;
+  padding: 0.05rem;
+}
+
+.md-header__button.md-logo img {
+  height: 2.15rem;
+  width: 2.15rem;
+  border-radius: 7px;
+  object-fit: contain;
+}
+
+.md-header__topic {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.md-tabs {
+  background-color: #171c24;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.md-tabs__link {
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  opacity: 0.76;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.md-tabs__link:hover,
+.md-tabs__link--active {
+  opacity: 1;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.md-tabs__item--active {
+  box-shadow: inset 0 -2px 0 #86b2f0;
+}
+
+/* --------------------------------------------------------------------------
+ * 3. Distinct 3-Panel Layout (Left Nav | Elevated Reading Card | Right TOC)
+ * -------------------------------------------------------------------------- */
+
+.md-grid {
+  max-width: 80rem;
+}
+
+.md-main {
+  background-color: var(--jarvis-paper);
+}
+
+/* Preserve Material's top margin so TOC scroll-spy offset calculation stays exact */
+.md-main__inner {
+  margin-top: 1.5rem;
+  padding-bottom: 2rem;
+  gap: 1.25rem;
+}
+
+/* Framed sidebars on desktop so panels are unmistakably distinct from content */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary,
+  .md-sidebar--secondary {
+    padding-top: 0;
+  }
+
+  .md-sidebar--primary .md-sidebar__scrollwrap,
+  .md-sidebar--secondary .md-sidebar__scrollwrap {
+    --md-default-bg-color: var(--jarvis-sidebar-bg);
+    background-color: var(--jarvis-sidebar-bg);
+    border: 1px solid var(--jarvis-border);
+    border-radius: 12px;
+    padding: 0.7rem 0.45rem;
+    margin: 0 0 1rem 0;
+  }
+}
+
+/* Clean sidebar header without Material's blurred glow halo */
+.md-nav__title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--jarvis-ink-muted);
+  background: var(--jarvis-sidebar-bg) !important;
+  box-shadow: none !important;
+  padding: 0.35rem 0.65rem 0.55rem;
+  border-bottom: 1px solid var(--jarvis-border);
+  margin-bottom: 0.45rem;
+}
+
+.md-nav--primary .md-nav__item--section > .md-nav__link {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jarvis-ink-muted);
+  margin-top: 0.55rem;
+}
+
+.md-nav__link {
+  border-radius: 8px;
+  padding: 0.38rem 0.65rem;
+  margin: 0.1rem 0.25rem;
+  font-size: 0.74rem;
+  line-height: 1.38;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.md-nav__link:hover {
+  background-color: var(--jarvis-nav-hover);
+  color: var(--jarvis-ink);
+}
+
+/* Clean pill active highlight — no side stripe */
+.md-nav__link--active {
+  background-color: var(--jarvis-nav-active-bg);
+  color: var(--jarvis-ink) !important;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 1px var(--jarvis-border);
+}
+
+/* Right-hand TOC links */
+.md-nav--secondary .md-nav__link {
+  font-size: 0.7rem;
+  padding: 0.3rem 0.55rem;
+  color: var(--jarvis-ink-secondary);
+}
+
+.md-nav--secondary .md-nav__link--passed {
+  color: var(--jarvis-ink-muted);
+}
+
+.md-nav--secondary .md-nav__link--active {
+  background-color: var(--jarvis-nav-active-bg);
+  color: var(--jarvis-accent-strong) !important;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 1px var(--jarvis-border);
+}
+
+/* Elevated main content reading card */
+.md-content {
+  background-color: var(--jarvis-content-bg);
+  border: 1px solid var(--jarvis-border);
+  border-radius: 14px;
+  box-shadow: var(--jarvis-shadow);
+  min-width: 0;
+}
+
+.md-content__inner {
+  margin: 0;
+  padding: 1.85rem 2.5rem 2.5rem;
+}
+
+@media screen and (max-width: 60em) {
+  .md-content {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    box-shadow: none;
+  }
+
+  .md-content__inner {
+    padding: 1.25rem 1rem 2rem;
+  }
+}
+
+/* Keep anchor landing cleanly above Material's scroll-spy threshold */
+.md-typeset [id]:target {
+  scroll-margin-top: 5.2rem;
+}
+
+/* Breadcrumbs including current page */
+.md-path {
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--jarvis-border);
+}
+
+.md-path__link {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--jarvis-ink-muted);
+}
+
+.md-path__link--current {
+  color: var(--jarvis-ink);
+  font-weight: 600;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------------
+ * 4. Editorial Typography & Markdown Section Styling
+ * -------------------------------------------------------------------------- */
+
+.md-typeset {
+  font-size: 0.84rem;
+  line-height: 1.72;
+  color: var(--jarvis-ink);
+}
+
+.md-typeset h1 {
+  font-size: 1.95rem;
+  font-weight: 750;
+  letter-spacing: -0.028em;
+  line-height: 1.2;
+  color: var(--jarvis-ink);
+  margin: 0 0 1.3rem;
+  padding-bottom: 0.8rem;
+  border-bottom: 1.5px solid var(--jarvis-border-strong);
+}
+
+/* Clean editorial section heading — no side bar */
+.md-typeset h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--jarvis-ink);
+  margin: 2.4rem 0 0.95rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--jarvis-border);
+}
+
+.md-typeset h3 {
+  font-size: 1.03rem;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  color: var(--jarvis-ink);
+  margin: 1.65rem 0 0.55rem;
+}
+
+.md-typeset h4 {
+  font-size: 0.86rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--jarvis-ink-secondary);
+  margin: 1.35rem 0 0.45rem;
+}
+
+.md-typeset hr {
+  border: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--jarvis-border-strong), transparent);
+  margin: 2rem 0;
+}
+
+/* Links */
+.md-typeset a {
+  text-decoration: underline;
+  text-decoration-color: var(--jarvis-accent-soft);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  transition: text-decoration-color 0.14s ease, color 0.14s ease;
+}
+
+.md-typeset a:hover {
+  text-decoration-color: var(--jarvis-accent);
+}
+
+/* Inline code chips */
+.md-typeset code:not(pre code) {
+  background-color: var(--jarvis-surface-raised);
+  border: 1px solid var(--jarvis-border);
+  border-radius: 5px;
+  padding: 0.08em 0.38em;
+  font-size: 0.86em;
+  color: var(--jarvis-command);
+}
+
+/* Fenced code blocks */
+.md-typeset pre > code {
+  border: 1px solid var(--jarvis-border);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  line-height: 1.58;
+}
+
+/* Blockquotes styled as crisp editorial callouts */
+.md-typeset blockquote {
+  background-color: var(--jarvis-surface-raised);
+  border: 1px solid var(--jarvis-border);
+  border-left: 3px solid var(--jarvis-accent);
+  border-radius: 0 10px 10px 0;
+  padding: 0.8rem 1.05rem;
+  margin: 1.25rem 0;
+  color: var(--jarvis-ink-secondary);
+}
+
+.md-typeset blockquote > :first-child {
+  margin-top: 0;
+}
+
+.md-typeset blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Tables with distinct header & clean row separation */
+.md-typeset table:not([class]) {
+  border: 1px solid var(--jarvis-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  font-size: 0.78rem;
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--jarvis-surface-raised);
+  color: var(--jarvis-ink);
+  font-weight: 650;
+  font-size: 0.73rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--jarvis-border-strong);
+  padding: 0.7rem 0.9rem;
+}
+
+.md-typeset table:not([class]) td {
+  padding: 0.65rem 0.9rem;
+  border-top: 1px solid var(--jarvis-border);
+  vertical-align: top;
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: var(--jarvis-accent-soft);
+}
+
+/* Mermaid diagrams framed cleanly */
+.md-typeset .mermaid {
+  background-color: var(--jarvis-surface-raised);
+  border: 1px solid var(--jarvis-border);
+  border-radius: 12px;
+  padding: 1.25rem 1rem;
+  margin: 1.25rem 0;
+  text-align: center;
+}
+
+/* Admonitions */
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 10px;
+  border: 1px solid var(--jarvis-border);
+  box-shadow: none;
+}
+
+/* Subtle accent list markers */
+.md-typeset ul li::marker,
+.md-typeset ol li::marker {
+  color: var(--jarvis-accent);
+}

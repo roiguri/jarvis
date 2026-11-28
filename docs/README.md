@@ -34,3 +34,12 @@ docs/
 ├── plans/              # Active in-flight plans only
 └── archive/            # Read-only historical plans (agent/ and app/)
 ```
+
+## Local Docs Site Preview (MkDocs Material)
+
+Browse all live docs locally with top tabs, sidebar navigation, instant search, and rendered Mermaid diagrams using [`mkdocs.yml`](../mkdocs.yml):
+
+```bash
+./scripts/docs.sh          # auto-bootstraps .venv-docs & serves at http://127.0.0.1:8001
+./scripts/docs.sh build    # strict build check (same as CI)
+```
