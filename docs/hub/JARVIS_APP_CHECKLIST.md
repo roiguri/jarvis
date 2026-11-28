@@ -14,12 +14,10 @@ References into the tracks below, ordered by priority within each track.
 
 ### App-only *(fast, no agent sync)*
 - **Notifications** — `P10.3` confirmation shade action-buttons · `P10.2` heads-up bars
-- **Messages** — `P16.2` cancel / clear stale queued message
 - **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
 
 ### Cross-repo *(needs `jarvis-agent` / contract sync)*
 - **Notifications** — `M21` notifications inbox
-- **Messages & Reactions** — `D1` delete a sent message · `D37` reactions on a message
 - **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
 - **Commands & Blocks** — `P18.1` command arguments · `P21.1` `card` renderer · `P21.2` `buttons` renderer · `P21.4` rest of `form` field vocabulary
 - **Attachments & Voice** — `P23.7` location sharing · `P23.8` live conversation
@@ -30,25 +28,7 @@ References into the tracks below, ordered by priority within each track.
 
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
 
-### Chat thread, sending & search
-- [ ] **P16.2** Cancel / clear a queued message
-- [ ] **P16.3** Upload-failure attribution (which photo failed, retry per photo)
-- [ ] **P8.1** Starred messages
-- [ ] **D31** Step to a date
-- [ ] **P8.3** Richer search row for block messages
-- [ ] **P17.3** Collapse repeated per-minute timestamps
-- [ ] **P17.4** Advance-on-read visibility bar
-- [ ] **P17.5** New-message arrival motion
-- [ ] **P17.10** Move system `Toast`s onto the app's action toast
-- [ ] **P17.11** Background download of whole chat history
-- [ ] **P17.13** Jump button's first tap skips to newest when unread start is already visible
-- [ ] **P20.1** Explain why a disabled selection action is unavailable
-- [ ] **P20.2** Snooze a message locally (notification at chosen time; client-local)
-
-### Markdown & blocks
-- [ ] **P19.1b** Extended markdown coverage (thematic breaks, task lists, indented code)
-- [ ] **P19.2** Syntax highlighting in fenced code *(needs dependency or tokenizer — stop-and-ask)*
-- [ ] **P19.3** Inline-code rounded chip
+### Blocks
 - [ ] **P21.5** Scrollable / wrapped collapsed form rows *(needs design)*
 - [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
 
@@ -132,11 +112,9 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 - [ ] **P7.1** Tool activity — live chips + kept trail with web-search sources *(client half of `B5`)* `[contract + agent]`
 - [ ] **D9** Cancelling an in-flight run (stop button; requires agent-side concurrent polling) `[contract + agent]` *(promoted from Deferred)*
 
-### Notifications, messages & reactions
+### Notifications & provenance
 - [ ] **M21** Notifications inbox — fired/past notices in dedicated inbox, unread badge, swipe-to-read/snooze `[contract + agent]`
 - [ ] **M13** Automated vs authored message provenance `[contract + agent]`
-- [ ] **D1** Delete a sent message *(decide reply-quote snapshot cleanup)* `[contract + agent]`
-- [ ] **D37** Reactions on a message (acknowledgement signal, no LLM turn; mirror Bot API) `[contract + agent]`
 
 ### Commands & blocks
 - [ ] **P18.1** Command arguments `[contract + agent]`
