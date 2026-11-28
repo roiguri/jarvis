@@ -20,9 +20,9 @@ import argparse
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-CONTRACT_PATH = REPO_ROOT / "docs" / "CONTRACT.md"
-VERSION_PATH = REPO_ROOT / "docs" / "contract_version.txt"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "CONTRACT.md"
+VERSION_PATH = REPO_ROOT / "docs" / "contracts" / "contract_version.txt"
 
 
 def main() -> int:
@@ -45,7 +45,7 @@ def main() -> int:
             for path in drifted:
                 print(f"  {path}")
             return 1
-        print("docs/CONTRACT.md and docs/contract_version.txt are current.")
+        print("docs/contracts/CONTRACT.md and docs/contracts/contract_version.txt are current.")
         return 0
 
     for path, want in targets:

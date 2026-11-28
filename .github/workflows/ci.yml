@@ -84,8 +84,8 @@ jobs:
               "hub/README.md",
           }
           hub_contract_files = {
-              "hub/docs/CONTRACT.md",
-              "hub/docs/contract_version.txt",
+              "docs/contracts/CONTRACT.md",
+              "docs/contracts/contract_version.txt",
           }
           android_docs_excluded = {
               "android/CLAUDE.md",
@@ -106,25 +106,21 @@ jobs:
 
               # Agent (runtime prompts, skill SKILL.md, and test fixtures stay included)
               if p.startswith("agent/"):
-                  if not p.startswith("agent/docs/") and p not in agent_docs_excluded:
+                  if p not in agent_docs_excluded:
                       agent = True
 
-              # Hub (exclude docs except CONTRACT.md and contract_version.txt)
-              if p.startswith("hub/"):
-                  if p in hub_contract_files:
-                      hub = True
-                  elif (
-                      not p.startswith("hub/docs/")
-                      and not p.startswith("hub/.claude/")
-                      and p not in hub_docs_excluded
-                  ):
+              # Hub (plus unified contract artifacts in docs/contracts/)
+              if p in hub_contract_files:
+                  hub = True
+              elif p.startswith("hub/"):
+                  if not p.startswith("hub/.claude/") and p not in hub_docs_excluded:
                       hub = True
 
-              # Android (also re-runs if hub contract_version.txt changes)
-              if p == "hub/docs/contract_version.txt":
+              # Android (also re-runs if contract_version.txt changes)
+              if p == "docs/contracts/contract_version.txt":
                   android = True
               elif p.startswith("android/"):
-                  if not p.startswith("android/docs/") and p not in android_docs_excluded:
+                  if p not in android_docs_excluded:
                       android = True
 
           write_outputs(agent, hub, android)

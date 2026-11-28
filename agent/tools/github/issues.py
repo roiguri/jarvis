@@ -23,7 +23,7 @@ _NOT_CONFIGURED = "GitHub is not configured (missing GITHUB_TOKEN)."
 # GitHub user-attachments asset (globally public, durable, served regardless of
 # repo privacy) — a repo raw URL cannot be used because this is a private repo
 # and GitHub's image proxy fetches anonymously. Source artifact lives at
-# docs/assets/jarvis-signature.jpg.
+# docs/agent/assets/jarvis-signature.jpg.
 _SIG_IMG = (
     "https://github.com/user-attachments/assets/"
     "ae9ed3b2-8f81-4099-a87f-a6dcd9056d5e"

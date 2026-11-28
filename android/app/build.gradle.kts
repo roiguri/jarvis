@@ -13,7 +13,7 @@ plugins {
 // hub. Read here rather than parsing docs/CONTRACT.md: this file is the hash and
 // nothing else, so there is nothing to misparse.
 val contractVersion: String =
-    rootProject.projectDir.parentFile.resolve("hub/docs/contract_version.txt").readText().trim()
+    rootProject.projectDir.parentFile.resolve("docs/contracts/contract_version.txt").readText().trim()
 
 android {
     namespace = "com.jarvis.app"

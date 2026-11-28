@@ -28,8 +28,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = REPO_ROOT / "android" / "app" / "src" / "main" / "res" / "drawable-xxxhdpi"
+ANDROID_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUT = ANDROID_ROOT / "app" / "src" / "main" / "res" / "drawable-xxxhdpi"
 
 # The card's bounding box in the 1024x1024 source render.
 CARD_BOX = (129, 128, 896, 896)

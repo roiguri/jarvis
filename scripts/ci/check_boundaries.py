@@ -133,10 +133,6 @@ def _check_ruff_completeness(failures: list[str]) -> None:
 
 def _check_android_paths(failures: list[str]) -> None:
     android_dir = REPO_ROOT / "android"
-    allowed_hub_refs = (
-        "hub/docs/contract_version.txt",
-        "hub/docs/client_contract_version.txt",
-    )
     scan_suffixes = {".kts", ".gradle", ".py", ".sh", ".kt"}
     for path in sorted(android_dir.rglob("*")):
         if not path.is_file() or path.suffix not in scan_suffixes:
@@ -148,10 +144,9 @@ def _check_android_paths(failures: list[str]) -> None:
             if re.search(r"""['"](?:\.\./)*agent(?:/|['"])""", line):
                 failures.append(f"{rel}:{lineno}: android/ must not reference agent/: {line.strip()}")
             if re.search(r"""['"](?:\.\./)*hub/""", line):
-                if not any(allowed in line for allowed in allowed_hub_refs):
-                    failures.append(
-                        f"{rel}:{lineno}: android/ may only reference hub contract version file: {line.strip()}"
-                    )
+                failures.append(
+                    f"{rel}:{lineno}: android/ must not reference hub/ directly (use docs/contracts/): {line.strip()}"
+                )
 
 
 def main() -> int:

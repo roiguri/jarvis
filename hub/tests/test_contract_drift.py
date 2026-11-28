@@ -12,7 +12,7 @@ import pytest
 
 from jarvis_app_backend.contract import _discover_endpoints, render_contract
 
-CONTRACT_PATH = Path(__file__).resolve().parents[1] / "docs" / "CONTRACT.md"
+CONTRACT_PATH = Path(__file__).resolve().parents[2] / "docs" / "contracts" / "CONTRACT.md"
 
 
 def test_contract_md_is_current():
