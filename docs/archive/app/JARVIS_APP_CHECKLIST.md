@@ -14,25 +14,19 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D3** `GET /v1/messages?around_id=`
 - [ ] **D4** Per-device server-side read cursor
 - [ ] **D5** Client-side action outbox
-- [ ] **D7** Token-delta streaming
 - [ ] **D10** Close bot API to public path *(revisit on any token exposure)*
-- [ ] **D11** Agent-liveness watchdog (hub-side)
 - [ ] **D12** Agent display name on `/v1/health`
 - [ ] **D13** `format: "plain"` discriminator on `text`
 - [ ] **D14** Message-menu extras beyond Copy + Share
 - [ ] **D15** Branded, printed pairing QR
-- [ ] **D17** Change password in-app
 - [ ] **D18** Account disable/enable *(revisit when a second person exists)*
 - [ ] **D19** Account deletion / self-serve data wipe
 - [ ] **D22** Network-state banners *(dropped)*
 - [ ] **D23** Hide-previews lock-screen setting
 - [ ] **D24** `system` notification channel
 - [ ] **D26** Scroll indicator for composer's staged-file row
-- [ ] **D29** Control over auto-downloading inbound media
 - [ ] **D30** `+` command sheet (browsable twin of `/` menu)
-- [ ] **D32** Choose where a saved voice note or document goes
 - [ ] **D33** Know across sessions that an image is already in gallery
-- [ ] **D34** Audio playback speed control
 - [ ] **D36** Google Assistant App Actions (`shortcuts.xml` for "Hey Google, send a message to Jarvis…")
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
 - [ ] **D39** TTS read-aloud *(folded into `P23.9`)*
@@ -48,7 +42,6 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D50** Scroll/read cached history while app is stale *(dropped)*
 - [ ] **D51** Prod backup restore drill *(revisit if app becomes primary/sole record)*
 - [ ] **D52** Form field accessible name for TalkBack *(revisit for second user / voice control)*
-- [ ] **D53** Previews for more than one link
 
 ---
 
