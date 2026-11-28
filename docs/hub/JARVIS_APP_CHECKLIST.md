@@ -15,34 +15,11 @@ References into the tracks below, ordered by priority within each track.
 ### App-only *(fast, no agent sync)*
 - **Ops** — `P22.5` deployed dependency CVE visibility
 
-### Cross-repo *(needs `jarvis-agent` / contract sync)*
-- **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
-
 ---
 
 ## Track 1 — App-only (`jarvis-app`)
 
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
-
-### Apps *(client-only)*
-- **Shared**
-  - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
-  - [ ] **P25.5** Hide an app from the drawer/grid
-- **Memory**
-  - [ ] **P25.8** Memory app loading state better than bare spinner
-  - [ ] **P25.9** Choose which memory files are pinned *(sibling of `P25.5`)*
-  - [ ] **P25.7** Full breadcrumb trail in memory picker *(trigger: 3+ levels deep)*
-- **Travel**
-  - [ ] **M14.9** Travel time grounding — silent resume refresh + "now" line *(needs `timezone`)*
-  - [ ] **P25.25** Travel grey out past itinerary items *(blocked on `M14.9`)*
-  - [ ] **P25.13** Travel "Modify in chat" on itinerary card / day tag *(needs `P25.10`)*
-  - [ ] **P25.14** Travel "Add something" on empty day *(needs `P25.10`)*
-  - [ ] **P25.15** Travel "Find stays" on day with no lodging *(needs `P25.10`)*
-  - [ ] **P25.16** Travel "Set a time in chat" on untimed item *(needs `P25.10`)*
-  - [ ] **P25.26** Travel "Plan a trip" on no-trip screen *(needs `P25.10`)*
-  - [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
-- **Fitness**
-  - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
 
 ### Hub reliability & ops *(hub-only)*
 - [ ] **P22.5** Visibility / alerting when a deployed dependency goes bad
@@ -61,18 +38,6 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 ### Provenance
 - [ ] **M13** Automated vs authored message provenance `[contract + agent]`
 
-### Apps *(new & interactive)*
-- [ ] **P25.39** Reminders app — view upcoming scheduled reminders from agent scheduler (read-only first) `[agent-first]`
-- [ ] **P25.41** Todo app *(separate from Collections; starts in Claude Design)* `[agent-first]`
-- [ ] **P25.42** *Suggestion:* Usage app (token spend & cost by day/source) `[agent-first]`
-- [ ] **P25.1** Search inside memory app (third `GET` entry + client surface) `[agent + client]`
-- [ ] **P25.2** Edit memory from app (`POST` entry + `SOUL.md` confirmation rule) `[agent-first]`
-- [ ] **P25.4** `too_large` error code for oversized memory files *(trigger: when it fires)* `[contract + agent]`
-- [ ] **P25.12** Travel: schedule a wishlist place into trip (`POST` entry) `[agent-first]`
-- [ ] **P25.36** Fitness: cancel a class registration (third-party booking write + confirm) `[agent-first]`
-- [ ] **P25.31** Fitness: show workout title instead of summary *(blocked on `P25.33`)* `[blocked on agent]`
-- [ ] **P25.32** Fitness: show personal best on collapsed exercise row *(blocked on `P25.34`)* `[blocked on agent]`
-
 ### Future surfaces
 - [ ] **P23.2** Topic threads / sub-channels `[major agent]`
 - [ ] **P23.5** Scheduled messages `[contract + agent]`
@@ -81,13 +46,6 @@ Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deplo
 
 ### Waiting on `jarvis-agent` *(agent-only, zero client work)*
 - [ ] **P19.4** Render Mermaid diagrams to PNG attachments agent-side
-- [ ] **P25.6** Serve `heartbeat_state.json` usably in memory listing
-- [ ] **P25.22** Travel: transit leg carries both endpoints or neither
-- [ ] **P25.23** Travel: wishlist hidden-saves count across other trips
-- [ ] **P25.27** Travel: saved places outlive the trip they were saved for
-- [ ] **P25.30** Fitness: carry `source` on `history` and `session` (not only `dashboard.upcoming`)
-- [ ] **P25.33** Fitness: add `title` column on `workouts` *(unblocks `P25.31`)*
-- [ ] **P25.34** Fitness: carry best weight on `exercises` entry *(unblocks `P25.32`)*
 
 ---
 
