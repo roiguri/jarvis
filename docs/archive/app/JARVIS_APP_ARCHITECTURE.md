@@ -1,3 +1,5 @@
+> **Archived (historical reference):** Durable cross-component architecture now lives in [`docs/system/ARCHITECTURE.md`](../../system/ARCHITECTURE.md) and the owning subsystem deep-dives under `docs/system/`, `docs/hub/`, and `docs/android/`. Sections §§9–10 below remain preserved as historical reasoning for the remaining `P*` / `D*` backlog items.
+
 # jarvis-app — Architecture (Track A)
 
 **What this doc is:** the durable design of the jarvis-app system — the problem, the shape, the contract, the locked decisions. It is the *what and why*. It outlives the build.

@@ -1,17 +1,36 @@
 # The bot API — invariants
 
-What phase A2 established: the agent-facing surface of the hub, and the ✓✓ mechanism that
-rides on it. Written as the rules a later change must not quietly break — a constraint, why it
-holds, and **what breaks if you change it**. Not a code walkthrough; the code is in
-`backend/jarvis_app_backend/bot/`, `routes/bot.py`, `routes/commands.py`, `commands.py`, and
-`scripts/fake_agent.py`, and its commit history is the record.
+The agent-facing surface of the hub (`/bot/v1/*`, wire models shared via `packages/bot-contract/`),
+and the ✓✓ mechanism that rides on it. Written as the rules a later change must not quietly break —
+a constraint, why it holds, and **what breaks if you change it**. Not a code walkthrough; the code
+is in `packages/bot-contract/`, `hub/jarvis_app_backend/bot/`, `routes/bot.py`,
+`routes/commands.py`, `commands.py`, and `hub/scripts/fake_agent.py`, and its commit history is the
+record.
 
-The fact under all of it, inherited from A1: **one uvicorn worker, so the event loop *is* the
-server** (architecture §4). The bot long-poll parks on that loop next to every SSE stream and every
-send. This is also the *public* surface — Funnel publishes a port, so `/bot/v1/*` is internet-
-reachable (§7).
+The fact under all of it: **one uvicorn worker, so the event loop *is* the server**
+([ARCHITECTURE.md](ARCHITECTURE.md)). The bot long-poll parks on that loop next to every SSE stream
+and every send. This is also a *public* surface — Funnel publishes a port, so `/bot/v1/*` is
+internet-reachable.
 
 ---
+
+## Why long-poll (not a hub→agent webhook or SSE)
+
+The agent connects **out** to the hub via hanging long-poll (`GET /bot/v1/updates`), rather than
+receiving inbound webhooks or holding a hub→agent SSE stream:
+
+- **Zero inbound agent attack surface:** The agent runs an LLM with real account credentials and
+  tools; opening an inbound port whose job is triggering agent turns is a surface worth not having
+  (which is why the agent LXC's default-deny inbound firewall exists).
+- **Hub stays dumb, agent stays smart:** A webhook would force the hub to own an agent URL, retry
+  queue, backoff, and dead-letter handling when the agent is down. With long-poll, updates simply
+  sit in SQLite until the agent collects them.
+- **Structural symmetry with Telegram:** `python-telegram-bot` polls too, so both channel adapters
+  share one inbound shape.
+- **Free liveness + delivery receipt:** A parked poll every ≤25 s proves liveness, and its `offset`
+  parameter acts simultaneously as the next-batch cursor and an explicit ack (driving ✓✓ and safe
+  deletion of `bot_updates`). A hub→agent SSE stream has only `Last-Event-ID` (a resume cursor on
+  reconnect, not a live ack), so the hub would never know when to stamp ✓✓ or delete an update.
 
 ## The ack protocol
 
