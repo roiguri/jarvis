@@ -1,7 +1,7 @@
 # Deploy & operations runbook
 
 How to run the operator tooling for the two Jarvis instances. Design rationale lives
-in [plans/archive/STAGING_AND_DEPLOY.md](plans/archive/STAGING_AND_DEPLOY.md); this is the how‑to.
+in [STAGING_AND_DEPLOY.md](../archive/agent/STAGING_AND_DEPLOY.md); this is the how‑to.
 
 ## The two instances
 
@@ -314,7 +314,7 @@ one on for a test:
 Two ways to set the real env var, in increasing order of how much they touch the host:
 
 **Direct run, bypassing systemd** — no disk footprint, nothing to revert (from
-[`plans/archive/HEARTBEAT_TICK_PHASE_PLAN.md`](plans/archive/HEARTBEAT_TICK_PHASE_PLAN.md)):
+[`HEARTBEAT_TICK_PHASE_PLAN.md`](../archive/agent/HEARTBEAT_TICK_PHASE_PLAN.md)):
 ```bash
 sudo systemctl stop jarvis-staging     # systemd's own copy must not also be running
 su jarvis_user -s /bin/bash -c \

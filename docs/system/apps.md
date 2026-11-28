@@ -3,7 +3,7 @@
 What A6 + M8 established: a surface where the **agent** owns the data, the **client** owns the
 screen, and the **hub** owns only the routing between them. Written as the rules a later change
 must not quietly break — a constraint, why it holds, and **what breaks if you change it**. Not a
-code walkthrough; the code is in `backend/jarvis_app_backend/apps/`, `routes/apps.py`, the apps
+code walkthrough; the code is in `hub/jarvis_app_backend/apps/`, `routes/apps.py`, the apps
 half of `routes/bot.py`, `android/…/ui/apps/`, `android/…/data/apps/`, and `scripts/fake_agent.py`.
 
 Two facts under all of it. **One uvicorn worker, so the event loop *is* the server** (§4) — a
@@ -17,7 +17,7 @@ holds is not a design choice so much as the only shape available (ARCH §9, Stag
 
 **The hub owns the envelope and nothing inside it.** The manifest, the `app_query` update, the
 results body and the error mapping are hub-owned, enforced in Pydantic, and therefore land in the
-generated `docs/CONTRACT.md`. `AppQueryResult.data` is `Any` and deliberately un-modelled.
+generated `docs/contracts/CLIENT_CONTRACT.md` and `docs/contracts/BOT_CONTRACT.md`. `AppQueryResult.data` is `Any` and deliberately un-modelled.
 
 **An app's own request and response payloads are the *agent's* contract, not this repo's.** The hub
 relays them opaquely and could only validate one by learning what a `memory` is — the exact
@@ -228,7 +228,7 @@ schema when one is added. That is the property the relay exists to preserve, and
 must never learn what a `memory` is.
 
 ```
-backend/jarvis_app_backend/
+hub/jarvis_app_backend/
   apps/{models,registry,relay}.py    the manifest contract · what was declared · the query path
   routes/apps.py                     GET /v1/apps, and the query route
   routes/bot.py                      the agent's declare, and the results POST

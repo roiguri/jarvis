@@ -23,7 +23,7 @@ The runtime is the LangGraph loop plus the tool registry that feeds it. Anything
 
 LangGraph's prebuilt `create_agent(model, tools=[...])` binds tools **once at construction** and loops `LLM → ToolNode → LLM → … → END` with that fixed set. Same-turn skill activation requires the LLM call to **re-bind tools mid-loop**, which the prebuilt graph cannot do.
 
-`StateGraph` (the lower-level API `create_agent` is itself built on) lets us own the LLM node and re-bind per invocation. That is the entire reason for the migration. Alternatives (dispatch meta-tool, PydanticAI, raw SDK loop) were evaluated and rejected — see [ARCHITECTURE_PLAN.md](../plans/archive/ARCHITECTURE_PLAN.md) "Runtime Alternatives Considered". Everything that already works (the `PruningSqliteSaver` checkpointer, the `_add_and_trim` reducer, `_strip_media_blobs`, `JarvisState`) carries over unchanged.
+`StateGraph` (the lower-level API `create_agent` is itself built on) lets us own the LLM node and re-bind per invocation. That is the entire reason for the migration. Alternatives (dispatch meta-tool, PydanticAI, raw SDK loop) were evaluated and rejected — see [ARCHITECTURE_PLAN.md](../../archive/agent/ARCHITECTURE_PLAN.md) "Runtime Alternatives Considered". Everything that already works (the `PruningSqliteSaver` checkpointer, the `_add_and_trim` reducer, `_strip_media_blobs`, `JarvisState`) carries over unchanged.
 
 ---
 
@@ -320,7 +320,7 @@ Core-tool schemas are injected by LangGraph from `bind_tools`, not enumerated in
 
 ## Model Entry Point & Thinking Budgets (`llm.py`)
 
-Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` scopes), `compaction.py`, `daily_log.py`, and `files/records.py` — goes through [llm.py](../../llm.py) instead of instantiating `ChatGoogleGenerativeAI` directly:
+Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` scopes), `compaction.py`, `daily_log.py`, and `files/records.py` — goes through [llm.py](../../../agent/llm.py) instead of instantiating `ChatGoogleGenerativeAI` directly:
 
 - **`ModelProfile` (frozen dataclass)** declares `model`, `thinking_level`, `temperature`, `max_retries`, `timeout_s`, `max_output_tokens`, and optional `media_resolution` as data in `llm.PROFILES` (mirroring `turn_budget.POLICIES`). Unset (`None`) optional fields are omitted from the underlying client kwargs.
 - **`ModelClient`** wraps `ChatGoogleGenerativeAI` lazily on first use, exposes `bind_tools`, `with_structured_output`, `invoke`, and `with_overrides(...)` (used by `files/records.py` for per-recorder caps/resolution without duplicating client construction).
@@ -340,7 +340,7 @@ Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` sco
 
 ## Concurrency
 
-`active_skills` lives in the SQLite checkpoint. The only race is **a heartbeat tick mutating a checkpoint while a user turn for the same thread is mid-flight**. The threads are distinct (`heartbeat` vs `owner`), so cross-thread checkpoint contention is not a concern; intra-thread concurrency is serialized by running one turn per thread at a time (the owner-turn lock in [main.py](../../main.py) and `TURN_LOCK` in [heartbeat.py](../../heartbeat.py)). The broader heartbeat ↔ user concurrency model (skip/defer/interrupt, checkpoint injection for heartbeat-initiated conversations) is specified in [ARCHITECTURE_PLAN.md](../plans/archive/ARCHITECTURE_PLAN.md) "Concurrency Model" and is not re-derived here.
+`active_skills` lives in the SQLite checkpoint. The only race is **a heartbeat tick mutating a checkpoint while a user turn for the same thread is mid-flight**. The threads are distinct (`heartbeat` vs `owner`), so cross-thread checkpoint contention is not a concern; intra-thread concurrency is serialized by running one turn per thread at a time (the owner-turn lock in [main.py](../../../agent/main.py) and `TURN_LOCK` in [heartbeat.py](../../../agent/heartbeat.py)). The broader heartbeat ↔ user concurrency model (skip/defer/interrupt, checkpoint injection for heartbeat-initiated conversations) is specified in [ARCHITECTURE_PLAN.md](../../archive/agent/ARCHITECTURE_PLAN.md) "Concurrency Model" and is not re-derived here.
 
 ---
 

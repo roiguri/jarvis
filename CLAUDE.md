@@ -9,7 +9,7 @@ For the documentation index and ownership routing table, see [`docs/README.md`](
 - `hub/` — FastAPI + SQLite hub (`jarvis_app_backend`, Python 3.11 venv, deployed to separate Hub LXC)
 - `android/` — Kotlin / Compose Android client (`compileSdk 37.0`)
 - `docs/` — Unified docs (`contracts/`, `system/`, `agent/`, `hub/`, `android/`, `plans/`, `archive/`)
-- `scripts/ci/` — Monorepo-wide CI guards (`check_boundaries.py`)
+- `scripts/ci/` — Monorepo-wide CI guards (`check_boundaries.py`, `check_docs.py`)
 - `.claude/skills/` — Unified skills (symlinked at `.agents/skills`)
 
 ## Hard Boundaries
