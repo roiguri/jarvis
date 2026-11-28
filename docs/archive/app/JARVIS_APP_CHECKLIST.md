@@ -1,51 +1,8 @@
-# jarvis-app — Checklist
+> **Archived:** All active Track 1 & Track 2 items have been triaged and migrated to **GitHub Issues** (`roiguri/jarvis`) and **GitHub Project #2**. The `Deferred (D*)` list below is preserved as historical reference alongside [`JARVIS_APP_ARCHITECTURE.md`](JARVIS_APP_ARCHITECTURE.md) §10.
 
-Progress and ordering **only** — one line per item. Historical `P*`/`D*` reasoning lives in **[JARVIS_APP_ARCHITECTURE.md](../archive/app/JARVIS_APP_ARCHITECTURE.md)** (§9 planned, §10 deferred); durable invariants live in **[`docs/system/`](../system/)**, **[`docs/hub/`](./)**, and **[`docs/android/`](../android/)**. Completed history is archived at **[JARVIS_APP_CHECKLIST_MVP.md](../archive/app/JARVIS_APP_CHECKLIST_MVP.md)** (Stage 0–6.5) and **[JARVIS_APP_CHECKLIST_COMPLETED.md](../archive/app/JARVIS_APP_CHECKLIST_COMPLETED.md)** (post-MVP).
+# jarvis-app — Checklist (Archived)
 
-**Structure:** Split by coordination boundary — **App-only** (self-contained in `jarvis-app`, no agent sync) vs **Cross-repo** (requires a contract change or `jarvis-agent` work). **Codes are append-only identities** (`P<stage>.<n>`, `M<n>`, `B<n>`, `D<n>`) — never renumbered, never reused.
-
-**Legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
-
----
-
-## ⭐ Next tasks *(priority shortlist)*
-
-References into the tracks below, ordered by priority within each track.
-
-### App-only *(fast, no agent sync)*
-- **Ops** — `P22.5` deployed dependency CVE visibility
-
----
-
-## Track 1 — App-only (`jarvis-app`)
-
-Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
-
-### Hub reliability & ops *(hub-only)*
-- [ ] **P22.5** Visibility / alerting when a deployed dependency goes bad
-
----
-
-## Track 2 — Cross-repo (App + Agent)
-
-Requires a contract change, Track B handoff, or coordinated `jarvis-agent` deploy.
-
-### Streaming & agent turns
-- [ ] **B5** Streaming tool-activity chips (agent producer) `[agent]`
-- [ ] **P7.1** Tool activity — live chips + kept trail with web-search sources *(client half of `B5`)* `[contract + agent]`
-- [ ] **D9** Cancelling an in-flight run (stop button; requires agent-side concurrent polling) `[contract + agent]` *(promoted from Deferred)*
-
-### Provenance
-- [ ] **M13** Automated vs authored message provenance `[contract + agent]`
-
-### Future surfaces
-- [ ] **P23.2** Topic threads / sub-channels `[major agent]`
-- [ ] **P23.5** Scheduled messages `[contract + agent]`
-- [ ] **P23.6** Folders / tags (likely an app sharing starred-messages surface) `[agent]`
-- [ ] **P23.10** *Open question:* phone as an agent-callable tool (Health Connect, etc.; inverts §2) `[agent + security]`
-
-### Waiting on `jarvis-agent` *(agent-only, zero client work)*
-- [ ] **P19.4** Render Mermaid diagrams to PNG attachments agent-side
+Completed history is archived at **[JARVIS_APP_CHECKLIST_MVP.md](JARVIS_APP_CHECKLIST_MVP.md)** (Stage 0–6.5) and **[JARVIS_APP_CHECKLIST_COMPLETED.md](JARVIS_APP_CHECKLIST_COMPLETED.md)** (post-MVP).
 
 ---
 

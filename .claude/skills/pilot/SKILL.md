@@ -19,7 +19,7 @@ Steer; delegate execution where appropriate. Root `CLAUDE.md` and component `CLA
 
 ## Steps
 
-1. **Pick the task** — a GitHub Issue, an item from `docs/hub/JARVIS_APP_CHECKLIST.md` (historical reasoning in `docs/archive/app/JARVIS_APP_ARCHITECTURE.md`), or an ad-hoc request. State clearly what *done* looks like.
+1. **Pick the task** — a GitHub Issue (from `roiguri/jarvis` / Project #2) or an ad-hoc request. State clearly what *done* looks like.
 2. **Check for existing work first** — `git branch -a`, `git worktree list`, `git stash list`, and `gh pr list`. Measure any existing branch (`git log main..<branch>`) before deciding with the user whether to revive, rebase, or drop it.
 3. **Triage — large if ANY:** touches the wire contract (`docs/contracts/`) · spans multiple components or slices · needs multi-state UI verification · touches migrations/auth/security/state formats · hard to reverse. Else **small**.
 4. **Build + verify locally:**

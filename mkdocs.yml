@@ -106,7 +106,6 @@ nav:
   - Hub:
       - Foundations: hub/hub-foundations.md
       - Deploy Invariants: hub/deploy.md
-      - Backlog Checklist (Interim): hub/JARVIS_APP_CHECKLIST.md
   - Android:
       - Chat: android/chat.md
       - Navigation: android/navigation.md

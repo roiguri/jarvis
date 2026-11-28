@@ -30,7 +30,7 @@ Two modes, same job: prove a change is right before it lands. Review blindly aga
 2. Check across the whole branch:
    - Secrets / host identifiers across **all** commits
    - Boundaries (`python3 scripts/ci/check_boundaries.py`), Ruff, and isolated component suites
-   - Doc sync: owning docs in `docs/` read true for what shipped (and `docs/hub/JARVIS_APP_CHECKLIST.md` kept one-line/accurate if Hub/Android tasks closed)
+   - Doc sync: owning docs in `docs/` read true for what shipped
    - Dead code, overclaims, or unintended dependency additions
 3. Paste test/check output.
 4. Verdict: **CLEAR-TO-MERGE** or **HOLD**, ranked findings with `file:line`.
