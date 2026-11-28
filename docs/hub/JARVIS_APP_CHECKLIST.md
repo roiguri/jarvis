@@ -13,7 +13,7 @@ Progress and ordering **only** — one line per item. Historical `P*`/`D*` reaso
 References into the tracks below, ordered by priority within each track.
 
 ### App-only *(fast, no agent sync)*
-- **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
+- **Ops** — `P22.5` deployed dependency CVE visibility
 
 ### Cross-repo *(needs `jarvis-agent` / contract sync)*
 - **Apps** — `P25.39` reminders app (upcoming scheduled reminders, read-only first) · `P25.41` todo app
@@ -66,23 +66,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
   - [ ] **P25.17** Travel rank wishlist by `priority` *(open honesty question)*
 - **Fitness**
   - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
-
-### Auth, settings & appearance
-- [ ] **P9.4** Chat bubble colours
-- [ ] **P9.5** Adjustable text scaling + font options
-- [ ] **P9.6** Data / cache section in Settings
-- [ ] **P9.7** Profile / connection card at top of Settings
-
-### OS integrations & deep links
-- [ ] **D8** Deep links (`jarvisapp://chat?msg=…`, `jarvisapp://app/<ns>/<path>`) + in-app router *(promoted from Deferred; needed for mini-app ↔ chat/agent navigation & widgets)*
-- [ ] **P11.2** Quick Settings tile (focus composer via `ComposerRequest`)
-- [ ] **P11.1** Persist share arriving while signed out across process death
-- [ ] **P23.1** WearOS complementary app (via Wearable Data Layer, no watch credentials)
-
-### Client AI
-- [ ] **P24.1** Smart reply chips
-- [ ] **P24.2** Draft auto-complete + expansion
-- [ ] **P24.3** Let Android Gemini assistant drive jarvis-app
 
 ### Hub reliability & ops *(hub-only)*
 - [ ] **P22.5** Visibility / alerting when a deployed dependency goes bad
@@ -162,7 +145,6 @@ Not planned — reasoning and revisit triggers live in **ARCH §10** (mirrored b
 - [ ] **D32** Choose where a saved voice note or document goes
 - [ ] **D33** Know across sessions that an image is already in gallery
 - [ ] **D34** Audio playback speed control
-- [ ] **D35** Home-screen widget *(depends on `D8`)*
 - [ ] **D36** Google Assistant App Actions (`shortcuts.xml` for "Hey Google, send a message to Jarvis…")
 - [ ] **D38** Biometric app lock + `FLAG_SECURE`
 - [ ] **D39** TTS read-aloud *(folded into `P23.9`)*
