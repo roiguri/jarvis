@@ -1,6 +1,8 @@
 # Root ignores shared across the monorepo (component-specific ignores stay in subtrees)
 .venv/
+.venv-docs/
 venv/
+site/
 __pycache__/
 *.py[cod]
 .pytest_cache/
