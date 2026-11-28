@@ -3,7 +3,7 @@
 What Stage 5 established: the interactive-block mechanism and the action path that resolves it, end
 to end. Written as the rules a later change must not quietly break — a constraint, why it holds, and
 **what breaks if you change it**. Not a code walkthrough; the code is in
-`backend/jarvis_app_backend/messages/models.py`, `routes/actions.py`, `routes/bot.py`,
+`hub/jarvis_app_backend/messages/models.py`, `routes/actions.py`, `routes/bot.py`,
 `messages/db.py`, `scripts/fake_agent.py`, and Android's `ui/chat/blocks/` and `ui/chat/ChatViewModel.kt`,
 and its commit history is the record.
 

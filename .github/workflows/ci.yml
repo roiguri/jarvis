@@ -147,6 +147,10 @@ jobs:
           python-version: "3.11"
       - name: Check monorepo boundaries
         run: python scripts/ci/check_boundaries.py
+      - name: Check documentation health
+        run: python scripts/ci/check_docs.py
+      - name: Run repo CI script unit tests
+        run: python -m unittest discover -s scripts/ci -p "test_*.py" -v
 
   agent:
     name: Agent (lint + tests + guards)

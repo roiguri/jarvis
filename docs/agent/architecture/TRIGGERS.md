@@ -5,7 +5,7 @@ the store, the APScheduler instance, and the code that runs a trigger when it
 fires — plus **gates**, the code checks that decide whether a gated heartbeat
 task has any work. Two trigger kinds exist, both one-shot: a **reminder** sends
 fixed text, and a **wake** runs a background turn. The design and its history
-are in [../plans/archive/TRIGGERS_PLAN.md](../plans/archive/TRIGGERS_PLAN.md).
+are in [TRIGGERS_PLAN.md](../../archive/agent/TRIGGERS_PLAN.md).
 
 ---
 

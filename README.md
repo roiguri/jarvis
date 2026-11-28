@@ -22,7 +22,7 @@ flowchart LR
 | [`packages/bot-contract/`](packages/bot-contract/) | Shared `/bot/v1/*` Pydantic wire models, route constants & structural version hash |
 | [`android/`](android/) | Android Gradle project (`compileSdk 37.0`) and icon scripts |
 | [`docs/`](docs/README.md) | Unified documentation tree (contracts, system, agent, hub, android, active plans, archive) |
-| [`scripts/ci/`](scripts/ci/) | Monorepo-wide CI & boundary guards (`check_boundaries.py`) |
+| [`scripts/ci/`](scripts/ci/) | Monorepo-wide CI & doc/boundary guards (`check_boundaries.py`, `check_docs.py`) |
 | [`.githooks/`](.githooks/) | Staged-file-aware `pre-commit` and `commit-msg` hooks |
 | [`.claude/skills/`](.claude/skills/) | Operational & engineering skills (symlinked at `.agents/skills`) |
 
