@@ -33,8 +33,8 @@ syncs deps if `requirements.txt` changed, verifies it imports under
 it prints the hand‑off.
 
 ```bash
-/app/jarvis_staging/code/deploy/deploy-staging.sh feat/my-branch
-/app/jarvis_staging/code/deploy/deploy-staging.sh main   # park staging back on main
+/app/jarvis_staging/code/agent/deploy/deploy-staging.sh feat/my-branch
+/app/jarvis_staging/code/agent/deploy/deploy-staging.sh main   # park staging back on main
 ```
 
 What it does, and why each step fails closed:
@@ -45,7 +45,7 @@ What it does, and why each step fails closed:
 4. **Import smoke check** — `JARVIS_ROOT=/app/jarvis_staging venv/bin/python -c "import main"`.
 5. **Path‑isolation check** (`check_paths.py`) — no module hardcodes a prod path.
 6. **Unit assertion** — the installed `jarvis-staging.service` declares `JARVIS_ROOT=/app/jarvis_staging`.
-7. **Prints the restart hand‑off** (`scripts/jrestart-staging.sh`). No state snapshots or `deploy-*` tags (unlike prod's `deploy.sh`).
+7. **Prints the restart hand‑off** (`scripts/jrestart-staging.sh`). No state snapshots or `agent-deploy-*` tags (unlike prod's `deploy.sh`).
 
 ---
 
@@ -66,7 +66,7 @@ What it does, and why each step fails closed:
 2. **Clean‑tree check** — won't fold uncommitted edits into the pull.
 3. **Snapshots state** (`backup_state.sh`) keyed to the tag‑to‑be, *before* the pull — so a format‑changing deploy is recoverable (rollback restores code, not data).
 4. **`checkout main` + `pull --ff-only origin main`** — fails on divergence.
-5. **Tags the incoming commit** `deploy-YYYY-MM-DD-N` and pushes it — this is what makes the startup block's `deploy :` row name the live deploy.
+5. **Tags the incoming commit** `agent-deploy-YYYY-MM-DD-N` and pushes it — this is what makes the startup block's `deploy :` row name the live deploy.
 6. **Dep sync** — `pip install` only if `requirements.txt` changed.
 7. **Import smoke check** — `JARVIS_ROOT=/app venv/bin/python -c "import main"`. The prefix is mandatory (config is fail‑closed).
 8. **Path‑isolation check** (`check_paths.py`) — no module hardcodes a prod path.
@@ -84,7 +84,7 @@ scripts/jrestart.sh      # or watch journalctl for the 'Running code:' block
 
 ## `deploy/rollback.sh` — revert prod to a previous deploy
 
-Run **from the prod checkout**. Reverts **code** to a chosen `deploy-*` tag. **Never
+Run **from the prod checkout**. Reverts **code** to a chosen `agent-deploy-*` tag. **Never
 restarts** — you do that after.
 
 ```bash
@@ -92,7 +92,7 @@ deploy/rollback.sh                       # list recent deploy-* tags (newest fir
 deploy/rollback.sh deploy-2026-07-23-1 "webhook regression"   # roll back to that tag
 ```
 
-1. **Lists** recent `deploy-*` tags (no arg), or takes a target tag + optional reason.
+1. **Lists** recent `agent-deploy-*` tags (no arg), or takes a target tag + optional reason.
 2. Refuses a dirty tree; shows the commits being undone.
 3. **Checks out the tag — this detaches HEAD on purpose.** That detached state is what
    `deploy/deploy.sh` step 0 refuses (without `--force`), so the next deploy can't
@@ -274,20 +274,20 @@ root (they call `systemctl`). So: deploy as anyone, restart as root.
 **Inside the container** (`pct enter 106`, root shell):
 
 ```bash
-/app/jarvis_staging/code/deploy/deploy-staging.sh <branch>  # deploy branch to staging (drops to jarvis_user)
-/app/jarvis_staging/code/scripts/jrestart-staging.sh        # restart staging + show the boot block
-/app/jarvis_code/deploy/deploy.sh                           # deploy prod main (drops to jarvis_user)
-/app/jarvis_code/scripts/jrestart.sh                        # restart prod + show the boot block
+/app/jarvis_staging/code/agent/deploy/deploy-staging.sh <branch>  # deploy branch to staging (drops to jarvis_user)
+/app/jarvis_staging/code/agent/scripts/jrestart-staging.sh        # restart staging + show the boot block
+/app/jarvis_code/agent/deploy/deploy.sh                           # deploy prod main (drops to jarvis_user)
+/app/jarvis_code/agent/scripts/jrestart.sh                        # restart prod + show the boot block
 ```
 
 **From the PVE host** — drop these in `/root/.bashrc` (each wraps the in-container script
 with `pct exec 106`):
 
 ```bash
-alias jrestart='pct exec 106 -- /app/jarvis_code/scripts/jrestart.sh'
-alias jrestart-staging='pct exec 106 -- /app/jarvis_staging/code/scripts/jrestart-staging.sh'
-alias jdeploy='pct exec 106 -- /app/jarvis_code/deploy/deploy.sh'
-alias jdeploy-staging='pct exec 106 -- /app/jarvis_staging/code/deploy/deploy-staging.sh'
+alias jrestart='pct exec 106 -- /app/jarvis_code/agent/scripts/jrestart.sh'
+alias jrestart-staging='pct exec 106 -- /app/jarvis_staging/code/agent/scripts/jrestart-staging.sh'
+alias jdeploy='pct exec 106 -- /app/jarvis_code/agent/deploy/deploy.sh'
+alias jdeploy-staging='pct exec 106 -- /app/jarvis_staging/code/agent/deploy/deploy-staging.sh'
 ```
 
 `jdeploy` runs the fail‑closed `deploy.sh` (it never restarts); follow a green deploy with
@@ -343,7 +343,7 @@ jrestart-staging
 
 **Deploy a change** (once it's merged to `origin/main`):
 ```bash
-cd /app/jarvis_code && ./deploy/deploy.sh
+cd /app/jarvis_code/agent && ./deploy/deploy.sh
 pct exec 106 -- systemctl restart jarvis.service
 scripts/jrestart.sh
 ```

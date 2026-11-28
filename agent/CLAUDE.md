@@ -17,22 +17,22 @@ Jarvis is a stateful, proactive AI assistant running as a systemd service on a h
 ## Repository Layout
 
 ```
-/app/jarvis_code/          # Application code (this repo)
+/app/jarvis_code/agent/    # Agent subtree inside the jarvis monorepo
 ├── agent.py               # LangGraph agent + system prompt construction
 ├── heartbeat.py           # heartbeat tick runner (pre-LLM due-gate + tick ack handling)
 ├── triggers/              # the one scheduler for timed work: trigger store, APScheduler wiring, runner
-│                          #   (reminders and wakes; see docs/architecture/TRIGGERS.md)
+│                          #   (reminders and wakes; see ../docs/agent/architecture/TRIGGERS.md)
 ├── heartbeat_state.py     # code-owned HEARTBEAT.md parser, due-gate (any_due), last_run stamps (kept in the trigger store)
 ├── turn_context.py        # ambient per-turn ContextVars (CURRENT_SCOPE) — set by ask_jarvis, read by tools
 ├── compaction.py          # older owner turns → one validated record at the window's head (post-turn job,
-│                          #   /compact, /context); see docs/architecture/MEMORY.md "Compaction"
+│                          #   /compact, /context); see ../docs/agent/architecture/MEMORY.md "Compaction"
 ├── dream.py               # the morning job (/dream): yesterday's daily log (daily_log.py) and memory
 │                          #   suggestions (memory_suggestions.py, sent to the owner; memory unchanged) —
 │                          #   a model call and a background turn; MEMORY.md "Daily log" / "Memory suggestions"
 ├── timeutils.py           # shared Israel-time home: ISRAEL_TZ + Sunday-anchored week bounds
 ├── pending_mirrors.py     # pending-mirror drain: proactive sends → owner-thread history (cursor-stamped)
 ├── main.py                # Entry point
-├── gateway/               # Channel-decoupled messaging boundary (see docs/architecture/GATEWAY.md)
+├── gateway/               # Channel-decoupled messaging boundary (see ../docs/agent/architecture/GATEWAY.md)
 │   ├── base.py            # Channel ABC + InboundMessage (neutral contracts)
 │   ├── outbox.py          # Outbox — single owner-send seam (log-on-success, SendOutcome, thread→loop bridge)
 │   ├── factory.py         # per-channel build_*_stack(); default_outbox(); get_confirmation(); default_owner_thread_id()
@@ -50,16 +50,16 @@ Jarvis is a stateful, proactive AI assistant running as a systemd service on a h
 │                          #   may own zero tools and nest sub-skills (see "Add a new tool" below)
 ├── observability/         # Per-turn LLM telemetry (telemetry.py, usage.py) — app-layer infra, NOT an agent tool
 ├── episodes/              # The episode store: everything that happened, recorded by code; search_history
-│                          #   and the today view read it (see docs/architecture/MEMORY.md "Episode store")
+│                          #   and the today view read it (see ../docs/agent/architecture/MEMORY.md "Episode store")
 ├── files/                 # The file store: every stored file by id — bytes in jarvis_files/, index in
 │                          #   jarvis_data/files/; a background worker writes each file's record
-│                          #   (see docs/architecture/GATEWAY.md "Storage")
+│                          #   (see ../docs/agent/architecture/GATEWAY.md "Storage")
 ├── scripts/               # Dev/ops entry points: trace.py (per-turn timeline), ci/ (guards), jrestart*.sh, check_env.sh
 ├── tests/                 # pytest suite (CI-required): conftest.py sets a scratch JARVIS_ROOT before any import;
 │                          #   fakes.py holds the shared fakes; a channel's own tests live in tests/channels/<channel>/;
 │                          #   golden/ snapshots the prompt and tool schemas (fixtures/ stands in for memory)
 ├── evals/                 # real-model behaviour scenarios, run by hand (python -m evals.run); cases/ hold
-│                          #   synthetic data only (public repo); baseline.json = committed pass rates
+│                          #   synthetic data only (keep synthetic data only); baseline.json = committed pass rates
 └── DEVELOPMENT.md         # Operational/dev runbook (env, constants, systemd, firewall, local testing)
 
 /app/jarvis_memory/        # ONLY genuine memory: markdown the agent both reads AND writes via memory tools
@@ -107,7 +107,7 @@ Jarvis is a stateful, proactive AI assistant running as a systemd service on a h
 
 `/app/jarvis_memory/` holds **only genuine memory** — markdown the agent both reads *and* mutates through memory tools. Everything else lives by who changes it:
 
-- Changed only by **code/deploy** (prompt, rules) → `/app/jarvis_code/prompts/` (version-controlled, outside the memory sandbox).
+- Changed only by **code/deploy** (prompt, rules) → `/app/jarvis_code/agent/prompts/` (version-controlled, outside the memory sandbox).
 - Changed only by **tools**, never `read_memory`'d (opaque DBs, append-only logs, code-managed JSON) → `/app/jarvis_data/<tool>/`.
 - **Files** (inbound media, fetched or sent files) → the file store (`files/`): bytes in `jarvis_files/`, index in `jarvis_data/files/`, everything else holds the file's id. Channels hand core the bytes and never store anything; core never names a channel.
 - Sole exception: `threads.sqlite*` — LangGraph owns the path and can't relocate, so it stays in `jarvis_memory/`, deny-listed from the memory tools.
@@ -122,7 +122,7 @@ Jarvis is a stateful, proactive AI assistant running as a systemd service on a h
 
 ## System Prompt Architecture
 
-Assembled per LLM call by `build_system_prompt(scope, active_skills)` in `agent.py`. All identity/rules are **files, read fresh per turn** (hot-reload via `load_or_blank`) — no system-prompt constant exists in code. Full architecture (placement principle, access-model table, assembly rationale): **[docs/architecture/MEMORY.md](docs/architecture/MEMORY.md)**.
+Assembled per LLM call by `build_system_prompt(scope, active_skills)` in `agent.py`. All identity/rules are **files, read fresh per turn** (hot-reload via `load_or_blank`) — no system-prompt constant exists in code. Full architecture (placement principle, access-model table, assembly rationale): **[../docs/agent/architecture/MEMORY.md](../docs/agent/architecture/MEMORY.md)**.
 
 Assembly order:
 
@@ -157,15 +157,15 @@ Protected files (cannot be deleted; `SOUL.md` additionally requires confirmation
 - `MEMORY.md`
 - `USER.md`
 
-`prompts/AGENTS.md` needs no protection entry — it lives in `/app/jarvis_code/`, outside the sandbox, so memory tools physically cannot reach it.
+`prompts/AGENTS.md` needs no protection entry — it lives in `/app/jarvis_code/agent/`, outside the sandbox, so memory tools physically cannot reach it.
 
 ---
 
 ## Heartbeat System
 
-Full reference: **[docs/architecture/HEARTBEAT.md](docs/architecture/HEARTBEAT.md)** (tick pipeline, task grammar, gate semantics, authoring tool). The short version — `heartbeat.py` runs on the shared scheduler (`triggers/scheduler.py`) at the top of every hour (UTC; the phase is fixed, so a restart never re-phases the schedule), and **code decides when the model runs**:
+Full reference: **[../docs/agent/architecture/HEARTBEAT.md](../docs/agent/architecture/HEARTBEAT.md)** (tick pipeline, task grammar, gate semantics, authoring tool). The short version — `heartbeat.py` runs on the shared scheduler (`triggers/scheduler.py`) at the top of every hour (UTC; the phase is fixed, so a restart never re-phases the schedule), and **code decides when the model runs**:
 
-1. **Pre-LLM gate** (`heartbeat_state.any_due`): a task is due iff its cadence has elapsed per its code-owned `last_run` stamp (in `/app/jarvis_data/triggers/triggers.json`) — measured raw or with both ends floored to the tick lattice, whichever comes due first — AND its optional `due:` time/day window (Israel time) is open. Nothing due → the tick returns without any model call. Gate errors fail open (model runs with every task except gated ones). Due tasks with a `| gate:` run in code instead (docs/architecture/TRIGGERS.md "Gates"); if only those are due, no model call either.
+1. **Pre-LLM gate** (`heartbeat_state.any_due`): a task is due iff its cadence has elapsed per its code-owned `last_run` stamp (in `/app/jarvis_data/triggers/triggers.json`) — measured raw or with both ends floored to the tick lattice, whichever comes due first — AND its optional `due:` time/day window (Israel time) is open. Nothing due → the tick returns without any model call. Gate errors fail open (model runs with every task except gated ones). Due tasks with a `| gate:` run in code instead (../docs/agent/architecture/TRIGGERS.md "Gates"); if only those are due, no model call either.
 2. **Due-only prompt, no saved conversation**: the turn runs with `scope="heartbeat"` on `stateless_executor` (a graph with no checkpointer), so a tick never replays earlier ticks. `build_system_prompt` injects only the due HEARTBEAT.md task blocks (non-due collapse to a one-line note), the due tasks' notes files, the today view (what earlier ticks and wakes did today, failures included), tick rules, today's user-thread chat (already-handled detection), and yesterday's daily log. A tick starts with the skills its due tasks ended their last stamped run with (warm start, kept next to `last_run`); it can activate more
 3. The agent works the due tasks (notes in `heartbeat/*.md`), ends the tick with a `heartbeat_respond(acted_tasks, notify, summary, notification_text, ...)` ack (the reply text is just a terse tick log). Delivery keys off the ack and goes through the gateway Outbox (`default_outbox().notify_owner(..., event="heartbeat")` — send + log-on-success); stamping runs **after** delivery settles — only acted tasks advance their stamp, and a failed send skips stamping so the tasks re-run next tick
 4. There is no daily log task: the morning job (`dream.py`) writes yesterday's daily log from the episode store in one model call; the heartbeat reads it as "yesterday", `/logs` shows it
@@ -189,28 +189,28 @@ Cross-thread awareness flows through two paths: delivered proactive sends reach 
 
 ## Confirmation Pattern
 
-Used for irreversible actions (delete memory, write SOUL.md, delete media with files). A destructive tool calls `get_confirmation().request_confirmation_sync(...)` (from `gateway/factory.py` — channel-agnostic, never imports a concrete channel). Called from a sync worker thread, it returns a status string immediately; `action_fn` fires later only if the owner taps Confirm. `InMemoryConfirmationStore` (`gateway/confirmation/store.py`) owns bookkeeping + 5-minute TTL eviction (swept every 60s); the channel implements only `ConfirmationUI` (`gateway/channels/telegram/confirmation.py` — inline keyboard). The conversational acknowledgement is delivered via an `on_outcome` callback injected by `main.py`, so the gateway never imports the agent. See docs/architecture/GATEWAY.md (Plane 3).
+Used for irreversible actions (delete memory, write SOUL.md, delete media with files). A destructive tool calls `get_confirmation().request_confirmation_sync(...)` (from `gateway/factory.py` — channel-agnostic, never imports a concrete channel). Called from a sync worker thread, it returns a status string immediately; `action_fn` fires later only if the owner taps Confirm. `InMemoryConfirmationStore` (`gateway/confirmation/store.py`) owns bookkeeping + 5-minute TTL eviction (swept every 60s); the channel implements only `ConfirmationUI` (`gateway/channels/telegram/confirmation.py` — inline keyboard). The conversational acknowledgement is delivered via an `on_outcome` callback injected by `main.py`, so the gateway never imports the agent. See ../docs/agent/architecture/GATEWAY.md (Plane 3).
 
 ---
 
 ## Deployment
 
 Two instances on one host, each rooted by its systemd unit's `JARVIS_ROOT`. Full
-runbook: **[docs/DEPLOY.md](docs/DEPLOY.md)**; rationale in
-**[docs/plans/archive/STAGING_AND_DEPLOY.md](docs/plans/archive/STAGING_AND_DEPLOY.md)**.
+runbook: **[../docs/agent/DEPLOY.md](../docs/agent/DEPLOY.md)**; rationale in
+**[../docs/archive/agent/STAGING_AND_DEPLOY.md](../docs/archive/agent/STAGING_AND_DEPLOY.md)**.
 
-- **Prod** — `/app/jarvis_code`, `jarvis.service`, `JARVIS_ROOT=/app`. **Deploy-only (`main` only):**
-  updated exclusively by `deploy/deploy.sh` (pull `origin/main` → snapshot → tag → smoke
+- **Prod** — `/app/jarvis_code/agent`, `jarvis.service`, `JARVIS_ROOT=/app`. **Deploy-only (`main` only):**
+  updated exclusively by `agent/deploy/deploy.sh` (pull `origin/main` → snapshot → tag → smoke
   check → hand off), never edited in place.
 - **Staging** — `/app/jarvis_staging/code`, `jarvis-staging.service`,
   `JARVIS_ROOT=/app/jarvis_staging`. **Deploy-only (any pushed branch):** updated via
-  `deploy/deploy-staging.sh <branch>` for live behavior testing; inert by default
+  `agent/deploy/deploy-staging.sh <branch>` for live behavior testing; inert by default
   (proactive toggles off).
 
 **Development happens locally** (edit, run `venv/bin/python -m pytest` + CI guards, push
 branch). Both server checkouts are deploy-only: stage a pushed branch with
-`deploy/deploy-staging.sh <branch>` + `scripts/jrestart-staging.sh`, prove it live, merge
-to `main` via PR, then promote `main` to prod with `deploy/deploy.sh` + `scripts/jrestart.sh`.
+`agent/deploy/deploy-staging.sh <branch>` + `agent/scripts/jrestart-staging.sh`, prove it live, merge
+to `main` via PR, then promote `main` to prod with `agent/deploy/deploy.sh` + `agent/scripts/jrestart.sh`.
 
 ```bash
 journalctl -u jarvis -f            # prod logs (on server)
@@ -219,7 +219,7 @@ journalctl -u jarvis-staging -f    # staging logs (on server)
 
 Agents **do not run** server restarts or prod deploys. After pushing a branch or merging
 to `main`, hand off the deploy/restart command to the owner, then verify: read the
-`Running code:` provenance block (`scripts/jrestart*.sh` prints it), check logs, and test
+`Running code:` provenance block (`agent/scripts/jrestart*.sh` prints it), check logs, and test
 with the staging bot. Never infer or fake service state.
 
 ---
@@ -229,14 +229,14 @@ with the staging bot. Never infer or fake service state.
 | Task | File |
 |------|------|
 | Add a new tool | Add it under `tools/core/` (always-on) or `tools/<skill>/` (activatable skill); decorate `@tool_register(namespace=..., destructive=...)` above `@tool`. Nothing else — the registry auto-discovers it. New skill = new `tools/<name>/` dir + a `tools/<name>/SKILL.md` (YAML frontmatter `name`/`description` + optional rules body). **Sub-skill** = a `tools/<parent>/<child>/` subpackage (`__init__.py` importing its module + its own `SKILL.md`) with `namespace="<parent>/<child>"`; the parent's `__init__.py` imports the subpackage, and a parent may own zero tools (pure discovery index — children stay hidden until the parent is activated). |
-| Add a new channel (email, etc.) | New dir `gateway/channels/<channel>/` implementing `Channel`; register in `gateway/factory.py`. No tool/agent edits. See docs/architecture/GATEWAY.md |
-| Add a slash command | Add an `async def` handler in `gateway/commands/handlers.py` decorated with `@command(name, description)`. The router auto-discovers it; `/help` and each channel's command-menu (e.g. Telegram autocomplete via `register_command_menu()`) pick it up next start. Handlers receive `(InboundMessage, args: list[str])` and return reply text — they may import `agent`/`tools` but **not** any concrete channel. Build the reply with `gateway/commands/format.py` (`section`/`kv_section`/`document`/`join`), never hand-rolled markdown, and add a case to `scripts/ci/check_command_replies.py` (the guard fails on an uncovered command). See docs/architecture/GATEWAY.md (Plane 1 — Slash-Command Dispatch + Reply formatting). |
-| Add an app surface | New module under `gateway/apps/` holding its `AppSpec` beside its handlers, plus one import line in `gateway/apps/specs.py`. `register_app(AppSpec(ns, name, entries=(AppEntry(id, method, params, handler), ...)))` — validated at import, so a typo fails at startup rather than as a silently empty Apps screen. A handler is `async (params: dict[str, str]) -> Any`; it may import `agent`/`tools` but **not** any concrete channel, and every blocking call goes through `asyncio.to_thread` (one event loop serves the poll, the turn, and the query). Failures a caller could have caused raise `AppNotFound`/`AppInvalidRequest` — that closed code vocabulary is what a channel maps to a status; anything else propagates and is reported as an internal fault. A channel with somewhere to show apps publishes `list_apps()` in its own wire shape. See docs/architecture/GATEWAY.md (App Surfaces). |
+| Add a new channel (email, etc.) | New dir `gateway/channels/<channel>/` implementing `Channel`; register in `gateway/factory.py`. No tool/agent edits. See ../docs/agent/architecture/GATEWAY.md |
+| Add a slash command | Add an `async def` handler in `gateway/commands/handlers.py` decorated with `@command(name, description)`. The router auto-discovers it; `/help` and each channel's command-menu (e.g. Telegram autocomplete via `register_command_menu()`) pick it up next start. Handlers receive `(InboundMessage, args: list[str])` and return reply text — they may import `agent`/`tools` but **not** any concrete channel. Build the reply with `gateway/commands/format.py` (`section`/`kv_section`/`document`/`join`), never hand-rolled markdown, and add a case to `scripts/ci/check_command_replies.py` (the guard fails on an uncovered command). See ../docs/agent/architecture/GATEWAY.md (Plane 1 — Slash-Command Dispatch + Reply formatting). |
+| Add an app surface | New module under `gateway/apps/` holding its `AppSpec` beside its handlers, plus one import line in `gateway/apps/specs.py`. `register_app(AppSpec(ns, name, entries=(AppEntry(id, method, params, handler), ...)))` — validated at import, so a typo fails at startup rather than as a silently empty Apps screen. A handler is `async (params: dict[str, str]) -> Any`; it may import `agent`/`tools` but **not** any concrete channel, and every blocking call goes through `asyncio.to_thread` (one event loop serves the poll, the turn, and the query). Failures a caller could have caused raise `AppNotFound`/`AppInvalidRequest` — that closed code vocabulary is what a channel maps to a status; anything else propagates and is reported as an internal fault. A channel with somewhere to show apps publishes `list_apps()` in its own wire shape. See ../docs/agent/architecture/GATEWAY.md (App Surfaces). |
 | Change Jarvis's personality | Edit `/app/jarvis_memory/SOUL.md` directly |
-| Change behavioral rules | `/app/jarvis_code/prompts/AGENTS.md` (always-on) or `prompts/heartbeat.md` (heartbeat-scope only); a skill's own rules go in `tools/<ns>/SKILL.md`. Tool usage is driven by tool docstrings, not prompt prose. Any change here (or to a docstring) changes `tests/golden/`: run `venv/bin/python -m pytest --update-golden` and commit the reviewed diff. |
-| Add a gate (code check for a heartbeat task) | `@gate(name)` + `@gate_handler(name)` from `triggers/gates.py`, in the owning skill (e.g. `tools/fitness/gates.py`, imported by its package `__init__`); then add `\| gate: <name>` to the task's header in `HEARTBEAT.md`. See docs/architecture/TRIGGERS.md "Gates" |
-| Add a heartbeat task | Ask Jarvis (it uses `manage_heartbeat_task`, validated before write), or hand-edit `/app/jarvis_memory/HEARTBEAT.md` following the grammar in docs/architecture/HEARTBEAT.md (a malformed hand edit degrades to always-due, never a silent drop) |
+| Change behavioral rules | `/app/jarvis_code/agent/prompts/AGENTS.md` (always-on) or `prompts/heartbeat.md` (heartbeat-scope only); a skill's own rules go in `tools/<ns>/SKILL.md`. Tool usage is driven by tool docstrings, not prompt prose. Any change here (or to a docstring) changes `tests/golden/`: run `venv/bin/python -m pytest --update-golden` and commit the reviewed diff. |
+| Add a gate (code check for a heartbeat task) | `@gate(name)` + `@gate_handler(name)` from `triggers/gates.py`, in the owning skill (e.g. `tools/fitness/gates.py`, imported by its package `__init__`); then add `\| gate: <name>` to the task's header in `HEARTBEAT.md`. See ../docs/agent/architecture/TRIGGERS.md "Gates" |
+| Add a heartbeat task | Ask Jarvis (it uses `manage_heartbeat_task`, validated before write), or hand-edit `/app/jarvis_memory/HEARTBEAT.md` following the grammar in ../docs/agent/architecture/HEARTBEAT.md (a malformed hand edit degrades to always-due, never a silent drop) |
 | Understand the memory layout | `/app/jarvis_memory/MEMORY.md` |
-| Full architecture reference | `docs/architecture/{GATEWAY,MEMORY,RUNTIME,HEARTBEAT,TRIGGERS,OBSERVABILITY}.md` |
-| Add per-turn telemetry / read usage | `observability/{telemetry,usage}.py` + `scripts/trace.py` (see [docs/architecture/OBSERVABILITY.md](docs/architecture/OBSERVABILITY.md)) |
+| Full architecture reference | `../docs/agent/architecture/{GATEWAY,MEMORY,RUNTIME,HEARTBEAT,TRIGGERS,OBSERVABILITY}.md` |
+| Add per-turn telemetry / read usage | `observability/{telemetry,usage}.py` + `scripts/trace.py` (see [../docs/agent/architecture/OBSERVABILITY.md](../docs/agent/architecture/OBSERVABILITY.md)) |
 | Deploy / ops / local testing | `DEVELOPMENT.md` |

@@ -72,7 +72,7 @@ GOOGLE_HEALTH_REFRESH_TOKEN=...
 Quick terminal sanity-check before relying on it (uses the production auth path):
 
 ```bash
-/app/jarvis_code/venv/bin/python3 - <<'PY'
+/app/jarvis_code/agent/venv/bin/python3 - <<'PY'
 from dotenv import load_dotenv; load_dotenv("/app/secrets/.env")
 import sys; sys.path.insert(0, "/app/jarvis_code")
 from tools.google_health.google_health_tools import check_workouts, health_status

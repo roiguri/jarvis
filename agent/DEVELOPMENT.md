@@ -5,9 +5,9 @@ deploy, and troubleshoot Jarvis on its host. It deliberately does **not**
 re-describe the architecture or the agent runtime.
 
 - **Architecture** (gateway planes, memory layers, agent loop) → the source of
-  truth is [docs/architecture/GATEWAY.md](docs/architecture/GATEWAY.md),
-  [docs/architecture/MEMORY.md](docs/architecture/MEMORY.md),
-  [docs/architecture/RUNTIME.md](docs/architecture/RUNTIME.md).
+  truth is [../docs/agent/architecture/GATEWAY.md](../docs/agent/architecture/GATEWAY.md),
+  [../docs/agent/architecture/MEMORY.md](../docs/agent/architecture/MEMORY.md),
+  [../docs/agent/architecture/RUNTIME.md](../docs/agent/architecture/RUNTIME.md).
 - **Repo layout, placement principle, "where do I add X"** → [CLAUDE.md](CLAUDE.md).
 - **Claude Code conventions / hard constraints** → [CLAUDE.md](CLAUDE.md).
 
@@ -99,7 +99,7 @@ message instead of failing silently.
 | `STORE_PATH` | `triggers/store.py` | `/app/jarvis_data/triggers/triggers.json` | Pending triggers, gate state, and heartbeat tasks' last_run stamps (due-gate input) |
 | `DB_PATH` (fitness) | `tools/fitness/_db.py` | `/app/jarvis_data/fitness/fitness.sqlite` | Fitness-skill DB |
 | `_HEARTBEAT_MD_PATH` | `agent.py` | `/app/jarvis_memory/HEARTBEAT.md` | Injected into heartbeat-scope prompt |
-| `_AGENTS_PATH` / `_HEARTBEAT_PROMPT_PATH` | `agent.py` | `/app/jarvis_code/prompts/AGENTS.md` / `heartbeat.md` | Dev-controlled prompt content |
+| `_AGENTS_PATH` / `_HEARTBEAT_PROMPT_PATH` | `agent.py` | `/app/jarvis_code/agent/prompts/AGENTS.md` / `heartbeat.md` | Dev-controlled prompt content |
 
 ---
 
@@ -111,7 +111,7 @@ of truth. The installed copy at `/etc/systemd/system/jarvis.service` must match 
 Install (or re-sync after an edit) with:
 
 ```bash
-cp /app/jarvis_code/deploy/jarvis.service /etc/systemd/system/jarvis.service
+cp /app/jarvis_code/agent/deploy/jarvis.service /etc/systemd/system/jarvis.service
 systemctl daemon-reload
 ```
 
@@ -157,10 +157,10 @@ live in the private deployment config, not in this repo.
 
 Development happens **locally** on a feature branch off `main`. Both server checkouts are
 **deploy-only** — staging (`/app/jarvis_staging/code`) deploys any pushed branch via
-`deploy/deploy-staging.sh <branch>`, and prod (`/app/jarvis_code`) deploys `main` only via
-`deploy/deploy.sh`. The full tooling is in [docs/DEPLOY.md](docs/DEPLOY.md); the
+`agent/deploy/deploy-staging.sh <branch>`, and prod (`/app/jarvis_code`) deploys `main` only via
+`agent/deploy/deploy.sh`. The full tooling is in [../docs/agent/DEPLOY.md](../docs/agent/DEPLOY.md); the
 two-instance layout and rationale in
-[docs/plans/archive/STAGING_AND_DEPLOY.md](docs/plans/archive/STAGING_AND_DEPLOY.md).
+[../docs/archive/agent/STAGING_AND_DEPLOY.md](../docs/archive/agent/STAGING_AND_DEPLOY.md).
 
 1. **Edit & verify locally** on a feature branch off `main` (use a Python 3.11 venv to match
    the server and CI; enable `.githooks` once per checkout via `git config core.hooksPath .githooks`):
@@ -193,8 +193,8 @@ two-instance layout and rationale in
    ```bash
    git push origin feat/my-change
    # On the Proxmox host:
-   pct exec 106 -- /app/jarvis_staging/code/deploy/deploy-staging.sh feat/my-change
-   pct exec 106 -- /app/jarvis_staging/code/scripts/jrestart-staging.sh   # restart + show boot block
+   pct exec 106 -- /app/jarvis_staging/code/agent/deploy/deploy-staging.sh feat/my-change
+   pct exec 106 -- /app/jarvis_staging/code/agent/scripts/jrestart-staging.sh   # restart + show boot block
    ```
    Read `branch : feat/my-change` and `root : /app/jarvis_staging` in the printed block, then
    test against the staging bot (Telegram and/or `jarvis-app` staging). Type-checking doesn't
@@ -206,18 +206,18 @@ two-instance layout and rationale in
    ```
 4. **Promote to prod** — pull `origin/main` into the prod checkout and hand off the restart:
    ```bash
-   pct exec 106 -- /app/jarvis_code/deploy/deploy.sh     # never restarts; fails closed
-   pct exec 106 -- /app/jarvis_code/scripts/jrestart.sh
+   pct exec 106 -- /app/jarvis_code/agent/deploy/deploy.sh     # never restarts; fails closed
+   pct exec 106 -- /app/jarvis_code/agent/scripts/jrestart.sh
    pct exec 106 -- journalctl -u jarvis.service -f
    ```
-   Roll back a bad deploy with `deploy/rollback.sh <tag>` (see docs/DEPLOY.md).
+   Roll back a bad deploy with `agent/deploy/rollback.sh <tag>` (see ../docs/agent/DEPLOY.md).
 5. **New Python deps** — pin the package (and transitive deps if needed) in `requirements.txt`
    using Python 3.11 (keep `requirements-dev.txt` packages out of `requirements.txt`); both
    `deploy-staging.sh` and `deploy.sh` re-install automatically when `requirements.txt` changes.
 
 > Adding a tool/skill/channel is an architecture concern, not an ops one — see
 > [CLAUDE.md](CLAUDE.md) "Key Files to Know" and
-> [docs/architecture/RUNTIME.md](docs/architecture/RUNTIME.md).
+> [../docs/agent/architecture/RUNTIME.md](../docs/agent/architecture/RUNTIME.md).
 
 ---
 
