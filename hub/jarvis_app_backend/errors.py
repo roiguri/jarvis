@@ -12,10 +12,13 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from jarvis_bot_contract import ApiError as ApiError
+from jarvis_bot_contract import ApiErrorBody as ApiErrorBody
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .contract import contract_model
+
+contract_model(ApiError)
 
 # HTTP status -> stable machine-readable code the client can branch on.
 _STATUS_CODES: dict[int, str] = {
@@ -28,29 +31,6 @@ _STATUS_CODES: dict[int, str] = {
     429: "rate_limited",
     500: "internal_error",
 }
-
-
-class ApiErrorBody(BaseModel):
-    """The object nested under `"error"` — the part of the envelope a client
-    actually branches on."""
-
-    code: str
-    message: str
-    # Free-form, `code`-specific payload — validation's `{"errors": [...]}`
-    # today, a block's resolved `{"state": ...}` on `already_resolved`. A
-    # client branches on `code` first; `detail`'s shape follows from that.
-    detail: dict | None = None
-    retry_after_s: int | None = None
-
-
-@contract_model
-class ApiError(BaseModel):
-    """The uniform envelope every non-2xx response uses (architecture §5,
-    Conventions). Documented here, next to `_error_response`, which is what
-    actually builds this shape by hand below — so `CONTRACT.md` describes the
-    real runtime body rather than a second, hand-maintained copy of it."""
-
-    error: ApiErrorBody
 
 
 class ApiException(Exception):

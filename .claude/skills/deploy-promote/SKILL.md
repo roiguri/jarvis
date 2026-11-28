@@ -17,13 +17,13 @@ Ship `origin/main` (staging-proven, **`CI Gate`** green) to **production**.
 
 Check **both** contract surfaces before promoting:
 1. **Bot API (`/bot/v1/*` or `agent/gateway/channels/jarvis_app/`):** Coordinate prod Hub and prod Agent so both move together onto the same `main` SHA.
-2. **Client contract (`docs/contracts/contract_version.txt`):** If this hash changed *at all*, the Release APK on the user's phone freezes (`D50`) the instant prod Hub restarts. Always **pre-build the Release APK first** (`assembleRelease`) and confirm ADB connectivity before restarting Hub, then `adb install -r` immediately (~2s) so the gap stays in seconds.
+2. **Client contract (`docs/contracts/client_contract_version.txt`):** If this hash changed *at all*, the Release APK on the user's phone freezes (`D50`) the instant prod Hub restarts. Always **pre-build the Release APK first** (`assembleRelease`) and confirm ADB connectivity before restarting Hub, then `adb install -r` immediately (~2s) so the gap stays in seconds.
 
 ## Promote Steps *(require explicit user request / approval)*
 
 1. **Confirm `origin/main` has green `CI Gate`** on the target SHA and local `main` is synced to it.
 
-2. **Pre-build Release APK & verify ADB** *(when `android/` or `docs/contracts/contract_version.txt` changed — do this BEFORE restarting prod Hub so the phone never sits frozen during a 2–3 minute Gradle build)*:
+2. **Pre-build Release APK & verify ADB** *(when `android/` or `docs/contracts/client_contract_version.txt` changed — do this BEFORE restarting prod Hub so the phone never sits frozen during a 2–3 minute Gradle build)*:
    ```bash
    cd android && ./gradlew assembleRelease --no-daemon
    ~/Android/Sdk/platform-tools/adb devices -l
@@ -53,7 +53,7 @@ Check **both** contract surfaces before promoting:
      ```
    - *(Optional)* Mirror the local `hub-deploy-YYYY-MM-DD-N` tag to GitHub from the laptop using the one-liner printed by `deploy.sh`.
 
-5. **Install pre-built Release APK immediately in-place** *(when `android/` or `docs/contracts/contract_version.txt` changed — run right after step 4 to keep the gap to seconds)*:
+5. **Install pre-built Release APK immediately in-place** *(when `android/` or `docs/contracts/client_contract_version.txt` changed — run right after step 4 to keep the gap to seconds)*:
    ```bash
    ~/Android/Sdk/platform-tools/adb -s <serial> install -r android/app/build/outputs/apk/release/app-release.apk
    ```

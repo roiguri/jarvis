@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from jarvis_bot_contract import BOT_CONTRACT_VERSION
 
 from jarvis_app_backend import db
 from jarvis_app_backend.app import app
@@ -62,5 +63,6 @@ async def test_health_reports_the_service_identifier_contract_version_and_histor
     assert resp.json() == {
         "service": SERVICE_NAME,
         "contract_version": contract_version(),
+        "bot_contract_version": BOT_CONTRACT_VERSION,
         "history_epoch": stored_epoch,
     }

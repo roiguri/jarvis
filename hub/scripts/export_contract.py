@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Regenerate the wire-contract artifacts from the Pydantic models and mounted
-routes (the source of truth) under `backend/jarvis_app_backend`.
+"""Regenerate the `/v1/*` client wire-contract artifacts from the mounted routes
+and models under `hub/jarvis_app_backend`.
 
-Two artifacts, one source: `docs/CONTRACT.md` (the human-readable schema) and
-`docs/contract_version.txt` (just the 16-char `contract_version` hash, on one
-line). The bare file exists so the Android build can bake the hash it was built
-against into `BuildConfig` without parsing markdown.
+Two artifacts, one source: `docs/contracts/CLIENT_CONTRACT.md` (the human-readable
+schema) and `docs/contracts/client_contract_version.txt` (just the 16-char structural
+`contract_version` hash, on one line). The bare file exists so the Android build can
+bake the hash it was built against into `BuildConfig` without parsing markdown.
 
 Usage:
     python scripts/export_contract.py            # (re)write both artifacts
@@ -21,8 +21,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "CONTRACT.md"
-VERSION_PATH = REPO_ROOT / "docs" / "contracts" / "contract_version.txt"
+CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "CLIENT_CONTRACT.md"
+VERSION_PATH = REPO_ROOT / "docs" / "contracts" / "client_contract_version.txt"
 
 
 def main() -> int:
@@ -32,20 +32,22 @@ def main() -> int:
 
     from jarvis_app_backend.contract import contract_version, render_contract
 
-    # Both artifacts derive from the same source: render_contract() embeds the
-    # hash of its own body, and contract_version() re-derives that hash. The
-    # render is pure within a process, so the two always agree.
     content = render_contract()
     targets = [(CONTRACT_PATH, content), (VERSION_PATH, contract_version() + "\n")]
 
     if args.check:
         drifted = [path for path, want in targets if not path.exists() or path.read_text() != want]
         if drifted:
-            print("Contract drift detected — run `python scripts/export_contract.py` and commit:")
+            print(
+                "Contract drift detected — run `python hub/scripts/export_contract.py` and commit:"
+            )
             for path in drifted:
                 print(f"  {path}")
             return 1
-        print("docs/contracts/CONTRACT.md and docs/contracts/contract_version.txt are current.")
+        print(
+            "docs/contracts/CLIENT_CONTRACT.md and "
+            "docs/contracts/client_contract_version.txt are current."
+        )
         return 0
 
     for path, want in targets:

@@ -1,26 +1,28 @@
-"""The wire contract, generated: `docs/CONTRACT.md` is JSON Schema plus the
-endpoint list, rendered from this module by `scripts/export_contract.py`.
+"""The `/v1/*` client wire contract, generated: `docs/contracts/CLIENT_CONTRACT.md`
+is JSON Schema plus the client endpoint list, rendered from this module by
+`hub/scripts/export_contract.py`.
 
 Two registries feed it, deliberately different shapes:
 
-- **Models** are opt-in (`@contract_model`), because not every Pydantic model in
-  this package is on the wire — `config.Config` never should be. A model
-  becomes part of the contract by being decorated, not by existing.
-- **Endpoints** are read straight off the mounted FastAPI app once one exists,
-  because the app *is* the definitive list — a second, hand-maintained one
-  would only drift from it.
+- **Models** are opt-in (`@contract_model`), scoped strictly to client-facing
+  `/v1/*` payloads. Bot-only models (`/bot/v1/*`) live in `packages/bot-contract`
+  and are hashed independently under `BOT_CONTRACT_VERSION`.
+- **Endpoints** are read straight off the mounted FastAPI app, filtered to
+  exclude `/bot/*` routes so bot-surface changes never trip Android's client
+  contract check.
 
-`contract_version` hashes the rendered body (models + endpoints), never the
-file's own header line, so embedding the hash in the file it describes isn't
-circular.
+`contract_version` is a **structural** hash (`compute_structural_contract_version`):
+prose-only schema metadata (`description`, `title`, `examples`) and route
+summaries are excluded from the hash so docstring edits never change
+`contract_version`, while any wire-shape or client-route change does.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 from typing import TypeVar
 
+from jarvis_bot_contract import compute_structural_contract_version
 from pydantic import BaseModel
 
 _ModelT = TypeVar("_ModelT", bound=type[BaseModel])
@@ -29,24 +31,15 @@ _MODELS: dict[str, type[BaseModel]] = {}
 
 
 def contract_model(cls: _ModelT) -> _ModelT:
-    """Mark a Pydantic model as part of the wire contract."""
+    """Mark a Pydantic model as part of the `/v1/*` client wire contract."""
     _MODELS[cls.__name__] = cls
     return cls
 
 
 def _discover_endpoints() -> list[tuple[str, str, str]]:
-    """(method, path, summary) for every route on the live app, sorted for a
-    stable diff. Reads `app.openapi()["paths"]` rather than walking
-    `app.routes` by hand: the OpenAPI dict is a public, documented shape,
-    where the route objects behind it are framework internals that have
-    changed shape across releases without warning.
-
-    Empty is only ever honest when nothing is mounted at all. If the app
-    carries routes but the schema yields none, that is this function failing
-    silently, not the app being empty — and a silent empty here is worse than
-    a crash, because it makes every check downstream of it pass on a
-    contract nobody generated. So that case raises instead of returning [].
-    """
+    """(method, path, summary) for every client (`/v1/*`) route on the live app,
+    sorted for a stable diff. Excludes `/bot/*` routes, which belong to
+    `packages/bot-contract`."""
     try:
         from jarvis_app_backend.app import app
     except ModuleNotFoundError:
@@ -54,6 +47,8 @@ def _discover_endpoints() -> list[tuple[str, str, str]]:
 
     endpoints: list[tuple[str, str, str]] = []
     for path, operations in app.openapi().get("paths", {}).items():
+        if path.startswith("/bot/"):
+            continue
         for method, operation in operations.items():
             if method.upper() in {"HEAD", "OPTIONS"}:
                 continue
@@ -63,28 +58,18 @@ def _discover_endpoints() -> list[tuple[str, str, str]]:
 
     if not endpoints and app.routes:
         raise RuntimeError(
-            "endpoint discovery found zero endpoints but the app has routes "
+            "endpoint discovery found zero client endpoints but the app has routes "
             "mounted — this is a discovery bug, not an empty app"
         )
     return endpoints
 
 
 def _render_body() -> str:
-    """Zero endpoints or zero models is never a real state to render past
-    this point in the build — every phase since A1 mounts routes and
-    registers models at import time, so an empty one here means the render
-    itself is broken (most likely: this interpreter's `jarvis_app_backend`
-    import failed partway — `_discover_endpoints`'s `ModuleNotFoundError`
-    catch reads that the same as "nothing mounted yet"). Writing the empty
-    render's stub text to `docs/CONTRACT.md` would silently blow away every
-    endpoint and model already documented there, and the drift check would
-    then rubber-stamp the wipeout as "current" — so this raises instead of
-    ever producing that stub, in either the exporter or the drift test.
-    """
+    """Render the human-readable `/v1/*` endpoints and JSON Schemas."""
     endpoints = _discover_endpoints()
     if not endpoints:
         raise RuntimeError(
-            "contract render found zero mounted endpoints — refusing to write "
+            "contract render found zero mounted client endpoints — refusing to write "
             "a stub contract. Check that this interpreter can actually import "
             "jarvis_app_backend.app (a missing dependency import-errors "
             "silently into '0 endpoints' here)."
@@ -98,8 +83,7 @@ def _render_body() -> str:
     for method, path, summary in endpoints:
         lines.append(f"- `{method} {path}`" + (f" — {summary}" if summary else ""))
     lines.append("")
-    lines.append("## Models")
-    lines.append("")
+    lines.extend(["## Models", ""])
     for name in sorted(_MODELS):
         schema = json.dumps(_MODELS[name].model_json_schema(), indent=2, sort_keys=True)
         lines.append(f"### {name}")
@@ -111,23 +95,35 @@ def _render_body() -> str:
     return "\n".join(lines) + "\n"
 
 
-def contract_version(body: str | None = None) -> str:
-    """A tripwire, not a version negotiation (architecture §7c) — nobody bumps
-    this, and it has no ordering. `body` lets the exporter reuse one render for
-    both the hash and the file; omit it to recompute from the live registries."""
-    body = _render_body() if body is None else body
-    return hashlib.sha256(body.encode()).hexdigest()[:16]
+def contract_version() -> str:
+    """Structural 16-char tripwire hash for the `/v1/*` client contract.
+
+    Excludes prose-only JSON Schema metadata (`description`, `title`, `examples`)
+    and route summaries so docstring edits never change the hash."""
+    endpoints = _discover_endpoints()
+    if not endpoints:
+        raise RuntimeError(
+            "contract_version found zero mounted client endpoints — check app import."
+        )
+    if not _MODELS:
+        raise RuntimeError("contract_version found zero contract models.")
+    return compute_structural_contract_version(
+        models=_MODELS,
+        endpoints=[(method, path) for method, path, _ in endpoints],
+    )
 
 
 def render_contract() -> str:
     body = _render_body()
-    version = contract_version(body)
+    version = contract_version()
     header = (
-        "<!-- GENERATED FILE. Run `python scripts/export_contract.py` to refresh;\n"
+        "<!-- GENERATED FILE. Run `python hub/scripts/export_contract.py` to refresh;\n"
         "     `--check` verifies it is current (used in CI). Never hand-edited. -->\n\n"
-        "# jarvis-app wire contract\n\n"
-        "JSON Schema plus the endpoint list, generated from the Pydantic models and\n"
-        "the mounted routes under `backend/jarvis_app_backend`.\n\n"
+        "# jarvis-app client wire contract (`/v1/*`)\n\n"
+        "JSON Schema plus the client endpoint list, generated from the `/v1/*` routes\n"
+        "and models under `hub/jarvis_app_backend`. Bot endpoints (`/bot/v1/*`) live in\n"
+        "`docs/contracts/BOT_CONTRACT.md`. The structural hash excludes prose-only\n"
+        "metadata (`description`, `title`, `examples`).\n\n"
         f"`contract_version`: `{version}`\n\n"
     )
     return header + body

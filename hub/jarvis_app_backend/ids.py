@@ -13,19 +13,15 @@ import os
 import time
 from typing import Annotated
 
+from jarvis_bot_contract import ULID_BODY, AttachmentId
 from pydantic import StringConstraints
 
 # Crockford base32: no I, L, O, or U (excluded to avoid transcription errors).
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-ULID_BODY = r"[0-9A-HJKMNP-TV-Z]{26}"
-
 DeviceId = Annotated[str, StringConstraints(pattern=rf"^d_{ULID_BODY}$")]
 
-# Same shape as DeviceId, same reasoning: an attachment id never orders and
-# never paginates, so a ULID's only job here is to be unguessable and
-# self-describing in logs (`att_...`).
-AttachmentId = Annotated[str, StringConstraints(pattern=rf"^att_{ULID_BODY}$")]
+__all__ = ["AttachmentId", "CROCKFORD", "ClientMsgId", "DeviceId", "ULID_BODY", "new_ulid"]
 
 # Minted by the CLIENT, not this module: the idempotency key for POST
 # /v1/messages. The pattern checks UUID *shape* (lowercase hex, dashed), not

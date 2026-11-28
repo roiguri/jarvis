@@ -17,6 +17,8 @@ SERVICE="${HUB_SERVICE:-jarvis-hub.service}"
 VENV="$INSTANCE_DIR/.venv"
 CONFIG="$INSTANCE_DIR/config.yaml"
 PYPROJECT="$HUB_DIR/pyproject.toml"
+BOT_CONTRACT_DIR="$REPO_DIR/packages/bot-contract"
+BOT_CONTRACT_PYPROJECT="$BOT_CONTRACT_DIR/pyproject.toml"
 
 # Drop from root to the checkout owner so git/pip never create root-owned files.
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
@@ -62,7 +64,7 @@ today="$(date -u +%Y-%m-%d)"
 n=1
 while git rev-parse -q --verify "refs/tags/hub-deploy-${today}-${n}" >/dev/null; do n=$((n + 1)); done
 TAG="hub-deploy-${today}-${n}"
-req_before="$(sha256sum "$PYPROJECT" 2>/dev/null | cut -d' ' -f1 || true)"
+req_before="$(sha256sum "$PYPROJECT" "$BOT_CONTRACT_PYPROJECT" 2>/dev/null | sha256sum | cut -d' ' -f1 || true)"
 
 # 3. Fast-forward main to origin/main.
 say "checkout main + pull --ff-only origin/main"
@@ -76,22 +78,26 @@ say "main is now at $new_sha"
 git tag "$TAG"
 say "tagged $new_sha locally as $TAG"
 
-# 5. Editable install if pyproject.toml changed, --reinstall given, or installed path differs.
-req_after="$(sha256sum "$PYPROJECT" 2>/dev/null | cut -d' ' -f1 || true)"
+# 5. Editable install if pyproject.toml changed, --reinstall given, or installed paths differ.
+req_after="$(sha256sum "$PYPROJECT" "$BOT_CONTRACT_PYPROJECT" 2>/dev/null | sha256sum | cut -d' ' -f1 || true)"
 installed_src="$("$VENV/bin/python" -c 'import pathlib, jarvis_app_backend; print(pathlib.Path(jarvis_app_backend.__file__).resolve())' 2>/dev/null || true)"
+bc_installed_src="$("$VENV/bin/python" -c 'import pathlib, jarvis_bot_contract; print(pathlib.Path(jarvis_bot_contract.__file__).resolve())' 2>/dev/null || true)"
 need_install=0
 if [[ "$REINSTALL" -eq 1 || "$req_before" != "$req_after" ]]; then
     need_install=1
 elif [[ -z "$installed_src" || "$installed_src" != "$HUB_DIR/"* ]]; then
     say "editable install points to '${installed_src:-<missing>}' (expected under $HUB_DIR) — reinstalling"
     need_install=1
+elif [[ -z "$bc_installed_src" || "$bc_installed_src" != "$BOT_CONTRACT_DIR/"* ]]; then
+    say "jarvis_bot_contract points to '${bc_installed_src:-<missing>}' (expected under $BOT_CONTRACT_DIR) — reinstalling"
+    need_install=1
 fi
 
 if [[ "$need_install" -eq 1 ]]; then
-    say "pip install -e $HUB_DIR"
-    "$VENV/bin/pip" install --quiet -e "$HUB_DIR" || die "pip install -e failed — NOT safe to restart."
+    say "pip install -e $BOT_CONTRACT_DIR -e $HUB_DIR"
+    "$VENV/bin/pip" install --quiet -e "$BOT_CONTRACT_DIR" -e "$HUB_DIR" || die "pip install -e failed — NOT safe to restart."
 else
-    say "pyproject.toml unchanged and editable path current — skipping pip"
+    say "pyproject.toml unchanged and editable paths current — skipping pip"
 fi
 
 # 6. Assert config.yaml declares an absolute storage_dir.

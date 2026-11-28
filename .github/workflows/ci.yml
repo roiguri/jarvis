@@ -89,8 +89,8 @@ jobs:
               "hub/README.md",
           }
           hub_contract_files = {
-              "docs/contracts/CONTRACT.md",
-              "docs/contracts/contract_version.txt",
+              "docs/contracts/CLIENT_CONTRACT.md",
+              "docs/contracts/client_contract_version.txt",
           }
           android_docs_excluded = {
               "android/CLAUDE.md",
@@ -112,21 +112,22 @@ jobs:
 
               if p.startswith("packages/bot-contract/") or p == "docs/contracts/BOT_CONTRACT.md":
                   bot_contract = True
+                  hub = True
 
               # Agent (runtime prompts, skill SKILL.md, and test fixtures stay included)
               if p.startswith("agent/"):
                   if p not in agent_docs_excluded:
                       agent = True
 
-              # Hub (plus unified contract artifacts in docs/contracts/)
+              # Hub (plus client contract artifacts in docs/contracts/)
               if p in hub_contract_files:
                   hub = True
               elif p.startswith("hub/"):
                   if not p.startswith("hub/.claude/") and p not in hub_docs_excluded:
                       hub = True
 
-              # Android (also re-runs if contract_version.txt changes)
-              if p == "docs/contracts/contract_version.txt":
+              # Android (also re-runs if client_contract_version.txt changes)
+              if p == "docs/contracts/client_contract_version.txt":
                   android = True
               elif p.startswith("android/"):
                   if p not in android_docs_excluded:
@@ -207,7 +208,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ../packages/bot-contract -e ".[dev]"
 
       - name: Lint and format check
         run: |

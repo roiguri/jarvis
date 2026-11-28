@@ -42,7 +42,7 @@ body:
     id: contract_impact
     attributes:
       label: Contract & Migration Impact
-      description: Does `/bot/v1/*` change? Does `/v1/*` (`contract_version.txt`) change? Is a forward-only SQLite migration needed?
+      description: Does `/bot/v1/*` (`packages/bot-contract`) change? Does `/v1/*` (`client_contract_version.txt`) change? Is a forward-only SQLite migration needed?
     validations:
       required: true
   - type: textarea
