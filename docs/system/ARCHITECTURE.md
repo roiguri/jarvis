@@ -21,7 +21,7 @@ flowchart LR
         FCM["Firebase Cloud Messaging\n(data-only sync tickle)"]
     end
 
-    subgraph HubLXC["Hub LXC (<hub-ctid>)"]
+    subgraph HubLXC["Hub LXC"]
         HUB["hub/\nFastAPI + SQLite (WAL)\nSingle uvicorn worker"]
     end
 
@@ -91,9 +91,9 @@ sequenceDiagram
 
     Ag->>Hub: GET /bot/v1/updates?offset=N (hanging long-poll)
     Hub-->>Ag: [update_id=N, message]
-    Note over Ag: Fetcher advances offset immediately<br/>and queues turn to worker task
+    Note over Ag: Fetcher advances offset immediately and queues turn
     Ag->>Hub: GET /bot/v1/updates?offset=N+1 (acks N)
-    Hub->>Hub: DELETE bot_updates < N+1; stamp delivered_at
+    Hub->>Hub: DELETE bot_updates < N+1 and stamp delivered_at
     Hub-->>App: SSE message_updated (delivered_at → ✓✓)
 
     Ag->>Hub: POST /bot/v1/events (agent_thinking heartbeat)
@@ -101,8 +101,8 @@ sequenceDiagram
 
     Ag->>Hub: POST /bot/v1/messages (text, blocks?, attachments?)
     Hub-->>App: SSE message_created (reply)
-    Hub--)FCM: Fire-and-forget data tickle {"type":"sync"}
-    FCM--)App: Wake closed app → GET /v1/messages?since_id → local notification
+    Hub-->>FCM: Fire-and-forget data tickle (type=sync)
+    FCM-->>App: Wake closed app → GET /v1/messages?since_id → local notification
 ```
 
 Key delivery properties (full details in [`hub-bot-api.md`](hub-bot-api.md), [`push.md`](push.md), and [`chat.md`](../android/chat.md)):
