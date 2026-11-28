@@ -152,7 +152,7 @@
 *Post-migration polish once the contract split is proven in prod.*
 
 - [ ] **Documentation Consolidation, Interconnection & g3doc-Style Docs Site:**
-  - [ ] Audit, consolidate, and refresh all docs under `docs/{system,agent,hub,android}/` into an ordered, non-overlapping set
+  - [ ] Audit, consolidate, and refresh all docs under `docs/{system,agent,hub,android}/` into an ordered, non-overlapping set (including retiring/replacing the working `JARVIS_APP_ARCHITECTURE.md` doc and trimming/deduplicating long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`)
   - [ ] Evaluate and adopt a lightweight markdown-to-site renderer (e.g., MkDocs Material / Starlight — g3doc-like navigation, search, mermaid diagrams)
   - [ ] Add automated doc-health checks in CI (broken relative links, orphan/unindexed docs, doc-vs-code freshness rules)
 - [ ] **Smart Unified Task Tracking (Checklist → Structured Backlog Views):**
