@@ -127,18 +127,18 @@
 
 ---
 
-## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract)
+## Phase 6: Contract Split (`packages/bot-contract` + Structural `/v1/*` Contract) *(Awaiting Final Gate Confirmation)*
 
 *Starts only after the monorepo is fully proven in CI, staging, and prod. Cross-component `tests/integration/` moved to Phase 7 per user decision.*
 
-- [ ] **PR 1:** Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, `/bot/v1/*` models + route constants + structural `BOT_CONTRACT_VERSION` stripping `description`/`title`/`examples`, `docs/contracts/BOT_CONTRACT.md`, unit tests, CI `bot-contract` job)
-- [ ] **PR 2:** Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`; refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`docs/contracts/CLIENT_CONTRACT.md` + `docs/contracts/client_contract_version.txt`); update `android/app/build.gradle.kts`, `hub/scripts/fake_agent*.py`, `hub/deploy/deploy*.sh`, and CI triggers
-- [ ] **PR 3:** Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `docs/agent/architecture/channels/jarvis-app/contract.md`, update `agent/deploy/deploy*.sh` and CI `Agent` install
+- [x] **PR 1 (`#54`):** Scaffold `packages/bot-contract` (`pyproject.toml` depending only on `pydantic`, `ruff.toml`, `/bot/v1/*` models + route constants + structural `BOT_CONTRACT_VERSION` stripping `description`/`title`/`examples`, `docs/contracts/BOT_CONTRACT.md`, unit tests, CI `bot-contract` job)
+- [x] **PR 2 (`#55`):** Update `hub/` to import `/bot/v1/*` models + `BOT_CONTRACT_VERSION` and expose `bot_contract_version` on `GET /v1/health`; refactor `hub/jarvis_app_backend/contract.py` → `/v1/*`-only structural hash (`docs/contracts/CLIENT_CONTRACT.md` + `docs/contracts/client_contract_version.txt`); update `android/app/build.gradle.kts`, `hub/scripts/fake_agent*.py`, `hub/deploy/deploy*.sh`, and CI triggers
+- [x] **PR 3 (`#56`):** Update `agent/gateway/channels/jarvis_app/` to import from `jarvis_bot_contract`, retire `PINNED_CONTRACT_VERSION` + `test_quote_reply.py:89-90` pin, delete stale `docs/agent/architecture/channels/jarvis-app/contract.md`, update `agent/deploy/deploy*.sh` and CI `Agent` install
 - [ ] **Phase 6 Verification Gate:**
-  - [ ] Docstring edit produces zero hash change on both contracts
-  - [ ] `/bot/v1/*` change leaves `client_contract_version.txt` untouched
-  - [ ] `bot-contract`, `hub`, `agent`, and `android` CI jobs all pass
-  - [ ] Deployed via pre-build APK → deploy → `adb install -r` to **staging + Debug APK** first, then **prod + Release APK**
+  - [x] Docstring edit produces zero hash change on both contracts
+  - [x] `/bot/v1/*` change leaves `client_contract_version.txt` untouched
+  - [x] `bot-contract`, `hub`, `agent`, and `android` CI jobs all pass
+  - [x] Deployed via pre-build APK → deploy → `adb install -r` to **staging + Debug APK** first, then **prod + Release APK**
   - [ ] User confirmation received before Phase 7
 
 ---
@@ -208,3 +208,9 @@
 - **Release APK & live prod check:** `./gradlew installRelease --no-daemon` installed in-place on Pixel 11 Pro (`BUILD SUCCESSFUL`). User verified live chat, mini-app (`fitness/dashboard -> ok`), reminder scheduling, and FCM push (`tickled 1 device(s), pruned 0`) with zero warnings/errors in either service log. Updated deploy skills (`PR #4` `b52a7f53`) to pre-build APK before Hub restart (`assemble*` -> deploy Hub -> `adb install -r`).
 - **Issues, Project v2 & deterministic triage:** Removed 10 redundant default GitHub labels (leaving 13 taxonomy labels + auto-managed `cross-stack`), natively transferred all 43 open issues (`#5`–`#47`), rewrote `#N` cross-refs in 14 issue bodies, merged `PR #48` (`bd0425df` remapping 6 `TODO(#37)` code markers + 2 `GATEWAY.md` refs), created & populated GitHub Project #2 (`Jarvis`, `JARVIS_PROJECT_NUMBER=2`) with `Topic` single-select field, merged `PR #49` & `PR #51` (`f6d456ee` deterministic zero-LLM form-parser + `cross-stack` sync + Project `Topic` sync), and verified end-to-end live smoke test (`#52` -> labels + `cross-stack` + `Topic: Chat & UX` + 1-line comment -> deleted cleanly).
 - **Archive:** Left `feat/arbox-registration` and `notifications-inbox` archived in old repos per user decision; archived `roiguri/jarvis-agent` (`isArchived=true`) and `roiguri/jarvis-app` (`isArchived=true`).
+
+### Phase 6 (2026-11-28)
+- **PRs:** `#54` (`c0a4f617` scaffold `packages/bot-contract`, `BOT_CONTRACT_VERSION=6cf6cfe8fd0be674`, `docs/contracts/BOT_CONTRACT.md`, CI `Bot Contract` job), `#55` (`9f90de43` Hub adopts `jarvis-bot-contract`, `/v1/*`-only structural `CLIENT_CONTRACT.md` + `client_contract_version.txt=55bcfdcc4488d70c`, `GET /v1/health.bot_contract_version`, Android Gradle path update, `fake_agent.py`, Hub deploy scripts), `#56` (`0941d2a4` Agent `jarvis_app` channel adopts `jarvis-bot-contract`, retires `PINNED_CONTRACT_VERSION` + stale `docs/agent/architecture/channels/jarvis-app/contract.md`, Agent deploy scripts + CI).
+- **Programmatic parity proofs:** 9/9 live FastAPI `/bot/*` routes == `BOT_ENDPOINTS`; 22/22 `BOT_CONTRACT_MODELS` byte-identical to Hub schemas; all 13 registered commands, 4 app manifests, 5 `BotSendRequest` shapes, 4 `AppQueryResult` shapes, `BotPatchRequest`, and `BotEvent` 100% byte-identical before/after validation.
+- **Staging + Debug APK (`0941d2a4`):** Pre-built `app-debug.apk` (`CONTRACT_VERSION=55bcfdcc4488d70c`), deployed Staging Hub (`/v1/health` identical `history_epoch`, `contract_version=55bcfdcc4488d70c`, `bot_contract_version=6cf6cfe8fd0be674`), instant `adb install -r`, deployed Staging Agent (zero `bot_contract_version` warnings). User verified live chat, typing events, FCM push (`tickled 1 device(s)`), and all 4 mini-apps (`memory`, `fitness`, `collections`, `travel`) with zero errors/warnings.
+- **Prod + Release APK (`0941d2a4`):** Pre-built `app-release.apk` (`CONTRACT_VERSION=55bcfdcc4488d70c`), deployed Prod Agent (`agent-deploy-2026-11-28-2`, 16M backup, `check_env.sh` clean), deployed Prod Hub (`hub-deploy-2026-11-28-2` mirrored to `origin`, identical `history_epoch`, `contract_version=55bcfdcc4488d70c`, `bot_contract_version=6cf6cfe8fd0be674`), instant `adb install -r` Release APK (~2s), Prod Agent reconnected cleanly with zero `bot_contract_version` warning and re-declared 13 commands + 4 apps.
