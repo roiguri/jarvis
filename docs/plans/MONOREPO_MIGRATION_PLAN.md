@@ -150,19 +150,19 @@
 - [x] Audit, consolidate, and refresh all live docs under `docs/{system,agent,hub,android}/`, root, and component `CLAUDE.md`/`README.md` (retire/replace working `JARVIS_APP_ARCHITECTURE.md`, trim/deduplicate long `agent/CLAUDE.md` and `agent/DEVELOPMENT.md`, fix stale paths/links) *(PR #57 `70fa8150`, PR #58 `a2bb4303`, PR #59 `f187f9ad`)*
 - [x] Evaluate and adopt a lightweight g3doc-style markdown site renderer (MkDocs Material with Jarvis brand theme, top tabs, breadcrumbs, search, Mermaid, `./scripts/docs.sh`, and path-filtered strict CI build) *(PR #60 `88ee2fb2`)*
 - [x] Add automated doc-health checks in CI (`scripts/ci/check_docs.py`: broken relative links, stale paths, orphan/unindexed docs, Mermaid semicolon trap + unit tests) *(PR #59 `f187f9ad`)*
-- [ ] **Phase 7 Verification Gate:**
+- [x] **Phase 7 Verification Gate:**
   - [x] Consolidated docs reviewed & merged via small focused PRs, g3doc-style site renders cleanly, CI doc-health guard green
-  - [ ] User confirmation received before Phase 8
+  - [x] User confirmation received before Phase 8
 
 ---
 
 ## Phase 8: Checklist → GitHub Issues Migration
 
-- [ ] Audit open items in `docs/hub/JARVIS_APP_CHECKLIST.md` and `JARVIS_APP_ARCHITECTURE.md §§9–10` (plus any other active plan checklists) and deduplicate against live issues `#5`–`#47`
-- [ ] Create remaining real items in `roiguri/jarvis` Issues + **Project #2** with `area:*`, `type:*`, `priority:*`, `cross-stack`, and `Topic`
-- [ ] Archive `JARVIS_APP_CHECKLIST.md` into `docs/archive/app/` and update doc index
+- [x] Audit open items in `docs/hub/JARVIS_APP_CHECKLIST.md` and `JARVIS_APP_ARCHITECTURE.md §§9–10` (plus `EMAIL_CHANNEL_PLAN.md` and `TESTING_AND_EVALS_PLAN.md`) and deduplicate against live issues `#5`–`#47` *(closed superseded `#44`, folded `P14.10` into `#8` and `D7` into `#159`)*
+- [x] Create remaining real items in `roiguri/jarvis` Issues + **Project #2** with `area:*`, `type:*`, `priority:*` (including new `priority:nit`), `cross-stack`, `Topic` (added `Media & Voice`, `Notifications & OS`), and `Next Up` shortlist column *(PRs `#81`, `#99`, `#111`, `#121`, `#139`, `#158`, `#169` — 149 total open issues)*
+- [x] Archive `JARVIS_APP_CHECKLIST.md` into `docs/archive/app/`, remove migrated `EMAIL_CHANNEL_PLAN.md` & `TESTING_AND_EVALS_PLAN.md`, and update doc index, `mkdocs.yml`, `hub/CLAUDE.md`, and skills *(PR #169 `406eb406`)*
 - [ ] **Phase 8 Verification Gate:**
-  - [ ] All active backlog items live in `roiguri/jarvis` Issues + Project #2; checklist archived
+  - [x] All active backlog items live in `roiguri/jarvis` Issues + Project #2; checklist archived
   - [ ] User confirmation received before Phase 9
 
 ---
