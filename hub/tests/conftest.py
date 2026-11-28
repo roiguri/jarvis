@@ -25,6 +25,8 @@ def _reset_process_state():
     subscriber receiving another test's events). Give every test clean state.
     """
     from jarvis_app_backend.app import app
+    from jarvis_app_backend.apps.registry import AppRegistry
+    from jarvis_app_backend.apps.relay import QueryRelay
     from jarvis_app_backend.auth.ratelimit import MAX_IP_FAILURES, RateLimiter
     from jarvis_app_backend.auth.throttle import HashThrottle
     from jarvis_app_backend.bot.notifier import UpdateNotifier
@@ -45,6 +47,9 @@ def _reset_process_state():
     # And an empty menu, so one test's declared commands do not show up in
     # another's `GET /v1/commands`.
     app.state.command_registry = CommandRegistry()
+    # And clean app manifest / query relay state between tests.
+    app.state.app_registry = AppRegistry()
+    app.state.query_relay = QueryRelay()
     # And a fresh no-op sender, so a `RecordingSender` a previous test swapped
     # in cannot leak its recorded calls into this one.
     app.state.push_sender = NoopSender()

@@ -20,6 +20,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       bot_contract: ${{ steps.filter.outputs.bot_contract }}
       docs_site: ${{ steps.filter.outputs.docs_site }}
+      integration: ${{ steps.filter.outputs.integration }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,6 +45,7 @@ jobs:
               android: bool,
               bot_contract: bool,
               docs_site: bool,
+              integration: bool,
           ) -> None:
               out_path = Path(os.environ["GITHUB_OUTPUT"])
               with out_path.open("a", encoding="utf-8") as fh:
@@ -52,15 +54,16 @@ jobs:
                   fh.write(f"android={'true' if android else 'false'}\n")
                   fh.write(f"bot_contract={'true' if bot_contract else 'false'}\n")
                   fh.write(f"docs_site={'true' if docs_site else 'false'}\n")
+                  fh.write(f"integration={'true' if integration else 'false'}\n")
               print(
                   f"Selected jobs -> agent={agent}, hub={hub}, android={android}, "
-                  f"bot_contract={bot_contract}, docs_site={docs_site}"
+                  f"bot_contract={bot_contract}, docs_site={docs_site}, integration={integration}"
               )
 
           event = os.environ["EVENT_NAME"]
           if event == "workflow_dispatch":
               print("Manual workflow_dispatch -> running all component jobs.")
-              write_outputs(True, True, True, True, True)
+              write_outputs(True, True, True, True, True, True)
               raise SystemExit(0)
 
           zero_sha = "0" * 40
@@ -75,7 +78,7 @@ jobs:
 
           if not commit_exists(base_sha):
               print(f"No comparable base commit ({base_sha!r}) -> running all component jobs.")
-              write_outputs(True, True, True, True, True)
+              write_outputs(True, True, True, True, True, True)
               raise SystemExit(0)
 
           diff_range = f"{base_sha}...{head_sha}" if event == "pull_request" else f"{base_sha}..{head_sha}"
@@ -110,13 +113,17 @@ jobs:
           android = False
           bot_contract = False
           docs_site = False
+          integration = False
 
           for p in changed:
               if p == ".github/workflows/ci.yml":
-                  agent = hub = android = bot_contract = docs_site = True
+                  agent = hub = android = bot_contract = docs_site = integration = True
                   continue
               if p == "ruff.toml":
                   agent = hub = bot_contract = True
+                  continue
+              if p.startswith("tests/integration/"):
+                  integration = True
                   continue
 
               if p == "mkdocs.yml" or (
@@ -149,7 +156,10 @@ jobs:
                   if p not in android_docs_excluded:
                       android = True
 
-          write_outputs(agent, hub, android, bot_contract, docs_site)
+          if agent or hub or bot_contract:
+              integration = True
+
+          write_outputs(agent, hub, android, bot_contract, docs_site, integration)
 
   boundaries:
     name: Boundaries
@@ -342,9 +352,34 @@ jobs:
           NO_MKDOCS_2_WARNING: "1"
         run: mkdocs build --strict
 
+  integration:
+    name: Integration (agent ↔ hub)
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            agent/requirements-dev.txt
+            hub/pyproject.toml
+
+      - name: Install bot-contract, hub, and agent dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e packages/bot-contract -e "hub[dev]" -r agent/requirements-dev.txt
+
+      - name: Run agent ↔ hub integration suite
+        run: pytest -c tests/integration/pytest.ini tests/integration -v
+
   ci-gate:
     name: CI Gate
-    needs: [changes, boundaries, bot-contract, agent, hub, android, docs-site]
+    needs: [changes, boundaries, bot-contract, agent, hub, android, docs-site, integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -358,15 +393,16 @@ jobs:
           HUB_RESULT: ${{ needs.hub.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           DOCS_SITE_RESULT: ${{ needs.docs-site.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
         run: |
-          echo "changes=$CHANGES_RESULT boundaries=$BOUNDARIES_RESULT bot_contract=$BOT_CONTRACT_RESULT agent=$AGENT_RESULT hub=$HUB_RESULT android=$ANDROID_RESULT docs_site=$DOCS_SITE_RESULT"
+          echo "changes=$CHANGES_RESULT boundaries=$BOUNDARIES_RESULT bot_contract=$BOT_CONTRACT_RESULT agent=$AGENT_RESULT hub=$HUB_RESULT android=$ANDROID_RESULT docs_site=$DOCS_SITE_RESULT integration=$INTEGRATION_RESULT"
           for must_pass in "$CHANGES_RESULT" "$BOUNDARIES_RESULT"; do
             if [[ "$must_pass" != "success" ]]; then
               echo "Required always-on job did not succeed." >&2
               exit 1
             fi
           done
-          for optional in "$BOT_CONTRACT_RESULT" "$AGENT_RESULT" "$HUB_RESULT" "$ANDROID_RESULT" "$DOCS_SITE_RESULT"; do
+          for optional in "$BOT_CONTRACT_RESULT" "$AGENT_RESULT" "$HUB_RESULT" "$ANDROID_RESULT" "$DOCS_SITE_RESULT" "$INTEGRATION_RESULT"; do
             if [[ "$optional" != "success" && "$optional" != "skipped" ]]; then
               echo "Triggered component job failed or was cancelled." >&2
               exit 1
