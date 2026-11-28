@@ -1,0 +1,53 @@
+name: Issue Triage
+
+on:
+  issues:
+    types: [opened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to triage (fills missing labels + Project Topic)"
+        required: true
+        type: number
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  sync-cross-stack:
+    name: Sync cross-stack label
+    if: github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'cross-stack'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sync cross-stack label
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/ci/triage_issue.py sync-cross-stack \
+            --repo "${{ github.repository }}" \
+            --issue "${{ github.event.issue.number }}"
+
+  ai-triage:
+    name: AI Issue Triage
+    if: (github.event_name == 'issues' && github.event.action == 'opened') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      models: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run GitHub Models triage
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          JARVIS_PROJECT_NUMBER: ${{ vars.JARVIS_PROJECT_NUMBER }}
+        run: |
+          python3 scripts/ci/triage_issue.py triage \
+            --repo "${{ github.repository }}" \
+            --issue "${{ github.event.issue.number || inputs.issue_number }}"
