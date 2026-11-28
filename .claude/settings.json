@@ -1,0 +1,16 @@
+{
+  "includeCoAuthoredBy": false,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // .tool_response.filePath // empty' | { read -r f; case \"$f\" in */hub/*.py|hub/*.py) RUFF=\"$(git rev-parse --show-toplevel 2>/dev/null)/hub/.venv/bin/ruff\"; [ -x \"$RUFF\" ] || RUFF=\"ruff\"; \"$RUFF\" format \"$f\" >/dev/null 2>&1;; esac; } 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
+}

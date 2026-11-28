@@ -63,7 +63,7 @@ First check whether the deployed commits included a new SQLite schema migration 
   ssh jarvis-app "curl -sf http://127.0.0.1:8002/v1/health && echo"
   ```
   - When resuming normal deploys later, pass `--force` to `hub/deploy/deploy.sh`.
-  - If `hub/docs/contract_version.txt` also changed, note the Release APK may need a matching in-place `installRelease`.
+  - If `docs/contracts/contract_version.txt` also changed, note the Release APK may need a matching in-place `installRelease`.
 
 - **DB schema migration shipped:**
   - Hub migrations are **forward-only** (`hub/CLAUDE.md`). Do **not** roll Hub code back against an already-migrated SQLite schema.
