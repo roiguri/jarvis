@@ -1,4 +1,4 @@
-"""Unit tests for scripts/ci/triage_issue.py."""
+"""Unit tests for deterministic scripts/ci/triage_issue.py."""
 
 from __future__ import annotations
 
@@ -6,11 +6,54 @@ import unittest
 
 from scripts.ci.triage_issue import (
     CROSS_STACK_LABEL,
+    FormSelection,
     format_triage_comment,
+    parse_issue_form,
     plan_cross_stack_sync,
     plan_triage_updates,
     should_be_cross_stack,
 )
+
+SAMPLE_BUG_FORM = """\
+### Affected Area(s)
+
+- [ ] `area:agent` (agent/)
+- [x] `area:hub` (hub/)
+- [X] `area:android` (android/)
+- [ ] `area:contract` (docs/contracts/)
+- [ ] `area:repo` (CI, hooks, docs, skills)
+
+### Topic
+
+Chat & UX
+
+### Priority
+
+priority:high
+
+### Environment
+
+Production (+ Release APK)
+
+### What happened?
+
+Push notification badge stays stale after reply.
+"""
+
+SAMPLE_CROSS_SYSTEM_FORM = """\
+### Components Touched
+
+- [x] `area:agent` (agent/)
+- [x] `area:contract` (/bot/v1/* or /v1/*)
+
+### Topic
+
+Runtime & Transport
+
+### Priority
+
+_No response_
+"""
 
 
 class TestTriageIssue(unittest.TestCase):
@@ -25,68 +68,54 @@ class TestTriageIssue(unittest.TestCase):
         )
         self.assertEqual(plan_cross_stack_sync({"area:agent", CROSS_STACK_LABEL}), (False, True))
 
-    def test_triage_fills_missing_categories_and_rejects_unknown_labels(self) -> None:
-        plan = plan_triage_updates(
-            existing_labels=set(),
-            ai_payload={
-                "areas": ["area:agent", "area:hub", "area:invented"],
-                "type": "type:bug",
-                "priority": "priority:high",
-                "topic": "Runtime & Transport",
-                "reason": "Retry logic spans agent and hub",
-            },
-        )
+    def test_parse_bug_form_and_plan(self) -> None:
+        form = parse_issue_form(SAMPLE_BUG_FORM)
+        self.assertEqual(form.areas, ("area:hub", "area:android"))
+        self.assertEqual(form.topic, "Chat & UX")
+        self.assertEqual(form.priority, "priority:high")
+
+        plan = plan_triage_updates(existing_labels={"type:bug"}, form=form)
         self.assertEqual(
             plan.labels_to_add,
-            ("area:agent", "area:hub", "cross-stack", "priority:high", "type:bug"),
+            ("area:android", "area:hub", "cross-stack", "priority:high"),
         )
         self.assertFalse(plan.remove_cross_stack)
-        self.assertEqual(plan.topic, "Runtime & Transport")
-
-    def test_triage_never_overwrites_human_chosen_categories(self) -> None:
-        plan = plan_triage_updates(
-            existing_labels={"area:android", "type:bug", "priority:low"},
-            ai_payload={
-                "areas": ["area:agent", "area:hub"],
-                "type": "type:enhancement",
-                "priority": "priority:urgent",
-                "topic": "Chat & UX",
-                "reason": "Android chat layout glitch",
-            },
-        )
-        self.assertEqual(plan.labels_to_add, ())
         self.assertEqual(plan.topic, "Chat & UX")
 
-    def test_triage_drops_invalid_topic(self) -> None:
+    def test_parse_cross_system_form_handles_no_response(self) -> None:
+        form = parse_issue_form(SAMPLE_CROSS_SYSTEM_FORM)
+        self.assertEqual(form.areas, ("area:agent", "area:contract"))
+        self.assertEqual(form.topic, "Runtime & Transport")
+        self.assertIsNone(form.priority)
+
         plan = plan_triage_updates(
-            existing_labels={"area:agent", "type:chore", "priority:low"},
-            ai_payload={"topic": "Random Made-Up Topic", "reason": "noise"},
+            existing_labels={"type:enhancement", "area:contract"},
+            form=form,
         )
-        self.assertIsNone(plan.topic)
+        self.assertEqual(plan.labels_to_add, ("area:agent", "cross-stack"))
+
+    def test_never_overwrites_existing_priority(self) -> None:
+        form = FormSelection(areas=("area:agent",), priority="priority:urgent", topic="Infra & Ops")
+        plan = plan_triage_updates(existing_labels={"priority:low"}, form=form)
+        self.assertEqual(plan.labels_to_add, ("area:agent",))
+
+    def test_freeform_issue_produces_no_comment(self) -> None:
+        form = parse_issue_form("Just a plain markdown note without form headings.")
+        self.assertEqual(form, FormSelection(areas=(), priority=None, topic=None))
+        plan = plan_triage_updates(existing_labels={"area:agent"}, form=form)
+        self.assertEqual(plan.labels_to_add, ())
         self.assertIsNone(format_triage_comment(plan, topic_applied_in_project=False))
 
     def test_comment_formatting(self) -> None:
-        plan = plan_triage_updates(
-            existing_labels={"type:bug"},
-            ai_payload={
-                "areas": ["area:agent"],
-                "type": "type:enhancement",
-                "priority": "priority:medium",
-                "topic": "Memory & Dream",
-                "reason": "Dreaming missed a daily note",
-            },
-        )
+        form = parse_issue_form(SAMPLE_BUG_FORM)
+        plan = plan_triage_updates(existing_labels={"type:bug"}, form=form)
         synced = format_triage_comment(plan, topic_applied_in_project=True)
         assert synced is not None
-        self.assertIn("`area:agent`", synced)
-        self.assertIn("`priority:medium`", synced)
-        self.assertNotIn("`type:enhancement`", synced)
-        self.assertIn("Topic: `Memory & Dream`", synced)
+        self.assertIn("`area:android`", synced)
+        self.assertIn("`area:hub`", synced)
+        self.assertIn("`cross-stack`", synced)
+        self.assertIn("Topic: `Chat & UX`", synced)
         self.assertNotIn("not yet synced", synced)
-
-        unsynced = format_triage_comment(plan, topic_applied_in_project=False)
-        assert unsynced is not None
-        self.assertIn("not yet synced to Project", unsynced)
 
 
 if __name__ == "__main__":

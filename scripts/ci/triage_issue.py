@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Automated GitHub issue triage and deterministic cross-stack labeling.
+"""Deterministic GitHub issue triage (form parser + cross-stack sync + Project Topic).
 
-Uses pure Python stdlib so GitHub Actions needs no extra package installs.
+Uses pure Python stdlib with zero LLM calls and zero external API keys.
 
 Subcommands:
     sync-cross-stack --repo owner/name --issue N
-        Deterministic: adds `cross-stack` iff the issue has >=2 `area:*` labels
-        or `area:contract`; removes it otherwise.
+        Adds `cross-stack` iff the issue has >=2 `area:*` labels or
+        `area:contract`; removes it otherwise.
 
     triage --repo owner/name --issue N
-        Calls GitHub Models (`models: read` via GITHUB_TOKEN) to infer any
-        missing `area:*`, `type:*`, `priority:*` labels and a Project `Topic`,
-        never overwriting labels already set by a human. Syncs `cross-stack`,
-        optionally adds the issue to Project v2 and sets `Topic` when
-        PROJECT_TOKEN + JARVIS_PROJECT_NUMBER are provided, and posts a 1-line
-        triage comment.
+        Parses GitHub Issue Form sections (`Affected Area(s)` /
+        `Components Touched`, `Priority`, `Topic`) from the issue body,
+        applies any missing `area:*` / `priority:*` labels, syncs
+        `cross-stack`, adds the issue to Project v2 and sets `Topic` when
+        PROJECT_TOKEN + JARVIS_PROJECT_NUMBER are provided, and posts a
+        concise 1-line summary comment when anything was applied.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -31,9 +32,6 @@ from typing import Any
 
 AREA_LABELS: frozenset[str] = frozenset(
     {"area:agent", "area:hub", "area:android", "area:contract", "area:repo"}
-)
-TYPE_LABELS: frozenset[str] = frozenset(
-    {"type:bug", "type:enhancement", "type:refactor", "type:chore"}
 )
 PRIORITY_LABELS: frozenset[str] = frozenset(
     {"priority:urgent", "priority:high", "priority:medium", "priority:low"}
@@ -49,41 +47,19 @@ TOPICS: tuple[str, ...] = (
     "Infra & Ops",
 )
 
+AREA_SECTION_HEADINGS: frozenset[str] = frozenset(
+    {"affected area(s)", "components touched"}
+)
 TRIAGE_COMMENT_MARKER = "<!-- jarvis-auto-triage -->"
 GITHUB_API_BASE = "https://api.github.com"
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
-GITHUB_MODELS_URL = "https://models.github.ai/inference/chat/completions"
-DEFAULT_MODEL = "openai/gpt-4o-mini"
 
-SYSTEM_PROMPT = """\
-You triage GitHub issues for the Jarvis monorepo:
-- agent/: Python LLM personal assistant runtime, gateway, skills/tools, memory, dreaming, heartbeat, triggers
-- hub/: FastAPI relay hub server, SQLite DB, auth, FCM push, /v1/* and /bot/v1/* endpoints
-- android/: Kotlin/Jetpack Compose Android mobile app (chat UI, mini-apps, media, notifications)
-- docs/contracts/: Wire contracts between agent, hub, and android
-- repo/CI/docs/skills: Monorepo infrastructure, GitHub Actions, hooks, docs, scripts
 
-Return ONLY a JSON object with these exact keys:
-{
-  "areas": ["area:..."],
-  "type": "type:...",
-  "priority": "priority:...",
-  "topic": "...",
-  "reason": "short phrase (<= 12 words)"
-}
-
-Allowed values (strictly pick from these only):
-- areas (1 to 3 items): "area:agent", "area:hub", "area:android", "area:contract", "area:repo"
-- type (1 item): "type:bug", "type:enhancement", "type:refactor", "type:chore"
-- priority (1 item): "priority:urgent", "priority:high", "priority:medium", "priority:low"
-- topic (1 item):
-  - "Chat & UX" (Android UI, composer, media/markdown, notifications)
-  - "Mini-Apps" (Collections, Fitness UI, Memory browser, app queries)
-  - "Memory & Dream" (memory store, dreaming, compaction, suggestions)
-  - "Skills & Tools" (Travel, Media, Web, Fitness tools, GitHub, new skills)
-  - "Runtime & Transport" (gateway, hub API, contracts, file store, reliability)
-  - "Infra & Ops" (CI, staging/prod deploy, service health, backups, repo/docs)
-"""
+@dataclass(frozen=True)
+class FormSelection:
+    areas: tuple[str, ...]
+    priority: str | None
+    topic: str | None
 
 
 @dataclass(frozen=True)
@@ -91,7 +67,6 @@ class TriagePlan:
     labels_to_add: tuple[str, ...]
     remove_cross_stack: bool
     topic: str | None
-    reason: str
 
 
 def should_be_cross_stack(labels: set[str]) -> bool:
@@ -106,45 +81,70 @@ def plan_cross_stack_sync(existing_labels: set[str]) -> tuple[bool, bool]:
     return (want and not has, has and not want)
 
 
-def plan_triage_updates(existing_labels: set[str], ai_payload: dict[str, Any]) -> TriagePlan:
-    """Validate model output against strict allowlists and never overwrite existing categories."""
+def parse_issue_form(body: str) -> FormSelection:
+    """Extract checked area:* checkboxes, Priority, and Topic from a GitHub Issue Form body."""
+    sections: dict[str, list[str]] = {}
+    current_heading: str | None = None
+
+    for raw_line in (body or "").splitlines():
+        heading_match = re.match(r"^###\s+(.+?)\s*$", raw_line)
+        if heading_match:
+            current_heading = heading_match.group(1).strip().lower()
+            sections.setdefault(current_heading, [])
+            continue
+        if current_heading is not None:
+            sections[current_heading].append(raw_line)
+
+    areas: list[str] = []
+    for heading in AREA_SECTION_HEADINGS:
+        for line in sections.get(heading, []):
+            if re.match(r"^\s*-\s+\[[xX]\]\s+", line):
+                for m in re.finditer(r"\barea:[a-z]+\b", line):
+                    lbl = m.group(0)
+                    if lbl in AREA_LABELS and lbl not in areas:
+                        areas.append(lbl)
+
+    priority: str | None = None
+    for line in sections.get("priority", []):
+        val = line.strip().strip("`")
+        if val in PRIORITY_LABELS:
+            priority = val
+            break
+
+    topic: str | None = None
+    for line in sections.get("topic", []):
+        val = line.strip().strip("`")
+        if val in TOPICS:
+            topic = val
+            break
+
+    return FormSelection(areas=tuple(areas), priority=priority, topic=topic)
+
+
+def plan_triage_updates(existing_labels: set[str], form: FormSelection) -> TriagePlan:
+    """Build additive label + Topic updates without overwriting human-set categories."""
     add: list[str] = []
 
-    if not (existing_labels & AREA_LABELS):
-        raw_areas = ai_payload.get("areas", [])
-        if isinstance(raw_areas, str):
-            raw_areas = [raw_areas]
-        if isinstance(raw_areas, list):
-            for area in raw_areas:
-                if isinstance(area, str) and area in AREA_LABELS and area not in add:
-                    add.append(area)
+    for area in form.areas:
+        if area in AREA_LABELS and area not in existing_labels and area not in add:
+            add.append(area)
 
-    if not (existing_labels & TYPE_LABELS):
-        raw_type = ai_payload.get("type")
-        if isinstance(raw_type, str) and raw_type in TYPE_LABELS:
-            add.append(raw_type)
-
-    if not (existing_labels & PRIORITY_LABELS):
-        raw_priority = ai_payload.get("priority")
-        if isinstance(raw_priority, str) and raw_priority in PRIORITY_LABELS:
-            add.append(raw_priority)
+    if (
+        form.priority
+        and form.priority in PRIORITY_LABELS
+        and not (existing_labels & PRIORITY_LABELS)
+    ):
+        add.append(form.priority)
 
     final_labels = existing_labels | set(add)
     add_cs, remove_cs = plan_cross_stack_sync(final_labels)
     if add_cs:
         add.append(CROSS_STACK_LABEL)
 
-    raw_topic = ai_payload.get("topic")
-    topic = raw_topic if isinstance(raw_topic, str) and raw_topic in TOPICS else None
-
-    raw_reason = ai_payload.get("reason", "")
-    reason = " ".join(str(raw_reason).split()).strip()[:160]
-
     return TriagePlan(
         labels_to_add=tuple(sorted(set(add))),
         remove_cross_stack=remove_cs,
-        topic=topic,
-        reason=reason,
+        topic=form.topic if form.topic in TOPICS else None,
     )
 
 
@@ -153,7 +153,7 @@ def format_triage_comment(
     *,
     topic_applied_in_project: bool,
 ) -> str | None:
-    """Build a crisp 1-line triage comment, or None if nothing was added or suggested."""
+    """Build a crisp 1-line triage comment, or None if nothing was applied."""
     parts: list[str] = []
     if plan.labels_to_add:
         label_str = ", ".join(f"`{lbl}`" for lbl in plan.labels_to_add)
@@ -164,11 +164,7 @@ def format_triage_comment(
 
     if not parts:
         return None
-
-    line = f"{TRIAGE_COMMENT_MARKER}\n**Auto-triage:** {' · '.join(parts)}"
-    if plan.reason:
-        line += f" — {plan.reason}"
-    return line
+    return f"{TRIAGE_COMMENT_MARKER}\n**Auto-triage:** {' · '.join(parts)}"
 
 
 def _http_json(
@@ -244,27 +240,6 @@ def _github_post_comment(repo: str, issue_number: int, body: str, token: str) ->
         method="POST",
         payload={"body": body},
     )
-
-
-def _call_github_models(title: str, body: str, token: str, model: str) -> dict[str, Any]:
-    user_content = f"Title: {title}\n\nBody:\n{(body or '(empty)')[:3000]}"
-    resp = _http_json(
-        GITHUB_MODELS_URL,
-        token=token,
-        method="POST",
-        payload={
-            "model": model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_content},
-            ],
-        },
-        extra_headers={"Accept": "application/json"},
-    )
-    content = resp["choices"][0]["message"]["content"]
-    return json.loads(content)
 
 
 def _graphql(query: str, variables: dict[str, Any], token: str) -> dict[str, Any]:
@@ -395,12 +370,12 @@ def cmd_triage(repo: str, issue_number: int, token: str, *, dry_run: bool) -> in
         return 0
 
     existing = {lbl["name"] for lbl in issue.get("labels", [])}
-    model = os.environ.get("TRIAGE_MODEL", DEFAULT_MODEL)
-    ai_payload = _call_github_models(issue["title"], issue.get("body") or "", token, model)
-    plan = plan_triage_updates(existing, ai_payload)
+    form = parse_issue_form(issue.get("body") or "")
+    plan = plan_triage_updates(existing, form)
 
     print(f"Issue {repo}#{issue_number}: existing={sorted(existing)}")
-    print(f"AI triage plan: {plan}")
+    print(f"Parsed form: {form}")
+    print(f"Triage plan: {plan}")
 
     if dry_run:
         comment = format_triage_comment(plan, topic_applied_in_project=False)
