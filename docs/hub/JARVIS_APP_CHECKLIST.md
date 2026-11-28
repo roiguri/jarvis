@@ -13,7 +13,6 @@ Progress and ordering **only** — one line per item. Historical `P*`/`D*` reaso
 References into the tracks below, ordered by priority within each track.
 
 ### App-only *(fast, no agent sync)*
-- **Bugs** — `P16.5` rejected sign-in says "couldn't reach hub" · `P10.6` notification tap doesn't jump when scrolled up · `P17.12` unread badge on search/Settings back arrows · `P16.6` sign-in disk IO on main thread
 - **Notifications** — `P10.3` confirmation shade action-buttons · `P10.2` heads-up bars
 - **Messages** — `P16.2` cancel / clear stale queued message
 - **OS & Ops** — `D8` deep links + in-app router · `D35` home-screen widget · `P22.5` deployed dependency CVE visibility
@@ -32,11 +31,6 @@ References into the tracks below, ordered by priority within each track.
 Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contract sync required.
 
 ### Chat thread, sending & search
-- [ ] **P16.1** Doomed send retries forever and never reaches failed (§7b) `[bug]`
-- [ ] **P17.8** Thread is empty on fresh install until background-and-return `[bug]`
-- [ ] **P17.12** Unread badge missing on search and Settings back arrows `[bug]`
-- [ ] **P17.9** Jump-FAB entrance ignores reduced motion `[bug]`
-- [ ] **P17.7** Confirmation waiting indicator can still flash at grace boundary `[bug]`
 - [ ] **P16.2** Cancel / clear a queued message
 - [ ] **P16.3** Upload-failure attribution (which photo failed, retry per photo)
 - [ ] **P8.1** Starred messages
@@ -59,7 +53,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P21.6** Open decisions in one place (client-side filter over unresolved blocks)
 
 ### Notifications
-- [ ] **P10.6** Notification tap does not jump when reader left chat scrolled up `[bug]`
 - [ ] **P10.2** Floating / heads-up notification bars, not just a dot
 - [ ] **P10.3** Confirmation shade action-buttons (separate card per pending block)
 - [ ] **P10.4** Separate `confirmations` notification channel
@@ -67,11 +60,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P10.5** Captioned image draws both picture and caption in shade *(unproven)*
 
 ### Attachments & video
-- [ ] **P15.2** Failed message's images stay stacked instead of collapsing into grid `[bug]`
-- [ ] **P15.15** Update-required freeze does not gate photo preview send `[bug]`
-- [ ] **P12.4** Video bubble poster stays blurred after video is downloaded in viewer `[bug]`
-- [ ] **P12.5** Fast drag in trim editor queues a frame read for every passed position `[bug]`
-- [ ] **P12.6** Video screen-reader gaps (seek line unexposed, viewer arrows say "image") `[bug]`
 - [ ] **P12.1** Mute a video before sending
 - [ ] **P12.2** Raise the 50 MB attachment cap for video *(hub + client)*
 - [ ] **P12.3** Shared over-cap video opens trim editor instead of refusing
@@ -98,13 +86,10 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
   - [ ] **P25.10** Send context from an app into chat composer (*Ask* / *discuss selection*)
   - [ ] **P25.5** Hide an app from the drawer/grid
 - **Memory**
-  - [ ] **P25.21** Memory picker header jumps when entering a folder `[bug]`
   - [ ] **P25.8** Memory app loading state better than bare spinner
   - [ ] **P25.9** Choose which memory files are pinned *(sibling of `P25.5`)*
   - [ ] **P25.7** Full breadcrumb trail in memory picker *(trigger: 3+ levels deep)*
 - **Travel**
-  - [ ] **P25.37** Travel month overview page resets on rotation (3+ week columns) `[bug]`
-  - [ ] **P25.24** Travel transit route arrow sits low in monospace font `[bug]`
   - [ ] **M14.9** Travel time grounding — silent resume refresh + "now" line *(needs `timezone`)*
   - [ ] **P25.25** Travel grey out past itinerary items *(blocked on `M14.9`)*
   - [ ] **P25.13** Travel "Modify in chat" on itinerary card / day tag *(needs `P25.10`)*
@@ -117,8 +102,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
   - [ ] **P25.29** Fitness composer pre-fills (*Ask* / *modify session*; *needs `P25.10`)*
 
 ### Auth, settings & appearance
-- [ ] **P16.5** Rejected sign-in (`401`) shows "Couldn't reach the hub" instead of sign-in prompt (§7b) `[bug]`
-- [ ] **P16.6** Sign-in touches disk on main thread (StrictMode, Keystore token store) `[bug]`
 - [ ] **P9.4** Chat bubble colours
 - [ ] **P9.5** Adjustable text scaling + font options
 - [ ] **P9.6** Data / cache section in Settings
@@ -136,10 +119,6 @@ Self-contained Android or Hub+Android work. Zero `jarvis-agent` changes or contr
 - [ ] **P24.3** Let Android Gemini assistant drive jarvis-app
 
 ### Hub reliability & ops *(hub-only)*
-- [ ] **P22.1** Intermittent hang (~1/20) in `test_fake_agent.py` (SQLite WAL contention)
-- [ ] **P22.2** Missing attachment file raises 500 instead of 404
-- [ ] **P22.3** `test_concurrent_boot_applies_a_migration_exactly_once` intermittently red (`database is locked`)
-- [ ] **P22.4** Evaluate cancellation-safe one-shot DB writes
 - [ ] **P22.5** Visibility / alerting when a deployed dependency goes bad
 
 ---

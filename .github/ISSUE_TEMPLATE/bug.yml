@@ -21,6 +21,8 @@ body:
       options:
         - Chat & UX
         - Mini-Apps
+        - Media & Voice
+        - Notifications & OS
         - Memory & Dream
         - Skills & Tools
         - Runtime & Transport
@@ -37,6 +39,7 @@ body:
         - priority:high
         - priority:medium
         - priority:low
+        - priority:nit
   - type: dropdown
     id: env
     attributes:
