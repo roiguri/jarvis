@@ -1,0 +1,30 @@
+# Lint config for the pure-Pydantic bot-contract package.
+extend = "../../ruff.toml"
+
+[lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes
+    "I",      # import sorting
+    "UP",     # pyupgrade
+    "B",      # bugbear
+    "TID251", # banned cross-component imports
+]
+ignore = [
+    "E501",  # line length is enforced by the formatter
+]
+
+[lint.per-file-ignores]
+"**/__init__.py" = ["F401"]
+
+[lint.isort]
+known-first-party = ["jarvis_bot_contract"]
+
+[lint.flake8-tidy-imports.banned-api]
+"jarvis_app_backend".msg = "packages/bot-contract must stay decoupled from hub/."
+"hub".msg = "packages/bot-contract must stay decoupled from hub/."
+"fastapi".msg = "packages/bot-contract must depend only on pydantic, not FastAPI."
+"starlette".msg = "packages/bot-contract must depend only on pydantic, not Starlette."
+"agent".msg = "packages/bot-contract must stay decoupled from agent/."
+"gateway".msg = "packages/bot-contract must stay decoupled from agent/."
+"langgraph".msg = "packages/bot-contract must depend only on pydantic, not LangGraph."

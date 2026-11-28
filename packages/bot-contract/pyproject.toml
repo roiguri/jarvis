@@ -1,0 +1,19 @@
+[project]
+name = "jarvis-bot-contract"
+version = "0.1.0"
+description = "Shared Pydantic wire models and route constants for the /bot/v1/* HTTP API between jarvis-agent and jarvis-app hub."
+requires-python = ">=3.11"
+
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.17"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["jarvis_bot_contract*"]
