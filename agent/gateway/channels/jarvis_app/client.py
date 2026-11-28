@@ -12,15 +12,27 @@ from __future__ import annotations
 import logging
 
 import httpx
+from jarvis_bot_contract import (
+    BOT_APP_QUERY_RESULTS_PATH,
+    BOT_APPS_PATH,
+    BOT_ATTACHMENT_DOWNLOAD_PATH,
+    BOT_ATTACHMENTS_PATH,
+    BOT_COMMANDS_PATH,
+    BOT_EVENTS_PATH,
+    BOT_MESSAGE_PATCH_PATH,
+    BOT_MESSAGES_PATH,
+    BOT_UPDATES_PATH,
+    AppManifest,
+    AppQueryResult,
+    BotEvent,
+    BotPatchRequest,
+    BotSendRequest,
+    Command,
+)
 
 from gateway.base import media_upload_timeout_s
 
 logger = logging.getLogger(__name__)
-
-# The version the adapter was written against. The hub reports its own
-# contract_version on GET /v1/health; a mismatch is logged, never fatal — the hub
-# already 422s a malformed payload, so this only gives a *silent* skew a voice.
-PINNED_CONTRACT_VERSION = "b4798d761570821e"
 
 # The hanging poll's server-side wait. The client read timeout sits a little above
 # it so a genuinely dead connection eventually errors instead of hanging forever.
@@ -59,7 +71,7 @@ class HubClient:
         await self._client.aclose()
 
     async def get_health(self) -> dict:
-        """The hub's self-report, including contract_version. Not wrapped in
+        """The hub's self-report, including bot_contract_version. Not wrapped in
         HubUnavailable — its one caller is a startup check that treats any failure
         as 'skip the check', not 'degrade'."""
         r = await self._client.get("/v1/health")
@@ -71,7 +83,7 @@ class HubClient:
         server error or transport failure so the fetch loop can back off."""
         try:
             r = await self._client.get(
-                "/bot/v1/updates",
+                BOT_UPDATES_PATH,
                 params={"offset": offset, "timeout": self._poll_timeout},
             )
             r.raise_for_status()
@@ -86,9 +98,11 @@ class HubClient:
     async def send_message(self, body: dict) -> dict:
         """POST an assistant message to the hub and return the created Message
         (in particular its `id`, needed to later PATCH a block's state). `body`
-        carries any of text / attachment_ids / blocks (the hub requires at
-        least one)."""
-        r = await self._client.post("/bot/v1/messages", json=body)
+        is validated against `jarvis_bot_contract.BotSendRequest` before send."""
+        payload = BotSendRequest.model_validate(body).model_dump(
+            mode="json", exclude_unset=True
+        )
+        r = await self._client.post(BOT_MESSAGES_PATH, json=payload)
         r.raise_for_status()
         return r.json()
 
@@ -99,9 +113,10 @@ class HubClient:
         PATCH to a *different* value than what is stored raises
         MessageAlreadyResolved carrying the value that stands. Raises
         HubUnavailable on a server error or transport failure."""
+        payload = BotPatchRequest(state=state).model_dump(mode="json")
         try:
             r = await self._client.patch(
-                f"/bot/v1/messages/{message_id}", json={"state": state}
+                BOT_MESSAGE_PATCH_PATH.format(message_id=message_id), json=payload
             )
             r.raise_for_status()
         except httpx.HTTPStatusError as e:
@@ -151,7 +166,7 @@ class HubClient:
         limit = media_upload_timeout_s(len(payload))
         try:
             r = await self._client.post(
-                "/bot/v1/attachments",
+                BOT_ATTACHMENTS_PATH,
                 files={"file": (filename, payload, mime_type)},
                 data=data or None,
                 timeout=httpx.Timeout(limit, connect=10.0),
@@ -173,7 +188,9 @@ class HubClient:
         server error or transport failure so the router can skip that one
         attachment without taking the turn down."""
         try:
-            r = await self._client.get(f"/bot/v1/attachments/{attachment_id}")
+            r = await self._client.get(
+                BOT_ATTACHMENT_DOWNLOAD_PATH.format(attachment_id=attachment_id)
+            )
             r.raise_for_status()
         except httpx.HTTPStatusError as e:
             if e.response.status_code >= 500:
@@ -185,15 +202,15 @@ class HubClient:
 
     async def declare_commands(self, commands: list[dict]) -> None:
         """Publish the bot's slash-command list to the hub so the app can show a
-        command menu. Each entry is {"name", "description"}. A declare replaces
-        the whole list, so re-sending the same payload is idempotent."""
-        r = await self._client.post("/bot/v1/commands", json=commands)
+        command menu. Each entry is validated against `jarvis_bot_contract.Command`.
+        A declare replaces the whole list, so re-sending is idempotent."""
+        payload = [Command.model_validate(c).model_dump(mode="json") for c in commands]
+        r = await self._client.post(BOT_COMMANDS_PATH, json=payload)
         r.raise_for_status()
 
     async def post_app_result(self, query_id: str, body: dict) -> bool:
-        """Answer a parked app query. `body` carries exactly one of data/error —
-        the discriminator is field presence, so this leg's own status describes
-        whether the hub accepted the answer, not whether the query succeeded.
+        """Answer a parked app query. `body` is validated against
+        `jarvis_bot_contract.AppQueryResult` (exactly one of data/error).
 
         Returns False when nobody is waiting any more (404 `unknown_query`): the
         query timed out, the client hung up, or the hub restarted after queuing
@@ -201,8 +218,13 @@ class HubClient:
         and must never retry, since no retry can find a park that is gone.
         Raises HubUnavailable on a server error or transport failure.
         """
+        payload = AppQueryResult.model_validate(body).model_dump(
+            mode="json", exclude_unset=True
+        )
         try:
-            r = await self._client.post(f"/bot/v1/apps/{query_id}/results", json=body)
+            r = await self._client.post(
+                BOT_APP_QUERY_RESULTS_PATH.format(query_id=query_id), json=payload
+            )
             r.raise_for_status()
         except httpx.HTTPStatusError as e:
             if e.response.status_code >= 500:
@@ -220,19 +242,15 @@ class HubClient:
         return True
 
     async def post_event(self, event_type: str, data: dict) -> None:
-        """Relay one ephemeral event to the client's stream. Never persisted and
-        carries no cursor, so nothing comes back to correlate — hence no
-        HubUnavailable translation and no 404 handling: there is no parked state
-        to miss and no retry question, the caller's next event is the retry."""
-        r = await self._client.post(
-            "/bot/v1/events", json={"type": event_type, "data": data}
-        )
+        """Relay one ephemeral event to the client's stream. Validated against
+        `jarvis_bot_contract.BotEvent` before send."""
+        payload = BotEvent(type=event_type, data=data).model_dump(mode="json")
+        r = await self._client.post(BOT_EVENTS_PATH, json=payload)
         r.raise_for_status()
 
     async def declare_apps(self, apps: list[dict]) -> None:
         """Publish the app manifest to the hub so the app can draw its Apps
-        screen. Each entry is {"ns", "name", "entries": [{"id", "method",
-        "params"}]}. Like commands, a declare replaces the whole list, so
-        re-sending the same payload is idempotent."""
-        r = await self._client.post("/bot/v1/apps", json=apps)
+        screen. Validated against `jarvis_bot_contract.AppManifest` before send."""
+        payload = [AppManifest.model_validate(a).model_dump(mode="json") for a in apps]
+        r = await self._client.post(BOT_APPS_PATH, json=payload)
         r.raise_for_status()

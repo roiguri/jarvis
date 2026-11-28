@@ -9,11 +9,12 @@ import shutil
 
 import pytest
 
+from jarvis_bot_contract import BOT_CONTRACT_VERSION
+
 import config
 from files import attachments as file_attachments
 from files import index, store
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
-from gateway.channels.jarvis_app.client import PINNED_CONTRACT_VERSION
 from gateway.channels.jarvis_app.router import JarvisAppInboundRouter
 from gateway.outbox import Outbox
 
@@ -86,8 +87,26 @@ def _make_router(client: FakeHubClient, captured: list):
     )
 
 
-def test_pinned_contract_version():
-    assert PINNED_CONTRACT_VERSION == "b4798d761570821e"
+@pytest.mark.asyncio
+async def test_check_contract_compares_bot_contract_version(caplog):
+    client = FakeHubClient()
+    router = _make_router(client, [])
+
+    async def healthy_match():
+        return {"service": "jarvis-app-hub", "bot_contract_version": BOT_CONTRACT_VERSION}
+
+    client.get_health = healthy_match
+    with caplog.at_level("WARNING"):
+        await router._check_contract()
+    assert not any("bot_contract_version" in rec.message for rec in caplog.records)
+
+    async def healthy_mismatch():
+        return {"service": "jarvis-app-hub", "bot_contract_version": "0000000000000000"}
+
+    client.get_health = healthy_mismatch
+    with caplog.at_level("WARNING"):
+        await router._check_contract()
+    assert any("bot_contract_version" in rec.message for rec in caplog.records)
 
 
 @pytest.mark.asyncio

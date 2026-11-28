@@ -20,8 +20,9 @@ package next to gateway/channels/telegram/:
   has explicit degraded mode (log once, back off 1->60s) and never crashes the agent
   — and main.py builds this channel only when APP_HUB_URL is set.
 
-- Contract. Telegram is a stable public API; the hub is a home-grown wire contract
-  pinned by contract_version (client.py), against which the client warns on mismatch.
+- Contract. Telegram is a stable public API; the hub shares pure Pydantic wire
+  models and `BOT_CONTRACT_VERSION` via `packages/bot-contract` (`jarvis_bot_contract`),
+  against which the router checks `GET /v1/health.bot_contract_version` on connect.
 
 - Rendering. Telegram renders Markdown to HTML and uploads media as multipart photos.
   jarvis-app sends plain text for now; media (upload-then-reference attachments) and

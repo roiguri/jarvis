@@ -8,7 +8,8 @@ All documentation lives under `docs/` so every component shares one discoverable
 
 | Topic / Question | Owning Doc | Notes |
 |---|---|---|
-| Wire contract (`/v1/*` + `/bot/v1/*`) | [`docs/contracts/CONTRACT.md`](contracts/CONTRACT.md) + [`contract_version.txt`](contracts/contract_version.txt) | **Generated** by `hub/scripts/export_contract.py` — never hand-edit |
+| Client wire contract (`/v1/*`) | [`docs/contracts/CLIENT_CONTRACT.md`](contracts/CLIENT_CONTRACT.md) + [`client_contract_version.txt`](contracts/client_contract_version.txt) | **Generated** by `hub/scripts/export_contract.py` — never hand-edit |
+| Bot wire contract (`/bot/v1/*`) | [`packages/bot-contract/`](../packages/bot-contract/) + [`docs/contracts/BOT_CONTRACT.md`](contracts/BOT_CONTRACT.md) | **Generated** by `packages/bot-contract/scripts/export_bot_contract.py` — never hand-edit |
 | System decisions & working log *(interim)* | [`docs/system/JARVIS_APP_ARCHITECTURE.md`](system/JARVIS_APP_ARCHITECTURE.md) | Working design/decision record (scheduled for consolidation) |
 | Cross-component subsystem invariants | [`docs/system/`](system/) | `apps.md`, `blocks.md`, `hub-bot-api.md`, `attachments.md`, `push.md` |
 | Agent runtime, gateway, memory, heartbeat, triggers, observability | [`docs/agent/architecture/`](agent/architecture/) | `GATEWAY.md`, `RUNTIME.md`, `MEMORY.md`, `HEARTBEAT.md`, `TRIGGERS.md`, `OBSERVABILITY.md` |

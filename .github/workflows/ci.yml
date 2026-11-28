@@ -113,6 +113,7 @@ jobs:
               if p.startswith("packages/bot-contract/") or p == "docs/contracts/BOT_CONTRACT.md":
                   bot_contract = True
                   hub = True
+                  agent = True
 
               # Agent (runtime prompts, skill SKILL.md, and test fixtures stay included)
               if p.startswith("agent/"):
@@ -166,7 +167,7 @@ jobs:
           cache-dependency-path: agent/requirements*.txt
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -e ../packages/bot-contract -r requirements-dev.txt
 
       - name: Boundary lint (ruff TID251)
         run: ruff check .

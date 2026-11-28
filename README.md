@@ -59,7 +59,7 @@ flowchart LR
 
 Start at **[`docs/README.md`](docs/README.md)** for the full index and ownership routing table:
 
-- **Contracts:** [`docs/contracts/CONTRACT.md`](docs/contracts/CONTRACT.md) (generated — never hand-edit)
+- **Contracts:** [`docs/contracts/CLIENT_CONTRACT.md`](docs/contracts/CLIENT_CONTRACT.md) (`/v1/*`) & [`docs/contracts/BOT_CONTRACT.md`](docs/contracts/BOT_CONTRACT.md) (`/bot/v1/*`) (generated — never hand-edit)
 - **System / Cross-Component:** [`docs/system/`](docs/system/) (`hub-bot-api.md`, `apps.md`, `blocks.md`, `attachments.md`, `push.md`, plus interim working doc `JARVIS_APP_ARCHITECTURE.md`)
 - **Agent:** [`agent/README.md`](agent/README.md), [`agent/DEVELOPMENT.md`](agent/DEVELOPMENT.md), [`docs/agent/DEPLOY.md`](docs/agent/DEPLOY.md), [`docs/agent/architecture/`](docs/agent/architecture/)
 - **Hub:** [`hub/README.md`](hub/README.md), [`docs/hub/deploy.md`](docs/hub/deploy.md), [`docs/hub/hub-foundations.md`](docs/hub/hub-foundations.md)
