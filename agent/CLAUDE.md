@@ -26,62 +26,15 @@ for f in scripts/ci/check_*.py; do venv/bin/python "$f"; done   # Component CI g
 - **No hardcoded state paths:** Derive all state paths from `config.py` (`JARVIS_ROOT`) — never hardcode `/app/...` (`scripts/ci/check_paths.py` enforces this).
 - **Comments explain constraints, never plans:** No phase/milestone names or build-order narration; use `TODO(#N):` only when tied to a tracked issue.
 
-## Placement Principle
+## Placement Principle (Off-Repo Runtime State)
 
-`/app/jarvis_memory/` holds **only genuine memory** — Markdown the agent both reads *and* mutates via memory tools. Everything else lives by who changes it (full access model in [`MEMORY.md`](../docs/agent/architecture/MEMORY.md)):
+On the host, runtime state lives outside the repo under `$JARVIS_ROOT` (`/app` in prod, `/app/jarvis_staging` in staging) and is split by who mutates it (full access model in [`MEMORY.md`](../docs/agent/architecture/MEMORY.md)):
 
-- **Code/deploy only** (operating prompt, tick rules) → `/app/jarvis_code/agent/prompts/` (version-controlled, outside the memory sandbox).
-- **Tool-opaque state** (SQLite DBs, append-only logs, code-owned JSON) → `/app/jarvis_data/<tool>/` (never `read_memory`'d).
-- **Stored files** (inbound media, fetched or sent files) → `files/` store: raw bytes in `/app/jarvis_files/`, index in `/app/jarvis_data/files/`; everything else passes file ids.
-- **Sole exception:** `threads.sqlite*` — LangGraph owns the path, so it stays in `/app/jarvis_memory/` and is deny-listed from memory tools.
-
-## Directory Layout
-
-```
-/app/jarvis_code/agent/    # Agent subtree inside the jarvis monorepo
-├── config.py              # JARVIS_ROOT derivation, MODEL/BACKGROUND_MODEL, behavior toggles
-├── agent.py               # LangGraph StateGraph + per-call build_system_prompt()
-├── llm.py                 # Gemini client factory (all LLM calls go through here)
-├── heartbeat.py           # Heartbeat tick runner (pre-LLM due-gate + tick ack handling)
-├── heartbeat_state.py     # Code-owned HEARTBEAT.md parser, due-gate (any_due), last_run stamps
-├── triggers/              # Single scheduler for timed work (reminders, wakes, gates)
-├── turn_context.py        # Ambient per-turn ContextVars (CURRENT_SCOPE, CURRENT_THREAD_ID)
-├── compaction.py          # Older owner turns → validated record at window head (/compact, /context)
-├── dream.py               # Morning job (/dream): yesterday's daily log + memory suggestions
-├── timeutils.py           # Shared Israel-time home: ISRAEL_TZ + Sunday-anchored week bounds
-├── pending_mirrors.py     # Pending-mirror drain: proactive sends → owner-thread history
-├── main.py                # Service entrypoint
-├── gateway/               # Channel-decoupled messaging boundary (GATEWAY.md)
-│   ├── base.py            # Channel ABC + InboundMessage
-│   ├── outbox.py          # Single owner-send seam (log-on-success, SendOutcome, thread→loop bridge)
-│   ├── factory.py         # Per-channel build_*_stack(), default_outbox(), get_confirmation()
-│   ├── confirmation/      # Confirmation / ConfirmationUI ABCs + InMemoryConfirmationStore
-│   ├── blocks/            # Neutral interactive-block contracts (Form + BlockAction)
-│   ├── commands/          # Channel-agnostic slash-command dispatch + reply formatter
-│   ├── apps/              # Channel-agnostic structured surfaces (no LLM)
-│   ├── channels/          # Concrete channels (telegram/, jarvis_app/) — ONLY channel-specific code
-│   └── webhook/           # FastAPI webhook server + media notifier
-├── prompts/               # Deploy-only prompt content: AGENTS.md + heartbeat.md
-├── tools/                 # registry.py (@tool_register, scoped get_tools, SKILL.md); core/ + skills
-├── observability/         # Per-turn LLM telemetry (telemetry.py, usage.py) — app-layer, not a tool
-├── episodes/              # Permanent episode store (messages, tool calls/results, sends)
-├── files/                 # File store (bytes in jarvis_files/, index in jarvis_data/files/)
-├── scripts/               # Dev/ops tools: trace.py, ci/ guards, jrestart*.sh, check_env.sh
-├── tests/                 # pytest suite + golden/ snapshots + channels/<channel>/ tests
-├── evals/                 # Real-model behaviour scenarios (synthetic cases only; run by hand)
-└── DEVELOPMENT.md         # Local dev, evals, systemd tuning, firewall, security notes
-
-/app/jarvis_memory/        # Genuine memory: SOUL.md, USER.md, MEMORY.md, HEARTBEAT.md,
-                           #   heartbeat/*.md, daily/daily_YYYY-MM-DD.md, *.md, threads.sqlite*
-/app/jarvis_data/          # Tool-opaque state: fitness/, collections/, triggers/triggers.json,
-                           #   agent/mirror_cursor.json, observability/telemetry.sqlite,
-                           #   episodes/episodes.sqlite, files/files.sqlite, dream/state.json,
-                           #   web/tmp/, logs/notifications.jsonl
-/app/jarvis_files/         # Content-addressed file bytes (<h[0:2]>/<h[2:4]>/<sha256>); outside deploy snapshots
-/app/secrets/.env          # API keys and tokens — DO NOT READ THIS FILE
-```
-
-> **Granularity rule:** Keep the `/app/jarvis_code/agent/` tree at directory granularity (naming a file only when that single file *is* the concept). Adding a module inside an existing directory needs no edit here.
+- **`$JARVIS_ROOT/jarvis_memory/`** — **only genuine memory** (Markdown the agent reads *and* mutates via memory tools: `SOUL.md`, `USER.md`, `MEMORY.md`, `HEARTBEAT.md`, `heartbeat/*.md`, `daily/daily_YYYY-MM-DD.md`, topic `*.md`). Sole exception: `threads.sqlite*` (LangGraph owns the path; deny-listed from memory tools).
+- **`agent/prompts/`** (in repo) — **code/deploy only** (`AGENTS.md`, `heartbeat.md`), outside the memory sandbox.
+- **`$JARVIS_ROOT/jarvis_data/<tool>/`** — **tool-opaque state** (never `read_memory`'d: `fitness/`, `collections/`, `triggers/triggers.json`, `agent/mirror_cursor.json`, `observability/telemetry.sqlite`, `episodes/episodes.sqlite`, `files/files.sqlite`, `dream/state.json`, `web/tmp/`, `logs/notifications.jsonl`).
+- **`$JARVIS_ROOT/jarvis_files/`** — **stored file bytes** (`<h[0:2]>/<h[2:4]>/<sha256>`, outside deploy snapshots); index lives in `jarvis_data/files/files.sqlite`, everything else passes file ids.
+- **`$JARVIS_ROOT/secrets/.env`** — API keys and tokens (**NEVER READ**).
 
 ## Where to Add X
 

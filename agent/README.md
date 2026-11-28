@@ -14,7 +14,7 @@ Built as a hand-rolled [LangGraph](https://github.com/langchain-ai/langgraph) ag
 
 ## Design Note: Deterministic and Sandboxed
 
-The organizational patterns here — the channel gateway, file-driven identity, scoped on-demand tools, heartbeat loop, and confirmation-gated actions — are adapted from [**OpenClaw**](https://docs.openclaw.ai), importing its *structure* while deliberately rejecting its open-ended *capability surface*:
+The organizational patterns here — a channel-decoupled gateway, file-driven identity, progressive skill loading, a proactive heartbeat loop, and confirmation-gated actions — draw on concepts from open-source personal agents (such as OpenClaw and Hermes), while deliberately rejecting their open-ended capability surface:
 
 - **Sandboxed.** Every action Jarvis can take is an explicit, registered tool — no shell, no `exec`, no filesystem access beyond a path-validated memory directory. Its blast radius is strictly its tool set.
 - **Deterministic.** Behavior is driven by tools rather than open-ended autonomy: a hand-rolled LangGraph `StateGraph`, low sampling temperature, per-scope tool whitelists, and explicit skill activation. Every turn is auditable and bounded.
