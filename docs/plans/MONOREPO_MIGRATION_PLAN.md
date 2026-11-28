@@ -110,19 +110,19 @@
 
 ---
 
-## Phase 5: Two-LXC Prod Cutover, Release APK, Issue Transfer & Archive *(As-Is Parity)*
+## Phase 5: Two-LXC Prod Cutover, Release APK, Issue Transfer & Archive *(As-Is Parity — Awaiting Final Gate Confirmation)*
 
-- [ ] Operator configures fresh SSH deploy keys on prod checkouts (agent LXC 106 + hub sibling LXC), re-points prod checkouts to `roiguri/jarvis`, rebuilds prod venvs, runs prod deploys (zero wire-contract changes required)
-- [ ] Operator installs/verifies **Release APK** (`./gradlew installRelease`, in-place) as needed and confirms prod `/v1/health` + live phone round-trip
-- [ ] Run scripted `gh issue transfer` for all 44 open issues (41 agent + 3 app) into `roiguri/jarvis`, apply labels, commit remapped `TODO(#N)` markers + live doc `#N` refs, verify `todo-issues.yml`
-- [ ] **Pre-archive unmerged branch audit** (decide port vs. drop before archiving):
-  - [ ] `jarvis-agent` — `feat/arbox-registration` (`8b206b3`: confirmation-gated Arbox class registration, UNFINISHED — writes 403)
-  - [ ] `jarvis-app` — `notifications-inbox` (`547c8e5`: M21.0 notifications inbox decisions in ARCH and plan)
-- [ ] Archive `roiguri/jarvis-agent` and `roiguri/jarvis-app` on GitHub (read-only)
+- [x] Operator configures fresh SSH deploy keys on prod checkouts (agent LXC 106 + hub sibling LXC), re-points prod checkouts to `roiguri/jarvis`, rebuilds prod venvs, runs prod deploys (zero wire-contract changes required)
+- [x] Operator installs/verifies **Release APK** (`./gradlew installRelease`, in-place) as needed and confirms prod `/v1/health` + live phone round-trip
+- [x] Run scripted `gh issue transfer` for all 43 open issues (39 agent + 4 app) into `roiguri/jarvis`, apply normalized labels + rewrite body `#N` cross-refs, commit remapped `TODO(#N)` markers + live doc `#N` refs *(PR #48)*, and wire up GitHub Project #2 (`Jarvis`) + deterministic form-parser & `cross-stack` triage workflow *(PR #49, PR #51)*
+- [x] **Pre-archive unmerged branch audit** (decided: leave both archived in old repos):
+  - [x] `jarvis-agent` — `feat/arbox-registration` (`8b206b3`: confirmation-gated Arbox class registration, UNFINISHED — writes 403)
+  - [x] `jarvis-app` — `notifications-inbox` (`547c8e5`: M21.0 notifications inbox decisions in ARCH and plan)
+- [x] Archive `roiguri/jarvis-agent` and `roiguri/jarvis-app` on GitHub (read-only)
 - [ ] **Phase 5 Verification Gate:**
-  - [ ] Prod running cleanly from `roiguri/jarvis` with identical behavior
-  - [ ] All 44 open issues live with `area:*` labels and updated refs
-  - [ ] Old repos archived
+  - [x] Prod running cleanly from `roiguri/jarvis` with identical behavior
+  - [x] All 43 open issues live (`#5`–`#47`) with clean `area:*`/`type:*`/`priority:*`/`cross-stack` labels, Project #2 `Topic` groupings, and verified form-triage automation
+  - [x] Old repos archived (`roiguri/jarvis-agent`, `roiguri/jarvis-app`)
   - [ ] User confirmation received before Phase 6
 
 ---
@@ -204,3 +204,11 @@
 - **Agent staging cutover (LXC 106):** Moved old `code` aside (`code.old-jarvis-agent`), fresh clone of `roiguri/jarvis`, built Python `3.11.2` venv in `code/agent/venv`, installed updated `jarvis-staging.service`, ran `agent/deploy/deploy-staging.sh main` + `jrestart-staging.sh` (`active`, `branch: main @ 34848c2f`, `root: /app/jarvis_staging`, `proactive: all off`, `190 MB` file store preserved, `declared 13 slash commands` + `declared 4 apps` to staging Hub).
 - **Debug APK:** `./gradlew installDebug --no-daemon` installed in-place on Pixel 11 Pro (`BUILD SUCCESSFUL`).
 - **Operational skills:** Added unified `.claude/skills/{deploy-stage,deploy-promote,android-device}/SKILL.md`.
+
+### Phase 4 & Phase 5 (2026-11-28)
+- **Phase 4 PRs:** `#1` (`35bca256` root README, docs index, lean `CLAUDE.md`), `#2` (`bf289010` consolidated skills, `.agents/skills` symlink, root `.claude/settings.json`, env/config templates), `#3` (`ec228502` issue templates, multi-language `todo-issues.yml`, `transfer_issues.py`).
+- **Prod Hub cutover (Hub LXC):** Preserved `/opt/jarvis-hub/repo` -> `repo.old-jarvis-app`, fresh full clone of `roiguri/jarvis` (read-only deploy key), ran `hub/deploy/deploy.sh --reinstall` (`hub-deploy-2026-11-28-1` on `f89094e2`, mirrored to `origin`), restarted `jarvis-hub.service` (`active`); `/v1/health` before & after identical (`contract_version: b4798d761570821e`, `history_epoch: 8a44c297d378e62fc92c1852983865da`).
+- **Prod Agent cutover (LXC 106):** Preserved `/app/jarvis_code` -> `jarvis_code.old-jarvis-agent`, fresh clone of `roiguri/jarvis` (read-write deploy key), rebuilt Python `3.11.2` venv, updated `jarvis.service`, ran `agent/deploy/deploy.sh` (16M pre-deploy backup, `agent-deploy-2026-11-28-1` on `f89094e2` proving zero tag collision with `hub-deploy-*`, `check_env.sh` clean), restarted via `jrestart.sh` (`active`).
+- **Release APK & live prod check:** `./gradlew installRelease --no-daemon` installed in-place on Pixel 11 Pro (`BUILD SUCCESSFUL`). User verified live chat, mini-app (`fitness/dashboard -> ok`), reminder scheduling, and FCM push (`tickled 1 device(s), pruned 0`) with zero warnings/errors in either service log. Updated deploy skills (`PR #4` `b52a7f53`) to pre-build APK before Hub restart (`assemble*` -> deploy Hub -> `adb install -r`).
+- **Issues, Project v2 & deterministic triage:** Removed 10 redundant default GitHub labels (leaving 13 taxonomy labels + auto-managed `cross-stack`), natively transferred all 43 open issues (`#5`–`#47`), rewrote `#N` cross-refs in 14 issue bodies, merged `PR #48` (`bd0425df` remapping 6 `TODO(#37)` code markers + 2 `GATEWAY.md` refs), created & populated GitHub Project #2 (`Jarvis`, `JARVIS_PROJECT_NUMBER=2`) with `Topic` single-select field, merged `PR #49` & `PR #51` (`f6d456ee` deterministic zero-LLM form-parser + `cross-stack` sync + Project `Topic` sync), and verified end-to-end live smoke test (`#52` -> labels + `cross-stack` + `Topic: Chat & UX` + 1-line comment -> deleted cleanly).
+- **Archive:** Left `feat/arbox-registration` and `notifications-inbox` archived in old repos per user decision; archived `roiguri/jarvis-agent` (`isArchived=true`) and `roiguri/jarvis-app` (`isArchived=true`).
