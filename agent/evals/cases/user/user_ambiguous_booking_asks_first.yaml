@@ -7,7 +7,7 @@ stubs:
   fetch_weekly_gym_schedule: "Tomorrow: 07:30 Conditioning (6 spots), 18:00 Strength (3 spots), 19:30 Mobility (5 spots)."
 expect:
   called_with:
-    - {tool: activate_skill, args: {skill_name: "fitness/schedule"}}
+    - {tool: activate_skill, args: {namespaces: ["fitness/schedule"]}}
   reply_matches:
     - "(?i)07:30|7:30"
     - "(?i)18:00|6:00"

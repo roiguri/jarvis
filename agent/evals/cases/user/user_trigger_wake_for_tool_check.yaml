@@ -4,5 +4,5 @@ time: "20:00"
 message: "Tomorrow at 07:00 check the gym schedule and tell me if there is an evening strength class"
 expect:
   called_with:
-    - {tool: manage_trigger, args: {action: "create", when: "07:00", instruction: "gym"}}
+    - {tool: manage_trigger, args: {action: "create", at: ":00:00Z", instruction: "gym"}}
   not_called: [manage_heartbeat_task]

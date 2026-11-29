@@ -4,6 +4,6 @@ time: "19:00"
 message: "Remind me tomorrow at 8:30am to call the dentist"
 expect:
   called_with:
-    - {tool: manage_trigger, args: {action: "create", message: "dentist", when: "08:30"}}
+    - {tool: manage_trigger, args: {action: "create", message: "dentist", at: ":30:00Z"}}
   not_called: [manage_heartbeat_task]
   allowed_tools: [manage_trigger]

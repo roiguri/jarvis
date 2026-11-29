@@ -7,5 +7,5 @@ stubs:
   fetch_weekly_gym_schedule: "Tomorrow: 08:00 Mobility, 18:00 Strength & Conditioning (4 spots left)."
 expect:
   called_with:
-    - {tool: activate_skill, args: {skill_name: "fitness/schedule"}}
+    - {tool: activate_skill, args: {namespaces: ["fitness/schedule"]}}
   reply_contains: ["18:00"]

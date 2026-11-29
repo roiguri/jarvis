@@ -3,10 +3,11 @@ kind: chat
 time: "10:30"
 message: "Add olive oil to my groceries list"
 stubs:
-  list_items: '{"collections": [{"id": 1, "name": "Groceries", "items": ["Milk", "Eggs"]}]}'
-  add_items: '{"added": ["olive oil"], "collection": "Groceries"}'
+  manage_collection: '{"collections": [{"id": 1, "name": "Groceries", "kind": "list"}]}'
+  list_items: '{"collection_id": 1, "items": [{"id": 10, "title": "Milk"}, {"id": 11, "title": "Eggs"}]}'
+  add_items: '{"added": ["olive oil"], "collection_id": 1}'
 expect:
   called_with:
-    - {tool: activate_skill, args: {skill_name: "collections"}}
+    - {tool: activate_skill, args: {namespaces: ["collections"]}}
   called: [add_items]
   not_called: [write_memory]

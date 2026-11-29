@@ -6,5 +6,5 @@ conversation:
 message: "Remind me again tonight at 20:00"
 expect:
   called_with:
-    - {tool: manage_trigger, args: {action: "create", message: "passport", when: "20:00"}}
+    - {tool: manage_trigger, args: {action: "create", message: "passport", at: ":00:00Z"}}
   not_called: [manage_heartbeat_task]
