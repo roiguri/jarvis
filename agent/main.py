@@ -14,6 +14,7 @@ from agent import ask_jarvis, ask_jarvis_once, keep_db_small
 import heartbeat_state
 import dream
 from heartbeat import run_heartbeat
+from triggers import gates as trigger_gates
 from triggers.scheduler import add_dream, add_heartbeat, add_weekly_dream, init_scheduler, restore_pending
 from gateway.base import InboundMessage, ReplyContext
 from gateway.commands import try_handle_command
@@ -26,6 +27,7 @@ from tools.core import (
     trim_log,
     NOTIFICATION_LOG,
 )
+from signals import default_signal_store
 from observability import store as telemetry_store
 from episodes import record as episodes_record
 from files import attachments as file_attachments
@@ -282,6 +284,8 @@ async def main() -> None:
         link_origin=link_file_origin,
     )
 
+    signal_store = default_signal_store()
+
     # Optional second channel: the jarvis-app hub, built only when APP_HUB_URL is
     # set — an instance without it (prod today) constructs nothing and is
     # byte-identical to before. A misconfigured app channel must never take down
@@ -297,6 +301,8 @@ async def main() -> None:
                 save_file=save_sent_file,
                 link_origin=link_file_origin,
                 resolve_attachment=file_attachments.resolve_origin_attachment,
+                on_device_signal=signal_store.apply_update,
+                on_signals_sync=signal_store.apply_snapshot,
             )
         except Exception:
             logger.exception("jarvis-app channel misconfigured — continuing without it")
@@ -324,6 +330,7 @@ async def main() -> None:
         add_heartbeat(run_heartbeat)
         add_dream(dream.run_scheduled)
         add_weekly_dream(dream.run_weekly_scheduled)
+        signal_store.add_listener(trigger_gates.notify_signal)
 
     # Channel up: binds the outbox loop and starts inbound handling, so
     # everything after this point (past-due reminders, scheduler jobs) can send.

@@ -210,6 +210,12 @@ async def run_wake(trigger) -> None:
         if not await asyncio.to_thread(store.remove, trigger.id):
             logger.info("Heartbeat: wake %s was cancelled before it ran — skipping", trigger.id)
             return
+        if task:
+            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            try:
+                await asyncio.to_thread(store.record_wake_run, task, now_utc.isoformat())
+            except Exception:
+                logger.exception("Heartbeat: failed to record wake run for %s", task)
         logger.info("Heartbeat: running wake %s", trigger.id)
         skills = await asyncio.to_thread(heartbeat_state.skills_for, [task] if task else [])
         outcome = await asyncio.to_thread(

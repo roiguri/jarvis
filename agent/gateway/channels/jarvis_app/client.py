@@ -21,6 +21,7 @@ from jarvis_bot_contract import (
     BOT_EVENTS_PATH,
     BOT_MESSAGE_PATCH_PATH,
     BOT_MESSAGES_PATH,
+    BOT_SIGNALS_PATH,
     BOT_UPDATES_PATH,
     AppManifest,
     AppQueryResult,
@@ -94,6 +95,19 @@ class HubClient:
         except httpx.HTTPError as e:
             raise HubUnavailable(str(e)) from e
         return r.json()
+
+    async def get_signals(self) -> list[dict]:
+        """Fetch latest active device signals from the hub for startup hydration."""
+        try:
+            r = await self._client.get(BOT_SIGNALS_PATH)
+            r.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code >= 500:
+                raise HubUnavailable(f"hub returned {e.response.status_code}") from e
+            raise
+        except httpx.HTTPError as e:
+            raise HubUnavailable(str(e)) from e
+        return r.json().get("signals", [])
 
     async def send_message(self, body: dict) -> dict:
         """POST an assistant message to the hub and return the created Message

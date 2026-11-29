@@ -208,6 +208,8 @@ def _build_telegram_stack(
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,
     resolve_attachment: ResolveAttachment | None = None,
+    on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
+    on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
 ) -> TelegramStack:
     """Construct and wire the Telegram channel, router, confirmation UI + store,
     outbox, and PTB host, and register the defaults for proactive sends /
@@ -258,6 +260,8 @@ def _build_jarvis_app_stack(
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,
     resolve_attachment: ResolveAttachment | None = None,
+    on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
+    on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
 ) -> JarvisAppStack:
     """Construct and wire the jarvis-app channel — HubClient, channel, confirmation
     store/UI, outbox, and the poll-loop router — and register the channel for
@@ -268,6 +272,11 @@ def _build_jarvis_app_stack(
     into a conversational acknowledgement (keeps the agent out of the gateway) —
     same callback the Telegram stack uses, so a resolved confirmation acks on
     whichever channel's thread it originated from.
+    on_device_signal: host-injected callback for live `device_signal` updates
+    (`(device_id, kind, signal_dict_or_none)`), keeping `gateway/` free of
+    `signals/` imports.
+    on_signals_sync: host-injected callback receiving the full active signal
+    snapshot from `GET /bot/v1/signals` on startup and reconnect.
     """
     base_url = os.getenv("APP_HUB_URL")
     if not base_url:
@@ -290,6 +299,8 @@ def _build_jarvis_app_stack(
     router = JarvisAppInboundRouter(
         channel, client, on_message, confirmation_ui,
         resolve_attachment=resolve_attachment,
+        on_device_signal=on_device_signal,
+        on_signals_sync=on_signals_sync,
     )
 
     register_channel(channel, outbox)
@@ -315,6 +326,8 @@ def build_stack(
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,
     resolve_attachment: ResolveAttachment | None = None,
+    on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
+    on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
 ) -> Stack:
     """Build the named channel's stack and register its proactive/confirmation
     defaults. With one channel registered this is byte-identical to building it
@@ -325,5 +338,5 @@ def build_stack(
         raise ValueError(f"Unknown channel: {name!r}") from None
     return builder(
         on_message, on_confirmation_outcome, log_sink, save_file,
-        link_origin, resolve_attachment,
+        link_origin, resolve_attachment, on_device_signal, on_signals_sync,
     )
