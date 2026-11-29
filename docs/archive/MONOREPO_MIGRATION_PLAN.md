@@ -1,5 +1,7 @@
 # Jarvis Monorepo Migration Plan & Progress Tracker
 
+> **Status: Completed & Archived.** The monorepo migration and post-migration polish roadmap are complete. This document is kept in `docs/archive/` for historical reference only; live architecture and operational docs live under `docs/system/`, `docs/agent/`, `docs/hub/`, and `docs/android/`.
+
 > **Source of truth for migration progress.** Each phase ends with a verification gate and stops for user confirmation before proceeding.
 > **Core Principle — Prove As-Is First, Redesign Second:** Phases 1–5 are strictly lift-and-shift (zero wire-contract or behavioral changes). Every live rollout proves **staging + Debug APK** before touching **prod + Release APK**. Phase 6 (Contract Split) starts only after the monorepo is proven in CI, staging, and prod.
 
