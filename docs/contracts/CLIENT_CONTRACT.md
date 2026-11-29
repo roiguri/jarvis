@@ -8,10 +8,11 @@ and models under `hub/jarvis_app_backend`. Bot endpoints (`/bot/v1/*`) live in
 `docs/contracts/BOT_CONTRACT.md`. The structural hash excludes prose-only
 metadata (`description`, `title`, `examples`).
 
-`contract_version`: `55bcfdcc4488d70c`
+`contract_version`: `a44d66a5bc4f1436`
 
 ## Endpoints
 
+- `DELETE /v1/signals/{kind}` — Clear Signal
 - `GET /v1/apps` — Get Apps
 - `GET /v1/apps/{ns}/q/{entry_id}` — Query App
 - `GET /v1/attachments/{attachment_id}` — Download Attachment
@@ -27,6 +28,7 @@ metadata (`description`, `title`, `examples`).
 - `POST /v1/auth/logout` — Logout
 - `POST /v1/messages` — Send Message
 - `POST /v1/push/register` — Register Push
+- `PUT /v1/signals/{kind}` — Put Signal
 
 ## Models
 
@@ -669,6 +671,79 @@ metadata (`description`, `title`, `examples`).
     "payload"
   ],
   "title": "ConfirmationBlock",
+  "type": "object"
+}
+```
+
+### DeviceSignal
+
+```json
+{
+  "$defs": {
+    "NextAlarmPayload": {
+      "additionalProperties": false,
+      "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+      "properties": {
+        "next_alarm_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Alarm At"
+        },
+        "timezone": {
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "NextAlarmPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Latest stored signal snapshot for one `(device_id, kind)` pair.",
+  "properties": {
+    "device_id": {
+      "title": "Device Id",
+      "type": "string"
+    },
+    "kind": {
+      "const": "next_alarm",
+      "title": "Kind",
+      "type": "string"
+    },
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/NextAlarmPayload"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "device_id",
+    "kind",
+    "payload",
+    "observed_at",
+    "updated_at"
+  ],
+  "title": "DeviceSignal",
   "type": "object"
 }
 ```
@@ -2830,6 +2905,40 @@ metadata (`description`, `title`, `examples`).
 }
 ```
 
+### NextAlarmPayload
+
+```json
+{
+  "additionalProperties": false,
+  "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+  "properties": {
+    "next_alarm_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Alarm At"
+    },
+    "timezone": {
+      "minLength": 1,
+      "title": "Timezone",
+      "type": "string"
+    }
+  },
+  "required": [
+    "timezone"
+  ],
+  "title": "NextAlarmPayload",
+  "type": "object"
+}
+```
+
 ### PushRegisterRequest
 
 ```json
@@ -2852,6 +2961,62 @@ metadata (`description`, `title`, `examples`).
     "token_or_topic"
   ],
   "title": "PushRegisterRequest",
+  "type": "object"
+}
+```
+
+### PutSignalRequest
+
+```json
+{
+  "$defs": {
+    "NextAlarmPayload": {
+      "additionalProperties": false,
+      "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+      "properties": {
+        "next_alarm_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Alarm At"
+        },
+        "timezone": {
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "NextAlarmPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Body of `PUT /v1/signals/{kind}`. The device comes from the bearer token.",
+  "properties": {
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/NextAlarmPayload"
+    }
+  },
+  "required": [
+    "payload",
+    "observed_at"
+  ],
+  "title": "PutSignalRequest",
   "type": "object"
 }
 ```

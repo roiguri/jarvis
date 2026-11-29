@@ -44,6 +44,7 @@ from ..bot.models import (
     BotPatchRequest,
     BotSendRequest,
     BotUpdate,
+    DeviceSignalUpdate,
     MessageUpdate,
 )
 from ..commands import Command
@@ -52,6 +53,8 @@ from ..errors import ApiException
 from ..messages.db import insert_message, message_from_row, update_message_blocks
 from ..messages.models import Block, FormBlock, Message
 from ..push.notify import notify_new_message
+from ..signals.db import list_active_signals
+from ..signals.models import DeviceSignalsResponse
 from .attachments import download_attachment_core, upload_attachment_core
 
 router = APIRouter()
@@ -214,6 +217,14 @@ async def get_updates(
                     result.append(
                         AppQueryUpdate(
                             update_id=row["id"], type="app_query", **json.loads(row["payload"])
+                        )
+                    )
+                elif row["type"] == "device_signal":
+                    result.append(
+                        DeviceSignalUpdate(
+                            update_id=row["id"],
+                            type="device_signal",
+                            **json.loads(row["payload"]),
                         )
                     )
                 else:
@@ -423,3 +434,13 @@ async def post_app_query_results(
             "unknown_query",
             "No query is waiting for that id — it may have timed out.",
         )
+
+
+@router.get("/signals", response_model=DeviceSignalsResponse)
+async def get_signals(
+    _: None = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(auth_conn),
+) -> DeviceSignalsResponse:
+    """Return the latest device signals across all non-revoked devices."""
+    signals = await run_in_threadpool(list_active_signals, conn)
+    return DeviceSignalsResponse(signals=signals)

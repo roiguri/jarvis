@@ -47,6 +47,7 @@ def test_init_db_creates_exactly_the_declared_tables(db_path: Path) -> None:
         "bot_updates",
         "attachments",
         "push_registrations",
+        "device_signals",
         "schema_migrations",
         "history_epoch",
         # One `CREATE VIRTUAL TABLE` produces six names. `messages_fts` is the

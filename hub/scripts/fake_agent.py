@@ -3917,7 +3917,7 @@ async def _consume_loop(
         try:
             if update["type"] == "action":
                 await _resolve_action(client, update, pending)
-            else:
+            elif update["type"] == "message":
                 # The beat runs alongside the turn, not inside it — cancelled the moment
                 # `_run_turn` returns or raises, so a turn that finishes (or dies) never
                 # leaves a heartbeat ticking behind it for the next one to inherit.

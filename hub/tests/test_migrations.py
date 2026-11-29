@@ -226,7 +226,7 @@ def test_the_shipped_migrations_are_exactly_the_known_versions(db_path: Path) ->
     ascending order and stamps each, so a hole would mean a skipped file.
     """
     db.init_db(db_path)
-    assert _versions(db_path) == [0, 1, 2]
+    assert _versions(db_path) == [0, 1, 2, 3]
 
 
 def test_reboot_does_not_change_the_history_epoch(db_path: Path) -> None:

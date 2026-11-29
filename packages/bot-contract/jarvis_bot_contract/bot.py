@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ids import AttachmentId
 from .messages import Block, Message, MetaBase
+from .signals import DeviceSignal, SignalKind
 
 
 class MessageUpdate(BaseModel):
@@ -40,7 +41,20 @@ class AppQueryUpdate(BaseModel):
     params: dict[str, str]
 
 
-BotUpdate = Annotated[MessageUpdate | ActionUpdate | AppQueryUpdate, Field(discriminator="type")]
+class DeviceSignalUpdate(BaseModel):
+    """A device signal publish (`signal` populated) or clear (`signal=None`)."""
+
+    update_id: int
+    type: Literal["device_signal"]
+    device_id: str
+    kind: SignalKind
+    signal: DeviceSignal | None = None
+
+
+BotUpdate = Annotated[
+    MessageUpdate | ActionUpdate | AppQueryUpdate | DeviceSignalUpdate,
+    Field(discriminator="type"),
+]
 
 
 class BotMessageMeta(MetaBase):

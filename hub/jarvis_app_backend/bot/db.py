@@ -25,6 +25,7 @@ import sqlite3
 from .. import db
 from ..messages.db import get_message, message_from_row, stamp_delivered
 from ..messages.models import Message
+from ..signals.models import DeviceSignal, SignalKind
 
 
 def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -> int:
@@ -115,6 +116,31 @@ def enqueue_app_query_update(
     payload = json.dumps({"query_id": query_id, "ns": ns, "entry_id": entry_id, "params": params})
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("app_query", payload)
+    )
+    return cur.lastrowid
+
+
+def enqueue_device_signal_update(
+    conn: sqlite3.Connection,
+    *,
+    device_id: str,
+    kind: SignalKind,
+    signal: DeviceSignal | None,
+) -> int:
+    """Queue a device signal change (or clear, when `signal` is None) for the agent.
+
+    Called inside the same transaction as the `device_signals` write/delete so
+    the stored snapshot and the agent's update stream commit together.
+    """
+    payload = json.dumps(
+        {
+            "device_id": device_id,
+            "kind": kind,
+            "signal": signal.model_dump(mode="json") if signal is not None else None,
+        }
+    )
+    cur = conn.execute(
+        "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("device_signal", payload)
     )
     return cur.lastrowid
 
