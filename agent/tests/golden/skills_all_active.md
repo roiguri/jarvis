@@ -15,9 +15,10 @@
   - media/sonarr: TV library — search, add, monitor seasons/episodes, delete
   - media/system: media stack health and library overview across services
 - travel: trips, saved places, per-trip wishlists, and hourly itineraries
+- weather: current weather conditions, hourly and daily forecasts, and severe weather alerts
 - web: search the web, and read the page at a URL
 
-## Currently active in this conversation: collections, cookbook, files, fitness, fitness/logging, fitness/plans, fitness/schedule, github, google_health, media, media/jellyseerr, media/prowlarr, media/radarr, media/sonarr, media/system, travel, web
+## Currently active in this conversation: collections, cookbook, files, fitness, fitness/logging, fitness/plans, fitness/schedule, github, google_health, media, media/jellyseerr, media/prowlarr, media/radarr, media/sonarr, media/system, travel, weather, web
 
 ## collections — rules
 - Address an item by its id and a collection by its exact name. If you don't know either, list first and pick from what comes back — never guess, and never create a second spelling of a collection that already exists.
@@ -87,6 +88,11 @@ This skill is split into sub-skills. Activate only the one(s) you need:
 - Whenever something is actually booked, record its confirmation code so it can be shown on the item. If the owner mentions a booking without giving a reference, ask for it.
 - A tag (`item_type='tag'`) is a freeform day-level label, not a fixed vocabulary — "beach", "rest day", whatever the owner says. Schedule it like any other itinerary entry.
 - Changing a trip's dates does not move anything already scheduled. Say which items now fall outside the new window, and ask what should happen to them rather than re-dating them.
+
+## weather — rules
+- When the owner asks about the weather without naming a place, pass their home city from `USER.md` (or their current trip city if away).
+- Pick the narrowest mode that answers the question: `current` for right now, `hourly` for the next few hours, `daily` for multi-day planning, and `alerts` for severe weather warnings.
+- Never invent temperatures, rain chances, or forecasts if `get_weather` fails — report the error plainly.
 
 ## web — rules
 - Having a URL and searching for it are different problems. A URL or a post id is an address — `fetch_url` reads it. `web_search` finds an address you don't have yet. Searching for an address cannot work, however many times you rephrase it.

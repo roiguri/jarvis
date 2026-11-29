@@ -1,0 +1,58 @@
+[
+  {
+    "destructive": false,
+    "name": "get_weather",
+    "schema": {
+      "description": "Look up current weather, hourly/daily forecasts, or severe weather alerts.\n\n    Backed by the Google Maps Platform Weather API. Pass a city/address in\n    `location` (resolved to coordinates and cached) or pass `lat` and `lng`\n    directly when coordinates are already known.\n\n    Args:\n        location: City, address, or landmark, e.g. \"Tel Aviv\" or \"Lisbon\".\n            Required unless both `lat` and `lng` are supplied.\n        mode: One of:\n            - \"current\": right-now temperature, feels-like, wind, humidity, UV, rain.\n            - \"hourly\": next `hours` (1–24) of hourly forecast.\n            - \"daily\": next `days` (1–10) of daily forecast with highs/lows and sun times.\n            - \"alerts\": active severe weather alerts for the area.\n        days: Number of days for mode=\"daily\" (1–10, default 5).\n        hours: Number of hours for mode=\"hourly\" (1–24, default 24).\n        lat: Optional latitude (-90 to 90) to skip location lookup.\n        lng: Optional longitude (-180 to 180) to skip location lookup.\n        units: \"metric\" (°C, km/h, mm; default) or \"imperial\" (°F, mph, in).",
+      "name": "get_weather",
+      "parameters": {
+        "properties": {
+          "days": {
+            "default": 5,
+            "type": "integer"
+          },
+          "hours": {
+            "default": 24,
+            "type": "integer"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "location": {
+            "default": "",
+            "type": "string"
+          },
+          "mode": {
+            "default": "current",
+            "type": "string"
+          },
+          "units": {
+            "default": "metric",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  }
+]
