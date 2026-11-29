@@ -170,6 +170,8 @@ async def running_agent_stack(
     llm_stub: Callable[[InboundMessage], Awaitable[str | None]] | None = None,
     *,
     poll_timeout: float = 1.5,
+    on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
+    on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
 ):
     """Boot the real agent jarvis-app stack against the in-process Hub."""
     received: list[InboundMessage] = []
@@ -213,6 +215,8 @@ async def running_agent_stack(
         client=hub_client,
         on_message=on_message,
         confirmation_ui=confirmation_ui,
+        on_device_signal=on_device_signal,
+        on_signals_sync=on_signals_sync,
     )
 
     task = asyncio.create_task(router.run())
