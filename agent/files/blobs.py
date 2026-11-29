@@ -94,7 +94,7 @@ def hashes() -> Iterator[str]:
     base = root()
     if not os.path.isdir(base):
         return
-    for dirpath, _dirs, names in os.walk(base):
+    for _dirpath, _dirs, names in os.walk(base):
         for name in names:
             if len(name) == 64 and not name.startswith("."):
                 yield name

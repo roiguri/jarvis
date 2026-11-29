@@ -153,8 +153,8 @@ def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
     async def arr_webhook(request: Request) -> dict:
         try:
             payload = await request.json()
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        except Exception as err:
+            raise HTTPException(status_code=400, detail="Invalid JSON payload") from err
 
         event_type: str = payload.get("eventType", "")
         route = _ARR_ROUTING.get(event_type)
@@ -215,8 +215,8 @@ def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
     async def jellyfin_webhook(request: Request) -> dict:
         try:
             payload = await request.json()
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        except Exception as err:
+            raise HTTPException(status_code=400, detail="Invalid JSON payload") from err
         return await _process_jellyfin_payload(payload, notifier)
 
     return app

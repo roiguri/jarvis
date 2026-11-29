@@ -1,9 +1,9 @@
-# Boundary-only Ruff config for agent/ during monorepo migration.
-# Broader Ruff style/bug rules for agent/ are tracked as a post-Phase 6 follow-up.
+# Ruff config for agent/: real bug/dead-code rules (F pyflakes, B bugbear)
+# plus cross-component TID251 import boundaries.
 extend = "../ruff.toml"
 
 [lint]
-select = ["TID251"]
+select = ["F", "B", "TID251"]
 
 [lint.flake8-tidy-imports.banned-api]
 "hub".msg = "agent/ must not import from hub/ — use the HTTP bot API."

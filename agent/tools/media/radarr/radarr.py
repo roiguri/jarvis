@@ -227,7 +227,7 @@ def add_radarr_movie(title: str, quality_profile: str | None = None) -> str:
         return "Error: Radarr is unreachable."
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 400:
-            return f"Could not add movie — it may already exist in Radarr."
+            return "Could not add movie — it may already exist in Radarr."
         return f"Error: Radarr returned {e.response.status_code}."
 
 

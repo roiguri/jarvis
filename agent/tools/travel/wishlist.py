@@ -265,8 +265,8 @@ def _update(
         if value:
             try:
                 date.fromisoformat(value)
-            except ValueError:
-                raise TravelError(f"done_at must be YYYY-MM-DD, got {value!r}.")
+            except ValueError as err:
+                raise TravelError(f"done_at must be YYYY-MM-DD, got {value!r}.") from err
         sets.append("done_at = ?"); args.append(value)
         said.append("marked done" if value else "no longer marked done")
 

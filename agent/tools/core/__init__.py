@@ -37,6 +37,7 @@ __all__ = [
     "search_history",
     "manage_trigger",
     "activate_skill",
+    "send_form",
     "open_file",
     "heartbeat_respond",
     "manage_heartbeat_task",

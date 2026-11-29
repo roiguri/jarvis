@@ -1,6 +1,6 @@
 """Training plans — the weekly target and the history behind it."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from langchain_core.tools import tool
 
@@ -107,7 +107,7 @@ def manage_fitness_plan(
 
             conn.commit()
             conn.close()
-            summary = ", ".join(f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1]))
+            summary = ", ".join(f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1], strict=True))
             return f"Updated plan {plan_id}: {summary}."
 
         elif action == "list":

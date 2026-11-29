@@ -284,8 +284,8 @@ def _migrate_tag_item_type(conn: sqlite3.Connection) -> None:
 def _parse_date(value: str, field: str) -> date:
     try:
         return date.fromisoformat(value.strip())
-    except ValueError:
-        raise TravelError(f"{field} must be YYYY-MM-DD, got {value!r}.")
+    except ValueError as err:
+        raise TravelError(f"{field} must be YYYY-MM-DD, got {value!r}.") from err
 
 
 def _validate_window(start_date: str, end_date: str) -> tuple[str | None, str | None]:
@@ -308,10 +308,10 @@ def _validate_tz(timezone: str) -> str | None:
         return None
     try:
         ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError) as err:
         raise TravelError(
             f"Unknown timezone {tz!r}. Use an IANA name such as 'Europe/Lisbon' or 'Asia/Tokyo'."
-        )
+        ) from err
     return tz
 
 

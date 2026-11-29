@@ -140,7 +140,7 @@ def test_a_deleted_file_takes_its_job_with_it(model):
 
 
 def test_requeue_picks_up_records_older_than_the_current_version(model):
-    current, outdated = store.add(JPEG + b"1", source="t"), store.add(JPEG + b"2", source="t")
+    _current, outdated = store.add(JPEG + b"1", source="t"), store.add(JPEG + b"2", source="t")
     worker.run_pending()
     store.put_derived(outdated.id, "description", "old", producer="m", version="image-0")
     assert worker.requeue_outdated("image") == 1

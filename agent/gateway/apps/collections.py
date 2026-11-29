@@ -52,8 +52,8 @@ def _int(params: dict[str, str], key: str) -> int:
     raw = (params.get(key) or "").strip()
     try:
         return int(raw)
-    except ValueError:
-        raise AppInvalidRequest(f"{key} must be an integer, got {raw!r}")
+    except ValueError as err:
+        raise AppInvalidRequest(f"{key} must be an integer, got {raw!r}") from err
 
 
 def _item(row: sqlite3.Row, schema: dict) -> dict[str, Any]:
@@ -137,9 +137,9 @@ def _write(fn):
     try:
         return fn(conn)
     except CollectionsNotFound as e:
-        raise AppNotFound(str(e))
+        raise AppNotFound(str(e)) from e
     except CollectionsError as e:
-        raise AppInvalidRequest(str(e))
+        raise AppInvalidRequest(str(e)) from e
     finally:
         conn.close()
 
@@ -149,8 +149,8 @@ def _parse_changes(raw: str) -> dict[str, Any]:
     (money, tags) crosses a string-only param. Same keys as update_item."""
     try:
         changes = json.loads(raw or "")
-    except ValueError:
-        raise AppInvalidRequest("changes must be a JSON object")
+    except ValueError as err:
+        raise AppInvalidRequest("changes must be a JSON object") from err
     if not isinstance(changes, dict) or not changes:
         raise AppInvalidRequest("changes must be a non-empty JSON object")
     unknown = sorted(set(changes) - _CHANGE_KEYS)

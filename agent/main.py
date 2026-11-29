@@ -340,19 +340,19 @@ async def main() -> None:
         # Re-arm stored triggers. Skipped when reminders are disabled — staging
         # must not re-fire the owner's real events. Hold references to past-due
         # runs so they can't be GC'd.
-        past_due_tasks = restore_pending() if config.REMINDERS_ENABLED else []
+        _past_due_tasks = restore_pending() if config.REMINDERS_ENABLED else []
 
         scheduler.start()
         records_worker = file_worker.start()
         # A restart across the morning slot would otherwise skip the day's
         # log and suggestions: APScheduler keeps no record of a run it never saw. The
         # reference keeps the task from being collected.
-        catch_up = None
+        _catch_up = None
         if config.HEARTBEAT_ENABLED and dream.catch_up_due():
-            catch_up = asyncio.get_running_loop().create_task(dream.run_scheduled())
-        weekly_catch_up = None
+            _catch_up = asyncio.get_running_loop().create_task(dream.run_scheduled())
+        _weekly_catch_up = None
         if config.HEARTBEAT_ENABLED and dream.weekly_catch_up_due():
-            weekly_catch_up = asyncio.get_running_loop().create_task(dream.run_weekly_scheduled())
+            _weekly_catch_up = asyncio.get_running_loop().create_task(dream.run_weekly_scheduled())
         if config.HEARTBEAT_ENABLED:
             # Next fire time in the boot block: makes the phase checkable at a
             # glance instead of waiting for the first tick to hit the journal.

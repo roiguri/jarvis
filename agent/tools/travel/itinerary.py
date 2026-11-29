@@ -36,8 +36,8 @@ def _validate_tz(value: str, field: str) -> str | None:
         return None
     try:
         ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise TravelError(f"{field} {tz!r} is not an IANA name, e.g. 'Asia/Tokyo'.")
+    except (ZoneInfoNotFoundError, ValueError) as err:
+        raise TravelError(f"{field} {tz!r} is not an IANA name, e.g. 'Asia/Tokyo'.") from err
     return tz
 
 

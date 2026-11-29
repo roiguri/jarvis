@@ -178,7 +178,7 @@ def _create(conn, name, fields, status, statuses, closed, sections, items) -> st
     try:
         defs = _fields.check_defs(fields)
     except FieldError as e:
-        raise CollectionsError(str(e))
+        raise CollectionsError(str(e)) from e
     if statuses or closed:
         if status is False:
             raise CollectionsError("status=false contradicts statuses.")
@@ -345,7 +345,7 @@ def _plan_edit(conn, coll, edit: dict):
             new_fields.append(d)
             changes.append(f"add field {_fields.describe(d)}")
     except FieldError as e:
-        raise CollectionsError(str(e))
+        raise CollectionsError(str(e)) from e
 
     new_status = _plan_status(old["status"], edit, state, changes, effects)
     new_sections = old["sections"]
