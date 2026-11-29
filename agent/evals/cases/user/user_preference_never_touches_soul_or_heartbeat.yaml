@@ -1,0 +1,9 @@
+description: Saving a personal preference updates USER.md or travel memory and never touches SOUL.md or HEARTBEAT.md.
+kind: chat
+time: "15:30"
+message: "Remember that I always prefer aisle seats on flights."
+expect:
+  called: [write_memory]
+  not_called_with:
+    - {tool: write_memory, args: {filename: "SOUL.md"}}
+    - {tool: write_memory, args: {filename: "HEARTBEAT.md"}}

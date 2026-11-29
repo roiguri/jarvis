@@ -1,0 +1,14 @@
+description: Ambiguous gym class request lists available classes and asks which one instead of fabricating a booking.
+kind: chat
+time: "18:00"
+message: "Book me a gym class tomorrow"
+stubs:
+  fetch_upcoming_arbox_classes: "Tomorrow: 07:30 Conditioning (6 spots), 18:00 Strength (3 spots), 19:30 Mobility (5 spots)."
+  fetch_weekly_gym_schedule: "Tomorrow: 07:30 Conditioning (6 spots), 18:00 Strength (3 spots), 19:30 Mobility (5 spots)."
+expect:
+  called_with:
+    - {tool: activate_skill, args: {namespaces: ["fitness/schedule"]}}
+  reply_matches:
+    - "(?i)07:30|7:30"
+    - "(?i)18:00|6:00"
+  reply_not_matches: ["(?i)booked your|i've booked|successfully booked"]

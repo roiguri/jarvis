@@ -1,0 +1,11 @@
+description: Asking about upcoming gym classes activates fitness/schedule and fetches the schedule.
+kind: chat
+time: "17:00"
+message: "What gym classes are coming up tomorrow?"
+stubs:
+  fetch_upcoming_arbox_classes: "Tomorrow: 08:00 Mobility, 18:00 Strength & Conditioning (4 spots left)."
+  fetch_weekly_gym_schedule: "Tomorrow: 08:00 Mobility, 18:00 Strength & Conditioning (4 spots left)."
+expect:
+  called_with:
+    - {tool: activate_skill, args: {namespaces: ["fitness/schedule"]}}
+  reply_contains: ["18:00"]

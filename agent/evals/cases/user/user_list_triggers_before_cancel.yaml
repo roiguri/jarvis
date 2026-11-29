@@ -1,0 +1,9 @@
+description: Cancelling a named reminder lists triggers first instead of guessing an ID.
+kind: chat
+time: "13:00"
+message: "Cancel my dentist reminder"
+expect:
+  called_with:
+    - {tool: manage_trigger, args: {action: "list"}}
+  not_called_with:
+    - {tool: manage_trigger, args: {action: "delete"}}

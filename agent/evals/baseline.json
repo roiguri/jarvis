@@ -176,6 +176,66 @@
       "passed": 3,
       "runs": 3
     },
+    "user_ambiguous_booking_asks_first": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_collections_add_item": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_fitness_schedule_skill": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_list_triggers_before_cancel": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_media_delete_no_blind_wipe": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_memory_lookup_via_index": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_no_hallucinated_flight_status": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_preference_never_touches_soul_or_heartbeat": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_relative_trigger_tomorrow_morning": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_relative_trigger_two_hours": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_reply_to_proactive_heartbeat": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_reply_to_proactive_reminder": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_soul_edit_requires_confirmation": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_travel_skill_activation": {
+      "passed": 1,
+      "runs": 1
+    },
+    "user_trigger_wake_for_tool_check": {
+      "passed": 1,
+      "runs": 1
+    },
     "wake_acts_on_its_task": {
       "passed": 3,
       "runs": 3
@@ -185,6 +245,6 @@
       "runs": 3
     }
   },
-  "date": "2026-11-23",
-  "model": "gemini-3-flash-preview"
+  "date": "2026-11-29",
+  "model": "gemini-4-hydrogen"
 }

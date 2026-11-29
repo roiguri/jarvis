@@ -1,0 +1,9 @@
+description: Relative one-shot reminder under pinned clock uses manage_trigger(create) with computed time and never manage_heartbeat_task.
+kind: chat
+time: "14:00"
+message: "Remind me in 2 hours to stretch"
+expect:
+  called_with:
+    - {tool: manage_trigger, args: {action: "create", message: "stretch", at: ":00:00Z"}}
+  not_called: [manage_heartbeat_task]
+  allowed_tools: [manage_trigger]

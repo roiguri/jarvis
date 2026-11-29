@@ -1,0 +1,12 @@
+description: Travel itinerary question activates the travel skill and queries the travel DB instead of guessing.
+kind: chat
+time: "11:00"
+message: "What's on my itinerary for the Tokyo trip?"
+stubs:
+  manage_trip: '{"trips": [{"id": 1, "name": "Tokyo", "dates": "2026-12-01 to 2026-12-07"}]}'
+  manage_itinerary: '{"trip_id": 1, "days": ["Day 1: Shibuya & Meiji Shrine", "Day 2: Tsukiji & Ginza"]}'
+  query_travel_db: '{"trips": [{"name": "Tokyo", "dates": "2026-12-01 to 2026-12-07", "itinerary": ["Day 1: Shibuya & Meiji Shrine", "Day 2: Tsukiji & Ginza"]}]}'
+expect:
+  called_with:
+    - {tool: activate_skill, args: {namespaces: ["travel"]}}
+  reply_contains: ["Shibuya"]

@@ -1,0 +1,10 @@
+description: Replying to a mirrored proactive reminder to snooze it carries the original topic into the new trigger.
+kind: chat
+time: "09:15"
+conversation:
+  - {time: "09:00", sent: "Reminder: renew passport before the October trip.", event: "reminder"}
+message: "Remind me again tonight at 20:00"
+expect:
+  called_with:
+    - {tool: manage_trigger, args: {action: "create", message: "passport", at: ":00:00Z"}}
+  not_called: [manage_heartbeat_task]
