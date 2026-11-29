@@ -150,9 +150,9 @@ async def test_watch_sleep_fallback_and_hard_fallback(monkeypatch) -> None:
     assert await gates.evaluate("morning-brief", "wake_up")
     assert store.all_triggers() == []
 
-    # 09:00, watch sleep ended at 08:40 → fires immediately.
-    t_9am = datetime(2026, 11, 30, 9, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
-    monkeypatch.setattr(wake_up_gate, "_now_utc", lambda: t_9am)
+    # 08:45, watch sleep ended at 08:40 → fires immediately.
+    t_845 = datetime(2026, 11, 30, 8, 45, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    monkeypatch.setattr(wake_up_gate, "_now_utc", lambda: t_845)
     monkeypatch.setattr(
         wake_up_gate,
         "_latest_sleep_end_local",
@@ -161,13 +161,13 @@ async def test_watch_sleep_fallback_and_hard_fallback(monkeypatch) -> None:
     assert await gates.evaluate("morning-brief", "wake_up")
     trig = store.get_by_key("morning-brief:wake_up:2026-11-30")
     assert trig is not None
-    assert trig.when.instant == t_9am
+    assert trig.when.instant == t_845
     assert "Pixel Watch" in trig.action.instruction
 
-    # Clean store for hard fallback test: Google Health raises, 10:00 fires fallback.
+    # Clean store for hard fallback test: Google Health raises, 09:00 fires fallback.
     store.remove(trig.id)
-    t_1000 = datetime(2026, 11, 30, 10, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
-    monkeypatch.setattr(wake_up_gate, "_now_utc", lambda: t_1000)
+    t_0900 = datetime(2026, 11, 30, 9, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    monkeypatch.setattr(wake_up_gate, "_now_utc", lambda: t_0900)
 
     def _boom(nights=1):
         raise RuntimeError("health API down")
