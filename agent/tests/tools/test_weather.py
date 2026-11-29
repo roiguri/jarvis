@@ -97,22 +97,22 @@ def test_current_weather_geocodes_and_caches(monkeypatch):
         return _mock_response(
             200,
             {
-                "currentTime": "2026-11-30T09:00:00Z",
+                "currentTime": "2026-11-30T09:00:00.746117573Z",
                 "timeZone": {"id": "Asia/Jerusalem"},
-                "temperature": {"value": 21.4, "units": "CELSIUS"},
-                "feelsLikeTemperature": {"value": 20.8, "units": "CELSIUS"},
+                "temperature": {"degrees": 21.4, "unit": "CELSIUS"},
+                "feelsLikeTemperature": {"degrees": 20.8, "unit": "CELSIUS"},
                 "relativeHumidity": 58,
                 "uvIndex": 4,
                 "cloudCover": 15,
                 "weatherCondition": {"description": {"text": "Mostly sunny"}},
                 "wind": {
-                    "speed": {"value": 14.0, "units": "KILOMETERS_PER_HOUR"},
-                    "direction": {"cardinal": "NW"},
-                    "gust": {"value": 22.0, "units": "KILOMETERS_PER_HOUR"},
+                    "speed": {"value": 14.0, "unit": "KILOMETERS_PER_HOUR"},
+                    "direction": {"cardinal": "NORTHWEST"},
+                    "gust": {"value": 22.0, "unit": "KILOMETERS_PER_HOUR"},
                 },
                 "precipitation": {
                     "probability": {"percent": 10},
-                    "qpf": {"quantity": 0.0, "units": "MILLIMETERS"},
+                    "qpf": {"quantity": 0.0, "unit": "MILLIMETERS"},
                 },
             },
         )
@@ -159,8 +159,8 @@ def test_direct_coordinates_skip_geocoding(monkeypatch):
         lambda *a, **kw: _mock_response(
             200,
             {
-                "temperature": {"value": 16.0, "units": "CELSIUS"},
-                "feelsLikeTemperature": {"value": 15.0, "units": "CELSIUS"},
+                "temperature": {"degrees": 16.0, "unit": "CELSIUS"},
+                "feelsLikeTemperature": {"degrees": 15.0, "unit": "CELSIUS"},
                 "weatherCondition": {"description": {"text": "Clear"}},
             },
         ),
@@ -185,11 +185,11 @@ def test_hourly_forecast_and_clamping(monkeypatch):
                 "forecastHours": [
                     {
                         "interval": {"startTime": "2026-11-30T10:00:00Z"},
-                        "temperature": {"value": 17.5, "units": "CELSIUS"},
-                        "feelsLikeTemperature": {"value": 17.0, "units": "CELSIUS"},
+                        "temperature": {"degrees": 17.5, "unit": "CELSIUS"},
+                        "feelsLikeTemperature": {"degrees": 17.0, "unit": "CELSIUS"},
                         "weatherCondition": {"description": {"text": "Partly cloudy"}},
-                        "precipitation": {"probability": {"percent": 20}, "qpf": {"quantity": 0.4, "units": "MILLIMETERS"}},
-                        "wind": {"speed": {"value": 12.0, "units": "KILOMETERS_PER_HOUR"}, "direction": {"cardinal": "W"}},
+                        "precipitation": {"probability": {"percent": 20}, "qpf": {"quantity": 0.4, "unit": "MILLIMETERS"}},
+                        "wind": {"speed": {"value": 12.0, "unit": "KILOMETERS_PER_HOUR"}, "direction": {"cardinal": "WEST"}},
                     }
                 ],
             },
@@ -218,11 +218,11 @@ def test_daily_forecast_imperial_and_clamping(monkeypatch):
                 "forecastDays": [
                     {
                         "displayDate": {"year": 2026, "month": 12, "day": 1},
-                        "minTemperature": {"value": 38.0, "units": "FAHRENHEIT"},
-                        "maxTemperature": {"value": 52.0, "units": "FAHRENHEIT"},
+                        "minTemperature": {"degrees": 38.0, "unit": "FAHRENHEIT"},
+                        "maxTemperature": {"degrees": 52.0, "unit": "FAHRENHEIT"},
                         "daytimeForecast": {
                             "weatherCondition": {"description": {"text": "Light rain"}},
-                            "precipitation": {"probability": {"percent": 70}, "qpf": {"quantity": 0.3, "units": "INCHES"}},
+                            "precipitation": {"probability": {"percent": 70}, "qpf": {"quantity": 0.3, "unit": "INCHES"}},
                         },
                         "nighttimeForecast": {
                             "weatherCondition": {"description": {"text": "Cloudy"}},
@@ -297,8 +297,8 @@ def test_per_turn_dedupe_and_cap(monkeypatch):
         return _mock_response(
             200,
             {
-                "temperature": {"value": 20.0, "units": "CELSIUS"},
-                "feelsLikeTemperature": {"value": 20.0, "units": "CELSIUS"},
+                "temperature": {"degrees": 20.0, "unit": "CELSIUS"},
+                "feelsLikeTemperature": {"degrees": 20.0, "unit": "CELSIUS"},
                 "weatherCondition": {"description": {"text": "Clear"}},
             },
         )

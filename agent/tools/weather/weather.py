@@ -181,11 +181,40 @@ def _tz_of(data: dict) -> tuple[ZoneInfo | None, str]:
         return None, tz_id
 
 
+_CARDINAL_SHORT = {
+    "NORTH": "N",
+    "NORTH_NORTHEAST": "NNE",
+    "NORTHEAST": "NE",
+    "EAST_NORTHEAST": "ENE",
+    "EAST": "E",
+    "EAST_SOUTHEAST": "ESE",
+    "SOUTHEAST": "SE",
+    "SOUTH_SOUTHEAST": "SSE",
+    "SOUTH": "S",
+    "SOUTH_SOUTHWEST": "SSW",
+    "SOUTHWEST": "SW",
+    "WEST_SOUTHWEST": "WSW",
+    "WEST": "W",
+    "WEST_NORTHWEST": "WNW",
+    "NORTHWEST": "NW",
+    "NORTH_NORTHWEST": "NNW",
+}
+
+
 def _fmt_iso(ts: str | None, tz: ZoneInfo | None, fmt: str) -> str:
     if not ts:
         return ""
+    s = ts.strip()
+    # Python <3.11 and some strict parsers reject >6 fractional second digits
+    # (Google Weather returns nanoseconds like .746117573Z). Truncate to 6.
+    if "." in s:
+        head, rest = s.split(".", 1)
+        i = 0
+        while i < len(rest) and rest[i].isdigit():
+            i += 1
+        s = f"{head}.{rest[: min(i, 6)]}{rest[i:]}"
     try:
-        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         if tz is not None:
             dt = dt.astimezone(tz)
         return dt.strftime(fmt)
@@ -194,12 +223,16 @@ def _fmt_iso(ts: str | None, tz: ZoneInfo | None, fmt: str) -> str:
 
 
 def _fmt_temp(obj: dict | None) -> str:
-    if not isinstance(obj, dict) or obj.get("value") is None:
+    if not isinstance(obj, dict):
         return "?"
-    val = obj["value"]
-    unit = (obj.get("units") or "").upper()
+    val = obj.get("degrees")
+    if val is None:
+        val = obj.get("value")
+    if val is None:
+        return "?"
+    unit = (obj.get("unit") or obj.get("units") or "").upper()
     suffix = "°F" if "FAHRENHEIT" in unit else "°C"
-    return f"{val:.1f}{suffix}" if isinstance(val, float) else f"{val}{suffix}"
+    return f"{val:.1f}{suffix}" if isinstance(val, (int, float)) else f"{val}{suffix}"
 
 
 def _fmt_wind(wind: dict | None) -> str:
@@ -209,9 +242,10 @@ def _fmt_wind(wind: dict | None) -> str:
     val = speed_obj.get("value")
     if val is None:
         return ""
-    unit_raw = (speed_obj.get("units") or "").upper()
+    unit_raw = (speed_obj.get("unit") or speed_obj.get("units") or "").upper()
     unit = "mph" if "MILE" in unit_raw else "km/h"
-    cardinal = ((wind.get("direction") or {}).get("cardinal") or "").strip()
+    cardinal_raw = ((wind.get("direction") or {}).get("cardinal") or "").strip().upper()
+    cardinal = _CARDINAL_SHORT.get(cardinal_raw, cardinal_raw)
     parts = [f"{val:.0f} {unit}" if isinstance(val, (int, float)) else f"{val} {unit}"]
     if cardinal:
         parts.append(cardinal)
@@ -227,7 +261,8 @@ def _fmt_precip(precip: dict | None) -> str:
     prob = (precip.get("probability") or {}).get("percent")
     qpf = precip.get("qpf") or {}
     qty = qpf.get("quantity")
-    qpf_unit = "in" if "INCH" in (qpf.get("units") or "").upper() else "mm"
+    qpf_unit_raw = (qpf.get("unit") or qpf.get("units") or "").upper()
+    qpf_unit = "in" if "INCH" in qpf_unit_raw else "mm"
     bits = []
     if prob is not None:
         bits.append(f"{prob}%")
