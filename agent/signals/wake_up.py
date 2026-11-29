@@ -10,7 +10,7 @@ Resolution order (pure Python, zero LLM cost):
   2. No valid alarm for today (weekend / stale signal) during the wake window →
      Pixel Watch sleep-ended check via Google Health; fires immediately once a
      sleep session ending today appears.
-  3. Hard fallback at 10:00 `owner_tz()` if neither an alarm nor a watch sleep
+  3. Hard fallback at 09:00 `owner_tz()` if neither an alarm nor a watch sleep
      sync fired today.
 
 Per-day deduplication keys off `triggers.store.last_wake_run(task)` stamped by
@@ -37,7 +37,7 @@ WAKE_WINDOW_START = time(4, 30)
 WAKE_WINDOW_END = time(11, 30)
 ALARM_OFFSET = timedelta(minutes=10)
 SIGNAL_MAX_AGE = timedelta(hours=36)
-HARD_FALLBACK_TIME = time(10, 0)
+HARD_FALLBACK_TIME = time(9, 0)
 
 
 def _now_utc() -> datetime:

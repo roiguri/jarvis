@@ -150,7 +150,7 @@ error anywhere ─► nothing committed or stamped; retried next tick; one owner
   to return an empty set by mistake) and `signals/wake_up.py`
   (`wake_up`: task-agnostic once-per-day wake-up scheduler combining fresh
   `next_alarm` device signals with Pixel Watch `google_health` sleep-ended and
-  a `10:00` hard fallback in `owner_tz()`; tasks using `| gate: wake_up` should
+  a `09:00` hard fallback in `owner_tz()`; tasks using `| gate: wake_up` should
   omit an Israel-time `due:` window so the fallback travels with `owner_tz()`).
 
 ## Boundaries
