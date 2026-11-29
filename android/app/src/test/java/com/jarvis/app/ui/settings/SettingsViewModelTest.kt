@@ -1,12 +1,21 @@
 package com.jarvis.app.ui.settings
 
 import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.StartupState
+import com.jarvis.app.data.signals.NextAlarmPreferenceStore
+import com.jarvis.app.data.signals.NextAlarmPrefs
+import com.jarvis.app.data.signals.NextAlarmReader
+import com.jarvis.app.data.signals.NextAlarmSyncer
+import com.jarvis.app.data.signals.NextAlarmWorkScheduler
+import com.jarvis.app.data.signals.SignalsApi
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.data.theme.ThemePreferenceStore
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
@@ -74,10 +83,77 @@ class SettingsViewModelTest {
         token = "tok",
     )
 
+    private class FakeNextAlarmStore : NextAlarmPreferenceStore {
+        private val state = MutableStateFlow(NextAlarmPrefs())
+        override val prefs: Flow<NextAlarmPrefs> = state
+        override suspend fun current(): NextAlarmPrefs = state.value
+        override suspend fun setEnabled(enabled: Boolean) {
+            state.value = if (enabled) state.value.copy(enabled = true) else NextAlarmPrefs()
+        }
+
+        override suspend fun recordSynced(alarmIso: String?, timezone: String) {
+            state.value = state.value.copy(
+                hasSyncedOnce = true,
+                lastSyncedAlarmIso = alarmIso,
+                lastSyncedTimezone = timezone,
+            )
+        }
+
+        override suspend fun clearAll() {
+            state.value = NextAlarmPrefs()
+        }
+    }
+
+    private class FakeSignalsApi(
+        var outcome: NetworkOutcome<Unit> = NetworkOutcome.Success(Unit),
+    ) : SignalsApi {
+        override suspend fun putNextAlarm(
+            baseUrl: String,
+            token: String,
+            nextAlarmAtIso: String?,
+            timezone: String,
+            observedAtIso: String,
+        ): NetworkOutcome<Unit> = outcome
+
+        override suspend fun deleteNextAlarm(baseUrl: String, token: String): NetworkOutcome<Unit> =
+            outcome
+    }
+
+    private fun fakeSyncer(
+        repo: SessionRepository,
+        store: NextAlarmPreferenceStore = FakeNextAlarmStore(),
+        alarmProvider: () -> Instant? = { Instant.parse("2026-11-30T05:00:00Z") },
+        api: SignalsApi = FakeSignalsApi(),
+        onCancelWork: () -> Unit = {},
+    ) = NextAlarmSyncer(
+        reader = NextAlarmReader { alarmProvider()?.toEpochMilli() },
+        prefs = store,
+        api = api,
+        sessionRepository = repo,
+        scheduler = object : NextAlarmWorkScheduler {
+            override fun schedulePeriodic() = Unit
+            override fun cancel() = onCancelWork()
+        },
+        zoneId = { ZoneId.of("Asia/Jerusalem") },
+        ioDispatcher = UnconfinedTestDispatcher(),
+    )
+
     private fun viewModel(
         repo: FakeSessionRepository = FakeSessionRepository(activeSession("Alex")),
         onCancelAll: () -> Unit = {},
-    ) = SettingsViewModel(FakeThemeStore(ThemeChoice.System), repo, onCancelAll)
+        alarmStore: FakeNextAlarmStore = FakeNextAlarmStore(),
+        alarm: Instant? = Instant.parse("2026-11-30T05:00:00Z"),
+        alarmProvider: () -> Instant? = { alarm },
+        signalsApi: SignalsApi = FakeSignalsApi(),
+        onCancelWork: () -> Unit = {},
+    ) = SettingsViewModel(
+        themeStore = FakeThemeStore(ThemeChoice.System),
+        sessionRepository = repo,
+        cancelAllNotifications = onCancelAll,
+        nextAlarmStore = alarmStore,
+        nextAlarmSyncer = fakeSyncer(repo, alarmStore, alarmProvider, signalsApi, onCancelWork),
+        zoneId = { ZoneId.of("Asia/Jerusalem") },
+    )
 
     @Test
     fun `on init, displayName is loaded from currentSession`() = runTest {
@@ -139,7 +215,15 @@ class SettingsViewModelTest {
 
     @Test
     fun `shows the stored choice`() = runTest {
-        val vm = SettingsViewModel(FakeThemeStore(ThemeChoice.Dark), FakeSessionRepository(null), {})
+        val repo = FakeSessionRepository(null)
+        val store = FakeNextAlarmStore()
+        val vm = SettingsViewModel(
+            FakeThemeStore(ThemeChoice.Dark),
+            repo,
+            {},
+            store,
+            fakeSyncer(repo, store),
+        )
 
         assertEquals(ThemeChoice.Dark, vm.theme.value)
     }
@@ -147,7 +231,9 @@ class SettingsViewModelTest {
     @Test
     fun `each of the three choices is stored and then shown`() = runTest {
         val store = FakeThemeStore(ThemeChoice.System)
-        val vm = SettingsViewModel(store, FakeSessionRepository(null), {})
+        val repo = FakeSessionRepository(null)
+        val alarmStore = FakeNextAlarmStore()
+        val vm = SettingsViewModel(store, repo, {}, alarmStore, fakeSyncer(repo, alarmStore))
 
         ThemeChoice.entries.reversed().forEach { choice ->
             vm.selectTheme(choice)
@@ -162,7 +248,66 @@ class SettingsViewModelTest {
             override val choice: Flow<ThemeChoice> = kotlinx.coroutines.flow.emptyFlow()
             override suspend fun set(choice: ThemeChoice) = Unit
         }
+        val repo = FakeSessionRepository(null)
+        val alarmStore = FakeNextAlarmStore()
 
-        assertNull(SettingsViewModel(never, FakeSessionRepository(null), {}).theme.value)
+        assertNull(
+            SettingsViewModel(never, repo, {}, alarmStore, fakeSyncer(repo, alarmStore)).theme.value,
+        )
+    }
+
+    @Test
+    fun `wake-up alarm toggle shows honest synced, pending, refresh, and off status`() = runTest {
+        var liveAlarm: Instant? = Instant.parse("2026-11-30T05:00:00Z")
+        val vm = viewModel(alarmProvider = { liveAlarm })
+        assertFalse(vm.nextAlarm.value.enabled)
+        assertTrue(vm.nextAlarm.value.statusLine.startsWith("Off"))
+
+        vm.toggleNextAlarm(true)
+        assertTrue(vm.nextAlarm.value.enabled)
+        assertEquals("Next alarm: 07:00 · synced", vm.nextAlarm.value.statusLine)
+
+        // Alarm changed in Clock app before syncing → refreshNextAlarm honestly reports sync pending.
+        liveAlarm = Instant.parse("2026-11-30T06:00:00Z")
+        vm.refreshNextAlarm()
+        assertEquals("Next alarm: 08:00 · sync pending", vm.nextAlarm.value.statusLine)
+
+        // Toggling OFF returns to Off status.
+        vm.toggleNextAlarm(false)
+        assertFalse(vm.nextAlarm.value.enabled)
+        assertTrue(vm.nextAlarm.value.statusLine.startsWith("Off"))
+
+        // No alarm set when enabled.
+        val noAlarmVm = viewModel(alarm = null)
+        noAlarmVm.toggleNextAlarm(true)
+        assertEquals("No alarm set · synced", noAlarmVm.nextAlarm.value.statusLine)
+
+        // Offline sync reports sync pending.
+        val offlineVm = viewModel(
+            alarm = Instant.parse("2026-11-30T05:00:00Z"),
+            signalsApi = FakeSignalsApi(NetworkOutcome.Offline),
+        )
+        offlineVm.toggleNextAlarm(true)
+        assertTrue(offlineVm.nextAlarm.value.enabled)
+        assertEquals("Next alarm: 07:00 · sync pending", offlineVm.nextAlarm.value.statusLine)
+    }
+
+    @Test
+    fun `signOut cancels alarm sync work and clears alarm prefs`() = runTest {
+        val repo = FakeSessionRepository(activeSession("Alex"))
+        val alarmStore = FakeNextAlarmStore()
+        var cancelledWork = 0
+        val vm = viewModel(
+            repo = repo,
+            alarmStore = alarmStore,
+            onCancelWork = { cancelledWork += 1 },
+        )
+
+        vm.toggleNextAlarm(true)
+        assertTrue(alarmStore.current().enabled)
+
+        vm.signOut()
+        assertEquals(1, cancelledWork)
+        assertFalse(alarmStore.current().enabled)
     }
 }

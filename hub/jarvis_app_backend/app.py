@@ -38,6 +38,7 @@ from .routes import (
     messages,
     push,
     search,
+    signals,
 )
 
 _log = logging.getLogger(__name__)
@@ -146,6 +147,7 @@ def create_app() -> FastAPI:
     app.include_router(commands.router, prefix="/v1", tags=["commands"])
     app.include_router(apps.router, prefix="/v1", tags=["apps"])
     app.include_router(push.router, prefix="/v1", tags=["push"])
+    app.include_router(signals.router, prefix="/v1", tags=["signals"])
     app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])
     return app
 

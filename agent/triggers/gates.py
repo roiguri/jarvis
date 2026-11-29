@@ -13,8 +13,10 @@ here, the way tools register into tools.registry.
 """
 
 import asyncio
+import contextvars
 import logging
 import uuid
+import weakref
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
@@ -56,13 +58,48 @@ FollowUp = Upsert | Cancel
 
 _CHECKS: dict[str, Callable[[Any], GateResult]] = {}
 _HANDLERS: dict[str, Callable[[GateResult], list[FollowUp]]] = {}
+_SIGNAL_SUBSCRIPTIONS: dict[str, tuple[str, ...]] = {}
+_TASK_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
 _failures: dict[str, int] = {}
 
+_CURRENT_TASK: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "current_gate_task", default=None
+)
 
-def gate(name: str):
-    """Register a check: ``fn(state) -> GateResult``. Must only read."""
+
+def current_task() -> str:
+    """Name of the HEARTBEAT.md task currently being evaluated inside a gate
+    check or handler. Raises RuntimeError if called outside ``evaluate()``."""
+    task = _CURRENT_TASK.get()
+    if task is None:
+        raise RuntimeError("current_task() called outside gate evaluation")
+    return task
+
+
+def _task_lock(task: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    locks = _TASK_LOCKS.setdefault(loop, {})
+    lock = locks.get(task)
+    if lock is None:
+        lock = locks[task] = asyncio.Lock()
+    return lock
+
+
+def gate(name: str, *, on_signals: tuple[str, ...] = ()):
+    """Register a check: ``fn(state) -> GateResult``. Must only read.
+
+    ``on_signals`` declares device-signal kinds that should immediately
+    re-evaluate any unpaused HEARTBEAT.md task using this gate via
+    ``notify_signal(kind)``.
+    """
     def register(fn):
         _CHECKS[name] = fn
+        if on_signals:
+            _SIGNAL_SUBSCRIPTIONS[name] = tuple(on_signals)
+        else:
+            _SIGNAL_SUBSCRIPTIONS.pop(name, None)
         return fn
     return register
 
@@ -127,26 +164,59 @@ def _commit(task: str, state, followups: list[FollowUp]) -> None:
 
 async def evaluate(task: str, gate_name: str) -> bool:
     """Run a gated task's check, and its handler if it fires. True when the
-    task is done for this tick (stamp it); False to retry next tick."""
+    task is done for this tick (stamp it); False to retry next tick.
+
+    Serialized per task so an hourly tick and a live signal push never race
+    over the same task's gate state or keyed triggers.
+    """
+    async with _task_lock(task):
+        token = _CURRENT_TASK.set(task)
+        try:
+            check, handler = _CHECKS[gate_name], _HANDLERS[gate_name]
+            state = await asyncio.to_thread(store.gate_state, task)
+            result = await asyncio.wait_for(asyncio.to_thread(check, state), _CHECK_TIMEOUT_S)
+            followups: list[FollowUp] = []
+            if result.fire:
+                logger.info("Gate %s (%s) fired: %s", task, gate_name, result.message)
+                followups = await asyncio.to_thread(handler, result)
+            else:
+                logger.info("Gate %s (%s): no change", task, gate_name)
+            await asyncio.to_thread(_commit, task, result.state, followups)
+        except Exception as e:
+            count = _failures[task] = _failures.get(task, 0) + 1
+            logger.exception("Gate %s (%s) failed (%d in a row)", task, gate_name, count)
+            if count == _FAILURE_NOTICE_AFTER:
+                await _notify_failing(task, count, e)
+            return False
+        finally:
+            _CURRENT_TASK.reset(token)
+        _failures.pop(task, None)
+        return True
+
+
+async def notify_signal(kind: str) -> list[str]:
+    """Re-evaluate every unpaused HEARTBEAT.md task whose gate subscribes to
+    signal ``kind``. Returns the names of the tasks evaluated."""
+    import heartbeat_state
+
+    subscribed = {
+        name for name, kinds in _SIGNAL_SUBSCRIPTIONS.items()
+        if kind in kinds and is_registered(name)
+    }
+    if not subscribed:
+        return []
     try:
-        check, handler = _CHECKS[gate_name], _HANDLERS[gate_name]
-        state = await asyncio.to_thread(store.gate_state, task)
-        result = await asyncio.wait_for(asyncio.to_thread(check, state), _CHECK_TIMEOUT_S)
-        followups: list[FollowUp] = []
-        if result.fire:
-            logger.info("Gate %s (%s) fired: %s", task, gate_name, result.message)
-            followups = await asyncio.to_thread(handler, result)
-        else:
-            logger.info("Gate %s (%s): no change", task, gate_name)
-        await asyncio.to_thread(_commit, task, result.state, followups)
-    except Exception as e:
-        count = _failures[task] = _failures.get(task, 0) + 1
-        logger.exception("Gate %s (%s) failed (%d in a row)", task, gate_name, count)
-        if count == _FAILURE_NOTICE_AFTER:
-            await _notify_failing(task, count, e)
-        return False
-    _failures.pop(task, None)
-    return True
+        tasks = await asyncio.to_thread(heartbeat_state.parse_tasks, heartbeat_state.HEARTBEAT_PATH)
+    except Exception:
+        logger.exception("Gate signal %r: failed to read HEARTBEAT.md tasks", kind)
+        return []
+    evaluated: list[str] = []
+    for t in tasks:
+        if t.paused or t.gate not in subscribed:
+            continue
+        evaluated.append(t.name)
+        await evaluate(t.name, t.gate)
+    return evaluated
 
 
 async def _notify_failing(task: str, count: int, error: Exception) -> None:

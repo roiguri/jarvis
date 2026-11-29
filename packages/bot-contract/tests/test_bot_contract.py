@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -19,10 +20,15 @@ from jarvis_bot_contract import (
     AppQueryResult,
     BotEvent,
     BotSendRequest,
+    BotUpdate,
     CardPayload,
     Command,
+    DeviceSignal,
+    DeviceSignalsResponse,
+    DeviceSignalUpdate,
     FormRow,
     MessageMeta,
+    NextAlarmPayload,
     NumberField,
     TextField,
     compute_bot_contract_version,
@@ -157,9 +163,62 @@ def test_bot_event_rejects_unknown_type() -> None:
         BotEvent(type="made_up", data={})  # type: ignore[arg-type]
 
 
+def test_device_signal_models_validate_timestamps_and_union() -> None:
+    now = datetime(2026, 11, 30, 5, 0, tzinfo=UTC)
+    payload = NextAlarmPayload(next_alarm_at=now, timezone="Asia/Jerusalem")
+    sig = DeviceSignal(
+        device_id="dev_1",
+        kind="next_alarm",
+        payload=payload,
+        observed_at=now,
+        updated_at=now,
+    )
+    resp = DeviceSignalsResponse(signals=[sig])
+    assert len(resp.signals) == 1
+
+    adapter = TypeAdapter(BotUpdate)
+    upd = adapter.validate_python(
+        {
+            "update_id": 7,
+            "type": "device_signal",
+            "device_id": "dev_1",
+            "kind": "next_alarm",
+            "signal": sig.model_dump(mode="json"),
+        }
+    )
+    assert isinstance(upd, DeviceSignalUpdate)
+    assert upd.signal is not None
+
+    cleared = adapter.validate_python(
+        {
+            "update_id": 8,
+            "type": "device_signal",
+            "device_id": "dev_1",
+            "kind": "next_alarm",
+            "signal": None,
+        }
+    )
+    assert isinstance(cleared, DeviceSignalUpdate)
+    assert cleared.signal is None
+
+    # Naive timestamps and empty timezone must be rejected.
+    with pytest.raises(ValidationError):
+        NextAlarmPayload(next_alarm_at=datetime(2026, 11, 30, 7, 0), timezone="Asia/Jerusalem")
+    with pytest.raises(ValidationError):
+        NextAlarmPayload(next_alarm_at=None, timezone="")
+    with pytest.raises(ValidationError):
+        DeviceSignal(
+            device_id="dev_1",
+            kind="next_alarm",
+            payload=payload,
+            observed_at=datetime(2026, 11, 30, 5, 0),
+            updated_at=now,
+        )
+
+
 def test_exported_bot_contract_doc_is_current() -> None:
     doc = REPO_ROOT / "docs" / "contracts" / "BOT_CONTRACT.md"
     assert doc.is_file(), "Run python packages/bot-contract/scripts/export_bot_contract.py"
     assert doc.read_text(encoding="utf-8") == render_bot_contract_markdown()
-    assert len(BOT_ENDPOINTS) == 9
-    assert len(BOT_CONTRACT_MODELS) >= 20
+    assert len(BOT_ENDPOINTS) == 10
+    assert len(BOT_CONTRACT_MODELS) >= 24

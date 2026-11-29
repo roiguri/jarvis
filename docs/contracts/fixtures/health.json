@@ -1,6 +1,6 @@
 {
   "service": "jarvis-app-hub",
-  "contract_version": "55bcfdcc4488d70c",
-  "bot_contract_version": "6cf6cfe8fd0be674",
+  "contract_version": "a44d66a5bc4f1436",
+  "bot_contract_version": "c54409bc24dfa6cf",
   "history_epoch": "00000000-0000-4000-8000-000000000001"
 }

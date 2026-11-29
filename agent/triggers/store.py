@@ -31,7 +31,14 @@ _LOCK = threading.Lock()
 
 
 def _empty() -> dict:
-    return {"version": _VERSION, "triggers": [], "gates": {}, "last_run": {}, "task_skills": {}}
+    return {
+        "version": _VERSION,
+        "triggers": [],
+        "gates": {},
+        "last_run": {},
+        "last_wake_run": {},
+        "task_skills": {},
+    }
 
 
 def _read() -> dict:
@@ -50,6 +57,7 @@ def _read() -> dict:
     data.setdefault("triggers", [])
     data.setdefault("gates", {})
     data.setdefault("last_run", {})
+    data.setdefault("last_wake_run", {})
     data.setdefault("task_skills", {})
     return data
 
@@ -147,6 +155,20 @@ def stamp_tasks(names: list[str], when_iso: str) -> None:
         data = _read()
         for name in names:
             data["last_run"][name] = when_iso
+        _write(data)
+
+
+def last_wake_run(task: str) -> str | None:
+    """ISO 8601 instant when a scheduled wake last ran for ``task``, or None."""
+    with _LOCK:
+        return _read()["last_wake_run"].get(task)
+
+
+def record_wake_run(task: str, when_iso: str) -> None:
+    """Record that a task-linked scheduled wake ran at ``when_iso``."""
+    with _LOCK:
+        data = _read()
+        data["last_wake_run"][task] = when_iso
         _write(data)
 
 

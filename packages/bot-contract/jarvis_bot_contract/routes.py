@@ -13,6 +13,7 @@ BOT_EVENTS_PATH = f"{BOT_PREFIX}/events"
 BOT_COMMANDS_PATH = f"{BOT_PREFIX}/commands"
 BOT_APPS_PATH = f"{BOT_PREFIX}/apps"
 BOT_APP_QUERY_RESULTS_PATH = f"{BOT_PREFIX}/apps/{{query_id}}/results"
+BOT_SIGNALS_PATH = f"{BOT_PREFIX}/signals"
 
 BOT_ENDPOINTS: tuple[tuple[str, str], ...] = tuple(
     sorted(
@@ -26,6 +27,7 @@ BOT_ENDPOINTS: tuple[tuple[str, str], ...] = tuple(
             ("POST", BOT_COMMANDS_PATH),
             ("POST", BOT_APPS_PATH),
             ("POST", BOT_APP_QUERY_RESULTS_PATH),
+            ("GET", BOT_SIGNALS_PATH),
         ]
     )
 )

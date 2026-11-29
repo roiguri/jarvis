@@ -128,19 +128,30 @@ error anywhere ─► nothing committed or stamped; retried next tick; one owner
   so a crash or failure before that write leaves nothing applied and the next
   tick redoes the same change; after it, the change is already recorded. A
   handler's own work (the DB sync) must be safe to repeat for that reason.
-- **State lives in the store** under `gates.<task>`. An unchanged tick writes
-  nothing.
+- **State lives in the store** under `gates.<task>`, and `last_wake_run.<task>`
+  records when a task-linked wake actually ran (`heartbeat.run_wake`) so gates
+  that fire once per day (like `wake_up`) never double-fire after a wake runs.
+  An unchanged tick writes nothing.
+- **Signal-driven re-evaluation:** `@gate(name, on_signals=(...))` lets a gate
+  subscribe to device-signal kinds pushed via `signals/store.py`.
+  `gates.notify_signal(kind)` re-evaluates every unpaused `HEARTBEAT.md` task
+  using a subscribed gate, serialized per task with an `asyncio.Lock` so live
+  signal pushes and hourly ticks share one atomic `evaluate()` path.
 - **A wake cancelled after it fired but before it ran** (waiting for the lock,
   or past-due at startup) is skipped: `run_wake` runs only if it can still
   remove the trigger from the store.
-- Checks and handlers live with the skill that owns their data and register on
-  import, e.g. `tools/fitness/gates.py` (`arbox_registrations`: a briefing wake
+- Checks and handlers live with the skill or subsystem that owns their data and
+  register on import, e.g. `tools/fitness/gates.py` (`arbox_registrations`: a briefing wake
   2h before each class and a check-in wake when it ends; any change — booked,
   moved or dropped — also wakes Jarvis at once to discuss the week against
   quota, except on the first run, which only records the starting set. Classes
   already underway are ignored, and an empty fetch while future classes are
   known is believed only when the next tick sees it too — Arbox has been seen
-  to return an empty set by mistake).
+  to return an empty set by mistake) and `signals/wake_up.py`
+  (`wake_up`: task-agnostic once-per-day wake-up scheduler combining fresh
+  `next_alarm` device signals with Pixel Watch `google_health` sleep-ended and
+  a `10:00` hard fallback in `owner_tz()`; tasks using `| gate: wake_up` should
+  omit an Israel-time `due:` window so the fallback travels with `owner_tz()`).
 
 ## Boundaries
 

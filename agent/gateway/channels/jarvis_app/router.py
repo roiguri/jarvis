@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import logging
 import re
+from collections.abc import Awaitable, Callable
 
 from jarvis_bot_contract import BOT_CONTRACT_VERSION, ULID_BODY
 
@@ -81,12 +82,16 @@ class JarvisAppInboundRouter:
         on_message: OnMessage,
         confirmation_ui: AppConfirmationUI,
         resolve_attachment: ResolveAttachment | None = None,
+        on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
+        on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
     ) -> None:
         self._channel = channel
         self._client = client
         self._on_message = on_message
         self._confirmation_ui = confirmation_ui
         self._resolve_attachment = resolve_attachment
+        self._on_device_signal = on_device_signal
+        self._on_signals_sync = on_signals_sync
         self._queue: asyncio.Queue = asyncio.Queue()
         # App queries get their own queue and drain task. The turn queue is
         # serialised so two messages never run overlapping LLM turns on one
@@ -95,6 +100,7 @@ class JarvisAppInboundRouter:
         # shorter than a turn can take, so sharing the queue would fail it
         # outright whenever a conversation happened to be in flight.
         self._app_queue: asyncio.Queue = asyncio.Queue()
+        self._signal_queue: asyncio.Queue = asyncio.Queue()
         self._stop = asyncio.Event()
         self._degraded = False  # True while the hub is unreachable — for log-once
 
@@ -108,6 +114,7 @@ class JarvisAppInboundRouter:
         fetcher = asyncio.create_task(self._fetch_loop())
         consumer = asyncio.create_task(self._consume_loop())
         app_consumer = asyncio.create_task(self._app_query_loop())
+        signal_consumer = asyncio.create_task(self._signal_loop())
 
         await self._stop.wait()
 
@@ -122,6 +129,10 @@ class JarvisAppInboundRouter:
         app_consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await app_consumer
+        await self._signal_queue.join()
+        signal_consumer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await signal_consumer
         await self._queue.join()
         consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -139,6 +150,17 @@ class JarvisAppInboundRouter:
         logged and retried on the next reconnect."""
         await self._declare_commands()
         await self._declare_apps()
+        await self._sync_signals()
+
+    async def _sync_signals(self) -> None:
+        """Hydrate latest device signals from the hub on connect/reconnect."""
+        if self._on_signals_sync is None:
+            return
+        try:
+            signals = await self._client.get_signals()
+            await self._on_signals_sync(signals)
+        except Exception as exc:
+            logger.warning("jarvis-app signal hydration skipped: %s", exc)
 
     async def _declare_commands(self) -> None:
         """Publish the shared slash-command list to the hub so the app's command
@@ -229,6 +251,8 @@ class JarvisAppInboundRouter:
                 offset = update["update_id"] + 1
                 if update.get("type") == "app_query":
                     await self._app_queue.put(update)
+                elif update.get("type") == "device_signal":
+                    await self._signal_queue.put(update)
                 else:
                     await self._queue.put(update)
 
@@ -252,6 +276,23 @@ class JarvisAppInboundRouter:
                 logger.exception("jarvis-app app_query failed")
             finally:
                 self._app_queue.task_done()
+
+    async def _signal_loop(self) -> None:
+        """Apply device signal updates immediately, independent of LLM turns."""
+        while True:
+            update = await self._signal_queue.get()
+            try:
+                if self._on_device_signal is not None:
+                    device_id = update.get("device_id")
+                    kind = update.get("kind")
+                    if device_id and kind:
+                        await self._on_device_signal(device_id, kind, update.get("signal"))
+                    else:
+                        logger.warning("jarvis-app malformed device_signal: %s", update)
+            except Exception:
+                logger.exception("jarvis-app device_signal failed")
+            finally:
+                self._signal_queue.task_done()
 
     async def _answer_app_query(self, update: dict) -> None:
         """Run one query through the app registry and post the result.

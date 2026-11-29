@@ -23,6 +23,7 @@ from .bot import (
     BotMessageMeta,
     BotPatchRequest,
     BotSendRequest,
+    DeviceSignalUpdate,
     MessageUpdate,
 )
 from .commands import Command
@@ -38,6 +39,7 @@ from .messages import (
     ReplyThumbnail,
 )
 from .routes import BOT_ENDPOINTS
+from .signals import DeviceSignal, DeviceSignalsResponse, NextAlarmPayload
 
 _DOC_KEYS: frozenset[str] = frozenset({"description", "title", "examples"})
 
@@ -60,10 +62,14 @@ BOT_CONTRACT_MODELS: dict[str, type[BaseModel]] = {
         CardBlock,
         Command,
         ConfirmationBlock,
+        DeviceSignal,
+        DeviceSignalsResponse,
+        DeviceSignalUpdate,
         FormBlock,
         Message,
         MessageMeta,
         MessageUpdate,
+        NextAlarmPayload,
         ReplyQuote,
         ReplyThumbnail,
     )

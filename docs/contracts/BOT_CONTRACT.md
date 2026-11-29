@@ -6,11 +6,12 @@
 Agent-facing HTTP JSON contract shared by `hub/` and `agent/` via `packages/bot-contract`.
 The structural hash excludes prose-only schema metadata (`description`, `title`, `examples`).
 
-`bot_contract_version`: `6cf6cfe8fd0be674`
+`bot_contract_version`: `c54409bc24dfa6cf`
 
 ## Endpoints
 
 - `GET /bot/v1/attachments/{attachment_id}`
+- `GET /bot/v1/signals`
 - `GET /bot/v1/updates`
 - `PATCH /bot/v1/messages/{message_id}`
 - `POST /bot/v1/apps`
@@ -1474,6 +1475,285 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
     "payload"
   ],
   "title": "ConfirmationBlock",
+  "type": "object"
+}
+```
+
+### DeviceSignal
+
+```json
+{
+  "$defs": {
+    "NextAlarmPayload": {
+      "additionalProperties": false,
+      "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+      "properties": {
+        "next_alarm_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Alarm At"
+        },
+        "timezone": {
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "NextAlarmPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Latest stored signal snapshot for one `(device_id, kind)` pair.",
+  "properties": {
+    "device_id": {
+      "title": "Device Id",
+      "type": "string"
+    },
+    "kind": {
+      "const": "next_alarm",
+      "title": "Kind",
+      "type": "string"
+    },
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/NextAlarmPayload"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "device_id",
+    "kind",
+    "payload",
+    "observed_at",
+    "updated_at"
+  ],
+  "title": "DeviceSignal",
+  "type": "object"
+}
+```
+
+### DeviceSignalUpdate
+
+```json
+{
+  "$defs": {
+    "DeviceSignal": {
+      "additionalProperties": false,
+      "description": "Latest stored signal snapshot for one `(device_id, kind)` pair.",
+      "properties": {
+        "device_id": {
+          "title": "Device Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "next_alarm",
+          "title": "Kind",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NextAlarmPayload"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_id",
+        "kind",
+        "payload",
+        "observed_at",
+        "updated_at"
+      ],
+      "title": "DeviceSignal",
+      "type": "object"
+    },
+    "NextAlarmPayload": {
+      "additionalProperties": false,
+      "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+      "properties": {
+        "next_alarm_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Alarm At"
+        },
+        "timezone": {
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "NextAlarmPayload",
+      "type": "object"
+    }
+  },
+  "description": "A device signal publish (`signal` populated) or clear (`signal=None`).",
+  "properties": {
+    "device_id": {
+      "title": "Device Id",
+      "type": "string"
+    },
+    "kind": {
+      "const": "next_alarm",
+      "title": "Kind",
+      "type": "string"
+    },
+    "signal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeviceSignal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "type": {
+      "const": "device_signal",
+      "title": "Type",
+      "type": "string"
+    },
+    "update_id": {
+      "title": "Update Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "update_id",
+    "type",
+    "device_id",
+    "kind"
+  ],
+  "title": "DeviceSignalUpdate",
+  "type": "object"
+}
+```
+
+### DeviceSignalsResponse
+
+```json
+{
+  "$defs": {
+    "DeviceSignal": {
+      "additionalProperties": false,
+      "description": "Latest stored signal snapshot for one `(device_id, kind)` pair.",
+      "properties": {
+        "device_id": {
+          "title": "Device Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "next_alarm",
+          "title": "Kind",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NextAlarmPayload"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_id",
+        "kind",
+        "payload",
+        "observed_at",
+        "updated_at"
+      ],
+      "title": "DeviceSignal",
+      "type": "object"
+    },
+    "NextAlarmPayload": {
+      "additionalProperties": false,
+      "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+      "properties": {
+        "next_alarm_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Alarm At"
+        },
+        "timezone": {
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "NextAlarmPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Response body of `GET /bot/v1/signals`: all active devices' latest signals.",
+  "properties": {
+    "signals": {
+      "items": {
+        "$ref": "#/$defs/DeviceSignal"
+      },
+      "title": "Signals",
+      "type": "array"
+    }
+  },
+  "required": [
+    "signals"
+  ],
+  "title": "DeviceSignalsResponse",
   "type": "object"
 }
 ```
@@ -3532,6 +3812,40 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
     "message"
   ],
   "title": "MessageUpdate",
+  "type": "object"
+}
+```
+
+### NextAlarmPayload
+
+```json
+{
+  "additionalProperties": false,
+  "description": "Next scheduled system alarm reported by a device (`next_alarm_at=None` means no alarm set).",
+  "properties": {
+    "next_alarm_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Alarm At"
+    },
+    "timezone": {
+      "minLength": 1,
+      "title": "Timezone",
+      "type": "string"
+    }
+  },
+  "required": [
+    "timezone"
+  ],
+  "title": "NextAlarmPayload",
   "type": "object"
 }
 ```

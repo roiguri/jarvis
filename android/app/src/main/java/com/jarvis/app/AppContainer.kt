@@ -4,6 +4,7 @@ import com.jarvis.app.data.attachments.EditedPhotoRenderer
 import com.jarvis.app.data.attachments.PhotoEditRenderer
 import com.jarvis.app.data.attachments.VideoMedia
 import android.content.Context
+import androidx.work.DelegatingWorkerFactory
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import com.jarvis.app.data.actions.ActionsApi
@@ -82,6 +83,14 @@ import com.jarvis.app.data.session.KeystoreTokenStore
 import com.jarvis.app.data.session.SecureTokenStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.session.SessionRepositoryImpl
+import com.jarvis.app.data.signals.AndroidNextAlarmReader
+import com.jarvis.app.data.signals.DataStoreNextAlarmPreferenceStore
+import com.jarvis.app.data.signals.NextAlarmPreferenceStore
+import com.jarvis.app.data.signals.NextAlarmSyncWorkerFactory
+import com.jarvis.app.data.signals.NextAlarmSyncer
+import com.jarvis.app.data.signals.SignalsApi
+import com.jarvis.app.data.signals.SignalsApiImpl
+import com.jarvis.app.data.signals.WorkManagerNextAlarmScheduler
 import com.jarvis.app.data.theme.DataStoreThemePreferenceStore
 import com.jarvis.app.data.theme.ThemePreferenceStore
 import com.jarvis.app.messaging.NotificationImageMaterializer
@@ -225,8 +234,29 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** Hands [com.jarvis.app.data.outbox.SendWorker] its sender — see [JarvisApplication]. */
-    val workerFactory: WorkerFactory by lazy { SendWorkerFactory(messageSender) }
+    val signalsApi: SignalsApi by lazy { SignalsApiImpl(jsonHttp) }
+    val nextAlarmPreferenceStore: NextAlarmPreferenceStore by lazy {
+        DataStoreNextAlarmPreferenceStore(appContext)
+    }
+    val nextAlarmSyncer: NextAlarmSyncer by lazy {
+        NextAlarmSyncer(
+            reader = AndroidNextAlarmReader(appContext),
+            prefs = nextAlarmPreferenceStore,
+            api = signalsApi,
+            sessionRepository = sessionRepository,
+            // Defer WorkManager.getInstance until schedule/cancel so building
+            // this lazy never re-enters `workerFactory` during on-demand init.
+            scheduler = WorkManagerNextAlarmScheduler { WorkManager.getInstance(appContext) },
+        )
+    }
+
+    /** Hands WorkManager workers their constructor dependencies — see [JarvisApplication]. */
+    val workerFactory: WorkerFactory by lazy {
+        DelegatingWorkerFactory().apply {
+            addFactory(SendWorkerFactory(messageSender))
+            addFactory(NextAlarmSyncWorkerFactory { nextAlarmSyncer })
+        }
+    }
     val outbox: Outbox by lazy { Outbox(WorkManager.getInstance(appContext)) }
 
     /** The one send path — see its own KDoc. Lives here, not inside

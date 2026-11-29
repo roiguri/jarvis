@@ -164,3 +164,11 @@ a whole class of concurrency bug becomes invisible; this is exactly why a turn c
 since against an instant echo the tick and the reply arrive together whether or not the hub is
 correct. On SIGTERM the loop drains: stop fetching, finish what is queued, then exit. This lives in
 `fake_agent` now and is the shape Track B's real adapter inherits (Track B's B1, archived at `docs/archive/APP_CHANNEL_PLAN.md`).
+
+## Device Signals
+
+**Devices are optional, opt-in publishers of typed state snapshots; the hub stays dumb and the agent degrades gracefully.**
+
+- **Client write (`PUT` / `DELETE /v1/signals/{kind}`):** Device identity comes strictly from the bearer token, never the body. Upserts store the latest `(device_id, kind)` snapshot in `device_signals` (`ON DELETE CASCADE` on `devices`) and enqueue a `device_signal` row on `bot_updates` inside the same transaction — skipping the enqueue when the canonical payload is unchanged so periodic refreshes refresh `observed_at` without spamming the agent. `DELETE` removes the row and enqueues `DeviceSignalUpdate(signal=None)`.
+- **Agent read & hydration (`GET /bot/v1/signals` + `/bot/v1/updates`):** The hub filters out revoked devices (`WHERE d.revoked_at IS NULL`). On startup and reconnect the agent hydrates its in-memory `SignalStore` from `GET /bot/v1/signals` (dropping signals from devices revoked/cleared while offline), and routes live `device_signal` updates on a dedicated fast queue so they never wait behind LLM turns.
+- **Advisory only:** Every signal carries `observed_at` so agent-side gates (`signals/wake_up.py`) enforce staleness and fall back cleanly (Pixel Watch sleep → hard fallback) whenever no device publishes a fresh signal.

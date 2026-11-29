@@ -468,6 +468,8 @@ fun JarvisNavHost(
                     container.themePreferenceStore,
                     container.sessionRepository,
                     cancelAllNotifications = container.notifier::cancelAll,
+                    nextAlarmStore = container.nextAlarmPreferenceStore,
+                    nextAlarmSyncer = container.nextAlarmSyncer,
                 ),
             )
             val settingsState by vm.state.collectAsStateWithLifecycle()

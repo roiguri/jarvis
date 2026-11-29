@@ -19,6 +19,7 @@ from .bot import (
     BotPatchRequest,
     BotSendRequest,
     BotUpdate,
+    DeviceSignalUpdate,
     MessageUpdate,
 )
 from .commands import Command
@@ -59,8 +60,10 @@ from .routes import (
     BOT_MESSAGE_PATCH_PATH,
     BOT_MESSAGES_PATH,
     BOT_PREFIX,
+    BOT_SIGNALS_PATH,
     BOT_UPDATES_PATH,
 )
+from .signals import DeviceSignal, DeviceSignalsResponse, NextAlarmPayload, SignalKind
 from .version import (
     BOT_CONTRACT_MODELS,
     BOT_CONTRACT_VERSION,
@@ -96,6 +99,7 @@ __all__ = [
     "BOT_MESSAGES_PATH",
     "BOT_MESSAGE_PATCH_PATH",
     "BOT_PREFIX",
+    "BOT_SIGNALS_PATH",
     "BOT_UPDATES_PATH",
     "Block",
     "BlockBase",
@@ -111,6 +115,9 @@ __all__ = [
     "Command",
     "ConfirmationBlock",
     "ConfirmationPayload",
+    "DeviceSignal",
+    "DeviceSignalUpdate",
+    "DeviceSignalsResponse",
     "FormBlock",
     "FormField",
     "FormFieldBase",
@@ -121,10 +128,12 @@ __all__ = [
     "MessageMeta",
     "MessageUpdate",
     "MetaBase",
+    "NextAlarmPayload",
     "NumberField",
     "ReplyQuote",
     "ReplyThumbnail",
     "Role",
+    "SignalKind",
     "TextField",
     "ULID_BODY",
     "compute_bot_contract_version",

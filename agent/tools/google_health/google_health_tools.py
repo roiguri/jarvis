@@ -98,6 +98,25 @@ def _hm(td: timedelta) -> str:
     return f"{mins // 60}h{mins % 60:02d}m"
 
 
+def _latest_sleep_end_local(nights: int = 1) -> datetime | None:
+    """Return the latest recorded sleep session's end time in owner_tz(), or None.
+
+    Read-only helper for code gates (never parses prose output). Returns None
+    when Google Health is unconfigured or no sleep sessions exist in the window.
+    """
+    cutoff = _since_local(nights).astimezone(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        points = _list("sleep", f'sleep.interval.end_time >= "{cutoff}"')
+    except GoogleHealthNotConfigured:
+        return None
+    ends: list[datetime] = []
+    for p in points:
+        iv = p.get("sleep", {}).get("interval", {})
+        if iv.get("endTime"):
+            ends.append(_local(iv["endTime"]))
+    return max(ends) if ends else None
+
+
 @tool_register(namespace="google_health")
 @tool
 def check_sleep(nights: int = 1) -> str:
