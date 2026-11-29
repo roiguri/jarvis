@@ -387,6 +387,9 @@ jobs:
     name: Security (gitleaks + pip-audit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with:
