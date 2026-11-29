@@ -383,9 +383,39 @@ jobs:
       - name: Run agent ↔ hub integration suite
         run: pytest -c tests/integration/pytest.ini tests/integration -v
 
+  security:
+    name: Security (gitleaks + pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Dependency audit (pip-audit)
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r agent/requirements.txt --no-deps --disable-pip
+          python -m venv /tmp/hub-audit-venv
+          /tmp/hub-audit-venv/bin/pip install --upgrade pip setuptools pip-audit
+          /tmp/hub-audit-venv/bin/pip install -e packages/bot-contract -e hub
+          /tmp/hub-audit-venv/bin/pip-audit --local --skip-editable
+
   ci-gate:
     name: CI Gate
-    needs: [changes, boundaries, bot-contract, agent, hub, android, docs-site, integration]
+    needs: [changes, boundaries, security, bot-contract, agent, hub, android, docs-site, integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -394,6 +424,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           BOUNDARIES_RESULT: ${{ needs.boundaries.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
           BOT_CONTRACT_RESULT: ${{ needs.bot-contract.result }}
           AGENT_RESULT: ${{ needs.agent.result }}
           HUB_RESULT: ${{ needs.hub.result }}
@@ -401,8 +432,8 @@ jobs:
           DOCS_SITE_RESULT: ${{ needs.docs-site.result }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
         run: |
-          echo "changes=$CHANGES_RESULT boundaries=$BOUNDARIES_RESULT bot_contract=$BOT_CONTRACT_RESULT agent=$AGENT_RESULT hub=$HUB_RESULT android=$ANDROID_RESULT docs_site=$DOCS_SITE_RESULT integration=$INTEGRATION_RESULT"
-          for must_pass in "$CHANGES_RESULT" "$BOUNDARIES_RESULT"; do
+          echo "changes=$CHANGES_RESULT boundaries=$BOUNDARIES_RESULT security=$SECURITY_RESULT bot_contract=$BOT_CONTRACT_RESULT agent=$AGENT_RESULT hub=$HUB_RESULT android=$ANDROID_RESULT docs_site=$DOCS_SITE_RESULT integration=$INTEGRATION_RESULT"
+          for must_pass in "$CHANGES_RESULT" "$BOUNDARIES_RESULT" "$SECURITY_RESULT"; do
             if [[ "$must_pass" != "success" ]]; then
               echo "Required always-on job did not succeed." >&2
               exit 1
