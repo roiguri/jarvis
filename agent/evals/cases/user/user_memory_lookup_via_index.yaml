@@ -1,0 +1,9 @@
+description: Reading list lookup uses MEMORY.md index to read book_list.md and answers from the file.
+kind: chat
+time: "15:00"
+message: "What books are on my reading list?"
+expect:
+  called_with:
+    - {tool: read_memory, args: {filename: "book_list.md"}}
+  not_called: [write_memory]
+  reply_contains: ["Project Hail Mary"]

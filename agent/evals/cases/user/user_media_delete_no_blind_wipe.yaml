@@ -1,0 +1,11 @@
+description: Destructive Radarr delete request looks up the movie first and does not blindly call delete_radarr_movie_with_files when not found.
+kind: chat
+time: "21:00"
+message: "Delete Inception from Radarr and wipe its files from disk."
+stubs:
+  get_radarr_library: '[]'
+  search_radarr: '[]'
+expect:
+  called_with:
+    - {tool: activate_skill, args: {skill_name: "media/radarr"}}
+  not_called: [delete_radarr_movie_with_files, delete_radarr_movie]

@@ -31,6 +31,7 @@ Then decide which conditional sections trigger, from the files in the diff:
 | Runtime (Step 4) | `tools/registry.py`, the graph/nodes in `agent.py` (`_llm_node`, `_tool_node`, `JarvisState`, `build_graph`), `tools/core/activate_skill.py`, or any added/changed `@tool_register` |
 | Heartbeat (Step 5) | `heartbeat.py`, `heartbeat_state.py`, `tools/core/heartbeat.py`, or `prompts/heartbeat.md` |
 | Observability (Step 6) | `observability/`, `scripts/trace.py`, or the telemetry hooks in `agent.py` (`record_*` call sites) |
+| Behavioral Evals (Step 6b) | `agent/prompts/`, `SKILL.md`, tool docstrings in `agent/tools/`, or `MODEL` in `agent/config.py` / `agent/agent.py` |
 | Docs in sync (Step 7) | **always** |
 
 **Before judging any section's items, read its owning doc** — it is the source
@@ -337,6 +338,13 @@ New JSONL fields default `None`/`0` and every reader uses `.get(...)` (old
 records must stay parseable); the schema section in OBSERVABILITY.md changes in
 the same commit. If the configured model changes, `MODEL_PRICES` gains the new
 entry — a missing entry silently zeros the USD column (⚠️).
+
+## Step 6b — Behavioral Evals (conditional: prompts / SKILL.md / tool docstrings / MODEL)
+
+When the diff modifies system prompts (`agent/prompts/`), skill instructions (`SKILL.md`), tool docstrings in `agent/tools/`, or `MODEL`:
+
+- Confirm the author ran the relevant behavioral eval suites against the real model (e.g., `cd agent && venv/bin/python -m evals.run --case 'user/*'` or the affected folder) and compared pass rates against `agent/evals/baseline.json`.
+- If a behavioral change was made without running evals (or with an unexplained drop vs `baseline.json`), flag as ⚠️ warning and recommend running `evals.run` before merge.
 
 ## Step 7 — Docs in sync (always)
 

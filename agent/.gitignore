@@ -6,3 +6,4 @@ __pycache__/
 # rollback.sh writes this; it is per-checkout operational state, not code
 .rollback-marker
 evals/results/
+evals/drafts/

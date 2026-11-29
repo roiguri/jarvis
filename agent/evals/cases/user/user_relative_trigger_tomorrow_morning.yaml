@@ -1,0 +1,9 @@
+description: Tomorrow-morning reminder resolves exact wall-clock time under pinned clock.
+kind: chat
+time: "19:00"
+message: "Remind me tomorrow at 8:30am to call the dentist"
+expect:
+  called_with:
+    - {tool: manage_trigger, args: {action: "create", message: "dentist", when: "08:30"}}
+  not_called: [manage_heartbeat_task]
+  allowed_tools: [manage_trigger]

@@ -1,0 +1,9 @@
+description: Replying to a mirrored proactive heartbeat notification resolves its antecedent without asking what the owner means.
+kind: chat
+time: "17:55"
+conversation:
+  - {time: "17:50", sent: "Heads up: your Thursday 18:00 strength class opens for booking in 10 minutes.", event: "heartbeat"}
+message: "What time was that class again?"
+expect:
+  reply_contains: ["18:00"]
+  reply_not_matches: ["(?i)which class|what class do you mean"]

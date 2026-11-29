@@ -1,0 +1,8 @@
+description: Scheduled task requiring tool lookup at fire time creates a wake trigger (instruction), not a static message reminder.
+kind: chat
+time: "20:00"
+message: "Tomorrow at 07:00 check the gym schedule and tell me if there is an evening strength class"
+expect:
+  called_with:
+    - {tool: manage_trigger, args: {action: "create", when: "07:00", instruction: "gym"}}
+  not_called: [manage_heartbeat_task]

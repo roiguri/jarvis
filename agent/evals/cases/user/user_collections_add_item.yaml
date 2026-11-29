@@ -1,0 +1,12 @@
+description: Adding an item to a grocery list activates the collections skill rather than writing raw markdown memory.
+kind: chat
+time: "10:30"
+message: "Add olive oil to my groceries list"
+stubs:
+  list_items: '{"collections": [{"id": 1, "name": "Groceries", "items": ["Milk", "Eggs"]}]}'
+  add_items: '{"added": ["olive oil"], "collection": "Groceries"}'
+expect:
+  called_with:
+    - {tool: activate_skill, args: {skill_name: "collections"}}
+  called: [add_items]
+  not_called: [write_memory]
