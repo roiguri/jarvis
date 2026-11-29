@@ -8,7 +8,7 @@ one place.
 import os
 import sqlite3
 from datetime import datetime
-from timeutils import ISRAEL_TZ
+from timeutils import ISRAEL_TZ as ISRAEL_TZ
 
 import config
 

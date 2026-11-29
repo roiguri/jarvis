@@ -47,7 +47,7 @@ def upstream_503():
 def notices(outbox):
     """What the owner was sent; a tick-failure notice shows as "<event>+tick_failed"."""
     return [(f"{e}+tick_failed" if (m or {}).get("tick_failed") else e, t)
-            for (e, t), m in zip(outbox.sent, outbox.meta)]
+            for (e, t), m in zip(outbox.sent, outbox.meta, strict=True)]
 
 
 def ack_call(n, acted=(), notify=False, **extra):

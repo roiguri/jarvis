@@ -91,7 +91,7 @@ def _search_places(query: str, near: str) -> list[dict]:
             timeout=_TIMEOUT_S,
         )
     except requests.RequestException as e:
-        raise TravelError(f"Place lookup failed to reach Google ({type(e).__name__}: {e}).")
+        raise TravelError(f"Place lookup failed to reach Google ({type(e).__name__}: {e}).") from e
     if resp.status_code != 200:
         raise TravelError(
             f"Place lookup rejected by Google (HTTP {resp.status_code}): {resp.text[:400]}"

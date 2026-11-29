@@ -52,7 +52,7 @@ def add_items(collection: str, items: list[dict]) -> str:
         schema = _schema(coll)
         ids, rows, dupes = add(conn, coll, items)
         out = [f"Added to {coll['name']}: " + ", ".join(
-            f"#{i} {r['title']}" for i, r in zip(ids, rows))]
+            f"#{i} {r['title']}" for i, r in zip(ids, rows, strict=True))]
         if dupes:
             out.append("Possible duplicates (both kept; delete one if so): " + "; ".join(dupes))
         tags = _tags_in(conn, coll["collection_id"], schema)

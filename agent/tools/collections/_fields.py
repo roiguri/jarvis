@@ -92,8 +92,8 @@ def normalize(field: dict, value):
         return _NORMALIZERS[t](field, value)
     except FieldError:
         raise
-    except (TypeError, ValueError):
-        raise FieldError(f"{name} ({t}): can't use {value!r}. {_HINTS[t]}")
+    except (TypeError, ValueError) as err:
+        raise FieldError(f"{name} ({t}): can't use {value!r}. {_HINTS[t]}") from err
 
 
 def _text(field, value):

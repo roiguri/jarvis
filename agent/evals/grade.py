@@ -76,7 +76,7 @@ def grade(expect: dict, result) -> list[tuple[str, bool, str]]:
         allowed = set(expect["allowed_tools"] or [])
         unexpected = [t for t in called if t not in allowed]
         checks.append((
-            f"only allowed tools called",
+            "only allowed tools called",
             not unexpected,
             f"unexpected: {unexpected} (allowed: {sorted(allowed)})",
         ))

@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
+from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from pydantic import BaseModel, Field
 
@@ -174,7 +174,6 @@ def window_chars_before_tail(messages: list) -> tuple[int, int]:
 def prepare(thread_id: str, force: bool = False, now: datetime | None = None) -> Plan | None:
     """Everything a compaction needs, without changing the thread. None when
     the window is under the limit (or, forced, has nothing before its kept turns)."""
-    import agent
     from tools import registry
 
     now = now or datetime.now(timezone.utc)

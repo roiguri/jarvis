@@ -290,7 +290,7 @@ def _check_values(schema: dict, values, extra: dict) -> dict:
         try:
             v = _fields.normalize(fmap[name], value)
         except FieldError as e:
-            raise CollectionsError(str(e))
+            raise CollectionsError(str(e)) from e
         if v is None:
             out.pop(name, None)
         else:
@@ -343,15 +343,15 @@ def _check_items(schema: dict, items) -> list[dict]:
         try:
             rows.append(_check_item(schema, it))
         except CollectionsError as e:
-            raise CollectionsError(f"Item {i}: {e} Nothing was written.")
+            raise CollectionsError(f"Item {i}: {e} Nothing was written.") from e
     return rows
 
 
 def _require_item(conn: sqlite3.Connection, item_id) -> tuple[sqlite3.Row, sqlite3.Row]:
     try:
         iid = int(item_id)
-    except (TypeError, ValueError):
-        raise CollectionsError(f"item_id must be a number, got {item_id!r}.")
+    except (TypeError, ValueError) as err:
+        raise CollectionsError(f"item_id must be a number, got {item_id!r}.") from err
     item = conn.execute("SELECT * FROM items WHERE item_id = ?", (iid,)).fetchone()
     if item is None:
         raise CollectionsNotFound(f"No item #{iid}. List the collection to find the right id.")

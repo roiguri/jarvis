@@ -4,8 +4,6 @@ off; the record is pinned, respects /clear, survives a stale apply, and falls
 back to a code-only record when the model fails."""
 
 import asyncio
-import json
-import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -13,7 +11,6 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import agent
 import compaction
-from episodes import store as episode_store
 from tests.fakes import FakeLLM, tool_call
 
 T = "t_compact"
@@ -29,11 +26,14 @@ def window(thread=T):
     return agent.agent_executor.get_state({"configurable": {"thread_id": thread}}).values.get("messages", [])
 
 
-def turn(use_llm, text, reply, tool=None, n=[0]):
-    n[0] += 1
+_TURN_COUNTER = [0]
+
+
+def turn(use_llm, text, reply, tool=None):
+    _TURN_COUNTER[0] += 1
     script = []
     if tool:
-        script.append(AIMessage(content="", tool_calls=[tool_call(tool, {}, n[0])]))
+        script.append(AIMessage(content="", tool_calls=[tool_call(tool, {}, _TURN_COUNTER[0])]))
     script.append(AIMessage(content=reply))
     use_llm(FakeLLM(script))
     agent.ask_jarvis(text, T)

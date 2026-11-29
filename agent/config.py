@@ -100,7 +100,7 @@ REMINDERS_ENABLED = _env_bool("JARVIS_REMINDERS_ENABLED", False)
 # the instance name (deriving would collide on a third instance).
 try:
     WEBHOOK_PORT = int(os.environ.get("JARVIS_WEBHOOK_PORT", "8000"))
-except ValueError:
+except ValueError as err:
     raise RuntimeError(
         f"JARVIS_WEBHOOK_PORT={os.environ.get('JARVIS_WEBHOOK_PORT')!r} is not an integer."
-    )
+    ) from err

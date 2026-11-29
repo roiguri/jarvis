@@ -234,7 +234,7 @@ def add_sonarr_series(title: str, quality_profile: str | None = None) -> str:
         return "Error: Sonarr is unreachable."
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 400:
-            return f"Could not add series — it may already exist in Sonarr."
+            return "Could not add series — it may already exist in Sonarr."
         return f"Error: Sonarr returned {e.response.status_code}."
 
 

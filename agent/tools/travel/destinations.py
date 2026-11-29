@@ -38,10 +38,10 @@ def _validate_tz(timezone: str) -> str:
         )
     try:
         ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError) as err:
         raise TravelError(
             f"Unknown timezone {tz!r}. Use an IANA name such as 'Europe/Lisbon'."
-        )
+        ) from err
     return tz
 
 

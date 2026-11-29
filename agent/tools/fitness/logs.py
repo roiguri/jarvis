@@ -9,7 +9,7 @@ call. Which shape auto-routes to which rows comes from the `session_types`
 table, never from the type string alone.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from langchain_core.tools import tool
 

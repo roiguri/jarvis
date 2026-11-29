@@ -1,7 +1,6 @@
 """The trips table: creating trips, pointing the tile at one, moving dates."""
 
 import sqlite3
-from datetime import date
 
 from langchain_core.tools import tool
 
@@ -192,7 +191,6 @@ def _update_trip(
 
     if start_date.strip() or end_date.strip():
         new_s, new_e = _validate_window(start_date, end_date)
-        old_s, old_e = trip["start_date"], trip["end_date"]
         sets.append("start_date = ?"); args.append(new_s)
         sets.append("end_date = ?"); args.append(new_e)
         said.append(f"dates → {new_s} to {new_e}")
