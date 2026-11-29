@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jarvis.app.BuildConfig
 import com.jarvis.app.data.theme.ThemeChoice
@@ -81,7 +85,13 @@ fun SettingsScreen(
 ) {
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val account by viewModel.state.collectAsStateWithLifecycle()
+    val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshNextAlarm()
+        onPauseOrDispose {}
+    }
 
     Column(
         modifier = modifier
@@ -129,6 +139,11 @@ fun SettingsScreen(
                     onClick = {
                         context.startActivity(appNotificationSettingsIntent(context.packageName))
                     },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                WakeUpAlarmCard(
+                    state = nextAlarm,
+                    onToggle = viewModel::toggleNextAlarm,
                 )
 
             }
@@ -196,6 +211,62 @@ private fun NotificationsCard(onClick: () -> Unit) {
             size = 19.dp,
             tint = colors.textQuaternary,
             strokeWidth = 2.2f,
+        )
+    }
+}
+
+@Composable
+private fun WakeUpAlarmCard(
+    state: NextAlarmUiState,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CARD_SHAPE)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, colors.borderField, CARD_SHAPE)
+            .toggleable(
+                value = state.enabled,
+                enabled = !state.syncing,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            )
+            .padding(horizontal = 15.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(ICON_TILE)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.chipBackground),
+            contentAlignment = Alignment.Center,
+        ) {
+            SvgGlyph(pathData = GLYPH_MOON, size = 19.dp, tint = colors.iconPrimary)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Wake-up alarm",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = state.statusLine,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = state.enabled,
+            onCheckedChange = null,
+            enabled = !state.syncing,
         )
     }
 }

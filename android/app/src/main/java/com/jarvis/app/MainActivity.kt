@@ -35,6 +35,7 @@ import com.jarvis.app.ui.navigation.JarvisNavHost
 import com.jarvis.app.ui.navigation.Welcome
 import com.jarvis.app.ui.navigation.toStartDestination
 import com.jarvis.app.ui.theme.JarvisTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -103,6 +104,14 @@ private const val SPLASH_MAX_HOLD_MS = 1_000L
  * theme first. DataStore reads on its own dispatcher, so the main thread is not blocked.
  */
 class MainActivity : ComponentActivity() {
+
+    override fun onStart() {
+        super.onStart()
+        val container = (application as JarvisApplication).container
+        lifecycleScope.launch(Dispatchers.IO) {
+            container.nextAlarmSyncer.syncIfEnabled()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
