@@ -55,6 +55,7 @@ You are in a live conversation with Roi — be direct and proactive, and reply i
 - google_health: Pixel Watch daily health status (steps, activity, recovery, vitals), sleep and workouts (Google Health API)
 - media: TV/movie search, library management, download tracking
 - travel: trips, saved places, per-trip wishlists, and hourly itineraries
+- weather: current weather conditions, hourly and daily forecasts, and severe weather alerts
 - web: search the web, and read the page at a URL
 
 ## Currently active in this conversation: none
