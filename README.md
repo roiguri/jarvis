@@ -1,17 +1,24 @@
 # Jarvis
 
-Monorepo for **Jarvis** — a personal AI assistant spanning three independently deployable components:
+A self-hosted, single-user personal AI assistant built as a monorepo across three independently deployable components:
 
-- **[`agent/`](agent/)** — Stateful LangGraph + Gemini assistant runtime, channel-agnostic gateway (Telegram + Jarvis App long-poll), proactive heartbeat/reminders, memory/episode/file stores, and domain tools. Runs on its own LXC with its own Python 3.11 venv.
-- **[`hub/`](hub/)** — FastAPI + SQLite message hub (`jarvis_app_backend`) exposing `/v1/*` to Android over Tailscale Funnel and `/bot/v1/*` to the agent via long-poll, plus FCM push notifications. Runs on a separate LXC with its own Python 3.11 venv.
-- **[`android/`](android/)** — First-party Kotlin / Jetpack Compose Android client (`com.jarvis.app` / `com.jarvis.app.debug`) talking to the hub over HTTPS + SSE.
+- **[`agent/`](agent/)** — Stateful LangGraph + Gemini assistant runtime with a channel-agnostic gateway (Jarvis App long-poll + Telegram), proactive heartbeat and reminders, file-based memory and SQLite episode store, and scoped domain skills.
+- **[`hub/`](hub/)** — FastAPI + SQLite message hub (`jarvis_app_backend`) serving `/v1/*` to Android over HTTPS + SSE and `/bot/v1/*` to the agent over long-poll, with FCM push notifications.
+- **[`android/`](android/)** — Native Kotlin / Jetpack Compose Android client (`com.jarvis.app`) with chat, interactive blocks, app surfaces, attachments, and device signals.
 
 ```mermaid
 flowchart LR
     AND["android/\nKotlin + Compose"] <-- "HTTPS / SSE\n(/v1/*)" --> HUB["hub/\nFastAPI + SQLite\n(Hub LXC)"]
-    AG["agent/\nLangGraph + Gemini\n(Agent LXC 106)"] -- "Long-poll + REST\n(/bot/v1/*)" --> HUB
+    AG["agent/\nLangGraph + Gemini\n(Agent LXC)"] -- "Long-poll + REST\n(/bot/v1/*)" --> HUB
     AG <-- "Telegram Bot API" --> TG["Telegram"]
 ```
+
+## Design Notes
+
+- **Sandboxed and tool-bounded.** The agent has no shell or general filesystem access — every action goes through an explicit, registered tool, with confirmation prompts for destructive operations.
+- **Proactive by schedule, quiet by default.** A shared scheduler handles reminders, wake triggers, and an hourly heartbeat gate so the model only runs when something is actually due.
+- **Channel-decoupled.** Core agent logic never imports Telegram or the Android hub directly; both plug into a neutral gateway boundary, with the Hub/Agent wire contract shared via [`packages/bot-contract/`](packages/bot-contract/).
+- **Single-user, self-hosted.** Designed for one owner on modest homelab hardware (two small LXCs + SQLite, no external database or broker).
 
 ## Repository Layout
 
@@ -67,3 +74,7 @@ Start at **[`docs/README.md`](docs/README.md)** for the full index and ownership
 - **Android:** [`docs/android/`](docs/android/)
 - **Active Plans:** [`docs/plans/`](docs/plans/)
 - **Local Docs Site:** Run `./scripts/docs.sh` (see [`docs/README.md`](docs/README.md#local-docs-site-preview-mkdocs-material)) for top-tab navigation, full-text search, and Mermaid rendering via [`mkdocs.yml`](mkdocs.yml).
+
+## License
+
+[MIT](LICENSE) © 2026 Roi Guri
