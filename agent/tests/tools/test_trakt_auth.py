@@ -158,8 +158,59 @@ def test_revoked_refresh_token_raises_actionable_auth_error(tmp_path, monkeypatc
     resp = httpx.Response(400, json={"error": "invalid_grant"})
     monkeypatch.setattr(_auth.httpx, "Client", _fake_httpx_client([resp]))
 
-    with pytest.raises(_auth.TraktAuthError, match="python -m tools.media.trakt._auth"):
+    with pytest.raises(_auth.TraktAuthError, match="trakt_authorize"):
         _auth.get_access_token()
+
+
+def test_mtime_change_reloads_tokens_from_disk_without_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
+    path = _write_tokens(tmp_path, access="first_tok", expires_at=int(time.time()) + 7200)
+    assert _auth.get_access_token() == "first_tok"
+
+    # Simulate external CLI re-auth overwriting the file with a newer mtime
+    _write_tokens(tmp_path, access="reauthed_tok", expires_at=int(time.time()) + 7200)
+    st = os.stat(path)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+
+    assert _auth.get_access_token() == "reauthed_tok"
+
+
+def test_poll_device_auth_saves_tokens_and_notifies(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
+    now = int(time.time())
+    responses = [
+        httpx.Response(400),  # pending
+        httpx.Response(
+            200,
+            json={
+                "access_token": "dev_tok",
+                "refresh_token": "dev_ref",
+                "expires_in": 604800,
+                "created_at": now,
+            },
+        ),
+    ]
+    monkeypatch.setattr(_auth.httpx, "Client", _fake_httpx_client(responses))
+    monkeypatch.setattr(_auth.time, "sleep", lambda _: None)
+
+    seen: list[tuple[bool, str]] = []
+    ok, msg = _auth.poll_device_auth(
+        "dcode", 60, 0, on_complete=lambda o, m: seen.append((o, m))
+    )
+    assert ok is True
+    assert "connected" in msg.lower()
+    assert seen == [(True, msg)]
+    assert _auth.get_access_token() == "dev_tok"
+
+
+def test_poll_device_auth_handles_denial(monkeypatch):
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
+    monkeypatch.setattr(_auth.httpx, "Client", _fake_httpx_client([httpx.Response(418)]))
+    monkeypatch.setattr(_auth.time, "sleep", lambda _: None)
+
+    ok, msg = _auth.poll_device_auth("dcode", 60, 0)
+    assert ok is False
+    assert "denied" in msg.lower()
 
 
 def test_corrupt_token_file_raises_auth_error(tmp_path, monkeypatch):

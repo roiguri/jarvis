@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 
 from timeutils import owner_tz
 from tools.media._shared import _NETWORK_ERRORS
+from tools.media.trakt import _auth
 from tools.media.trakt._auth import TraktAuthError, TraktNotConfigured
 from tools.media.trakt._client import format_trakt_error, trakt_get, trakt_post
 from tools.registry import tool_register
@@ -496,3 +497,39 @@ def trakt_remove_item(
         )
     except _HANDLED_ERRORS as exc:
         return format_trakt_error(exc)
+
+
+@tool_register(namespace="media/trakt")
+@tool
+def trakt_authorize() -> str:
+    """Start Trakt OAuth Device Code authorization from chat. Returns the
+    activation URL and short code for Roi to approve on any device, then polls
+    in the background and notifies here when connected. Use when Trakt is not
+    yet authorized or when its token expired/was revoked."""
+    outbox = None
+    outbox_mod = None
+    try:
+        from gateway import outbox as _outbox_mod
+        from gateway.factory import origin_outbox
+
+        outbox = origin_outbox()
+        outbox_mod = _outbox_mod
+    except Exception:
+        pass
+
+    def _notify(_ok: bool, msg: str) -> None:
+        if outbox is not None and outbox_mod is not None:
+            outbox_mod.submit(outbox.notify_owner(msg))
+
+    try:
+        info = _auth.start_background_device_auth(on_complete=_notify)
+    except _HANDLED_ERRORS as exc:
+        return format_trakt_error(exc)
+
+    minutes = max(1, info["expires_in"] // 60)
+    return (
+        "To connect Trakt:\n"
+        f"1. Open: {info['verification_url']}\n"
+        f"2. Enter code: {info['user_code']}\n\n"
+        f"Waiting up to {minutes} minute(s) — I'll notify you here as soon as you approve."
+    )

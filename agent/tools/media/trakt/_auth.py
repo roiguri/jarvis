@@ -20,17 +20,21 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import secrets
 import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
 import config
+
+logger = logging.getLogger(__name__)
 
 TRAKT_API_BASE = "https://api.trakt.tv"
 TRAKT_AUTH_BASE = "https://auth.trakt.tv"
@@ -38,9 +42,9 @@ DEFAULT_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob"
 EXPIRY_MARGIN_SECONDS = 300  # refresh 5 minutes before actual expiry
 
 _REAUTH_MSG = (
-    "Trakt authorization expired or was revoked. Re-run the OAuth setup "
-    "(see tools/media/trakt/SETUP.md: python -m tools.media.trakt._auth) and "
-    "try again."
+    "Trakt authorization expired or was revoked. Call `trakt_authorize` to "
+    "reconnect from chat (or run `python -m tools.media.trakt._auth` on the "
+    "host; see tools/media/trakt/SETUP.md)."
 )
 
 
@@ -54,6 +58,8 @@ class TraktAuthError(RuntimeError):
 
 _lock = threading.Lock()
 _cached_tokens: dict | None = None
+_cached_mtime_ns: int | None = None
+_poll_cancel: threading.Event | None = None
 
 
 def _token_file_path() -> str:
@@ -62,9 +68,10 @@ def _token_file_path() -> str:
 
 def clear_cache() -> None:
     """Reset the in-memory token cache (for tests)."""
-    global _cached_tokens
+    global _cached_tokens, _cached_mtime_ns
     with _lock:
         _cached_tokens = None
+        _cached_mtime_ns = None
 
 
 def get_client_id() -> str:
@@ -101,7 +108,7 @@ def _load_tokens_from_disk() -> dict:
     return data
 
 
-def _save_tokens_to_disk(tokens: dict) -> None:
+def _save_tokens_to_disk(tokens: dict) -> int:
     path = _token_file_path()
     parent = os.path.dirname(path)
     os.makedirs(parent, exist_ok=True)
@@ -118,6 +125,7 @@ def _save_tokens_to_disk(tokens: dict) -> None:
         except OSError:
             pass
         raise
+    return os.stat(path).st_mtime_ns
 
 
 def _parse_token_response(payload: dict, now: float) -> dict:
@@ -164,14 +172,25 @@ def _refresh_tokens(refresh_token: str) -> dict:
 def get_access_token(force_refresh: bool = False) -> str:
     """Return a valid Trakt OAuth Bearer access token.
 
-    Automatically refreshes and atomically persists the rotated refresh token
-    when within ``EXPIRY_MARGIN_SECONDS`` of expiry or when ``force_refresh``
-    is True.
+    Automatically reloads from disk if ``trakt_tokens.json`` was updated
+    externally (e.g. CLI or in-chat re-auth), and refreshes + atomically
+    persists the rotated refresh token when within ``EXPIRY_MARGIN_SECONDS``
+    of expiry or when ``force_refresh`` is True.
     """
-    global _cached_tokens
+    global _cached_tokens, _cached_mtime_ns
     with _lock:
-        if _cached_tokens is None:
+        path = _token_file_path()
+        disk_mtime_ns: int | None = None
+        try:
+            disk_mtime_ns = os.stat(path).st_mtime_ns
+        except FileNotFoundError:
+            _cached_tokens = None
+            _cached_mtime_ns = None
+
+        if _cached_tokens is None or disk_mtime_ns != _cached_mtime_ns:
             _cached_tokens = _load_tokens_from_disk()
+            _cached_mtime_ns = os.stat(path).st_mtime_ns
+
         now = time.time()
         expires_at = _cached_tokens.get("expires_at", 0)
         if force_refresh or now >= (expires_at - EXPIRY_MARGIN_SECONDS):
@@ -179,8 +198,9 @@ def get_access_token(force_refresh: bool = False) -> str:
                 refreshed = _refresh_tokens(_cached_tokens["refresh_token"])
             except TraktAuthError:
                 _cached_tokens = None
+                _cached_mtime_ns = None
                 raise
-            _save_tokens_to_disk(refreshed)
+            _cached_mtime_ns = _save_tokens_to_disk(refreshed)
             _cached_tokens = refreshed
         return _cached_tokens["access_token"]
 
@@ -264,10 +284,9 @@ def run_pkce_auth(redirect_uri: str | None = None) -> None:
     print(f"Authorized! Tokens saved to {_token_file_path()}")
 
 
-def run_device_auth() -> None:
-    """Interactive OAuth2 Device Code flow (alternative to PKCE)."""
+def start_device_auth() -> dict:
+    """Request a new Trakt OAuth Device Code pair."""
     client_id = get_client_id()
-    client_secret = _optional_client_secret()
     with httpx.Client(timeout=15) as client:
         r = client.post(
             f"{TRAKT_AUTH_BASE}/oauth/device/code",
@@ -276,47 +295,119 @@ def run_device_auth() -> None:
         )
         r.raise_for_status()
         data = r.json()
+    return {
+        "device_code": data["device_code"],
+        "user_code": data["user_code"],
+        "verification_url": data["verification_url"],
+        "expires_in": int(data.get("expires_in", 600)),
+        "interval": max(int(data.get("interval", 5)), 1),
+    }
 
-        device_code = data["device_code"]
-        user_code = data["user_code"]
-        verification_url = data["verification_url"]
-        expires_in = int(data.get("expires_in", 600))
-        interval = max(int(data.get("interval", 5)), 1)
 
-        print(f"\n1. Open: {verification_url}")
-        print(f"2. Enter code: {user_code}")
-        print(f"\nWaiting up to {expires_in}s for authorization...")
+def poll_device_auth(
+    device_code: str,
+    expires_in: int,
+    interval: int,
+    *,
+    cancel_event: threading.Event | None = None,
+    on_complete: Callable[[bool, str], None] | None = None,
+) -> tuple[bool, str]:
+    """Poll Trakt until the user approves, denies, expires, or is cancelled."""
+    global _cached_tokens, _cached_mtime_ns
+    client_id = get_client_id()
+    client_secret = _optional_client_secret()
+    poll_body: dict[str, str] = {"code": device_code, "client_id": client_id}
+    if client_secret:
+        poll_body["client_secret"] = client_secret
 
-        deadline = time.time() + expires_in
-        poll_body: dict[str, str] = {"code": device_code, "client_id": client_id}
-        if client_secret:
-            poll_body["client_secret"] = client_secret
+    deadline = time.time() + expires_in
+    ok = False
+    msg = "Trakt authorization timed out. Call `trakt_authorize` to try again."
+
+    with httpx.Client(timeout=15) as client:
         while time.time() < deadline:
-            time.sleep(interval)
-            poll = client.post(
-                f"{TRAKT_AUTH_BASE}/oauth/device/token",
-                json=poll_body,
-                headers={"Content-Type": "application/json"},
-            )
+            if cancel_event is not None:
+                if cancel_event.wait(interval):
+                    return False, "Trakt authorization superseded by a newer request."
+            else:
+                time.sleep(interval)
+
+            try:
+                poll = client.post(
+                    f"{TRAKT_AUTH_BASE}/oauth/device/token",
+                    json=poll_body,
+                    headers={"Content-Type": "application/json"},
+                )
+            except httpx.HTTPError as exc:
+                logger.warning("Trakt device-token poll error: %s", exc)
+                continue
+
             if poll.status_code == 200:
                 tokens = _parse_token_response(poll.json(), time.time())
-                _save_tokens_to_disk(tokens)
-                print(f"Authorized! Tokens saved to {_token_file_path()}")
-                return
+                with _lock:
+                    _cached_mtime_ns = _save_tokens_to_disk(tokens)
+                    _cached_tokens = tokens
+                ok, msg = True, "Trakt connected! OAuth tokens saved and ready to use."
+                break
             if poll.status_code == 400:
                 continue  # pending user approval
             if poll.status_code == 429:
                 interval += 2
                 continue
             if poll.status_code == 418:
-                raise SystemExit("Authorization denied by user.")
+                ok, msg = False, "Trakt authorization was denied."
+                break
             if poll.status_code == 410:
-                raise SystemExit("Device code expired. Run again.")
+                ok, msg = False, "Trakt authorization code expired. Call `trakt_authorize` to try again."
+                break
             if poll.status_code in (404, 409):
-                raise SystemExit(f"Device code invalid or already used (HTTP {poll.status_code}).")
-            poll.raise_for_status()
+                ok, msg = False, f"Trakt device code invalid or already used (HTTP {poll.status_code})."
+                break
+            ok, msg = False, f"Trakt authorization failed (HTTP {poll.status_code})."
+            break
 
-        raise SystemExit("Timed out waiting for authorization.")
+    if on_complete is not None:
+        try:
+            on_complete(ok, msg)
+        except Exception:
+            logger.exception("Trakt auth completion callback failed")
+    return ok, msg
+
+
+def start_background_device_auth(
+    on_complete: Callable[[bool, str], None] | None = None,
+) -> dict:
+    """Start Device Code auth and poll in a daemon thread (cancelling any prior poller)."""
+    global _poll_cancel
+    info = start_device_auth()
+    with _lock:
+        if _poll_cancel is not None:
+            _poll_cancel.set()
+        cancel = threading.Event()
+        _poll_cancel = cancel
+
+    thread = threading.Thread(
+        target=poll_device_auth,
+        args=(info["device_code"], info["expires_in"], info["interval"]),
+        kwargs={"cancel_event": cancel, "on_complete": on_complete},
+        name="trakt-device-auth",
+        daemon=True,
+    )
+    thread.start()
+    return info
+
+
+def run_device_auth() -> None:
+    """Interactive OAuth2 Device Code flow (CLI)."""
+    info = start_device_auth()
+    print(f"\n1. Open: {info['verification_url']}")
+    print(f"2. Enter code: {info['user_code']}")
+    print(f"\nWaiting up to {info['expires_in']}s for authorization...")
+    ok, msg = poll_device_auth(info["device_code"], info["expires_in"], info["interval"])
+    if ok:
+        print(f"Authorized! Tokens saved to {_token_file_path()}")
+    else:
+        raise SystemExit(msg)
 
 
 if __name__ == "__main__":

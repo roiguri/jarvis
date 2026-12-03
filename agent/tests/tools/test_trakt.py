@@ -389,3 +389,21 @@ def test_auth_and_network_errors_surface_cleanly(fake_trakt):
 
     routes_get["/sync/watchlist"] = _net_err
     assert "unreachable" in trakt_mod.trakt_get_watchlist.invoke({})
+
+
+def test_trakt_authorize_returns_url_and_code(monkeypatch):
+    monkeypatch.setattr(
+        _auth,
+        "start_background_device_auth",
+        lambda on_complete=None: {
+            "device_code": "dc",
+            "user_code": "ABCD1234",
+            "verification_url": "https://auth.trakt.tv/activate",
+            "expires_in": 600,
+            "interval": 5,
+        },
+    )
+    out = trakt_mod.trakt_authorize.invoke({})
+    assert "https://auth.trakt.tv/activate" in out
+    assert "ABCD1234" in out
+    assert "10 minute(s)" in out

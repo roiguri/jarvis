@@ -49,6 +49,19 @@
   },
   {
     "destructive": false,
+    "name": "trakt_authorize",
+    "schema": {
+      "description": "Start Trakt OAuth Device Code authorization from chat. Returns the\n    activation URL and short code for Roi to approve on any device, then polls\n    in the background and notifies here when connected. Use when Trakt is not\n    yet authorized or when its token expired/was revoked.",
+      "name": "trakt_authorize",
+      "parameters": {
+        "properties": {},
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
     "name": "trakt_check_status",
     "schema": {
       "description": "Check Roi's watched status for a specific TV show (overall, a specific season,\n    or a specific episode) or a specific movie on Trakt — without listing all shows.\n    Pass `year` or `trakt_id` to disambiguate titles with remakes/duplicates.",

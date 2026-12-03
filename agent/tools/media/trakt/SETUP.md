@@ -25,14 +25,14 @@ TRAKT_CLIENT_ID=your_trakt_client_id_here
 
 ## 3. Authorize once via Device Code flow
 
-Run on the host (headless-friendly — no redirect URI or local callback port needed):
+Either ask Jarvis in chat (*"connect Trakt"* — invokes `trakt_authorize`, sends the activation URL + short code, and saves the token automatically when you approve on your phone), **or** run on the host as `jarvis_user`:
 
 ```bash
-JARVIS_ROOT=/app /app/jarvis_code/agent/venv/bin/python3 -m tools.media.trakt._auth
+sudo -u jarvis_user JARVIS_ROOT=/app /app/jarvis_code/agent/venv/bin/python3 -m tools.media.trakt._auth
 ```
 
-Open the printed `https://auth.trakt.tv/activate` URL on any device, enter the short code, and approve. The CLI polls until approved and writes `/app/jarvis_data/trakt_tokens.json` (`0600`). *(Pass `--pkce --redirect-uri ...` if you prefer PKCE Authorization Code flow.)*
+Open `https://auth.trakt.tv/activate` on any device, enter the short code, and approve. The token pair is written to `/app/jarvis_data/trakt_tokens.json` (`0600`) and picked up immediately by the running service (no restart needed). *(Pass `--pkce --redirect-uri ...` if you prefer PKCE Authorization Code flow.)*
 
 ## 4. Verify & re-auth
 
-If the refresh token is ever revoked or expires without being refreshed, tools return an actionable message telling Roi to re-run step 3 — no service restart is required after re-authorizing.
+If the refresh token is ever revoked or expires without being refreshed, tools return an actionable message — ask Jarvis to reconnect Trakt (`trakt_authorize`) from chat, or re-run the CLI command above. No service restart is required.
