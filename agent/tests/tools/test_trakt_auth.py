@@ -89,7 +89,6 @@ def test_valid_cached_token_returned_without_network(tmp_path, monkeypatch):
 
 def test_near_expiry_triggers_refresh_and_rotates_tokens_on_disk(tmp_path, monkeypatch):
     monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
-    monkeypatch.setenv("TRAKT_CLIENT_SECRET", "csec")
     path = _write_tokens(tmp_path, access="old_tok", refresh="old_ref", expires_at=int(time.time()) + 60)
 
     recorded: list[tuple] = []
@@ -108,17 +107,47 @@ def test_near_expiry_triggers_refresh_and_rotates_tokens_on_disk(tmp_path, monke
     tok = _auth.get_access_token()
     assert tok == "new_tok"
     assert len(recorded) == 1
+    assert recorded[0][1] == "https://auth.trakt.tv/oauth/token"
     body = json.loads(recorded[0][3].decode())
     assert body["grant_type"] == "refresh_token"
     assert body["refresh_token"] == "old_ref"
     assert body["client_id"] == "cid"
-    assert body["client_secret"] == "csec"
+    assert "client_secret" not in body
 
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["access_token"] == "new_tok"
     assert saved["refresh_token"] == "new_ref"
     assert saved["expires_at"] == now + 86400
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+def test_pkce_exchange_and_code_extraction(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
+    verifier, challenge = _auth.generate_pkce_pair()
+    url = _auth.build_pkce_authorize_url("cid", challenge)
+    assert "https://auth.trakt.tv/oauth/authorize?" in url
+    assert f"code_challenge={challenge}" in url
+    assert "code_challenge_method=S256" in url
+    assert _auth._extract_code("http://127.0.0.1:8765/cb?code=abc123&state=x") == "abc123"
+    assert _auth._extract_code("  rawcode  ") == "rawcode"
+
+    recorded: list[tuple] = []
+    resp = httpx.Response(
+        200,
+        json={
+            "access_token": "pkce_tok",
+            "refresh_token": "pkce_ref",
+            "expires_in": 86400,
+            "created_at": int(time.time()),
+        },
+    )
+    monkeypatch.setattr(_auth.httpx, "Client", _fake_httpx_client([resp], recorded))
+    tokens = _auth.exchange_pkce_code("abc123", verifier)
+    assert tokens["access_token"] == "pkce_tok"
+    body = json.loads(recorded[0][3].decode())
+    assert body["grant_type"] == "authorization_code"
+    assert body["code_verifier"] == verifier
+    assert "client_secret" not in body
 
 
 def test_revoked_refresh_token_raises_actionable_auth_error(tmp_path, monkeypatch):

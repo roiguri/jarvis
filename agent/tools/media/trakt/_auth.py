@@ -1,36 +1,44 @@
-"""Trakt API v2 OAuth2 token store and Device Code setup flow.
+"""Trakt API v2 OAuth2 (PKCE) token store and setup CLI.
 
 Trakt access tokens expire in 24 hours and refresh tokens rotate (single-use)
 on every refresh. Static app credentials live in ``/app/secrets/.env``:
 
     TRAKT_CLIENT_ID
-    TRAKT_CLIENT_SECRET
+    # TRAKT_CLIENT_SECRET  (optional — omitted for modern PKCE public apps)
 
 The rotating OAuth token pair is persisted atomically under
 ``config.DATA_DIR / "trakt_tokens.json"`` so each instance (prod / staging)
 keeps its own token state and rotated refresh tokens survive restarts.
 
-Run ``python -m tools.media.trakt._auth`` once on the host to authorize via
-Trakt's Device Code flow (see ``tools/media/trakt/SETUP.md``).
+Run ``python -m tools.media.trakt._auth`` once to authorize via Trakt's
+PKCE Authorization Code flow (or ``--device`` for Device Code flow) — see
+``tools/media/trakt/SETUP.md``.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
+import secrets
+import sys
 import tempfile
 import threading
 import time
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
 import config
 
 TRAKT_API_BASE = "https://api.trakt.tv"
+TRAKT_AUTH_BASE = "https://auth.trakt.tv"
+DEFAULT_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob"
 EXPIRY_MARGIN_SECONDS = 300  # refresh 5 minutes before actual expiry
 
 _REAUTH_MSG = (
-    "Trakt authorization expired or was revoked. Re-run the Device Code setup "
+    "Trakt authorization expired or was revoked. Re-run the OAuth setup "
     "(see tools/media/trakt/SETUP.md: python -m tools.media.trakt._auth) and "
     "try again."
 )
@@ -69,14 +77,9 @@ def get_client_id() -> str:
     return client_id
 
 
-def _get_client_credentials() -> tuple[str, str]:
-    client_id = get_client_id()
-    client_secret = os.environ.get("TRAKT_CLIENT_SECRET", "").strip()
-    if not client_secret:
-        raise TraktNotConfigured(
-            "Trakt OAuth is not configured (missing TRAKT_CLIENT_SECRET in secrets/.env)."
-        )
-    return client_id, client_secret
+def _optional_client_secret() -> str | None:
+    secret = os.environ.get("TRAKT_CLIENT_SECRET", "").strip()
+    return secret or None
 
 
 def _load_tokens_from_disk() -> dict:
@@ -133,18 +136,20 @@ def _parse_token_response(payload: dict, now: float) -> dict:
 
 
 def _refresh_tokens(refresh_token: str) -> dict:
-    client_id, client_secret = _get_client_credentials()
+    client_id = get_client_id()
+    body: dict[str, str] = {
+        "refresh_token": refresh_token,
+        "client_id": client_id,
+        "grant_type": "refresh_token",
+    }
+    client_secret = _optional_client_secret()
+    if client_secret:
+        body["client_secret"] = client_secret
     try:
         with httpx.Client(timeout=15) as client:
             r = client.post(
-                f"{TRAKT_API_BASE}/oauth/token",
-                json={
-                    "refresh_token": refresh_token,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
-                    "grant_type": "refresh_token",
-                },
+                f"{TRAKT_AUTH_BASE}/oauth/token",
+                json=body,
                 headers={"Content-Type": "application/json"},
             )
             r.raise_for_status()
@@ -180,12 +185,92 @@ def get_access_token(force_refresh: bool = False) -> str:
         return _cached_tokens["access_token"]
 
 
-def run_device_auth() -> None:
-    """Interactive OAuth2 Device Code flow for headless setup."""
-    client_id, client_secret = _get_client_credentials()
+def generate_pkce_pair() -> tuple[str, str]:
+    """Return ``(code_verifier, code_challenge)`` for OAuth2 PKCE (S256)."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def build_pkce_authorize_url(
+    client_id: str, code_challenge: str, redirect_uri: str = DEFAULT_REDIRECT_URI
+) -> str:
+    qs = urlencode(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+    )
+    return f"{TRAKT_AUTH_BASE}/oauth/authorize?{qs}"
+
+
+def exchange_pkce_code(
+    code: str, code_verifier: str, redirect_uri: str = DEFAULT_REDIRECT_URI
+) -> dict:
+    """Exchange an authorization code + PKCE verifier for a token pair and save it."""
+    client_id = get_client_id()
+    body: dict[str, str] = {
+        "code": code.strip(),
+        "client_id": client_id,
+        "code_verifier": code_verifier,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }
+    client_secret = _optional_client_secret()
+    if client_secret:
+        body["client_secret"] = client_secret
     with httpx.Client(timeout=15) as client:
         r = client.post(
-            f"{TRAKT_API_BASE}/oauth/device/code",
+            f"{TRAKT_AUTH_BASE}/oauth/token",
+            json=body,
+            headers={"Content-Type": "application/json"},
+        )
+        r.raise_for_status()
+        tokens = _parse_token_response(r.json(), time.time())
+    _save_tokens_to_disk(tokens)
+    return tokens
+
+
+def _extract_code(raw: str) -> str:
+    """Accept either a bare authorization code or a full redirect URL containing ?code=..."""
+    text = raw.strip()
+    if "code=" in text:
+        parsed = urlparse(text)
+        vals = parse_qs(parsed.query).get("code")
+        if vals:
+            return vals[0].strip()
+    return text
+
+
+def run_pkce_auth(redirect_uri: str | None = None) -> None:
+    """Interactive OAuth2 PKCE Authorization Code flow (works headless via paste)."""
+    client_id = get_client_id()
+    redir = (redirect_uri or os.environ.get("TRAKT_REDIRECT_URI") or DEFAULT_REDIRECT_URI).strip()
+    verifier, challenge = generate_pkce_pair()
+    url = build_pkce_authorize_url(client_id, challenge, redir)
+
+    print("\n1. Open this URL in any browser and approve access:")
+    print(f"   {url}\n")
+    print("2. Paste the authorization code (or the full redirect URL containing ?code=...):")
+    raw = input("Code / URL: ")
+    code = _extract_code(raw)
+    if not code:
+        raise SystemExit("No authorization code provided.")
+    exchange_pkce_code(code, verifier, redir)
+    print(f"Authorized! Tokens saved to {_token_file_path()}")
+
+
+def run_device_auth() -> None:
+    """Interactive OAuth2 Device Code flow (alternative to PKCE)."""
+    client_id = get_client_id()
+    client_secret = _optional_client_secret()
+    with httpx.Client(timeout=15) as client:
+        r = client.post(
+            f"{TRAKT_AUTH_BASE}/oauth/device/code",
             json={"client_id": client_id},
             headers={"Content-Type": "application/json"},
         )
@@ -203,15 +288,14 @@ def run_device_auth() -> None:
         print(f"\nWaiting up to {expires_in}s for authorization...")
 
         deadline = time.time() + expires_in
+        poll_body: dict[str, str] = {"code": device_code, "client_id": client_id}
+        if client_secret:
+            poll_body["client_secret"] = client_secret
         while time.time() < deadline:
             time.sleep(interval)
             poll = client.post(
-                f"{TRAKT_API_BASE}/oauth/device/token",
-                json={
-                    "code": device_code,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                },
+                f"{TRAKT_AUTH_BASE}/oauth/device/token",
+                json=poll_body,
                 headers={"Content-Type": "application/json"},
             )
             if poll.status_code == 200:
@@ -239,4 +323,11 @@ if __name__ == "__main__":
     from dotenv import load_dotenv
 
     load_dotenv(config.ENV_FILE)
-    run_device_auth()
+    if "--pkce" in sys.argv:
+        redir_arg = None
+        for i, arg in enumerate(sys.argv[1:], start=1):
+            if arg == "--redirect-uri" and i + 1 < len(sys.argv):
+                redir_arg = sys.argv[i + 1]
+        run_pkce_auth(redirect_uri=redir_arg)
+    else:
+        run_device_auth()

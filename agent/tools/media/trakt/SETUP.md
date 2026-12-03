@@ -1,11 +1,11 @@
 # media/trakt — one-time setup
 
-Connects Jarvis to Roi's Trakt account via Trakt API v2.
+Connects Jarvis to Roi's Trakt account via Trakt API v2 (OAuth2 PKCE).
 
-- **Public endpoints** (`trending`, `popular`) work with just the app's **Client ID** (`trakt-api-key`).
-- **Personal endpoints** (watchlist, custom lists, watch history, show/episode watched status, personal calendar, recommendations, list edits) require OAuth2.
+- **Public endpoints** (title search) work with just the app's **Client ID** (`trakt-api-key`).
+- **Personal endpoints** (watchlist, custom lists, watch history, show/episode/movie watched status, personal calendar, list edits) require OAuth2.
 
-Because Trakt access tokens expire in 24 hours and **refresh tokens rotate on every refresh**, the rotating token pair is stored in `<JARVIS_ROOT>/jarvis_data/trakt_tokens.json` (mode `0600`) rather than in `/app/secrets/.env`.
+Modern Trakt apps use **PKCE** (no `client_secret` is issued). Because Trakt access tokens expire in 24 hours and **refresh tokens rotate on every refresh**, the rotating token pair is stored in `<JARVIS_ROOT>/jarvis_data/trakt_tokens.json` (mode `0600`) rather than in `/app/secrets/.env`.
 
 ## 1. Create a Trakt API App
 
@@ -14,26 +14,24 @@ Because Trakt access tokens expire in 24 hours and **refresh tokens rotate on ev
    ```text
    urn:ietf:wg:oauth:2.0:oob
    ```
-3. Save and copy the **Client ID** and **Client Secret**.
+   *(Or any localhost redirect URI like `http://127.0.0.1:8765/callback` — you can paste the full redirected URL containing `?code=...`.)*
+3. Save and copy the **Client ID**.
 
-## 2. Add app credentials to `/app/secrets/.env`
+## 2. Add Client ID to `/app/secrets/.env`
 
 ```bash
 TRAKT_CLIENT_ID=your_trakt_client_id_here
-TRAKT_CLIENT_SECRET=your_trakt_client_secret_here
 ```
 
 ## 3. Authorize once via Device Code flow
 
-Run on the host (headless-friendly — no local browser or callback port needed):
+Run on the host (headless-friendly — no redirect URI or local callback port needed):
 
 ```bash
 JARVIS_ROOT=/app /app/jarvis_code/agent/venv/bin/python3 -m tools.media.trakt._auth
 ```
 
-Open the printed `https://trakt.tv/activate` URL on any device, enter the short code, and approve. The CLI polls until approved and writes `/app/jarvis_data/trakt_tokens.json` (`0600`).
-
-> For staging, run with `JARVIS_ROOT=/jarvis_staging` (or keep staging unauthenticated if you only want to test public endpoints).
+Open the printed `https://auth.trakt.tv/activate` URL on any device, enter the short code, and approve. The CLI polls until approved and writes `/app/jarvis_data/trakt_tokens.json` (`0600`). *(Pass `--pkce --redirect-uri ...` if you prefer PKCE Authorization Code flow.)*
 
 ## 4. Verify & re-auth
 
