@@ -14,11 +14,12 @@
   - media/radarr: movie library — search, add, monitor, delete, quality profiles
   - media/sonarr: TV library — search, add, monitor seasons/episodes, delete
   - media/system: media stack health and library overview across services
+  - media/trakt: Trakt — watchlist, custom lists, watch history, show/episode/movie status, calendar
 - travel: trips, saved places, per-trip wishlists, and hourly itineraries
 - weather: current weather conditions, hourly and daily forecasts, and severe weather alerts
 - web: search the web, and read the page at a URL
 
-## Currently active in this conversation: collections, cookbook, files, fitness, fitness/logging, fitness/plans, fitness/schedule, github, google_health, media, media/jellyseerr, media/prowlarr, media/radarr, media/sonarr, media/system, travel, weather, web
+## Currently active in this conversation: collections, cookbook, files, fitness, fitness/logging, fitness/plans, fitness/schedule, github, google_health, media, media/jellyseerr, media/prowlarr, media/radarr, media/sonarr, media/system, media/trakt, travel, weather, web
 
 ## collections — rules
 - Address an item by its id and a collection by its exact name. If you don't know either, list first and pick from what comes back — never guess, and never create a second spelling of a collection that already exists.
@@ -75,6 +76,7 @@ This skill is split into sub-skills. Activate only the one(s) you need:
 - media/prowlarr — indexer search
 - media/jellyseerr — requests
 - media/system — health / library overview
+- media/trakt — watchlist, lists, watch history, show/episode status, calendar
 
 ## travel — rules
 - Address a trip by its `trip_id` and a destination by its exact name. If you don't know either, list them and pick from what comes back — never guess, and never invent a second spelling of a destination that already exists.
