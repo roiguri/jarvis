@@ -24,6 +24,7 @@ Always on: 10 tools, ≈2144 tokens — activate_skill, delete_memory, list_memo
 | media/radarr | 21 | ≈3130 | +11 tools, ≈+986 |
 | media/sonarr | 21 | ≈3173 | +11 tools, ≈+1029 |
 | media/system | 12 | ≈2310 | +2 tools, ≈+166 |
+| media/trakt | 17 | ≈2913 | +7 tools, ≈+769 |
 | travel | 16 | ≈6116 | +6 tools, ≈+3972 |
 | weather | 11 | ≈2544 | +1 tools, ≈+400 |
 | web | 12 | ≈2509 | +2 tools, ≈+365 |
@@ -49,6 +50,7 @@ Always on: 11 tools, ≈2459 tokens — activate_skill, delete_memory, heartbeat
 | media/radarr | 22 | ≈3445 | +11 tools, ≈+986 |
 | media/sonarr | 22 | ≈3488 | +11 tools, ≈+1029 |
 | media/system | 13 | ≈2625 | +2 tools, ≈+166 |
+| media/trakt | 18 | ≈3228 | +7 tools, ≈+769 |
 | travel | 17 | ≈6431 | +6 tools, ≈+3972 |
 | weather | 12 | ≈2859 | +1 tools, ≈+400 |
 | web | 13 | ≈2824 | +2 tools, ≈+365 |

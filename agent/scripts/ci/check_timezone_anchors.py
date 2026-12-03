@@ -63,6 +63,7 @@ ANCHORS: dict[str, tuple[str, str]] = {
     "tools/fitness/plans.py": ("home", "Sunday-anchored Israel week quotas"),
     "tools/fitness/reports.py": ("home", "reports over Israel-dated fitness rows"),
     "tools/google_health/google_health_tools.py": ("owner", "the watch travels with the owner"),
+    "tools/media/trakt/trakt.py": ("owner", "Trakt calendar 'starting today' follows the owner's current date"),
     "signals/wake_up.py": ("owner", "phone alarm and watch travel with the owner"),
 }
 

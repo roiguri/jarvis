@@ -17,6 +17,7 @@ The canonical list of every environment variable — checked against live instan
 ### Integration Setup Notes
 
 - **Sonarr / Radarr / Prowlarr / Jellyseerr:** API keys are under **Settings → General → API Key** in each web UI.
+- **Trakt (`media/trakt` sub-skill):** App Client ID + Client Secret in `.env`, plus one-time Device Code OAuth (`python -m tools.media.trakt._auth`) storing rotating tokens under `jarvis_data/trakt_tokens.json` — see [`tools/media/trakt/SETUP.md`](tools/media/trakt/SETUP.md).
 - **Tavily (`web` skill):** Free "Researcher" plan at https://app.tavily.com (1,000 credits/month shared across endpoints: 1 credit per `web_search`, 1 credit per 5 URLs for `fetch_url`). On quota exhaustion, `web_search` falls back to model knowledge and `fetch_url` reports that it could not read the page rather than guessing.
 - **GitHub (`github` skill):** Classic Personal Access Token (**Settings → Developer settings → Tokens (classic)**) with `repo` scope. Without `GITHUB_TOKEN`, tools return a graceful "not configured" message; reads are autonomous and writes require owner confirmation.
 - **Google Health (Pixel Watch):** Full OAuth setup (GCP project, External consent published to *In production*, Desktop client, refresh-token minting, sanity check) lives in [`tools/google_health/SETUP.md`](tools/google_health/SETUP.md). Missing vars degrade gracefully; revoked tokens return an actionable re-auth message.

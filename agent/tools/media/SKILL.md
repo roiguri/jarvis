@@ -9,3 +9,4 @@ This skill is split into sub-skills. Activate only the one(s) you need:
 - media/prowlarr — indexer search
 - media/jellyseerr — requests
 - media/system — health / library overview
+- media/trakt — watchlist, lists, watch history, show/episode status, calendar

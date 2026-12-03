@@ -1,0 +1,252 @@
+[
+  {
+    "destructive": false,
+    "name": "trakt_add_item",
+    "schema": {
+      "description": "Add a movie or TV show to Roi's Trakt watchlist (default) or a custom list\n    (pass `list_slug`). Pass `year` or `trakt_id` to disambiguate titles.",
+      "name": "trakt_add_item",
+      "parameters": {
+        "properties": {
+          "list_slug": {
+            "default": "watchlist",
+            "type": "string"
+          },
+          "media_type": {
+            "default": "movie",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "trakt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
+    "name": "trakt_check_status",
+    "schema": {
+      "description": "Check Roi's watched status for a specific TV show (overall, a specific season,\n    or a specific episode) or a specific movie on Trakt — without listing all shows.\n    Pass `year` or `trakt_id` to disambiguate titles with remakes/duplicates.",
+      "name": "trakt_check_status",
+      "parameters": {
+        "properties": {
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "media_type": {
+            "default": "show",
+            "type": "string"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "trakt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
+    "name": "trakt_get_calendar",
+    "schema": {
+      "description": "Get upcoming episodes ('shows') or movie releases ('movies') from Roi's\n    personal Trakt calendar starting today (1 to 33 days).",
+      "name": "trakt_get_calendar",
+      "parameters": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "type": "integer"
+          },
+          "media_type": {
+            "default": "shows",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
+    "name": "trakt_get_history",
+    "schema": {
+      "description": "Get Roi's recently watched movies and/or episodes from Trakt history.\n    media_type can be 'all', 'movies', or 'episodes' (alias: 'shows').",
+      "name": "trakt_get_history",
+      "parameters": {
+        "properties": {
+          "limit": {
+            "default": 20,
+            "type": "integer"
+          },
+          "media_type": {
+            "default": "all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
+    "name": "trakt_get_lists",
+    "schema": {
+      "description": "List Roi's custom Trakt lists (when list_slug is empty), or show items inside\n    a specific custom list (pass its slug, e.g. 'favorites').",
+      "name": "trakt_get_lists",
+      "parameters": {
+        "properties": {
+          "limit": {
+            "default": 25,
+            "type": "integer"
+          },
+          "list_slug": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": false,
+    "name": "trakt_get_watchlist",
+    "schema": {
+      "description": "List items on Roi's Trakt watchlist. media_type can be 'all', 'movies', or\n    'shows'. Use when the user asks what is on their Trakt watchlist.",
+      "name": "trakt_get_watchlist",
+      "parameters": {
+        "properties": {
+          "limit": {
+            "default": 25,
+            "type": "integer"
+          },
+          "media_type": {
+            "default": "all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  },
+  {
+    "destructive": true,
+    "name": "trakt_remove_item",
+    "schema": {
+      "description": "Remove a movie or TV show from Roi's Trakt watchlist (default) or a custom\n    list (pass `list_slug`). Sends a confirmation request before executing. Pass\n    `year` or `trakt_id` to disambiguate titles.",
+      "name": "trakt_remove_item",
+      "parameters": {
+        "properties": {
+          "list_slug": {
+            "default": "watchlist",
+            "type": "string"
+          },
+          "media_type": {
+            "default": "movie",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "trakt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      }
+    },
+    "scopes": null
+  }
+]
