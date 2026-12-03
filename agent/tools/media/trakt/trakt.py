@@ -36,6 +36,51 @@ def _short_date(iso_ts: str | None) -> str:
     return str(iso_ts)[:10]
 
 
+def _tracked_ids(candidates: list[dict], media_type: str) -> tuple[set[int], set[int]]:
+    """Best-effort check of which ambiguous candidates are watched or on watchlist.
+
+    Checks ``/sync/history/{plural}/{tid}?limit=1`` per candidate (max 5) so
+    large libraries are never truncated by pagination.
+    """
+    plural = "movies" if media_type == "movie" else "shows"
+    watched: set[int] = set()
+    watchlist: set[int] = set()
+    for r in candidates[:5]:
+        tid = ((r.get(media_type) or {}).get("ids") or {}).get("trakt")
+        if tid is None:
+            continue
+        try:
+            hist = trakt_get(f"/sync/history/{plural}/{tid}", params={"limit": 1}, auth=True)
+            if hist:
+                watched.add(tid)
+        except Exception:
+            break  # unauthenticated or offline — skip remaining candidates
+    try:
+        for entry in trakt_get(f"/sync/watchlist/{plural}", params={"limit": 1000}, auth=True) or []:
+            tid = ((entry.get(media_type) or {}).get("ids") or {}).get("trakt")
+            if tid is not None:
+                watchlist.add(tid)
+    except Exception:
+        pass
+    return watched, watchlist
+
+
+def _format_candidates(candidates: list[dict], media_type: str) -> str:
+    watched, watchlist = _tracked_ids(candidates, media_type)
+    lines = []
+    for r in candidates[:5]:
+        media = r[media_type]
+        tid = (media.get("ids") or {}).get("trakt")
+        tags = []
+        if tid in watched:
+            tags.append("watched")
+        if tid in watchlist:
+            tags.append("on watchlist")
+        suffix = f" ({', '.join(tags)})" if tags else ""
+        lines.append(f"- {_format_label(media)}{suffix}")
+    return "\n".join(lines)
+
+
 def _resolve_media(
     title: str,
     media_type: str,
@@ -75,7 +120,7 @@ def _resolve_media(
     if year is not None:
         year_matches = [r for r in results if r[media_type].get("year") == year]
         if not year_matches:
-            listed = "\n".join(f"- {_format_label(r[media_type])}" for r in results)
+            listed = _format_candidates(results, media_type)
             return (
                 None,
                 f"No {media_type} matched '{query}' ({year}). Closest Trakt results:\n{listed}",
@@ -99,7 +144,7 @@ def _resolve_media(
         if s0 > 0 and s0 >= s1 * 2.0:
             return candidates[0][media_type], None
 
-    listed = "\n".join(f"- {_format_label(r[media_type])}" for r in candidates[:5])
+    listed = _format_candidates(candidates, media_type)
     return (
         None,
         f"Multiple {plural} matched '{query}'. Re-run with `year` or `trakt_id` to pick one:\n{listed}",

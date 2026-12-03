@@ -253,11 +253,16 @@ def test_ambiguity_returns_candidates_and_year_or_id_disambiguates(fake_trakt):
             "show": {"title": "The Office", "year": 2001, "ids": {"trakt": 2980}},
         },
     ]
-    # Ambiguous without year/trakt_id -> lists both instead of guessing
+    routes_get["/sync/history/shows/2305"] = [{"watched_at": "2024-05-01T20:00:00.000Z"}]
+    routes_get["/sync/history/shows/2980"] = []
+    routes_get["/sync/watchlist/shows"] = [
+        {"show": {"title": "The Office", "year": 2001, "ids": {"trakt": 2980}}}
+    ]
+    # Ambiguous without year/trakt_id -> lists both with watched/watchlist tags
     amb = trakt_mod.trakt_check_status.invoke({"title": "The Office", "media_type": "show"})
     assert "Multiple shows matched 'The Office'" in amb
-    assert "The Office (2005) [trakt_id: 2305]" in amb
-    assert "The Office (2001) [trakt_id: 2980]" in amb
+    assert "- The Office (2005) [trakt_id: 2305] (watched)" in amb
+    assert "- The Office (2001) [trakt_id: 2980] (on watchlist)" in amb
 
     # Disambiguated with year
     routes_get["/shows/2305/progress/watched"] = {
