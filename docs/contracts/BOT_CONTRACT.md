@@ -6,7 +6,7 @@
 Agent-facing HTTP JSON contract shared by `hub/` and `agent/` via `packages/bot-contract`.
 The structural hash excludes prose-only schema metadata (`description`, `title`, `examples`).
 
-`bot_contract_version`: `c54409bc24dfa6cf`
+`bot_contract_version`: `5748ef555ad3cc80`
 
 ## Endpoints
 
@@ -1142,6 +1142,19 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
       ],
       "default": null,
       "title": "Blocks"
+    },
+    "client_msg_id": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Client Msg Id"
     },
     "meta": {
       "$ref": "#/$defs/BotMessageMeta"

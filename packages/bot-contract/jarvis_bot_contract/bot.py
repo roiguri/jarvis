@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .ids import AttachmentId
+from .ids import AttachmentId, ClientMsgId
 from .messages import Block, Message, MetaBase
 from .signals import DeviceSignal, SignalKind
 
@@ -66,6 +66,7 @@ class BotMessageMeta(MetaBase):
 class BotSendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    client_msg_id: ClientMsgId | None = None
     text: str | None = None
     blocks: list[Block] | None = None
     attachment_ids: list[AttachmentId] = Field(default_factory=list)

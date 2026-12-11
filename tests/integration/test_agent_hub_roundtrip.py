@@ -392,3 +392,39 @@ async def test_attachment_roundtrip_device_to_agent_and_agent_to_device(device_c
         downloaded = await device_client.get(f"/v1/attachments/{bot_att_id}")
         assert downloaded.status_code == 200
         assert downloaded.content == outbound_bytes
+
+
+@pytest.mark.asyncio
+async def test_bot_send_retry_after_dropped_response_does_not_duplicate(device_client, monkeypatch):
+    """Simulate a transport drop AFTER the hub already persisted the reply:
+    HubClient retries with the same client_msg_id and the hub returns the
+    stored message without creating a duplicate row."""
+    import httpx
+    from gateway.channels.jarvis_app import client as client_mod
+
+    monkeypatch.setattr(client_mod, "SEND_RETRY_DELAYS_S", (0.0, 0.0))
+
+    async with running_agent_stack() as stack:
+        real_post = stack.hub_client._client.post
+        dropped_once = False
+
+        async def flaky_post(url, *args, **kwargs):
+            nonlocal dropped_once
+            resp = await real_post(url, *args, **kwargs)
+            if url == "/bot/v1/messages" and not dropped_once:
+                dropped_once = True
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response")
+            return resp
+
+        monkeypatch.setattr(stack.hub_client._client, "post", flaky_post)
+
+        created = await stack.hub_client.send_message({"text": "exactly once"})
+        assert dropped_once is True
+        assert created["text"] == "exactly once"
+
+        history = await device_client.get("/v1/messages")
+        assert history.status_code == 200
+        assistant_msgs = [m for m in history.json()["items"] if m["role"] == "assistant"]
+        assert len(assistant_msgs) == 1
+        assert assistant_msgs[0]["id"] == created["id"]
+
