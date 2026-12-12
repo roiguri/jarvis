@@ -502,6 +502,27 @@ class ChatViewModel internal constructor(
     }
 
     /**
+     * Handles a notification tap delivered to Chat via `onNewIntent` — which Android runs AFTER
+     * `onStart` (between `onStart` and `onResume`) on a background resume, and without `onStart`
+     * firing at all when a notification is tapped from the shade while Chat is already visible.
+     *
+     * Forces the current visit to re-evaluate its landing at the normal open position
+     * (`AtDivider` when unread messages exist, or `AtBottom(forced = true)` otherwise),
+     * overriding any saved scrolled-up position. Deliberately does NOT call
+     * [EventStream.beginSession]: on a background resume [onChatForegroundReturn] already reset
+     * it ahead of [connect], and on an in-place shade tap the stream is already connected and
+     * caught up — clearing [caughtUp] with no new [connect] would stall the landing forever.
+     */
+    fun onNotificationTap() {
+        hasLandedFlow.value = false
+        readSnapshotFlow.value = null
+        unreadBoundaryFlow.value = null
+        landingLeftAtBottomFlow.value = true
+        landingForcedFlow.value = true
+        viewModelScope.launch { snapshotVisit() }
+    }
+
+    /**
      * [onReconnectHealthCheck]'s own `Rebuilt` branch, called AFTER [cache]'s history is already
      * gone — a rewrite invalidates the divider, the landing and the advance guard exactly as
      * thoroughly as `resetHistory` invalidates the cache they were reading, and it can land

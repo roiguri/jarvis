@@ -449,4 +449,78 @@ class ChatViewModelVisitTest {
         cache.markRead(10)
         assertNull(vm.oldestUnreadTarget())
     }
+
+    @Test
+    fun `a notification tap arriving after ON_START overrides a scrolled-up return`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(10)
+        vm.onChatForegroundReturn()
+        advanceUntilIdle()
+        vm.land()
+
+        // Reader scrolls up in history and backgrounds the app; new replies arrive.
+        vm.setFollowBottom(false)
+        vm.onChatBackgrounded(isConfigChange = false)
+        cache.merge((11..12).map(::serverMessage))
+
+        // Android delivers ON_START before onNewIntent: the initial return sees no tap yet
+        // and would keep the scrolled-up position.
+        vm.onChatForegroundReturn(forceOpenAtNormalPosition = false)
+        advanceUntilIdle()
+        assertFalse(vm.landingLeftAtBottom.value)
+        assertFalse(vm.landingForced.value)
+        vm.land()
+
+        // Milliseconds later, onNewIntent delivers the notification tap.
+        vm.onNotificationTap()
+        assertFalse(vm.hasLanded.value)
+        assertTrue(vm.landingLeftAtBottom.value)
+        assertTrue(vm.landingForced.value)
+        advanceUntilIdle()
+
+        val boundary = vm.unreadBoundary.value!!
+        val verdict = vm.readSession.decideLanding(
+            dividerIndex = boundary.position,
+            caughtUp = true,
+            rowsLoaded = true,
+            unreadNow = vm.unreadCountNow(),
+            hasReadAnchor = boundary.hasReadAnchor,
+            leftAtBottom = vm.landingLeftAtBottom.value,
+            forced = vm.landingForced.value,
+        )
+        assertEquals(LandingVerdict.AtDivider(1), verdict)
+    }
+
+    @Test
+    fun `an in-place notification tap while scrolled up forces AtBottom without stalling caughtUp`() = runTest {
+        cache.merge((1..10).map(::serverMessage))
+        cache.markRead(10)
+        vm.onChatForegroundReturn()
+        vm.connect()
+        runCurrent()
+        assertTrue(vm.caughtUp.value)
+        vm.land()
+
+        // Reader scrolls up without leaving the activity, then taps a notification from the shade.
+        vm.setFollowBottom(false)
+        vm.onNotificationTap()
+        assertTrue("in-place tap must not clear caughtUp with no new connect()", vm.caughtUp.value)
+        assertFalse(vm.hasLanded.value)
+        assertTrue(vm.landingLeftAtBottom.value)
+        assertTrue(vm.landingForced.value)
+        runCurrent()
+
+        val boundary = vm.unreadBoundary.value!!
+        val verdict = vm.readSession.decideLanding(
+            dividerIndex = if (boundary.serverId != null) boundary.position else -1,
+            caughtUp = vm.caughtUp.value,
+            rowsLoaded = true,
+            unreadNow = vm.unreadCountNow(),
+            hasReadAnchor = boundary.hasReadAnchor,
+            leftAtBottom = vm.landingLeftAtBottom.value,
+            forced = vm.landingForced.value,
+        )
+        assertEquals(LandingVerdict.AtBottom(forced = true), verdict)
+        vm.disconnect()
+    }
 }

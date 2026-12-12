@@ -317,22 +317,15 @@ fun ChatScreen(
     // establish, but ordering it first means the shade is cleared no earlier than the connection
     // being kicked off, never before anything has started catching the chat back up.
     LifecycleStartEffect(Unit) {
-        // Claimed here, synchronously, rather than through a Compose collector: a notification
-        // tap's own Intent is read in MainActivity's onNewIntent, which the platform guarantees
-        // runs before onResume — and therefore before this ON_START callback — so the seam's
-        // value is already settled by the time this line runs, no recomposition required to see
-        // it. `consumeNotificationTap` (not `consume`) so a pairing link that happens to be
-        // waiting in the same slot is left for the routing collector's own claim, and so nothing
-        // here can race that collector over the same event: the routing collector never claims a
-        // tap at all, only navigates off it, leaving this the one place that does.
-        val forceOpenAtNormalPosition = navigationIntents.consumeNotificationTap()
         // Must run before connect(): a genuine return resets the divider snapshot, the landing
         // and EventStream's own catch-up flag (§6c) — connect()'s stream would otherwise race
         // past that reset and leave the catch-up flag permanently stuck (ChatViewModel's own doc
         // on `onChatForegroundReturn` has the full reasoning). A no-op on a rotation, the only
         // case ReadSession does not count as a departure — this shares the edge deliberately, not
-        // by default.
-        viewModel.onChatForegroundReturn(forceOpenAtNormalPosition)
+        // by default. Notification taps are claimed reactively below rather than here because
+        // Android delivers `onNewIntent` after `onStart` (between `onStart` and `onResume`), or
+        // without `onStart` at all when tapped from the shade while Chat is already visible.
+        viewModel.onChatForegroundReturn()
         // Also on a rotation, which the call above ignores: cheap, and the one edge that always
         // follows a deep sleep or a clock change.
         viewModel.rejudgePins()
@@ -342,6 +335,20 @@ fun ChatScreen(
         onStopOrDispose {
             viewModel.disconnect()
             audioPlayback.pauseForBackground()
+        }
+    }
+
+    // Single consumer for notification taps across every delivery path: cold start, background
+    // resume (`onStart` -> `onNewIntent` -> `onResume`), shade tap while already on Chat
+    // (`onPause` -> `onNewIntent` -> `onResume`), and pop-back from a mini-app/Search/Settings.
+    // `consumeNotificationTap` claims only a tap (leaving any pairing link untouched) and clears
+    // the slot once so a rotation or later return never replays the forced landing.
+    LaunchedEffect(navigationIntents) {
+        navigationIntents.pending.collect { intent ->
+            if (intent is NavigationIntent.NotificationTap && navigationIntents.consumeNotificationTap()) {
+                viewModel.onNotificationTap()
+                onChatForegrounded()
+            }
         }
     }
 
