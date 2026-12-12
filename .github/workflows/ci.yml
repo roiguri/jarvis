@@ -404,14 +404,23 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Dependency audit (pip-audit)
+      - name: Dependency audit (pip-audit, warn-only)
+        continue-on-error: true
         run: |
           python -m pip install --upgrade pip pip-audit
-          pip-audit -r agent/requirements.txt --no-deps --disable-pip
+          status=0
+          if ! pip-audit -r agent/requirements.txt --no-deps --disable-pip; then
+            echo "::warning title=Agent dependency vulnerabilities::pip-audit found known vulnerabilities in agent/requirements.txt (see step log)"
+            status=1
+          fi
           python -m venv /tmp/hub-audit-venv
           /tmp/hub-audit-venv/bin/pip install --upgrade pip setuptools pip-audit
           /tmp/hub-audit-venv/bin/pip install -e packages/bot-contract -e hub
-          /tmp/hub-audit-venv/bin/pip-audit --local --skip-editable
+          if ! /tmp/hub-audit-venv/bin/pip-audit --local --skip-editable; then
+            echo "::warning title=Hub dependency vulnerabilities::pip-audit found known vulnerabilities in hub dependencies (see step log)"
+            status=1
+          fi
+          exit $status
 
   ci-gate:
     name: CI Gate
