@@ -427,6 +427,30 @@ class MessageSenderAttachmentTest {
             attachmentCacheFile(cacheRoot, uploaded).exists(),
         )
     }
+
+    @Test
+    fun `missing local attachment file fails terminally instead of retrying forever`() = runTest {
+        cache.stageOutgoing("req-missing", "", listOf(imagePick("a")))
+        api.uploadThrowable = java.io.FileNotFoundException("gone")
+
+        val outcome = sender.send("req-missing", "2026-07-11T12:00:00Z", "")
+
+        assertEquals(SendOutcome.Rejected, outcome)
+        assertEquals(SendState.FAILED.name, cache.outgoingRow("req-missing")?.sendState)
+        assertEquals(null, api.lastSendAttachmentIds)
+    }
+
+    @Test
+    fun `revoked local attachment permission fails terminally instead of retrying forever`() = runTest {
+        cache.stageOutgoing("req-revoked", "", listOf(imagePick("a")))
+        api.uploadThrowable = SecurityException("permission revoked")
+
+        val outcome = sender.send("req-revoked", "2026-07-11T12:00:00Z", "")
+
+        assertEquals(SendOutcome.Rejected, outcome)
+        assertEquals(SendState.FAILED.name, cache.outgoingRow("req-revoked")?.sendState)
+        assertEquals(null, api.lastSendAttachmentIds)
+    }
 }
 
 // -------------------------------------------------------------------------- fakes
@@ -444,6 +468,7 @@ private data class UploadCall(
 private class FakeAttachmentUploadApi : MessagesApi {
     var sendResult: NetworkOutcome<Message> = NetworkOutcome.Offline
     var uploadResults: MutableList<NetworkOutcome<Attachment>> = mutableListOf()
+    var uploadThrowable: Throwable? = null
     var progressToReport: List<Float> = emptyList()
     val uploadCalls = mutableListOf<UploadCall>()
     val lastReportedProgress = mutableMapOf<String, Float>()
@@ -478,6 +503,7 @@ private class FakeAttachmentUploadApi : MessagesApi {
         onProgress: (Float) -> Unit,
     ): NetworkOutcome<Attachment> {
         uploadCalls += UploadCall(mimeType, filename, sizeBytes, width, height, blurPreview, durationMs)
+        uploadThrowable?.let { throw it }
         // The localId isn't visible here — reported against a synthetic key so the one test that
         // cares can still see the callback fired with the final value.
         progressToReport.forEach { fraction ->

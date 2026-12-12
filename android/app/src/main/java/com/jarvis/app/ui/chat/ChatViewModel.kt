@@ -1301,13 +1301,6 @@ class ChatViewModel internal constructor(
     private val voiceDurationProbe = MediaMetadataDurationProbe()
     private var voiceTakeJob: Job? = null
 
-    /** The file behind the take [stopAndSendVoiceTake] has already sent — keyed on the file, not
-     * a plain in-progress flag, because a flag set and cleared around a suspending call has
-     * exactly the same race a stale Compose read does; the file is already unique per take
-     * ([com.jarvis.app.data.voice.newVoiceNoteFile]), so comparing against it asks the one honest
-     * question: has *this* take already gone out. */
-    private var voiceSentFile: File? = null
-
     /** Whether there is still a live take under the locked bar for [pauseVoiceTake]/
      * [resumeVoiceTake] to act on — derived straight from [VoiceRecorder.current] rather than a
      * second, hand-toggled flag any of this file's own transitions would otherwise have to
@@ -1518,20 +1511,12 @@ class ChatViewModel internal constructor(
         viewModelScope.launch { cancelUnclaimedVoiceTake(cacheDir) }
     }
 
-    /** [cancelVoiceTake] and [discardLockedVoiceTake] share this — [VoiceRecorder.cancel] deletes
-     * a [VoiceRecorderState.Stopped] file unconditionally, which is exactly right when nothing
-     * has claimed it yet (the cap stopping capture early, then a real cancel latching, is the
-     * ordinary shape of that). It stops being right the moment [stopAndSendVoiceTake] has already
-     * claimed that same file: a stale cancel or discard dispatched from a caller that has not yet
-     * observed the send — the same `collectAsState()` lag [releaseVoiceTake] already guards
-     * against — must not delete a file a staged, not-yet-uploaded message still points at.
-     * [voiceSentFile] is the one record of "already claimed" both send and this share, so
-     * checking it here, in the one place both callers funnel through, is what a third caller
-     * cannot get wrong by forgetting to. */
+    /** [cancelVoiceTake] and [discardLockedVoiceTake] share this. Once [stopAndSendVoiceTake]
+     * claims a finished take via [VoiceRecorder.stopAndClaim], the recorder is already back in
+     * [VoiceRecorderState.Idle], so a stale cancel or discard arriving afterward is a guaranteed
+     * no-op and can never delete a file already handed to the outbox. */
     private suspend fun cancelUnclaimedVoiceTake(cacheDir: () -> File) {
         val recorder = voiceRecorder(cacheDir)
-        val current = recorder.current.value
-        if (current is VoiceRecorderState.Stopped && current.file == voiceSentFile) return
         withContext(voiceIoDispatcher) { recorder.cancel() }
     }
 
@@ -1590,24 +1575,16 @@ class ChatViewModel internal constructor(
         }
     }
 
-    /** [releaseVoiceTake] and [sendLockedVoiceTake] share this — stop the encoder, resolve the
-     * real duration, hand the result to [sendVoiceNote]. Idempotent by design: the cap may
-     * already have stopped the encoder, in which case [VoiceRecorder.stop] returns the state it
-     * already reached rather than doing anything twice — which is exactly why a second call into
-     * *this* function, for the same file, must not send a second time: a duplicate dispatch of
-     * the same gesture, or a caller acting on a lock flag it has not yet observed flip, would
-     * otherwise see the same already-`Stopped` state and build a second, independent
-     * [PendingAttachment] pointing at the one file. [voiceSentFile] is checked and claimed
-     * immediately after `stop()` returns, before either of the suspending calls below, so nothing
-     * intervenes between the two. A take discarded under the minimum-keep floor (or a hard
-     * failure) lands back at [VoiceRecorderState.Idle] — there is nothing to send. Building the
-     * [PendingAttachment] on IO too: `file.length()` and the duration probe both touch disk, the
-     * same reason `stop()` runs there. */
+    /** [releaseVoiceTake] and [sendLockedVoiceTake] share this — atomically stop and claim the
+     * take via [VoiceRecorder.stopAndClaim], resolve the real duration, and hand the result to
+     * [sendVoiceNote]. Because [VoiceRecorder.stopAndClaim] transitions to `Idle` under its lock,
+     * any duplicate dispatch of the same gesture gets `null` and can never enqueue a second row
+     * pointing at the same recording file. Building the [PendingAttachment] on IO too:
+     * `file.length()` and the duration probe both touch disk, the same reason `stopAndClaim()`
+     * runs there. */
     private suspend fun stopAndSendVoiceTake(cacheDir: () -> File) {
         val recorder = voiceRecorder(cacheDir)
-        val stopped = withContext(voiceIoDispatcher) { recorder.stop() }
-        if (stopped !is VoiceRecorderState.Stopped || stopped.file == voiceSentFile) return
-        voiceSentFile = stopped.file
+        val stopped = withContext(voiceIoDispatcher) { recorder.stopAndClaim() } ?: return
         val pending = withContext(voiceIoDispatcher) {
             val durationMs = resolveVoiceNoteDurationMs(voiceDurationProbe, stopped.file, stopped.durationMs)
             voiceNotePendingAttachment(stopped.file, durationMs)

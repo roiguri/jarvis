@@ -8,6 +8,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.FileNotFoundException
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -122,6 +123,9 @@ class JsonHttp(
                 NetworkOutcome.Unreachable
             } catch (_: ConnectException) {
                 NetworkOutcome.Unreachable
+            } catch (e: FileNotFoundException) {
+                // Missing local upload source is terminal, never a transient network error.
+                throw e
             } catch (_: java.io.IOException) {
                 NetworkOutcome.Unreachable
             }
