@@ -28,11 +28,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,6 +63,7 @@ import com.jarvis.app.ui.components.GLYPH_CHEVRON_RIGHT
 import com.jarvis.app.ui.components.GLYPH_MOON
 import com.jarvis.app.ui.components.SvgGlyph
 import com.jarvis.app.ui.components.TopBar
+import com.jarvis.app.ui.components.UnreadBackButton
 import com.jarvis.app.ui.theme.Background
 import com.jarvis.app.ui.theme.DarkPaper
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -82,6 +81,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    unreadCount: Int = 0,
 ) {
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val account by viewModel.state.collectAsStateWithLifecycle()
@@ -101,13 +101,7 @@ fun SettingsScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         TopBar {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
+            UnreadBackButton(onBack = onBack, unreadCount = unreadCount)
             Text(
                 text = "Settings",
                 fontSize = 19.sp,
