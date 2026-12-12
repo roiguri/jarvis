@@ -307,9 +307,26 @@ internal class VoiceRecorder(
      * engine failure is treated as a hard failure: the temp file goes with it, same as a failed
      * `start`, rather than settling into a [VoiceRecorderState.Stopped] pointing at a broken file.
      */
-    suspend fun stop(): VoiceRecorderState = mutex.withLock {
-        if (currentFlow.value !is VoiceRecorderState.Recording && currentFlow.value !is VoiceRecorderState.Paused) return@withLock currentFlow.value
-        val activeFile = file ?: return@withLock currentFlow.value
+    suspend fun stop(): VoiceRecorderState = mutex.withLock { stopLocked() }
+
+    /**
+     * Stops capture if still active, then atomically transfers ownership of the finished take to
+     * the single winning caller and resets the recorder to [VoiceRecorderState.Idle].
+     *
+     * Any concurrent or subsequent caller (duplicate send tap, stale release, late cancel/discard,
+     * or teardown) sees [VoiceRecorderState.Idle] and gets `null`, making it structurally
+     * impossible for two outbound rows to reference the same recording file or for a late cancel
+     * to delete a file already handed to the outbox.
+     */
+    suspend fun stopAndClaim(): VoiceRecorderState.Stopped? = mutex.withLock {
+        val stopped = stopLocked() as? VoiceRecorderState.Stopped ?: return@withLock null
+        currentFlow.value = VoiceRecorderState.Idle
+        stopped
+    }
+
+    private fun stopLocked(): VoiceRecorderState {
+        if (currentFlow.value !is VoiceRecorderState.Recording && currentFlow.value !is VoiceRecorderState.Paused) return currentFlow.value
+        val activeFile = file ?: return currentFlow.value
         val activeEngine = engine
         val durationMs = elapsedMs()
 
@@ -317,7 +334,7 @@ internal class VoiceRecorder(
             runCatching { activeEngine?.stop() }
             releaseAndDelete(activeFile, activeEngine)
             currentFlow.value = VoiceRecorderState.Idle
-            return@withLock currentFlow.value
+            return currentFlow.value
         }
 
         try {
@@ -325,13 +342,13 @@ internal class VoiceRecorder(
         } catch (e: RuntimeException) {
             releaseAndDelete(activeFile, activeEngine)
             currentFlow.value = VoiceRecorderState.Idle
-            return@withLock currentFlow.value
+            return currentFlow.value
         }
         activeEngine?.release()
         engine = null
         file = null
         currentFlow.value = VoiceRecorderState.Stopped(activeFile, durationMs)
-        currentFlow.value
+        return currentFlow.value
     }
 
     /**

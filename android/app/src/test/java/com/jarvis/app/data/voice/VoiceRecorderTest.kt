@@ -643,4 +643,31 @@ class VoiceRecorderTest {
         assertTrue(grantedCalled)
         assertFalse(deniedCalled)
     }
+
+    @Test
+    fun `stopAndClaim hands off the file once, resets to Idle, and returns null to a second caller`() = runTest {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_500
+
+        val first = recorder.stopAndClaim()
+        val second = recorder.stopAndClaim()
+
+        assertTrue(first != null && first.file.exists())
+        assertEquals(null, second)
+        assertEquals(VoiceRecorderState.Idle, recorder.current.value)
+    }
+
+    @Test
+    fun `cancel after stopAndClaim is a no-op and keeps the claimed file intact`() = runTest {
+        val recorder = recorder()
+        recorder.start()
+        clockMs = 2_500
+        val claimed = recorder.stopAndClaim()!!
+
+        val afterCancel = recorder.cancel()
+
+        assertEquals(VoiceRecorderState.Idle, afterCancel)
+        assertTrue("late cancel must not delete a file already handed to the outbox", claimed.file.exists())
+    }
 }

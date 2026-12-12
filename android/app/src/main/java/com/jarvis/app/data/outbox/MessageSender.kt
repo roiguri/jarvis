@@ -10,6 +10,7 @@ import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.runBlocking
+import java.io.FileNotFoundException
 
 /** The result of one send attempt, in the outbox's terms. */
 enum class SendOutcome {
@@ -136,8 +137,8 @@ class MessageSender(
         part: PendingAttachment,
     ): UploadStepOutcome {
         val blurPreview = part.blurPreview ?: if (part.kind == "image") blurEncoder.encode(part.uri) else null
-        return when (
-            val outcome = api.uploadAttachment(
+        val outcome = try {
+            api.uploadAttachment(
                 baseUrl = active.connection.baseUrl,
                 token = active.token,
                 mimeType = part.mimeType,
@@ -156,7 +157,14 @@ class MessageSender(
                     runBlocking { cache.updateAttachmentProgress(clientMsgId, part.localId, fraction) }
                 },
             )
-        ) {
+        } catch (_: FileNotFoundException) {
+            // The local file is gone — retrying will never make it reappear.
+            return UploadStepOutcome.Rejected
+        } catch (_: SecurityException) {
+            // Storage permission for this URI was revoked — terminal, not a transient network error.
+            return UploadStepOutcome.Rejected
+        }
+        return when (outcome) {
             is NetworkOutcome.Success -> UploadStepOutcome.Ready(outcome.body)
             is NetworkOutcome.HttpFailure ->
                 if (outcome.status in 500..599) UploadStepOutcome.Deferred else UploadStepOutcome.Rejected
