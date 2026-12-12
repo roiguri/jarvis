@@ -24,7 +24,7 @@ from .bot import (
 )
 from .commands import Command
 from .errors import ApiError, ApiErrorBody
-from .ids import ULID_BODY, AttachmentId
+from .ids import ULID_BODY, AttachmentId, ClientMsgId
 from .messages import (
     Action,
     Block,
@@ -112,6 +112,7 @@ __all__ = [
     "ButtonsPayload",
     "CardBlock",
     "CardPayload",
+    "ClientMsgId",
     "Command",
     "ConfirmationBlock",
     "ConfirmationPayload",

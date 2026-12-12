@@ -50,7 +50,12 @@ from ..bot.models import (
 from ..commands import Command
 from ..config import load_config
 from ..errors import ApiException
-from ..messages.db import insert_message, message_from_row, update_message_blocks
+from ..messages.db import (
+    find_message_by_client_request,
+    insert_message,
+    message_from_row,
+    update_message_blocks,
+)
 from ..messages.models import Block, FormBlock, Message
 from ..push.notify import notify_new_message
 from ..signals.db import list_active_signals
@@ -279,13 +284,17 @@ async def bot_send(
         )
     _refuse_client_authored_fields(body.blocks)
 
-    def _write() -> Message:
+    def _write() -> tuple[Message, bool]:
         with db.transaction(conn):
+            if body.client_msg_id is not None:
+                existing = find_message_by_client_request(conn, body.client_msg_id)
+                if existing is not None:
+                    return message_from_row(conn, existing), False
             if body.attachment_ids:
                 _validate_bot_attachment_ids(conn, body.attachment_ids)
             row = insert_message(
                 conn,
-                client_msg_id=None,
+                client_msg_id=body.client_msg_id,
                 role="assistant",
                 text=body.text,
                 blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
@@ -296,23 +305,24 @@ async def bot_send(
                 link_attachments_to_message(conn, body.attachment_ids, row["id"])
             # Reads the attachments table, so it belongs in here, off the
             # loop, same as the row fetch and the link call above it.
-            return message_from_row(conn, row)
+            return message_from_row(conn, row), True
 
-    message = await run_in_threadpool(_write)
-    # Back on the loop: the agent's message reaches the phone as a
-    # message_created, the same event a client send publishes. It is not
-    # enqueued as a bot_update — the agent wrote it; it does not poll for it.
-    request.app.state.event_hub.publish(
-        {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
-    )
-    # Scheduled, never awaited: the agent's POST must return the moment its
-    # own write is durable, not wait on a push send that may be slow or down.
-    # `notify_new_message` already declines a `role: "user"` message on its
-    # own, so this call site does not need to re-check — this is the only
-    # send path that produces a `role: "assistant"` message.
-    task = asyncio.create_task(notify_new_message(request.app, message))
-    request.app.state.push_tasks.add(task)
-    task.add_done_callback(lambda t: _forget_push_task(request.app, t))
+    message, is_new = await run_in_threadpool(_write)
+    if is_new:
+        # Back on the loop: the agent's message reaches the phone as a
+        # message_created, the same event a client send publishes. It is not
+        # enqueued as a bot_update — the agent wrote it; it does not poll for it.
+        request.app.state.event_hub.publish(
+            {"id": message.id, "type": "message_created", "data": message.model_dump(mode="json")}
+        )
+        # Scheduled, never awaited: the agent's POST must return the moment its
+        # own write is durable, not wait on a push send that may be slow or down.
+        # `notify_new_message` already declines a `role: "user"` message on its
+        # own, so this call site does not need to re-check — this is the only
+        # send path that produces a `role: "assistant"` message.
+        task = asyncio.create_task(notify_new_message(request.app, message))
+        request.app.state.push_tasks.add(task)
+        task.add_done_callback(lambda t: _forget_push_task(request.app, t))
     return message
 
 

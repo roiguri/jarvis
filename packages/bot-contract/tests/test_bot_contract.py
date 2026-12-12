@@ -106,6 +106,13 @@ def test_bot_send_request_validation() -> None:
 
     req = BotSendRequest(text="hello")
     assert req.meta.source == "agent"
+    assert req.client_msg_id is None
+
+    valid_id = "11111111-2222-4333-8444-555555555555"
+    assert BotSendRequest(text="hello", client_msg_id=valid_id).client_msg_id == valid_id
+
+    with pytest.raises(ValidationError):
+        BotSendRequest(text="hello", client_msg_id="not-a-uuid")
 
     with pytest.raises(ValidationError):
         BotSendRequest(text="hello", unknown_field="nope")  # type: ignore[call-arg]

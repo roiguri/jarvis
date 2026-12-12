@@ -9,7 +9,9 @@ channel and router deal in Python objects, never URLs.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import uuid
 
 import httpx
 from jarvis_bot_contract import (
@@ -39,6 +41,15 @@ logger = logging.getLogger(__name__)
 # it so a genuinely dead connection eventually errors instead of hanging forever.
 POLL_TIMEOUT_S = 25.0
 
+# Keep idle pooled connections open longer than typical LLM turn durations so
+# replies reuse a warm TCP/TLS connection instead of opening a fresh handshake
+# after httpx's 5s default expiry.
+KEEPALIVE_EXPIRY_S = 60.0
+
+# Bounded exponential backoff between retry attempts on transient send failures
+# (5xx or transport errors). 4xx errors are never retried.
+SEND_RETRY_DELAYS_S: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0)
+
 
 class HubUnavailable(Exception):
     """The hub could not be reached or returned a server error — raised so the
@@ -66,6 +77,7 @@ class HubClient:
             headers={"Authorization": f"Bearer {token}"},
             # Connect fails fast; the read window covers the long-poll plus slack.
             timeout=httpx.Timeout(10.0, read=poll_timeout + 5.0),
+            limits=httpx.Limits(keepalive_expiry=KEEPALIVE_EXPIRY_S),
         )
 
     async def aclose(self) -> None:
@@ -112,13 +124,46 @@ class HubClient:
     async def send_message(self, body: dict) -> dict:
         """POST an assistant message to the hub and return the created Message
         (in particular its `id`, needed to later PATCH a block's state). `body`
-        is validated against `jarvis_bot_contract.BotSendRequest` before send."""
+        is validated against `jarvis_bot_contract.BotSendRequest` before send.
+
+        Stamps an idempotency key (`client_msg_id`) once per logical send and
+        retries transient transport/5xx failures with bounded backoff so a brief
+        hub flap does not drop a reply or double-post it. Raises HubUnavailable
+        if all attempts fail; 4xx errors propagate immediately without retry."""
         payload = BotSendRequest.model_validate(body).model_dump(
             mode="json", exclude_unset=True
         )
-        r = await self._client.post(BOT_MESSAGES_PATH, json=payload)
-        r.raise_for_status()
-        return r.json()
+        if not payload.get("client_msg_id"):
+            payload["client_msg_id"] = str(uuid.uuid4())
+
+        total_attempts = 1 + len(SEND_RETRY_DELAYS_S)
+        for attempt in range(total_attempts):
+            try:
+                r = await self._client.post(BOT_MESSAGES_PATH, json=payload)
+                r.raise_for_status()
+                return r.json()
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code < 500:
+                    raise
+                err: Exception = HubUnavailable(f"hub returned {e.response.status_code}")
+                cause: Exception = e
+            except httpx.HTTPError as e:
+                err = HubUnavailable(str(e) or type(e).__name__)
+                cause = e
+
+            if attempt < len(SEND_RETRY_DELAYS_S):
+                delay = SEND_RETRY_DELAYS_S[attempt]
+                logger.warning(
+                    "jarvis-app send_message attempt %d/%d failed (%s); retrying in %.1fs",
+                    attempt + 1,
+                    total_attempts,
+                    err,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+            else:
+                raise err from cause
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def patch_message_state(self, message_id: int, state: str) -> None:
         """PATCH a sent message's sole interactive block to `state` (e.g.

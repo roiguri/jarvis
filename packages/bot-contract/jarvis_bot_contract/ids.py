@@ -10,3 +10,9 @@ from pydantic import StringConstraints
 ULID_BODY = r"[0-9A-HJKMNP-TV-Z]{26}"
 
 AttachmentId = Annotated[str, StringConstraints(pattern=rf"^att_{ULID_BODY}$")]
+
+# Opaque client- or agent-minted UUID idempotency key for message sends.
+ClientMsgId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+]

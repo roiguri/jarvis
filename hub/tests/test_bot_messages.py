@@ -513,3 +513,54 @@ def test_concurrent_patches_race_and_only_one_ever_wins(db_path):
         conn.close()
     stored_state = json.loads(final["blocks"])[0]["state"]
     assert stored_state == oks[0][1]  # whichever one actually won the lock stands
+
+
+async def test_bot_send_idempotent_on_client_msg_id(client, auth_headers, monkeypatch):
+    """Replaying a bot send with the same `client_msg_id` returns the stored
+    row without duplicating history, SSE events, or push notifications."""
+    from jarvis_app_backend.routes import bot as bot_routes
+
+    pushed: list[int] = []
+
+    async def fake_notify(_app, message):
+        pushed.append(message.id)
+
+    monkeypatch.setattr(bot_routes, "notify_new_message", fake_notify)
+
+    key = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    bot_headers = {"Authorization": f"Bearer {AGENT_TOKEN}"}
+    async with app.state.event_hub.subscribe() as queue:
+        first = await client.post(
+            "/bot/v1/messages",
+            headers=bot_headers,
+            json={"client_msg_id": key, "text": "hello once"},
+        )
+        replay = await client.post(
+            "/bot/v1/messages",
+            headers=bot_headers,
+            json={"client_msg_id": key, "text": "hello once"},
+        )
+        events = []
+        while not queue.empty():
+            events.append(queue.get_nowait())
+
+    assert first.status_code == 201
+    assert replay.status_code == 201
+    assert first.json()["id"] == replay.json()["id"]
+    assert first.json()["client_msg_id"] == key
+    assert len(events) == 1
+    assert events[0]["type"] == "message_created"
+    assert pushed == [first.json()["id"]]
+
+    history = await client.get("/v1/messages", headers=auth_headers)
+    assert len(history.json()["items"]) == 1
+
+
+async def test_bot_send_without_client_msg_id_still_creates_distinct_rows(client, auth_headers):
+    bot_headers = {"Authorization": f"Bearer {AGENT_TOKEN}"}
+    r1 = await client.post("/bot/v1/messages", headers=bot_headers, json={"text": "one"})
+    r2 = await client.post("/bot/v1/messages", headers=bot_headers, json={"text": "one"})
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.json()["id"] != r2.json()["id"]
+    assert r1.json()["client_msg_id"] is None
+    assert r2.json()["client_msg_id"] is None
