@@ -445,6 +445,8 @@ fun JarvisNavHost(
                     container.searchApi,
                 ),
             )
+            val unreadCount by container.messageCache.unreadCountFlow()
+                .collectAsStateWithLifecycle(initialValue = 0)
             SearchScreen(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
@@ -454,6 +456,7 @@ fun JarvisNavHost(
                     container.navigationIntents.submit(NavigationIntent.ShowMessage(id))
                     navController.popBackStack()
                 },
+                unreadCount = unreadCount,
             )
         }
         composable<Settings>(
@@ -483,7 +486,13 @@ fun JarvisNavHost(
                     }
                 }
             }
-            SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+            val unreadCount by container.messageCache.unreadCountFlow()
+                .collectAsStateWithLifecycle(initialValue = 0)
+            SettingsScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                unreadCount = unreadCount,
+            )
         }
         composable<AppScreen>(
             // Against the chat only. Nothing is declared for the app-to-app case — a file opening

@@ -21,10 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +53,7 @@ import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.richtext.markdownToPlainText
 import com.jarvis.app.ui.components.SearchField
 import com.jarvis.app.ui.components.TopBar
+import com.jarvis.app.ui.components.UnreadBackButton
 import com.jarvis.app.ui.components.WaitingGlyph
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import java.time.LocalDate
@@ -80,6 +78,7 @@ fun SearchScreen(
     viewModel: SearchViewModel,
     onBack: () -> Unit,
     onOpenMessage: (Int) -> Unit,
+    unreadCount: Int = 0,
 ) {
     val term by viewModel.term.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -100,13 +99,11 @@ fun SearchScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         TopBar(backgroundColor = MaterialTheme.colorScheme.background) {
-            IconButton(onClick = onBack, modifier = Modifier.size(TOUCH_TARGET)) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = LocalJarvisColors.current.iconPrimary,
-                )
-            }
+            UnreadBackButton(
+                onBack = onBack,
+                unreadCount = unreadCount,
+                iconTint = LocalJarvisColors.current.iconPrimary,
+            )
             SearchField(
                 value = term,
                 onValueChange = viewModel::onTermChanged,
@@ -345,7 +342,6 @@ private const val PREFETCH_ROWS = 3
 
 private val AVATAR = 30.dp
 private val AVATAR_GLYPH = 17.dp
-private val TOUCH_TARGET = 48.dp
 
 /**
  * Lifts a centred notice off true centre, so it sits where the eye lands rather than
