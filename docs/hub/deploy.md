@@ -10,13 +10,19 @@ Tailscale node, `/dev/net/tun`, and Funnel were reused, not rebuilt. Deploy is a
 checkout under `/opt/‹hub-dir›`, an editable install into a venv beside it, config and
 storage in the same tree, and one systemd unit.
 
-## 1. Funnel is the TLS terminator; uvicorn binds loopback
+## 1. Funnel is the TLS terminator; uvicorn binds `0.0.0.0` for loopback + LAN bridge
 
 The public `https://‹hub›.‹tailnet›.ts.net` URL **is** Tailscale Funnel. It terminates TLS
-at Tailscale's edge and reverse-proxies to `127.0.0.1:‹port›`, where uvicorn listens. No
-Caddy, no port-forward, no HTTPS cutover — Funnel from day one. The listening port is
-**loopback-only and invisible to clients**; its exact number is a spare picked during a
-staged replace and carries no meaning — do not attach any to it.
+at Tailscale's edge and reverse-proxies to `127.0.0.1:‹port›` for mobile clients so the phone
+stays reachable regardless of Tailscale state. No Caddy, no port-forward, no HTTPS cutover —
+Funnel from day one.
+
+Uvicorn binds `0.0.0.0:‹port›` (still with `--no-proxy-headers`) so the co-located Agent
+container on the same Proxmox bridge reaches the Hub directly at `http://‹hub-lan-ip›:‹port›`
+(allowed via an explicit outbound rule in the Agent container's PVE firewall) instead of
+detouring over the public internet through Funnel. The listening port is invisible to mobile
+clients; its exact number is a spare picked during a staged replace and carries no meaning —
+do not attach any to it.
 
 `tailscale serve` is tailnet-only; **`tailscale funnel`** is what exposes it publicly. They
 are different verbs — `serve` silently drops public exposure.
@@ -95,7 +101,7 @@ User=‹svc-user›
 Group=‹svc-user›
 WorkingDirectory=/opt/‹hub-dir›
 Environment=JARVIS_APP_CONFIG=/opt/‹hub-dir›/config.yaml
-ExecStart=/opt/‹hub-dir›/.venv/bin/uvicorn jarvis_app_backend.app:app --host 127.0.0.1 --port ‹port› --no-proxy-headers
+ExecStart=/opt/‹hub-dir›/.venv/bin/uvicorn jarvis_app_backend.app:app --host 0.0.0.0 --port ‹port› --no-proxy-headers
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
@@ -117,17 +123,13 @@ its own systemd unit, loopback port, gitignored `config.yaml` (holding its **own
 storage dir, git checkout, and venv, under `/opt/‹hub-dir›` and `/opt/‹staging-dir›`. Prod is
 served on **443**, staging on **8443** (both Funnel-eligible ports).
 
-**Both are public — staging is Funnel, not `serve`.** The first design made staging *tailnet-only*
-via `tailscale serve`, on the premise that its consumers (the staging agent, the debug build) reach
-hubs over the tailnet. They do not: **the agent runs off-tailnet and reaches even prod through the
-public Funnel**, so a tailnet-only staging hub is unreachable by its own only consumer (a silent TCP
-timeout, since `serve` refuses off-tailnet clients). So staging is `tailscale funnel --https=8443` —
-public, like prod. The second public surface is acceptable, not gratuitous: staging runs the same
-hardened code, so **§2 and §3 apply to it unchanged** (`--no-proxy-headers` + the app's Funnel-gated
-`_client_ip` — Funnel proxies staging from loopback too, so uvicorn's peer is `127.0.0.1` there as
-well), and staging holds only disposable dev data. **Revisit trigger — if the agent is ever brought
-onto the tailnet, staging returns to `serve`** and drops the public surface (the preferable end
-state, deferred only because the agent is off-tailnet today).
+**Prod stays on Funnel; Agent traffic stays on the internal bridge.** Mobile clients reach
+prod over `tailscale funnel` (443) so the phone works regardless of Tailscale state, and
+staging over `tailscale funnel --https=8443` for Debug APK testing — both run the same
+hardened code (§2 and §3 apply unchanged). Agent ↔ Hub traffic for both prod and staging
+bypasses Funnel and talks directly over `http://‹hub-lan-ip›:‹port›` via systemd `APP_HUB_URL`
+drop-ins on the Agent container. Staging can optionally switch from `funnel` to `serve` if
+off-tailnet Debug APK access is ever not needed.
 
 **Staging is never backed up.** It holds nothing you would miss — it is the migration **test bed**
 (a schema change is proven on staging, then prod) and the redeploy target. §4's off-host vzdump
