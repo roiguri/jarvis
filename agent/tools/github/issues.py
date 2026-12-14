@@ -19,14 +19,12 @@ _NOT_CONFIGURED = "GitHub is not configured (missing GITHUB_TOKEN)."
 
 # Attribution footer appended to every issue/comment Jarvis authors. The GitHub
 # author is still the token owner (see #41 for a true bot identity); this makes
-# it visually unambiguous the content was written by Jarvis. The image is a
-# GitHub user-attachments asset (globally public, durable, served regardless of
-# repo privacy) — a repo raw URL cannot be used because this is a private repo
-# and GitHub's image proxy fetches anonymously. Source artifact lives at
-# docs/agent/assets/jarvis-signature.jpg.
+# it visually unambiguous the content was written by Jarvis. Served directly
+# from main as a transparent PNG so it blends into both light and dark GitHub
+# themes and stays in sync whenever docs/agent/assets/jarvis-banner.png updates.
 _SIG_IMG = (
-    "https://github.com/user-attachments/assets/"
-    "ae9ed3b2-8f81-4099-a87f-a6dcd9056d5e"
+    "https://raw.githubusercontent.com/roiguri/jarvis/main/"
+    "docs/agent/assets/jarvis-banner.png"
 )
 _SIGNATURE = (
     "\n\n---\n"

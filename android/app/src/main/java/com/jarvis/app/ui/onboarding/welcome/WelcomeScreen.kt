@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -171,18 +174,32 @@ private fun Subtitle() {
 }
 
 /**
- * The real Jarvis mark, drawn at its full canvas with no cropping. The artwork is cut out
- * onto the window paper in both themes (cream in light, slate in dark), so only the sketch
- * shows, exactly as on the splash, which draws the same drawable.
+ * The real Jarvis mark, clipped to the same 72/108 circular mask the Android 12+ system splash
+ * applies to its adaptive icon. Keeping the full [canvas] outer box preserves the exact position
+ * and scale for a zero-jump hand-off from the system splash.
  */
 @Composable
 private fun AppMark(canvas: Dp, modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(R.drawable.jarvis_mark_large),
-        contentDescription = stringResource(R.string.cd_app_icon),
+    Box(
         modifier = modifier.size(canvas),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(canvas * SPLASH_ADAPTIVE_MASK_FRACTION)
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.jarvis_mark_large),
+                contentDescription = stringResource(R.string.cd_app_icon),
+                modifier = Modifier.requiredSize(canvas),
+            )
+        }
+    }
 }
+
+private const val SPLASH_ADAPTIVE_MASK_FRACTION = 72f / 108f
 
 @Preview(showBackground = true)
 @Composable

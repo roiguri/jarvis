@@ -249,8 +249,8 @@ class ChatViewModelThinkingTest {
         assertEquals(ThinkingTier.PLAIN, vm.tier.value)
 
         // Grace passes and the row shows, but that is not what the ladder counts from — advancing
-        // to just past 4s of TOTAL elapsed time since the beat (not since the show) is what tips
-        // it, whether or not the row happened to already be visible.
+        // to just past the Working boundary of TOTAL elapsed time since the beat (not since the
+        // show) is what tips it, whether or not the row happened to already be visible.
         advanceTimeBy(THINKING_TIER_WORKING_AT_MS - 1)
         runCurrent()
         assertEquals(ThinkingTier.PLAIN, vm.tier.value)
@@ -261,7 +261,7 @@ class ChatViewModelThinkingTest {
     }
 
     @Test
-    fun `the tier reaches Stuck 12s after the turn's first beat`() = runTest {
+    fun `the tier reaches Stuck at the Stuck boundary after the turn's first beat`() = runTest {
         vm.onThinkingBeat(100_000L)
         runCurrent()
 
@@ -308,8 +308,9 @@ class ChatViewModelThinkingTest {
 
     @Test
     fun `a dead turn's ttl expiry hides the row and keeps the rung it died on`() = runTest {
-        vm.onThinkingBeat(5_000L)
-        advanceTimeBy(4_500L) // past the 4s Working boundary, short of the 5s ttl
+        val ttlMs = THINKING_TIER_WORKING_AT_MS + 1_000L
+        vm.onThinkingBeat(ttlMs)
+        advanceTimeBy(THINKING_TIER_WORKING_AT_MS + 500L) // past the Working boundary, short of the ttl
         runCurrent()
         assertEquals(ThinkingTier.WORKING, vm.tier.value)
 

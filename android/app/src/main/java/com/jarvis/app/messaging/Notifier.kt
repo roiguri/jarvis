@@ -102,7 +102,7 @@ class Notifier(
      * reposts. */
     private val jarvisPerson = Person.Builder()
         .setName("Jarvis")
-        .setIcon(Icon.createWithResource(context, R.drawable.ic_notification))
+        .setIcon(Icon.createWithResource(context, R.drawable.jarvis_mark))
         .build()
 
     /**
@@ -130,7 +130,7 @@ class Notifier(
         val shortcut = ShortcutInfo.Builder(context, CONVERSATION_SHORTCUT_ID)
             .setLongLived(true)
             .setShortLabel(context.getString(R.string.notification_shortcut_label))
-            .setIcon(Icon.createWithResource(context, R.drawable.ic_notification))
+            .setIcon(Icon.createWithResource(context, R.drawable.jarvis_mark))
             .setPerson(jarvisPerson)
             .setIntent(shortcutIntent())
             .build()
