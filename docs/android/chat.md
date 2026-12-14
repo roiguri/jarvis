@@ -237,11 +237,10 @@ presence rather than wherever its pulse happened to be — a glyph caught mid-fa
 reads as broken rather than as stopped. The word still rotates when motion is
 reduced: it is the movement that is unwanted, not the content.
 
-**`speed` is one clock for the whole glyph, the pulse stagger included.** Every
-duration multiplies by it. Scaling the rings but leaving the stagger at its raw
-value drifts the orbiting dots out of step with the ring carrying them, and the
-drift grows for as long as the turn runs. **Lower is faster** — the ladder's numbers
-count *down* as a turn runs longer.
+**`speed` is one clock for the whole glyph.** Every duration multiplies by it so no layer drifts
+out of step with the rest. Values below `1f` run faster (`Working` picks up slightly while
+engaged) and values above `1f` run slower (`Stuck` visibly slows down rather than spinning
+frantically).
 
 **Elapsed time drives hue and speed together, and the whole row escalates as one.**
 The word takes the tier's hue alongside the glyph. What the tier does *not* touch is

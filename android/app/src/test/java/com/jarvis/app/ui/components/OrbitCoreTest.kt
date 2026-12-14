@@ -7,32 +7,30 @@ import org.junit.Test
 /**
  * [OrbitCore] is otherwise a Canvas of animated floats — there is no `compose-ui-test`
  * dependency in this module (see [com.jarvis.app.ui.richtext.RichTextTest]'s own note), so the
- * five layers reading correctly, the two rings beating against each other, and a frame holding
- * across a real reduce-motion toggle are all glass, not unit, verification. What is pure here is
- * [scaledMillis] — the "one clock" speed multiplier every duration in the glyph goes through —
- * and the exact values [ORBIT_CORE_STATIC_FRAME] freezes on, so a future edit can't silently
- * zero out a layer the reduced-motion glyph depends on to still look like something.
+ * four drawn layers reading correctly and a frame holding across a real reduce-motion toggle are
+ * glass, not unit, verification. What is pure here is [scaledMillis] — the "one clock" speed
+ * multiplier every duration in the glyph goes through — and the exact values
+ * [ORBIT_CORE_STATIC_FRAME] freezes on, so a future edit can't silently zero out a layer the
+ * reduced-motion glyph depends on to still look like something.
  */
 class OrbitCoreTest {
 
     @Test
     fun `speed 1x leaves a duration unchanged`() {
-        assertEquals(2600, scaledMillis(2600, speed = 1f))
+        assertEquals(2400, scaledMillis(2400, speed = 1f))
     }
 
     @Test
-    fun `speed scales a duration proportionally, the stagger's own base included`() {
-        assertEquals(1300, scaledMillis(2600, speed = 0.5f))
-        assertEquals(180, scaledMillis(180, speed = 1f))
-        assertEquals(90, scaledMillis(180, speed = 0.5f))
+    fun `speed below 1 scales a duration down proportionally`() {
+        assertEquals(1200, scaledMillis(2400, speed = 0.5f))
+        assertEquals(1992, scaledMillis(2400, speed = 0.83f))
     }
 
     @Test
-    fun `a slower speed multiplies rather than only the rings' own durations`() {
-        // Decision: every duration in the glyph shares one clock. A caller passing a fraction
-        // does not get some layers slower and others untouched.
-        val base = 1500
-        assertEquals((base * 0.72f).toInt(), scaledMillis(base, speed = 0.72f))
+    fun `speed above 1 scales a duration up proportionally for slower tiers`() {
+        // Decision: every duration in the glyph shares one clock. A slower tier (e.g. Stuck at
+        // 1.43f, ~0.7x rate) lengthens every layer's cycle together.
+        assertEquals(3432, scaledMillis(2400, speed = 1.43f))
     }
 
     @Test
@@ -43,23 +41,19 @@ class OrbitCoreTest {
     }
 
     @Test
-    fun `the static frame holds every ring at its starting angle`() {
+    fun `the static frame holds the orbit ring at its starting angle`() {
         assertEquals(0f, ORBIT_CORE_STATIC_FRAME.orbitRingAngle)
-        assertEquals(0f, ORBIT_CORE_STATIC_FRAME.counterRingAngle)
-    }
-
-    @Test
-    fun `the static frame holds every orbit dot at full presence, not mid-pulse`() {
-        // A frozen mid-pulse value (say, the 0.42 rest value) would read as a glyph that is
-        // stuck fading rather than one that has simply stopped moving.
-        assertTrue(ORBIT_CORE_STATIC_FRAME.orbitDotScale.all { it == 1f })
-        assertTrue(ORBIT_CORE_STATIC_FRAME.orbitDotAlpha.all { it == 1f })
-        assertEquals(4, ORBIT_CORE_STATIC_FRAME.orbitDotScale.size)
     }
 
     @Test
     fun `the static frame holds the heart at its fullest beat`() {
         assertEquals(1f, ORBIT_CORE_STATIC_FRAME.heartScale)
         assertEquals(1f, ORBIT_CORE_STATIC_FRAME.heartAlpha)
+    }
+
+    @Test
+    fun `the static frame keeps the expanding pulse ring visible at its start state`() {
+        assertTrue(ORBIT_CORE_STATIC_FRAME.haloScale > 0f)
+        assertTrue(ORBIT_CORE_STATIC_FRAME.haloAlpha > 0f)
     }
 }

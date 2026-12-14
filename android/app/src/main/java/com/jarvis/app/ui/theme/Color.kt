@@ -117,10 +117,11 @@ val TravelTagInk = Color(0xFF8A7A5C)
 
 /**
  * The thinking indicator at rest. How long a turn has been running is neither a warning nor a
- * destructive signal, so this is its own token rather than a borrowed [Warning] or [Destructive] —
- * and the hues that escalate from it are deliberate near-misses of those two, not reuse.
+ * destructive signal, so this is its own token rather than a borrowed [Accent], [Warning], or
+ * [Destructive] — even where the resting dusty-blue hex matches [Accent] so the glyph harmonizes
+ * with Jarvis's warm editorial palette.
  */
-val ThinkingPlain = Color(0xFF3F8FA8)
+val ThinkingPlain = Color(0xFF5B7893)
 
 /**
  * The thinking indicator once a turn has run long enough to read as still working rather than

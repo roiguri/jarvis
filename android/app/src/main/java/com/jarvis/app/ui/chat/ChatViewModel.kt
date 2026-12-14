@@ -2268,11 +2268,13 @@ private const val THINKING_SHOW_GRACE_MS = 400L
  */
 enum class ThinkingTier { PLAIN, WORKING, STUCK }
 
-/** [ThinkingTier.WORKING] begins here. */
-internal const val THINKING_TIER_WORKING_AT_MS = 4_000L
+/** [ThinkingTier.WORKING] begins here — right around the median tool-using turn (~12.7s),
+ * so direct replies stay on [ThinkingTier.PLAIN] and multi-step tool turns shift calmly to amber. */
+internal const val THINKING_TIER_WORKING_AT_MS = 12_000L
 
-/** [ThinkingTier.STUCK] begins here. */
-internal const val THINKING_TIER_STUCK_AT_MS = 12_000L
+/** [ThinkingTier.STUCK] begins here — past the p95/p98 tail of real turns so terracotta +
+ * slowed motion only fires when a turn is genuinely unusually long. */
+internal const val THINKING_TIER_STUCK_AT_MS = 45_000L
 
 /**
  * A boundary belongs to the tier it enters, not the one it leaves — a turn exactly

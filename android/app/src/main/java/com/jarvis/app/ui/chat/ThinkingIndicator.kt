@@ -89,11 +89,12 @@ fun ThinkingIndicator(tier: ThinkingTier = ThinkingTier.PLAIN, modifier: Modifie
     }
 }
 
-/** [OrbitCore.speed] at each tier. Lower is faster ([OrbitCore]'s own `scaledMillis` multiplies
- * every duration by it), so the ladder's numbers count down as a turn runs longer. */
+/** [OrbitCore.speed] at each tier (duration multiplier — lower is faster, higher is slower).
+ * `PLAIN` cruises at 1×, `WORKING` picks up slightly (~1.2×) while engaged, and `STUCK` slows
+ * down (~0.7×) so a stalled turn visibly feels heavy rather than frantic. */
 private const val PLAIN_SPEED = 1f
-private const val WORKING_SPEED = 0.72f
-private const val STUCK_SPEED = 0.5f
+private const val WORKING_SPEED = 0.83f
+private const val STUCK_SPEED = 1.43f
 
 /** How long one spell holds the floor before the next is drawn. */
 private const val SPELL_CYCLE_MS = 1900L
