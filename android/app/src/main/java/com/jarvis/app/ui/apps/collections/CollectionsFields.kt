@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -35,6 +36,21 @@ sealed interface FieldValue {
     data class Choice(val label: String) : FieldValue
 
     data class Tags(val tags: List<String>) : FieldValue
+
+    data class File(
+        val id: String,
+        val kind: String,
+        val mimeType: String?,
+        val filename: String?,
+        val size: Long,
+        val state: String,
+    ) : FieldValue {
+        val isAvailable: Boolean get() = state == "available" || state == "trash"
+        val isImage: Boolean get() = kind == "image" || mimeType?.startsWith("image/") == true
+        val isVideo: Boolean get() = kind == "video" || mimeType?.startsWith("video/") == true
+        val isAudio: Boolean get() = kind == "audio" || mimeType?.startsWith("audio/") == true
+        val isVisualMedia: Boolean get() = isAvailable && (isImage || isVideo)
+    }
 }
 
 /**
@@ -65,6 +81,7 @@ fun decodeFieldValue(type: String, element: JsonElement?): FieldValue? = when (t
     "rating" -> (element as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
         ?.takeIf { it in 1..MAX_STARS }?.let(FieldValue::Rating)
     "tags" -> decodeTags(element)
+    "file" -> decodeFile(element)
     else -> null
 }
 
@@ -84,6 +101,25 @@ private fun decodeMoney(element: JsonElement?): FieldValue.Money? {
 private fun decodeTags(element: JsonElement?): FieldValue.Tags? {
     val tags = (element as? JsonArray)?.mapNotNull { it.nonBlankString() }.orEmpty()
     return if (tags.isEmpty()) null else FieldValue.Tags(tags)
+}
+
+private fun decodeFile(element: JsonElement?): FieldValue.File? {
+    val obj = element as? JsonObject ?: return null
+    val id = obj["id"].nonBlankString() ?: return null
+    val kind = obj["kind"].nonBlankString() ?: "file"
+    val mimeType = obj["mime_type"].nonBlankString()
+    val filename = obj["filename"].nonBlankString()
+    val size = (obj["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+        ?.coerceAtLeast(0L) ?: 0L
+    val state = obj["state"].nonBlankString() ?: "available"
+    return FieldValue.File(
+        id = id,
+        kind = kind,
+        mimeType = mimeType,
+        filename = filename,
+        size = size,
+        state = state,
+    )
 }
 
 private fun parseDate(text: String): LocalDate? = try {
@@ -148,6 +184,13 @@ fun linkDomain(url: String): String =
 fun humanize(name: String): String =
     name.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
+/** One visual image/video field on a row, paired with its humanized schema field name. */
+data class RowMediaItem(val fieldName: String, val file: FieldValue.File)
+
+/** Whether a collection's schema declares any `file` field. */
+fun schemaHasFileFields(schema: CollectionSchemaDto): Boolean =
+    schema.fields.any { it.type == "file" }
+
 /** One chip on a row, past the state label and the money figure. */
 sealed interface RowChip {
     data class Plain(val text: String) : RowChip
@@ -160,6 +203,9 @@ sealed interface RowChip {
     data class Choice(val text: String) : RowChip
 
     data class Rating(val text: String) : RowChip
+
+    /** Non-visual file (PDF, audio, doc) or unavailable/expired file shown as a quiet row token. */
+    data class File(val label: String, val file: FieldValue.File) : RowChip
 }
 
 /** How a state label reads: where it is on the way to closed. */
@@ -169,13 +215,14 @@ enum class StateTone { Neutral, Positive, Caution }
 data class StateLabel(val text: String, val tone: StateTone)
 
 /**
- * What a row draws beyond its title: the state label, the right-aligned money figure, and the
- * field chips.
+ * What a row draws beyond its title: the state label, the right-aligned money figure, the
+ * field chips, and any available visual media fields (images/videos) in schema order.
  */
 data class RowExtras(
     val state: StateLabel?,
     val money: String?,
     val chips: List<RowChip>,
+    val media: List<RowMediaItem> = emptyList(),
 )
 
 /**
@@ -225,6 +272,7 @@ fun rowExtras(
 
     var money: String? = null
     val chips = mutableListOf<RowChip>()
+    val media = mutableListOf<RowMediaItem>()
     for (field in schema.fields) {
         when (val value = decodeFieldValue(field.type, item.fields[field.name])) {
             null -> Unit
@@ -241,7 +289,15 @@ fun rowExtras(
             is FieldValue.Date -> chips += RowChip.Plain("${humanize(field.name)} ${formatFieldDate(value.date, today)}")
             is FieldValue.Number -> chips += RowChip.Plain("${humanize(field.name)} ${formatNumber(value.value)}")
             is FieldValue.Text -> chips += RowChip.Plain(value.text)
+            is FieldValue.File -> {
+                val label = humanize(field.name)
+                if (value.isVisualMedia) {
+                    media += RowMediaItem(label, value)
+                } else {
+                    chips += RowChip.File(label, value)
+                }
+            }
         }
     }
-    return RowExtras(state = state, money = money, chips = chips)
+    return RowExtras(state = state, money = money, chips = chips, media = media)
 }

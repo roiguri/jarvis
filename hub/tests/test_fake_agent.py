@@ -813,13 +813,14 @@ async def _set_collections_state(device_client, state):
     )
 
 
-async def test_it_declares_all_five_collections_entries(agent_client, device_client):
+async def test_it_declares_all_collections_entries(agent_client, device_client):
     async with _running(agent_client):
         apps = (await device_client.get("/v1/apps")).json()
     declared = next(a for a in apps if a["ns"] == "collections")
     assert [(e["id"], e["method"], e["params"]) for e in declared["entries"]] == [
         ("home", "GET", []),
         ("collection", "GET", ["collection_id"]),
+        ("file", "GET", ["file_id"]),
         ("update_item", "POST", ["item_id", "changes"]),
         ("quick_add", "POST", ["collection_id", "title", "section"]),
         ("delete_item", "POST", ["item_id"]),

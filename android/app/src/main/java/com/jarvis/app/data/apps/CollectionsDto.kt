@@ -1,5 +1,6 @@
 package com.jarvis.app.data.apps
 
+import com.jarvis.app.data.model.Attachment
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -126,3 +127,33 @@ data class ItemResponseDto(val item: CollectionItemDto)
 /** What `delete_item` answers with: the id of the item that is gone. */
 @Serializable
 data class ItemDeletedDto(val deleted: Int)
+
+/**
+ * What `collections/file` answers with: a hub attachment id and display metadata for one stored
+ * file on the agent, ready to fetch via `/v1/attachments/{attachmentId}` and hand to the existing
+ * attachment viewers.
+ */
+@Serializable
+data class ResolvedFileDto(
+    @SerialName("attachment_id") val attachmentId: String,
+    val kind: String = "file",
+    @SerialName("mime_type") val mimeType: String = "application/octet-stream",
+    val filename: String? = null,
+    val size: Int = 0,
+    val width: Int? = null,
+    val height: Int? = null,
+    @SerialName("blur_preview") val blurPreview: String? = null,
+    @SerialName("duration_ms") val durationMs: Int? = null,
+) {
+    fun toAttachment(): Attachment = Attachment(
+        id = attachmentId,
+        kind = kind,
+        mimeType = mimeType,
+        size = size,
+        width = width,
+        height = height,
+        blurPreview = blurPreview,
+        filename = filename,
+        durationMs = durationMs,
+    )
+}

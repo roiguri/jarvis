@@ -50,14 +50,26 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
+import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.CollectionLayout
 import com.jarvis.app.data.apps.CollectionSummaryDto
+import com.jarvis.app.data.attachments.AttachmentSaveOutcome
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.ui.apps.AppHeader
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
+import com.jarvis.app.ui.chat.attachments.FullscreenMediaViewer
+import com.jarvis.app.ui.chat.attachments.GalleryItem
+import com.jarvis.app.ui.chat.attachments.GalleryTarget
+import com.jarvis.app.ui.chat.attachments.GalleryTargetSaver
+import com.jarvis.app.ui.chat.attachments.attachmentUrl
+import com.jarvis.app.ui.chat.attachments.coilCacheReader
 import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.ToastAction
@@ -98,10 +110,77 @@ fun CollectionsApp(args: AppScreenArgs) {
     val gone by vm.gone.collectAsStateWithLifecycle()
     val refreshingHome by vm.refreshingHome.collectAsStateWithLifecycle()
     val refreshingCollection by vm.refreshingCollection.collectAsStateWithLifecycle()
+    val resolvedFiles by vm.resolvedFiles.collectAsStateWithLifecycle()
+    val baseUrl by vm.baseUrl.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imageLoader = container.attachmentImageLoader
+    val fileDownloader = container.attachmentFileDownloader
+    val audioPlayback = container.audioPlaybackController
+    val attachmentSaver = container.attachmentSaver
+    val coilCache = remember(imageLoader) { coilCacheReader { imageLoader.diskCache } }
+
+    var galleryTarget by rememberSaveable(stateSaver = GalleryTargetSaver) { mutableStateOf(null) }
+    val resolvedAttachmentsById = remember(resolvedFiles) {
+        resolvedFiles.values.mapNotNull { (it as? FileResolution.Ready)?.attachment }.associateBy { it.id }
+    }
 
     // One toast at a time, for writes and background refresh errors. It is drawn on the page, or
     // inside the item sheet while that is open, since the sheet is a window above the page.
     val toast = rememberActionToastState()
+
+    val openMediaForItem: (CollectionItemDto, String) -> Unit = { item, tappedFileId ->
+        val schema = ((open?.state as? CollectionUiState.Loaded)?.detail)?.collection?.schema
+        if (schema != null) {
+            val visualFiles = schema.fields.mapNotNull { field ->
+                (decodeFieldValue(field.type, item.fields[field.name]) as? FieldValue.File)
+                    ?.takeIf { it.isVisualMedia }
+            }
+            scope.launch {
+                val resolved = visualFiles.mapNotNull { f ->
+                    val att = vm.resolveFileNow(f.id) ?: return@mapNotNull null
+                    Triple(f.id, att, f.isVideo)
+                }
+                val urlBase = vm.baseUrl.value
+                if (resolved.isNotEmpty() && urlBase != null) {
+                    val items = resolved.map { (_, att, isVid) ->
+                        GalleryItem(
+                            attachmentId = att.id,
+                            url = attachmentUrl(urlBase, att.id),
+                            isVideo = isVid || att.mimeType.startsWith("video/", ignoreCase = true),
+                        )
+                    }
+                    val startIndex = resolved.indexOfFirst { it.first == tappedFileId }.coerceAtLeast(0)
+                    galleryTarget = GalleryTarget(items = items, startIndex = startIndex)
+                } else {
+                    toast.show("Couldn't open file", isError = true)
+                }
+            }
+        }
+    }
+
+    val onSaveMedia: suspend (GalleryItem, (Float?) -> Unit) -> AttachmentSaveOutcome? = { item, onProgress ->
+        val attachment = resolvedAttachmentsById[item.attachmentId]
+        val noun = if (item.isVideo) "video" else "image"
+        if (attachment == null) {
+            Toast.makeText(context, "Couldn't save — the $noun is no longer available", Toast.LENGTH_SHORT).show()
+            null
+        } else {
+            val outcome = attachmentSaver.saveAttachment(
+                attachment = attachment,
+                url = item.url,
+                coilCache = coilCache,
+                download = fileDownloader::download,
+                onProgress = onProgress,
+            )
+            val msg = when (outcome) {
+                AttachmentSaveOutcome.Saved -> "Saved $noun to gallery"
+                AttachmentSaveOutcome.FetchFailed, AttachmentSaveOutcome.WriteFailed -> "Couldn't save $noun"
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            outcome
+        }
+    }
     // The item whose Undo the toast on screen carries, so the button can be taken down the moment
     // it could not act: when that item has another write in flight, and when the collection it
     // belongs to is left. Kept separate from [refreshErrorTarget] so Retry toasts are never
@@ -228,6 +307,8 @@ fun CollectionsApp(args: AppScreenArgs) {
         ) {
             val current = open
             if (current != null) {
+                val layoutFlow = remember(current.id) { container.collectionLayoutStore.layoutFlow(current.id) }
+                val layout by layoutFlow.collectAsStateWithLifecycle(initialValue = CollectionLayout.LIST)
                 CollectionBody(
                     open = current,
                     onRetry = vm::retryCollection,
@@ -252,6 +333,17 @@ fun CollectionsApp(args: AppScreenArgs) {
                     onAskDelete = vm::askDelete,
                     onKeepItem = vm::keepItem,
                     onConfirmDelete = vm::confirmDelete,
+                    layout = layout,
+                    onSelectLayout = { picked ->
+                        scope.launch { container.collectionLayoutStore.setLayout(current.id, picked) }
+                    },
+                    resolvedFiles = resolvedFiles,
+                    baseUrl = baseUrl,
+                    imageLoader = imageLoader,
+                    downloader = fileDownloader,
+                    audioPlayback = audioPlayback,
+                    onRequestFile = { fileId, force -> vm.ensureFileResolved(fileId, force) },
+                    onOpenMedia = openMediaForItem,
                 )
             } else {
                 when (val home = state) {
@@ -288,6 +380,17 @@ fun CollectionsApp(args: AppScreenArgs) {
                 ActionToastHost(toast, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
             }
         }
+    }
+
+    galleryTarget?.let { target ->
+        FullscreenMediaViewer(
+            target = target,
+            imageLoader = imageLoader,
+            mediaFor = { id -> resolvedAttachmentsById[id] },
+            downloader = fileDownloader,
+            onDismiss = { galleryTarget = null },
+            onSave = onSaveMedia,
+        )
     }
 }
 

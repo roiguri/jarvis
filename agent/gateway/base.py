@@ -173,3 +173,21 @@ class Channel(ABC):
         the block, or the owner gets a dangling opener pointing at a card that
         isn't there. `event` as in send_to_owner."""
         raise NotImplementedError(f"{self.name} does not render blocks")
+
+    # ------------------------------------------------------------------
+    # Standalone attachment uploads (used by app surfaces such as collections)
+    # ------------------------------------------------------------------
+
+    def media_metadata(self, kind: str, mime_type: str, payload: bytes) -> dict:
+        """Best-effort display metadata (`width`, `height`, `blur_preview`,
+        `duration_ms`) derived from `payload` without uploading. Channels that
+        do not carry attachment metadata return `{}`."""
+        return {}
+
+    async def upload_attachment(
+        self, kind: str, payload: bytes, *, filename: str | None = None,
+        mime_type: str | None = None,
+    ) -> dict:
+        """Upload `payload` to the channel's attachment store without posting a
+        message. Returns `{attachment_id, kind, mime_type, filename, size, ...}`."""
+        raise NotImplementedError(f"{self.name} does not support standalone attachment uploads")

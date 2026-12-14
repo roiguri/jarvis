@@ -43,8 +43,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionItemDto
+import com.jarvis.app.data.apps.CollectionLayout
+import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.network.AttachmentFileDownloader
 import com.jarvis.app.ui.apps.AppChipStrip
 import com.jarvis.app.ui.apps.AppFilterChip
 import com.jarvis.app.ui.apps.AppNotice
@@ -98,6 +102,15 @@ fun CollectionBody(
     onAskDelete: () -> Unit,
     onKeepItem: () -> Unit,
     onConfirmDelete: () -> Unit,
+    layout: CollectionLayout = CollectionLayout.LIST,
+    onSelectLayout: (CollectionLayout) -> Unit = {},
+    resolvedFiles: Map<String, FileResolution> = emptyMap(),
+    baseUrl: String? = null,
+    imageLoader: ImageLoader? = null,
+    downloader: AttachmentFileDownloader? = null,
+    audioPlayback: AudioPlaybackController? = null,
+    onRequestFile: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenMedia: (CollectionItemDto, String) -> Unit = { _, _ -> },
 ) {
     when (val state = open.state) {
         CollectionUiState.Loading -> CollectionNotice(AppNotice.Loading, onRetry)
@@ -131,6 +144,15 @@ fun CollectionBody(
             onAskDelete = onAskDelete,
             onKeepItem = onKeepItem,
             onConfirmDelete = onConfirmDelete,
+            layout = layout,
+            onSelectLayout = onSelectLayout,
+            resolvedFiles = resolvedFiles,
+            baseUrl = baseUrl,
+            imageLoader = imageLoader,
+            downloader = downloader,
+            audioPlayback = audioPlayback,
+            onRequestFile = onRequestFile,
+            onOpenMedia = onOpenMedia,
         )
     }
 }
@@ -200,6 +222,15 @@ private fun CollectionRows(
     onAskDelete: () -> Unit,
     onKeepItem: () -> Unit,
     onConfirmDelete: () -> Unit,
+    layout: CollectionLayout,
+    onSelectLayout: (CollectionLayout) -> Unit,
+    resolvedFiles: Map<String, FileResolution>,
+    baseUrl: String?,
+    imageLoader: ImageLoader?,
+    downloader: AttachmentFileDownloader?,
+    audioPlayback: AudioPlaybackController?,
+    onRequestFile: (String, Boolean) -> Unit,
+    onOpenMedia: (CollectionItemDto, String) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     // What the agent has deleted is left out until a fresh answer says so itself: a landed delete
@@ -211,6 +242,7 @@ private fun CollectionRows(
     // collection, like the filters the model holds.
     var tabIndex by rememberSaveable(id) { mutableIntStateOf(TAB_OPEN) }
     var showTags by rememberSaveable(id) { mutableStateOf(false) }
+    var showDisplayOptions by rememberSaveable(id) { mutableStateOf(false) }
 
     val content = remember(detail, tabIndex, filters, lingering) {
         buildContent(
@@ -287,11 +319,12 @@ private fun CollectionRows(
         Column(modifier = Modifier.fillMaxSize()) {
             if (archived) ArchivedBanner()
 
-            if (content.openLabel != null || content.tagsLabel != null) {
+            val hasFiles = remember(schema) { schemaHasFileFields(schema) }
+            if (content.openLabel != null || content.tagsLabel != null || hasFiles) {
                 val hasSwitch = content.openLabel != null && content.closedLabel != null
                 // A flowing row rather than a plain one: when the switch is wide (long tab names,
-                // a large font) the pill drops to a line of its own at full width, instead of being
-                // squeezed into what the switch left and wrapping its label.
+                // a large font) the pills drop to a line of their own at full width, instead of being
+                // squeezed into what the switch left and wrapping their labels.
                 FlowRow(
                     horizontalArrangement = if (hasSwitch) Arrangement.SpaceBetween else Arrangement.End,
                     itemVerticalAlignment = Alignment.CenterVertically,
@@ -311,17 +344,31 @@ private fun CollectionRows(
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
                     }
-                    content.tagsLabel?.let { label ->
-                        CompactPill(
-                            text = label,
-                            onClick = { showTags = true },
-                            colors = colors,
-                            contentColor = if (chosenTags.isEmpty()) {
-                                colors.textSecondary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        content.tagsLabel?.let { label ->
+                            CompactPill(
+                                text = label,
+                                onClick = { showTags = true },
+                                colors = colors,
+                                contentColor = if (chosenTags.isEmpty()) {
+                                    colors.textSecondary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                        if (hasFiles) {
+                            CompactPill(
+                                text = if (layout == CollectionLayout.CARDS) "Cards" else "List",
+                                trailingText = " ▾",
+                                onClick = { showDisplayOptions = true },
+                                colors = colors,
+                                contentColor = colors.textSecondary,
+                            )
+                        }
                     }
                 }
             }
@@ -384,33 +431,57 @@ private fun CollectionRows(
                         items(content.groups, key = { group -> "${group.heading}:${group.items.first().itemId}" }) { group ->
                             Column {
                                 group.heading?.let { GroupHeading(it, group.items.size) }
-                                GroupCard(
-                                    items = group.items,
-                                    extrasOf = { rowExtras(schema, it, today, chosenTags) },
-                                    // The closed rows of a two-state list are struck through, which a
-                                    // custom state's would not be: there "closed" is a place, not a chore
-                                    // done. In the Closed tab everything is closed, so only ink dims.
-                                    mutedOf = { closedShown(it) && (twoState || content.tab == CollectionTab.Closed) },
-                                    struckOf = { closedShown(it) && twoState },
-                                    // Only a two-state list is ticked from the row: any other status is
-                                    // set from the sheet, where every state is named. On an archived one the
-                                    // box is drawn and does nothing.
-                                    checkOf = { item ->
-                                        if (checkMode == CheckboxMode.None) {
-                                            null
-                                        } else {
-                                            RowCheck(
-                                                checked = closedShown(item),
-                                                enabled = checkMode == CheckboxMode.Enabled,
-                                                onToggle = { onToggleItem(item.itemId) },
-                                            )
-                                        }
-                                    },
-                                    dimmedOf = { it.itemId in lingering },
-                                    flashedId = flashId,
-                                    flash = flash,
-                                    onOpen = { onOpenItem(it.itemId) },
-                                )
+                                val mutedOf = { item: CollectionItemDto ->
+                                    closedShown(item) && (twoState || content.tab == CollectionTab.Closed)
+                                }
+                                val struckOf = { item: CollectionItemDto -> closedShown(item) && twoState }
+                                val checkOf = { item: CollectionItemDto ->
+                                    if (checkMode == CheckboxMode.None) {
+                                        null
+                                    } else {
+                                        RowCheck(
+                                            checked = closedShown(item),
+                                            enabled = checkMode == CheckboxMode.Enabled,
+                                            onToggle = { onToggleItem(item.itemId) },
+                                        )
+                                    }
+                                }
+                                if (hasFiles && layout == CollectionLayout.CARDS && imageLoader != null) {
+                                    GroupVisualCards(
+                                        items = group.items,
+                                        extrasOf = { rowExtras(schema, it, today, chosenTags) },
+                                        mutedOf = mutedOf,
+                                        struckOf = struckOf,
+                                        checkOf = checkOf,
+                                        dimmedOf = { it.itemId in lingering },
+                                        flashedId = flashId,
+                                        flash = flash,
+                                        onOpen = { onOpenItem(it.itemId) },
+                                        resolvedFiles = resolvedFiles,
+                                        baseUrl = baseUrl,
+                                        imageLoader = imageLoader,
+                                        onRequestFile = onRequestFile,
+                                        onOpenMedia = onOpenMedia,
+                                    )
+                                } else {
+                                    GroupCard(
+                                        items = group.items,
+                                        extrasOf = { rowExtras(schema, it, today, chosenTags) },
+                                        mutedOf = mutedOf,
+                                        struckOf = struckOf,
+                                        checkOf = checkOf,
+                                        dimmedOf = { it.itemId in lingering },
+                                        flashedId = flashId,
+                                        flash = flash,
+                                        onOpen = { onOpenItem(it.itemId) },
+                                        hasFileColumn = hasFiles,
+                                        resolvedFiles = resolvedFiles,
+                                        baseUrl = baseUrl,
+                                        imageLoader = imageLoader,
+                                        onRequestFile = onRequestFile,
+                                        onOpenMedia = onOpenMedia,
+                                    )
+                                }
                             }
                         }
                         content.emptyText?.let { text ->
@@ -463,6 +534,15 @@ private fun CollectionRows(
         )
     }
 
+    if (showDisplayOptions && schemaHasFileFields(schema)) {
+        CollectionDisplayOptionsSheet(
+            collectionName = detail.collection.name.ifEmpty { collectionName },
+            layout = layout,
+            onSelectLayout = onSelectLayout,
+            onDismiss = { showDisplayOptions = false },
+        )
+    }
+
     // Hosted beside the list, not inside it: a drawer is a layer over the page. Found by id in
     // the latest answer, so an item that is gone from it draws nothing rather than stale data.
     detail.items.firstOrNull { it.itemId == itemId }?.let { item ->
@@ -479,6 +559,13 @@ private fun CollectionRows(
             onKeep = onKeepItem,
             onConfirmDelete = onConfirmDelete,
             onDismiss = onCloseItem,
+            resolvedFiles = resolvedFiles,
+            baseUrl = baseUrl,
+            imageLoader = imageLoader,
+            downloader = downloader,
+            audioPlayback = audioPlayback,
+            onRequestFile = onRequestFile,
+            onOpenMedia = { fileId -> onOpenMedia(item, fileId) },
         )
     }
 }

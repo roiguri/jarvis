@@ -53,8 +53,80 @@ def _item(
     }
 
 
-# Custom states, a url and a money field, sectioned. `section_order` is the agent's own order
-# of a collection's sections and is not part of any payload.
+# File-field fixtures: maps each fake `file:…` id to its enriched metadata and
+# which demo blob `fake_agent.py` uploads when `collections/file` resolves it.
+FILE_FIXTURES: dict[str, dict[str, Any]] = {
+    "file:demo_armchair": {
+        "meta": {
+            "id": "file:demo_armchair",
+            "kind": "image",
+            "mime_type": "image/jpeg",
+            "filename": "patton-olive.jpg",
+            "size": 4812,
+            "state": "available",
+        },
+        "blob": "image",
+    },
+    "file:demo_quote": {
+        "meta": {
+            "id": "file:demo_quote",
+            "kind": "document",
+            "mime_type": "application/pdf",
+            "filename": "patton-quote.pdf",
+            "size": 1024,
+            "state": "available",
+        },
+        "blob": "pdf",
+    },
+    "file:demo_shoes": {
+        "meta": {
+            "id": "file:demo_shoes",
+            "kind": "image",
+            "mime_type": "image/jpeg",
+            "filename": "trail-shoes.jpg",
+            "size": 4812,
+            "state": "available",
+        },
+        "blob": "image",
+    },
+    "file:demo_receipt": {
+        "meta": {
+            "id": "file:demo_receipt",
+            "kind": "image",
+            "mime_type": "image/jpeg",
+            "filename": "lamp-receipt.jpg",
+            "size": 4812,
+            "state": "available",
+        },
+        "blob": "image",
+    },
+    "file:demo_voice": {
+        "meta": {
+            "id": "file:demo_voice",
+            "kind": "audio",
+            "mime_type": "audio/ogg",
+            "filename": "showroom-note.ogg",
+            "size": 4200,
+            "state": "available",
+        },
+        "blob": "audio",
+    },
+    "file:demo_expired": {
+        "meta": {
+            "id": "file:demo_expired",
+            "kind": "image",
+            "mime_type": "image/jpeg",
+            "filename": "lamp-box.jpg",
+            "size": 112000,
+            "state": "expired",
+        },
+        "blob": None,
+    },
+}
+
+
+# Custom states, a url, a money field, and file fields, sectioned. `section_order` is the
+# agent's own order of a collection's sections and is not part of any payload.
 _SHOPPING = {
     "collection_id": 1,
     "name": "Shopping",
@@ -62,7 +134,13 @@ _SHOPPING = {
     "updated_at": "2026-10-04T22:05:40Z",
     "section_order": ["Furniture & Home", "Sport"],
     "schema": {
-        "fields": [{"name": "url", "type": "url"}, {"name": "price", "type": "money"}],
+        "fields": [
+            {"name": "url", "type": "url"},
+            {"name": "price", "type": "money"},
+            {"name": "image", "type": "file"},
+            {"name": "receipt", "type": "file"},
+            {"name": "voice_note", "type": "file"},
+        ],
         "status": {"states": ["considering", "bought", "dropped"], "closed": ["bought", "dropped"]},
         "sections": True,
     },
@@ -77,6 +155,9 @@ _SHOPPING = {
             fields={
                 "url": "https://patton.co.il/products/suits",
                 "price": {"amount": 3400, "currency": "ILS"},
+                "image": FILE_FIXTURES["file:demo_armchair"]["meta"],
+                "receipt": FILE_FIXTURES["file:demo_quote"]["meta"],
+                "voice_note": FILE_FIXTURES["file:demo_voice"]["meta"],
             },
             updated_at="2026-10-04T22:05:40Z",
         ),
@@ -86,7 +167,11 @@ _SHOPPING = {
             2,
             status="bought",
             section="Furniture & Home",
-            fields={"price": {"amount": 45, "currency": "USD"}},
+            fields={
+                "price": {"amount": 45, "currency": "USD"},
+                "image": FILE_FIXTURES["file:demo_expired"]["meta"],
+                "receipt": FILE_FIXTURES["file:demo_receipt"]["meta"],
+            },
         ),
         _item(
             3,
@@ -94,7 +179,10 @@ _SHOPPING = {
             1,
             status="considering",
             section="Sport",
-            fields={"price": {"amount": 520, "currency": "ILS"}},
+            fields={
+                "price": {"amount": 520, "currency": "ILS"},
+                "image": FILE_FIXTURES["file:demo_shoes"]["meta"],
+            },
         ),
         _item(4, "Phone case", 1, status="dropped"),
     ],

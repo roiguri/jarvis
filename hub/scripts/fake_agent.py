@@ -180,6 +180,7 @@ APPS = [
         "entries": [
             {"id": "home", "method": "GET", "params": []},
             {"id": "collection", "method": "GET", "params": ["collection_id"]},
+            {"id": "file", "method": "GET", "params": ["file_id"]},
             {"id": "update_item", "method": "POST", "params": ["item_id", "changes"]},
             {"id": "quick_add", "method": "POST", "params": ["collection_id", "title", "section"]},
             {"id": "delete_item", "method": "POST", "params": ["item_id"]},
@@ -3398,6 +3399,8 @@ async def _answer_app_query(
                 if detail is None:
                     raise _AppError("not_found", f"No collection {raw_id}")
                 body = {"data": detail}
+            elif update["entry_id"] == "file":
+                body = {"data": await _resolve_collection_file(client, app_state, params)}
             elif update["entry_id"] == "update_item":
                 body = {"data": _update_collection_item(app_state, params)}
             elif update["entry_id"] == "delete_item":
@@ -3575,6 +3578,63 @@ def _quick_add_collection_item(app_state: dict[str, str], params: dict[str, str]
         raise _AppError(exc.code, exc.message) from exc
     app_state["collections_added"] = json.dumps(added)
     return {"item": item}
+
+
+async def _resolve_collection_file(
+    client: httpx.AsyncClient, app_state: dict[str, str], params: dict[str, str]
+) -> dict:
+    """Answers `collections/file`: uploads the demo blob once per run and caches its
+    hub attachment metadata in `app_state`, returning the same shape as the real agent."""
+    file_id = (params.get("file_id") or "").strip()
+    if not file_id:
+        raise _AppError("invalid_request", "file_id is required")
+    entry = collection_fixtures.FILE_FIXTURES.get(file_id)
+    if entry is None:
+        raise _AppError("not_found", f"No file {file_id}")
+    meta = entry["meta"]
+    blob_kind = entry["blob"]
+    if blob_kind is None or meta["state"] not in ("available", "trash"):
+        raise _AppError("not_found", f"File {file_id} is {meta['state']}")
+
+    cache = json.loads(app_state.get("collections_files") or "{}")
+    if file_id in cache:
+        return cache[file_id]
+
+    if blob_kind == "image":
+        content = DEMO_IMAGE_JPEG
+        extra = {
+            "width": DEMO_IMAGE_WIDTH,
+            "height": DEMO_IMAGE_HEIGHT,
+            "blur_preview": DEMO_IMAGE_BLUR_PREVIEW,
+        }
+        hub_kind = "image"
+    elif blob_kind == "audio":
+        content = DEMO_VOICE_OGG
+        extra = {"duration_ms": DEMO_VOICE_DURATION_MS}
+        hub_kind = "audio"
+    else:
+        content = DEMO_FILE_PDF
+        extra = {}
+        hub_kind = "file"
+
+    uploaded = await _upload_attachment(
+        client,
+        filename=meta["filename"] or "file",
+        content=content,
+        content_type=meta["mime_type"] or "application/octet-stream",
+        **extra,
+    )
+    resolved = {
+        "attachment_id": uploaded["id"],
+        "kind": hub_kind,
+        "mime_type": meta["mime_type"],
+        "filename": meta["filename"],
+        "size": len(content),
+        **extra,
+    }
+    cache[file_id] = resolved
+    app_state["collections_files"] = json.dumps(cache)
+    return resolved
 
 
 def _update_collection_item(app_state: dict[str, str], params: dict[str, str]) -> dict:
