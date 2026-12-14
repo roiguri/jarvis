@@ -20,8 +20,10 @@ import com.jarvis.app.data.apps.AppsApi
 import com.jarvis.app.data.apps.AppsApiImpl
 import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.apps.AppsManifestStore
+import com.jarvis.app.data.apps.CollectionLayoutStore
 import com.jarvis.app.data.apps.DataStoreAppOrderStore
 import com.jarvis.app.data.apps.DataStoreAppsManifestStore
+import com.jarvis.app.data.apps.DataStoreCollectionLayoutStore
 import com.jarvis.app.data.apps.RoomAppQueryCache
 import com.jarvis.app.data.audio.AudioPlaybackController
 import com.jarvis.app.data.audio.RecordedAudioCache
@@ -195,6 +197,7 @@ class AppContainer(context: Context) {
     private val appsManifestStore: AppsManifestStore by lazy { DataStoreAppsManifestStore(appContext) }
     val appsCache: AppsCache by lazy { AppsCache(appsApi, appsManifestStore) }
     val appOrderStore: AppOrderStore by lazy { DataStoreAppOrderStore(appContext) }
+    val collectionLayoutStore: CollectionLayoutStore by lazy { DataStoreCollectionLayoutStore(appContext) }
 
     val themePreferenceStore: ThemePreferenceStore by lazy { DataStoreThemePreferenceStore(appContext) }
     val appQueryClient: AppQueryClient by lazy { AppQueryClientImpl(jsonHttp, appQueryCache) }

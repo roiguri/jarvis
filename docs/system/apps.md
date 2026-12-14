@@ -500,6 +500,18 @@ an add *is* a delete; the reasoning is under *Writes ride the same relay*. **An 
 read-only everywhere**: no add bar, no delete, a disabled checkbox, a read-only chip in place of the
 status buttons.
 
+**`file` fields are enriched on read and resolved on demand through `GET collections/file`.** Item
+payloads carry `{id, kind, mime_type, filename, size, state}` rather than a bare `file:…` id so rows
+and sheets can render metadata or a muted removed/expired indicator without a round trip per row.
+When bytes are needed (thumbnails, inline audio/PDF, fullscreen media), `GET collections/file?file_id=…`
+reuses any existing `jarvis-app` attachment id in `origin_links` (avoiding duplicate orphan uploads
+on the hub) or uploads once with media metadata and links it. The client caches resolutions through
+`AppQueryClient`, bounds concurrent background resolves to 2, and reuses chat's `FullscreenMediaViewer`,
+`AudioPlayerCell`, and `FileAttachmentCell`. Collections whose schema declares a `file` field gain a
+per-collection Display Options pill in the collection's own controls row (never `AppHeader`) toggling
+between **Compact list** (aligned 46 dp leading thumbnail) and **Visual cards** (1/2/3+ photo banners),
+persisted device-local in `CollectionLayoutStore`.
+
 ## Verifying a list longer than the catalog ships
 
 **The multi-app behaviour is covered permanently, because the logic is pure.** The reorder

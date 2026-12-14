@@ -73,6 +73,15 @@ def _upload_metadata(kind: str, mime_type: str, payload: bytes) -> dict:
     return {}
 
 
+def _hub_kind(mime_type: str) -> str:
+    """Map a MIME type to the hub's closed Attachment.kind vocabulary."""
+    if mime_type.startswith("image/"):
+        return "image"
+    if mime_type.startswith("audio/"):
+        return "audio"
+    return "file"
+
+
 def _upload_meta(kind: str, payload: bytes, filename: str | None = None,
                  mime_type: str | None = None) -> tuple[str, str]:
     """Upload name and mime. The hub infers its kind (image, audio or file) from
@@ -186,17 +195,37 @@ class JarvisAppChannel(Channel):
         self, kind: str, payload: bytes, caption: str | None, event: str | None = None,
         filename: str | None = None, mime_type: str | None = None,
     ) -> str:
+        uploaded = await self.upload_attachment(
+            kind, payload, filename=filename, mime_type=mime_type
+        )
+        att_id = uploaded["attachment_id"]
+        body: dict = {"attachment_ids": [att_id]}
+        if caption:
+            body["text"] = caption
+        await self._client.send_message(_with_source(body, event))
+        return att_id
+
+    def media_metadata(self, kind: str, mime_type: str, payload: bytes) -> dict:
+        return _upload_metadata(kind, mime_type, payload)
+
+    async def upload_attachment(
+        self, kind: str, payload: bytes, *, filename: str | None = None,
+        mime_type: str | None = None,
+    ) -> dict:
         filename, mime_type = _upload_meta(kind, payload, filename, mime_type)
         # A full-size photo's decode takes long enough to stall the shared loop.
         meta = await asyncio.to_thread(_upload_metadata, kind, mime_type, payload)
         att_id = await self._client.upload_attachment(
             payload, filename=filename, mime_type=mime_type, **meta
         )
-        body: dict = {"attachment_ids": [att_id]}
-        if caption:
-            body["text"] = caption
-        await self._client.send_message(_with_source(body, event))
-        return att_id
+        return {
+            "attachment_id": att_id,
+            "kind": _hub_kind(mime_type),
+            "mime_type": mime_type,
+            "filename": filename,
+            "size": len(payload),
+            **meta,
+        }
 
     def supports_block(self, kind: str) -> bool:
         return any(cls.kind == kind for cls in _BLOCK_WIRE)

@@ -20,6 +20,8 @@ sealed interface SheetValue {
     data class Link(val domain: String, val url: String) : SheetValue
 
     data class Tags(val tags: List<String>) : SheetValue
+
+    data class File(val file: FieldValue.File) : SheetValue
 }
 
 data class SheetField(val label: String, val value: SheetValue)
@@ -112,6 +114,7 @@ fun itemSheet(
             is FieldValue.Text -> SheetValue.Plain(decoded.text)
             is FieldValue.Url -> SheetValue.Link(linkDomain(decoded.url), decoded.url)
             is FieldValue.Tags -> SheetValue.Tags(decoded.tags)
+            is FieldValue.File -> SheetValue.File(decoded)
         }
         SheetField(humanize(field.name), value)
     }

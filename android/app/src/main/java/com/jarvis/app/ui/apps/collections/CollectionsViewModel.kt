@@ -10,6 +10,8 @@ import com.jarvis.app.data.apps.CollectionItemDto
 import com.jarvis.app.data.apps.CollectionsHomeDto
 import com.jarvis.app.data.apps.ItemDeletedDto
 import com.jarvis.app.data.apps.ItemResponseDto
+import com.jarvis.app.data.apps.ResolvedFileDto
+import com.jarvis.app.data.model.Attachment
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.ui.apps.appRefreshErrorMessage
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.time.Instant
 
 /**
@@ -91,6 +95,13 @@ data class OpenCollection(
 
 /** Which level of the collections app failed a background refresh. */
 enum class CollectionsRefreshTarget { HOME, COLLECTION }
+
+/** Resolution state for one agent `file:…` id via `GET collections/file`. */
+sealed interface FileResolution {
+    data object Loading : FileResolution
+    data class Ready(val attachment: Attachment) : FileResolution
+    data class Failed(val message: String) : FileResolution
+}
 
 /** A non-fatal background refresh failure while cached content remains visible. */
 data class CollectionsRefreshError(
@@ -187,6 +198,19 @@ class CollectionsViewModel(
 
     /** An item the agent has just created, said once its collection has been re-read. */
     val added: Flow<AddedItem> = _added.receiveAsFlow()
+
+    private val _resolvedFiles = MutableStateFlow<Map<String, FileResolution>>(emptyMap())
+
+    /** Agent `file:…` ids resolved to hub [Attachment]s through `GET collections/file`. */
+    val resolvedFiles: StateFlow<Map<String, FileResolution>> = _resolvedFiles.asStateFlow()
+
+    private val _baseUrl = MutableStateFlow<String?>(null)
+
+    /** Active hub base URL for forming `/v1/attachments/{id}` URLs. */
+    val baseUrl: StateFlow<String?> = _baseUrl.asStateFlow()
+
+    // Bound concurrent thumbnail/file resolves so scrolling never crowds the hub's app-query park cap.
+    private val fileResolveSemaphore = Semaphore(permits = MAX_CONCURRENT_FILE_RESOLVES)
 
     private var inFlight: Job? = null
     private var collectionJob: Job? = null
@@ -923,9 +947,94 @@ class CollectionsViewModel(
         }
     }
 
+    /**
+     * Ensures [fileId] is resolved to a hub [Attachment] via `GET collections/file`.
+     * Idempotent while loading or already ready; bounded to [MAX_CONCURRENT_FILE_RESOLVES] in flight.
+     */
+    fun ensureFileResolved(fileId: String, forceRetry: Boolean = false) {
+        val current = _resolvedFiles.value[fileId]
+        if (!forceRetry && (current is FileResolution.Ready || current is FileResolution.Loading)) {
+            return
+        }
+        val cached = queryClient.peekMemory(
+            ns = ns,
+            entryId = ENTRY_FILE,
+            params = mapOf(PARAM_FILE_ID to fileId),
+            deserializer = ResolvedFileDto.serializer(),
+        )
+        if (cached != null) {
+            _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Ready(cached.value.toAttachment()))
+            if (_baseUrl.value == null) {
+                viewModelScope.launch {
+                    _baseUrl.value = sessionRepository.currentSession()?.connection?.baseUrl
+                }
+            }
+            return
+        }
+        _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Loading)
+        viewModelScope.launch {
+            fileResolveSemaphore.withPermit {
+                fetchFile(fileId)
+            }
+        }
+    }
+
+    /** Resolves [fileId] immediately for a user tap (e.g. opening a gallery or document). */
+    suspend fun resolveFileNow(fileId: String): Attachment? {
+        (_resolvedFiles.value[fileId] as? FileResolution.Ready)?.let { return it.attachment }
+        _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Loading)
+        return fetchFile(fileId)
+    }
+
+    private suspend fun fetchFile(fileId: String): Attachment? {
+        val session = sessionRepository.currentSession()
+        if (session == null) {
+            _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed("Not signed in."))
+            return null
+        }
+        _baseUrl.value = session.connection.baseUrl
+        val outcome = queryClient.get(
+            baseUrl = session.connection.baseUrl,
+            token = session.token,
+            ns = ns,
+            entryId = ENTRY_FILE,
+            params = mapOf(PARAM_FILE_ID to fileId),
+            deserializer = ResolvedFileDto.serializer(),
+        )
+        return when (outcome) {
+            is NetworkOutcome.Success -> {
+                val attachment = outcome.body.toAttachment()
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Ready(attachment))
+                attachment
+            }
+            NetworkOutcome.Timeout -> {
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed("Timed out"))
+                null
+            }
+            NetworkOutcome.Offline -> {
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed("Offline"))
+                null
+            }
+            is NetworkOutcome.HttpFailure -> {
+                val msg = outcome.error?.message ?: "Couldn't load file"
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed(msg))
+                null
+            }
+            NetworkOutcome.Unreachable -> {
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed("Unreachable"))
+                null
+            }
+            NetworkOutcome.UnexpectedBody -> {
+                _resolvedFiles.value = _resolvedFiles.value + (fileId to FileResolution.Failed("Unreadable file response"))
+                null
+            }
+        }
+    }
+
     companion object {
         const val ENTRY_HOME = "home"
         const val ENTRY_COLLECTION = "collection"
+        const val ENTRY_FILE = "file"
         const val ENTRY_UPDATE_ITEM = "update_item"
         const val ENTRY_QUICK_ADD = "quick_add"
         const val ENTRY_DELETE_ITEM = "delete_item"
@@ -934,6 +1043,8 @@ class CollectionsViewModel(
         const val PARAM_COLLECTION_ID = "collection_id"
         const val PARAM_ITEM_ID = "item_id"
         const val PARAM_CHANGES = "changes"
+        const val PARAM_FILE_ID = "file_id"
+        private const val MAX_CONCURRENT_FILE_RESOLVES = 2
 
         /** How long a ticked row stays where it was before it moves tabs. */
         const val LINGER_MILLIS = 1_300L

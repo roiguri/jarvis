@@ -330,6 +330,20 @@ def get_by_origin(channel: str, origin_id: str) -> FileRecord | None:
     return _record(found[0]) if found else None
 
 
+def get_origin_id(file_id: str, channel: str) -> str | None:
+    """The channel-specific origin/attachment id linked to `file_id`, or None."""
+    if not channel:
+        return None
+    fid = ids.normalize(file_id)
+    if fid is None:
+        return None
+    found = index.rows(
+        "SELECT origin_id FROM origin_links WHERE file_id = ? AND channel = ? LIMIT 1",
+        (fid, channel),
+    )
+    return str(found[0]["origin_id"]) if found else None
+
+
 def latest_by_hash(sha256: str) -> FileRecord | None:
     """The newest non-deleted record sharing `sha256` (preferring available
     records over trash/expired), or None."""

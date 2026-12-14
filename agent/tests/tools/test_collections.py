@@ -409,3 +409,96 @@ def test_app_writes():
     with pytest.raises(AppInvalidRequest, match="archived"):
         app("quick_add", collection_id=gid, title="Socks")
     assert next(c for c in app("home")["collections"] if c["name"] == "gifts")["archived"]
+
+
+def test_app_file_fields_and_resolve(confirm, monkeypatch):
+    from files import store as file_store
+    from gateway import factory
+    from gateway.apps import AppInvalidRequest, AppNotFound
+
+    # Tiny valid 1x1 PNG so image metadata extraction works end-to-end.
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    img_rec = file_store.add(png_bytes, source="telegram", filename="chair.png", mime_hint="image/png")
+    pdf_rec = file_store.add(b"%PDF-1.4\n%%EOF\n", source="telegram", filename="quote.pdf", mime_hint="application/pdf")
+    del_rec = file_store.add(b"gone soon", source="telegram", filename="old.txt", mime_hint="text/plain")
+
+    # Create a collection with two file fields and add an item holding all three.
+    call(
+        manage_collection,
+        action="create",
+        name="media_test",
+        fields=[{"name": "photo", "type": "file"}, {"name": "doc", "type": "file"}],
+        items=[
+            {"title": "Armchair", "fields": {"photo": img_rec.id, "doc": pdf_rec.id}},
+            {"title": "Old", "fields": {"doc": del_rec.id}},
+        ],
+    )
+    confirm.tap()
+    file_store.delete(del_rec.id, reason="test")
+
+    mid = cid_of("media_test")
+    data = app("collection", collection_id=mid)
+    by_title = {i["title"]: i for i in data["items"]}
+
+    photo = by_title["Armchair"]["fields"]["photo"]
+    assert photo["id"] == img_rec.id
+    assert photo["kind"] == "image"
+    assert photo["mime_type"] == "image/png"
+    assert photo["filename"] == "chair.png"
+    assert photo["size"] == len(png_bytes)
+    assert photo["state"] == "available"
+
+    doc = by_title["Armchair"]["fields"]["doc"]
+    assert doc["id"] == pdf_rec.id
+    assert doc["kind"] == "document"
+    assert doc["state"] == "available"
+
+    deleted_doc = by_title["Old"]["fields"]["doc"]
+    assert deleted_doc["id"] == del_rec.id
+    assert deleted_doc["state"] == "deleted"
+
+    # Resolve file via collections/file: first call uploads and links origin; second reuses.
+    uploads: list[tuple[str, bytes, str | None, str | None]] = []
+
+    class _FakeChannel:
+        name = "jarvis-app"
+
+        def media_metadata(self, kind, mime_type, payload):
+            return {"width": 1, "height": 1, "blur_preview": "abc"} if kind == "image" else {}
+
+        async def upload_attachment(self, kind, payload, *, filename=None, mime_type=None):
+            uploads.append((kind, payload, filename, mime_type))
+            return {
+                "attachment_id": f"att_fake_{len(uploads)}",
+                "kind": "image" if (mime_type or "").startswith("image/") else "file",
+                "mime_type": mime_type or "application/octet-stream",
+                "filename": filename or "file",
+                "size": len(payload),
+                **self.media_metadata(kind, mime_type or "", payload),
+            }
+
+    monkeypatch.setattr(factory, "origin_channel", lambda: _FakeChannel())
+
+    first = app("file", file_id=img_rec.id)
+    assert first["attachment_id"] == "att_fake_1"
+    assert first["kind"] == "image"
+    assert first["width"] == 1 and first["height"] == 1 and first["blur_preview"] == "abc"
+    assert len(uploads) == 1
+
+    # Repeat call reuses linked origin id without re-uploading.
+    second = app("file", file_id=img_rec.id)
+    assert second["attachment_id"] == "att_fake_1"
+    assert second["width"] == 1
+    assert len(uploads) == 1
+
+    # Missing / deleted / empty ids error cleanly.
+    with pytest.raises(AppInvalidRequest):
+        app("file", file_id="  ")
+    with pytest.raises(AppNotFound):
+        app("file", file_id="file:doesnotexist")
+    with pytest.raises(AppNotFound):
+        app("file", file_id=del_rec.id)

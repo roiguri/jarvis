@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable
 
 from jarvis_bot_contract import BOT_CONTRACT_VERSION, ULID_BODY
 
+import turn_context
 from gateway.apps import AppError, dispatch, list_apps
 from gateway.base import InboundMessage, OnMessage, ReplyContext, ResolveAttachment
 from gateway.blocks import BlockAction, render_submission
@@ -308,6 +309,7 @@ class JarvisAppInboundRouter:
             logger.warning("jarvis-app malformed app_query: %s", update)
             return
         params = update.get("params") or {}
+        token = turn_context.CURRENT_CHANNEL.set(self._channel.name)
         try:
             body = {"data": await dispatch(ns, entry_id, params)}
         except AppError as exc:
@@ -319,6 +321,8 @@ class JarvisAppInboundRouter:
             # code reaches the client as a 502, which is what actually happened.
             logger.exception("jarvis-app app %s/%s raised", ns, entry_id)
             body = {"error": {"code": "internal_error", "message": str(exc)}}
+        finally:
+            turn_context.CURRENT_CHANNEL.reset(token)
         try:
             delivered = await self._client.post_app_result(query_id, body)
         except Exception as exc:

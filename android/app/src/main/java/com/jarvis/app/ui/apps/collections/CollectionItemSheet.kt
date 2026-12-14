@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,8 +36,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.network.AttachmentFileDownloader
+import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.components.ActionToastHost
 import com.jarvis.app.ui.components.ActionToastState
 import com.jarvis.app.ui.components.BottomDrawer
@@ -72,12 +78,35 @@ fun CollectionItemSheet(
     onKeep: () -> Unit,
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit,
+    resolvedFiles: Map<String, FileResolution> = emptyMap(),
+    baseUrl: String? = null,
+    imageLoader: ImageLoader? = null,
+    downloader: AttachmentFileDownloader? = null,
+    audioPlayback: AudioPlaybackController? = null,
+    onRequestFile: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenMedia: (String) -> Unit = {},
 ) {
     BottomDrawer(title = sheet.title, subtitle = sheet.kicker, onDismiss = onDismiss) {
         // The drawer is a window of its own, above the page, so a toast on the page would sit
         // under its scrim. This one is drawn inside it and is the only one shown while it is open.
         Box(modifier = Modifier.weight(1f, fill = false)) {
-            SheetContent(sheet, confirmingDelete, busy, deleting, onSetStatus, onAskDelete, onKeep, onConfirmDelete)
+            SheetContent(
+                sheet = sheet,
+                confirmingDelete = confirmingDelete,
+                busy = busy,
+                deleting = deleting,
+                onSetStatus = onSetStatus,
+                onAskDelete = onAskDelete,
+                onKeep = onKeep,
+                onConfirmDelete = onConfirmDelete,
+                resolvedFiles = resolvedFiles,
+                baseUrl = baseUrl,
+                imageLoader = imageLoader,
+                downloader = downloader,
+                audioPlayback = audioPlayback,
+                onRequestFile = onRequestFile,
+                onOpenMedia = onOpenMedia,
+            )
             ActionToastHost(toast, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
     }
@@ -93,6 +122,13 @@ private fun SheetContent(
     onAskDelete: () -> Unit,
     onKeep: () -> Unit,
     onConfirmDelete: () -> Unit,
+    resolvedFiles: Map<String, FileResolution>,
+    baseUrl: String?,
+    imageLoader: ImageLoader?,
+    downloader: AttachmentFileDownloader?,
+    audioPlayback: AudioPlaybackController?,
+    onRequestFile: (String, Boolean) -> Unit,
+    onOpenMedia: (String) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     Column(
@@ -124,7 +160,19 @@ private fun SheetContent(
                 }
             }
         }
-        if (sheet.fields.isNotEmpty()) FieldsCard(sheet.fields, colors)
+        if (sheet.fields.isNotEmpty()) {
+            FieldsCard(
+                fields = sheet.fields,
+                colors = colors,
+                resolvedFiles = resolvedFiles,
+                baseUrl = baseUrl,
+                imageLoader = imageLoader,
+                downloader = downloader,
+                audioPlayback = audioPlayback,
+                onRequestFile = onRequestFile,
+                onOpenMedia = onOpenMedia,
+            )
+        }
         sheet.notes?.let { notes ->
             Column {
                 SheetLabel("Notes")
@@ -242,9 +290,19 @@ private fun SheetLabel(text: String) {
     )
 }
 
-/** The fields as a table: a label on the left, its value on the right. */
+/** The fields as a table: a label on the left, its value on the right (file fields stack inline). */
 @Composable
-private fun FieldsCard(fields: List<SheetField>, colors: JarvisColors) {
+private fun FieldsCard(
+    fields: List<SheetField>,
+    colors: JarvisColors,
+    resolvedFiles: Map<String, FileResolution>,
+    baseUrl: String?,
+    imageLoader: ImageLoader?,
+    downloader: AttachmentFileDownloader?,
+    audioPlayback: AudioPlaybackController?,
+    onRequestFile: (String, Boolean) -> Unit,
+    onOpenMedia: (String) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -255,22 +313,114 @@ private fun FieldsCard(fields: List<SheetField>, colors: JarvisColors) {
     ) {
         fields.forEachIndexed { index, field ->
             if (index > 0) HorizontalDivider(color = colors.borderDivider)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 11.dp),
-            ) {
-                Text(
-                    text = field.label,
-                    fontSize = 13.sp,
-                    color = colors.textSecondary,
-                    modifier = Modifier
-                        .width(LABEL_WIDTH)
-                        .padding(top = 1.dp),
+            val fileValue = field.value as? SheetValue.File
+            if (fileValue != null && fileValue.file.isAvailable) {
+                FileFieldRow(
+                    label = field.label,
+                    file = fileValue.file,
+                    colors = colors,
+                    resolution = resolvedFiles[fileValue.file.id],
+                    baseUrl = baseUrl,
+                    imageLoader = imageLoader,
+                    downloader = downloader,
+                    audioPlayback = audioPlayback,
+                    onRequestFile = onRequestFile,
+                    onOpenMedia = onOpenMedia,
                 )
-                ValueCell(field.value, colors, Modifier.weight(1f))
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 11.dp),
+                ) {
+                    Text(
+                        text = field.label,
+                        fontSize = 13.sp,
+                        color = colors.textSecondary,
+                        modifier = Modifier
+                            .width(LABEL_WIDTH)
+                            .padding(top = 1.dp),
+                    )
+                    ValueCell(field.value, colors, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileFieldRow(
+    label: String,
+    file: FieldValue.File,
+    colors: JarvisColors,
+    resolution: FileResolution?,
+    baseUrl: String?,
+    imageLoader: ImageLoader?,
+    downloader: AttachmentFileDownloader?,
+    audioPlayback: AudioPlaybackController?,
+    onRequestFile: (String, Boolean) -> Unit,
+    onOpenMedia: (String) -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                color = colors.textSecondary,
+            )
+            val meta = buildString {
+                file.filename?.let { append(it) }
+                if (file.size > 0L) {
+                    if (isNotEmpty()) append(" · ")
+                    append(formatAttachmentSize(file.size.toInt()))
+                }
+            }
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    fontSize = 11.5.sp,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+        }
+        when {
+            file.isVisualMedia && imageLoader != null -> {
+                CollectionVisualTile(
+                    file = file,
+                    resolution = resolution,
+                    baseUrl = baseUrl,
+                    imageLoader = imageLoader,
+                    onRequestFile = onRequestFile,
+                    onClick = { onOpenMedia(file.id) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp),
+                )
+            }
+            downloader != null && audioPlayback != null -> {
+                CollectionSheetFileWidget(
+                    file = file,
+                    resolution = resolution,
+                    baseUrl = baseUrl,
+                    downloader = downloader,
+                    audioPlayback = audioPlayback,
+                    onRequestFile = onRequestFile,
+                )
             }
         }
     }
@@ -318,6 +468,24 @@ private fun ValueCell(value: SheetValue, colors: JarvisColors, modifier: Modifie
             modifier = modifier,
         ) {
             value.tags.forEach { TagPill(it, active = false, colors = colors) }
+        }
+        is SheetValue.File -> {
+            val f = value.file
+            val stateLabel = if (f.state == "expired") "File expired" else "File removed"
+            val text = if (!f.filename.isNullOrBlank()) "${f.filename} · $stateLabel" else stateLabel
+            Row(modifier = modifier, horizontalArrangement = Arrangement.End) {
+                Text(
+                    text = text,
+                    fontSize = 12.sp,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.chipBackground)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
     }
 }
