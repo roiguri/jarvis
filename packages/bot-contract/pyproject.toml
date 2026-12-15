@@ -9,7 +9,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.17"]
+dev = ["mypy>=1.14", "pytest>=8.0", "ruff>=0.17"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -252,6 +252,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Type check (mypy)
+        run: mypy jarvis_app_backend
+
       - name: Test suite
         run: pytest tests -q
 
@@ -335,6 +338,9 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
+
+      - name: Type check (mypy)
+        run: mypy jarvis_bot_contract
 
       - name: Test suite
         run: pytest -q

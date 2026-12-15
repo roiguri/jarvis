@@ -55,6 +55,7 @@ def enqueue_message_update(conn: sqlite3.Connection, message_row: sqlite3.Row) -
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("message", payload)
     )
+    assert cur.lastrowid is not None
     return cur.lastrowid
 
 
@@ -89,6 +90,7 @@ def enqueue_action_update(
         }
     )
     cur = conn.execute("INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("action", payload))
+    assert cur.lastrowid is not None
     return cur.lastrowid
 
 
@@ -117,6 +119,7 @@ def enqueue_app_query_update(
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("app_query", payload)
     )
+    assert cur.lastrowid is not None
     return cur.lastrowid
 
 
@@ -142,6 +145,7 @@ def enqueue_device_signal_update(
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)", ("device_signal", payload)
     )
+    assert cur.lastrowid is not None
     return cur.lastrowid
 
 
