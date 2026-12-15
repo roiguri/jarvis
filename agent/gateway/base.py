@@ -109,8 +109,14 @@ class Channel(ABC):
 
     @abstractmethod
     async def send_media(
-        self, chat_id: str, kind: str, payload: bytes, caption: str | None = None,
-        *, filename: str | None = None, mime_type: str | None = None,
+        self,
+        chat_id: str,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         """Reply with media to a known chat. `kind` is image, audio, video,
         document or file; `filename` and `mime_type` are hints a channel may use
@@ -132,8 +138,14 @@ class Channel(ABC):
 
     @abstractmethod
     async def send_to_owner_media(
-        self, kind: str, payload: bytes, caption: str | None = None,
-        *, event: str | None = None, filename: str | None = None, mime_type: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        event: str | None = None,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         """Media send to the channel's owner (posters, a stored file sent back).
         `event` as in send_to_owner; `kind`, `filename`, `mime_type` and return
@@ -185,7 +197,11 @@ class Channel(ABC):
         return {}
 
     async def upload_attachment(
-        self, kind: str, payload: bytes, *, filename: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        *,
+        filename: str | None = None,
         mime_type: str | None = None,
     ) -> dict:
         """Upload `payload` to the channel's attachment store without posting a

@@ -32,25 +32,54 @@ client id/secret when prompted, complete consent, copy the printed token):
 import urllib.parse, webbrowser, requests
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-CID = input("client id: ").strip(); CSEC = input("client secret: ").strip()
-SCOPES = ("https://www.googleapis.com/auth/googlehealth.sleep.readonly "
-          "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly "
-          "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly")
+CID = input("client id: ").strip()
+CSEC = input("client secret: ").strip()
+SCOPES = (
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly "
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly "
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly"
+)
 REDIRECT = "http://127.0.0.1:8765/"
-url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-    "client_id": CID, "redirect_uri": REDIRECT, "response_type": "code",
-    "scope": SCOPES, "access_type": "offline", "prompt": "consent"})
-print(url); webbrowser.open(url)
+url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(
+    {
+        "client_id": CID,
+        "redirect_uri": REDIRECT,
+        "response_type": "code",
+        "scope": SCOPES,
+        "access_type": "offline",
+        "prompt": "consent",
+    }
+)
+print(url)
+webbrowser.open(url)
 code = {}
+
+
 class H(BaseHTTPRequestHandler):
     def do_GET(s):
-        code["c"] = urllib.parse.parse_qs(urllib.parse.urlparse(s.path).query).get("code", [None])[0]
-        s.send_response(200); s.end_headers(); s.wfile.write(b"Done, return to terminal.")
-    def log_message(s, *a): pass
+        code["c"] = urllib.parse.parse_qs(urllib.parse.urlparse(s.path).query).get("code", [None])[
+            0
+        ]
+        s.send_response(200)
+        s.end_headers()
+        s.wfile.write(b"Done, return to terminal.")
+
+    def log_message(s, *a):
+        pass
+
+
 HTTPServer(("127.0.0.1", 8765), H).handle_request()
-tok = requests.post("https://oauth2.googleapis.com/token", data={
-    "code": code["c"], "client_id": CID, "client_secret": CSEC,
-    "redirect_uri": REDIRECT, "grant_type": "authorization_code"}, timeout=15).json()
+tok = requests.post(
+    "https://oauth2.googleapis.com/token",
+    data={
+        "code": code["c"],
+        "client_id": CID,
+        "client_secret": CSEC,
+        "redirect_uri": REDIRECT,
+        "grant_type": "authorization_code",
+    },
+    timeout=15,
+).json()
 print("REFRESH TOKEN:", tok.get("refresh_token") or tok)
 ```
 

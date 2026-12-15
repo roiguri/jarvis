@@ -146,7 +146,9 @@ def draft_from_store(turn_prefix: str, *, out_dir: Path = DRAFTS_DIR) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Draft a sanitized eval case YAML from a turn ID.")
-    ap.add_argument("--turn", required=True, help="Turn ID or unique prefix (from scripts/trace.py)")
+    ap.add_argument(
+        "--turn", required=True, help="Turn ID or unique prefix (from scripts/trace.py)"
+    )
     ap.add_argument(
         "--out-dir",
         default=str(DRAFTS_DIR),

@@ -17,10 +17,10 @@ logger = logging.getLogger(__name__)
 
 # TODO(#37): when the review applies changes, reconsider the time: an
 # overnight run would land them before the first chat of the day.
-RUN_AT = time(8, 30)            # Israel time: yesterday is complete
-CATCH_UP_UNTIL = time(12, 0)    # a process started after RUN_AT runs the missed job until then
-WEEKLY_RUN_DAY = 6              # Sunday (date.weekday(): Mon=0 .. Sun=6)
-WEEKLY_RUN_AT = time(9, 0)      # Israel time: 30 min after daily so Saturday's log is ready
+RUN_AT = time(8, 30)  # Israel time: yesterday is complete
+CATCH_UP_UNTIL = time(12, 0)  # a process started after RUN_AT runs the missed job until then
+WEEKLY_RUN_DAY = 6  # Sunday (date.weekday(): Mon=0 .. Sun=6)
+WEEKLY_RUN_AT = time(9, 0)  # Israel time: 30 min after daily so Saturday's log is ready
 WEEKLY_CATCH_UP_UNTIL = time(12, 0)
 STATE_PATH = os.path.join(config.DATA_DIR, "dream", "state.json")
 

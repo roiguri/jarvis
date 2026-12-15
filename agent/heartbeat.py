@@ -32,8 +32,9 @@ async def run_heartbeat() -> None:
     if not due:
         logger.info("Heartbeat: nothing due — skipping model turn")
         return
-    logger.info("Heartbeat: due tasks: %s",
-                "unknown (running all)" if due_names is None else due_names)
+    logger.info(
+        "Heartbeat: due tasks: %s", "unknown (running all)" if due_names is None else due_names
+    )
 
     if due_names is not None:
         due_names = await _run_gated(due_names, now_utc)
@@ -51,7 +52,9 @@ async def _run_gated(due_names: list[str], now_utc: datetime.datetime) -> list[s
     try:
         gate_of = {t.name: t.gate for t in await asyncio.to_thread(heartbeat_state.parse_tasks)}
     except Exception:
-        logger.exception("Heartbeat: couldn't read task gates — running every due task in the model")
+        logger.exception(
+            "Heartbeat: couldn't read task gates — running every due task in the model"
+        )
         return due_names
     rest = []
     for name in due_names:
@@ -61,8 +64,11 @@ async def _run_gated(due_names: list[str], now_utc: datetime.datetime) -> list[s
             continue
         if not gates.is_registered(gate_name):
             # A typo in a hand-edited header must not silently stop the task.
-            logger.error("Heartbeat: task %s names unknown gate %r — running it in the model",
-                         name, gate_name)
+            logger.error(
+                "Heartbeat: task %s names unknown gate %r — running it in the model",
+                name,
+                gate_name,
+            )
             rest.append(name)
             continue
         if await gates.evaluate(name, gate_name):
@@ -90,8 +96,12 @@ async def _run_tick(now_utc: datetime.datetime, due_names: list[str] | None) -> 
     # running, and the next tick could then start a second turn on this thread.
     skills = await asyncio.to_thread(heartbeat_state.skills_for, due_names)
     outcome = await asyncio.to_thread(
-        ask_jarvis, prompt, HEARTBEAT_THREAD_ID,
-        scope="heartbeat", heartbeat_due_tasks=due_names, initial_skills=skills,
+        ask_jarvis,
+        prompt,
+        HEARTBEAT_THREAD_ID,
+        scope="heartbeat",
+        heartbeat_due_tasks=due_names,
+        initial_skills=skills,
     )
     if not outcome.finished:
         logger.error("Heartbeat: agent turn ended %s: %s", outcome.kind, outcome.cause)
@@ -114,7 +124,9 @@ async def _run_tick(now_utc: datetime.datetime, due_names: list[str] | None) -> 
     else:
         logger.info(
             "Heartbeat: ack acted_tasks=%s notify=%s summary=%r",
-            ack.get("acted_tasks"), ack.get("notify"), str(ack.get("summary", ""))[:200],
+            ack.get("acted_tasks"),
+            ack.get("notify"),
+            str(ack.get("summary", ""))[:200],
         )
         acted = ack.get("acted_tasks") or []
         # Only tasks that were actually due this tick may advance their
@@ -149,9 +161,7 @@ async def _run_tick(now_utc: datetime.datetime, due_names: list[str] | None) -> 
             # gate decided), not completion time — the turn's duration must
             # not shift the task's schedule.
             try:
-                stamped = await asyncio.to_thread(
-                    heartbeat_state.stamp, acted, now_utc
-                )
+                stamped = await asyncio.to_thread(heartbeat_state.stamp, acted, now_utc)
                 logger.info("Heartbeat: stamped last_run for %s", stamped)
                 # The skills this run ended with are the tasks' next warm start.
                 await asyncio.to_thread(
@@ -196,7 +206,9 @@ async def run_wake(trigger) -> None:
         task = trigger.action.task
         source = {
             ORIGIN_OWNER: "set by the owner in chat",
-            ORIGIN_CODE: f"set automatically by task {task}'s check" if task else "set automatically",
+            ORIGIN_CODE: f"set automatically by task {task}'s check"
+            if task
+            else "set automatically",
         }.get(trigger.origin, "set by you in an earlier background turn")
         prompt = (
             f"Scheduled wake [{trigger.id}], {source}. Work only this instruction, "
@@ -218,8 +230,12 @@ async def run_wake(trigger) -> None:
         logger.info("Heartbeat: running wake %s", trigger.id)
         skills = await asyncio.to_thread(heartbeat_state.skills_for, [task] if task else [])
         outcome = await asyncio.to_thread(
-            ask_jarvis, prompt, HEARTBEAT_THREAD_ID,
-            scope="heartbeat", heartbeat_due_tasks=[task] if task else [], trigger=trigger,
+            ask_jarvis,
+            prompt,
+            HEARTBEAT_THREAD_ID,
+            scope="heartbeat",
+            heartbeat_due_tasks=[task] if task else [],
+            trigger=trigger,
             initial_skills=skills,
         )
         if not outcome.finished:
@@ -235,12 +251,22 @@ async def run_wake(trigger) -> None:
                     "It won't run again on its own.",
                 )
             return
-        logger.info("Heartbeat: wake %s ack notify=%s summary=%r",
-                    trigger.id, ack.get("notify"), str(ack.get("summary", ""))[:200])
+        logger.info(
+            "Heartbeat: wake %s ack notify=%s summary=%r",
+            trigger.id,
+            ack.get("notify"),
+            str(ack.get("summary", ""))[:200],
+        )
         undelivered = await _deliver(ack, metadata={"trigger": trigger.id})
         if undelivered is not None:
-            retry = Trigger(trigger.id, trigger.when, Send(undelivered), trigger.origin,
-                            trigger.parent, trigger.key)
+            retry = Trigger(
+                trigger.id,
+                trigger.when,
+                Send(undelivered),
+                trigger.origin,
+                trigger.parent,
+                trigger.key,
+            )
             await asyncio.to_thread(store.add, retry)
             logger.warning("Heartbeat: wake %s delivery failed — retrying as a send", trigger.id)
             runner.retry(retry, 0, "delivery failed")

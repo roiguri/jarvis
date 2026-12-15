@@ -1,5 +1,6 @@
 """Records: one function per file kind behind records.make(), and the worker that
 queues, makes, copies, retries and drops them."""
+
 import asyncio
 import shutil
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,7 @@ def clean():
 @pytest.fixture
 def model(monkeypatch):
     """Stands in for the side call; `calls` holds (block type, prompt, kwargs)."""
+
     class Fake:
         calls = []
         reply = ("Shown: a monstera.\nText: none", "STOP")
@@ -33,6 +35,7 @@ def model(monkeypatch):
             self.calls.append((parts[0]["type"], prompt, kw))
             text, finish = self.reply
             return text, finish, (object() if text else None)
+
     fake = Fake()
     monkeypatch.setattr(records, "side_call", fake)
     return fake
@@ -44,6 +47,7 @@ def jobs():
 
 # --- one function per kind --------------------------------------------------------
 
+
 def test_every_recorded_kind_has_one_recorder_and_other_files_have_none():
     assert set(records.RECORDERS) == {"image", "video", "audio", "document", "text"}
     rec = store.add(ZIP, source="t", filename="a.zip")
@@ -54,7 +58,11 @@ def test_every_recorded_kind_has_one_recorder_and_other_files_have_none():
 def test_each_kind_gets_its_own_prompt_and_record_kind(model):
     image = records.make(store.add(JPEG, source="t"))
     document = records.make(store.add(PDF, source="t", filename="lease.pdf"))
-    assert (image.kind, image.version, image.producer) == ("description", "image-1", config.BACKGROUND_MODEL)
+    assert (image.kind, image.version, image.producer) == (
+        "description",
+        "image-1",
+        config.BACKGROUND_MODEL,
+    )
     assert (document.kind, document.version) == ("text", "document-1")
     (_, image_prompt, _), (block, doc_prompt, kw) = model.calls
     assert image_prompt == records.IMAGE_PROMPT and block == "file"
@@ -70,11 +78,13 @@ def test_a_text_file_is_its_own_record_without_a_model(model):
 def test_a_cut_off_record_says_so(model):
     model.reply = ("Shown: half a monstera", "MAX_TOKENS")
     record = records.make(store.add(JPEG, source="t"))
-    assert record.content.endswith("[The record stops early (MAX_TOKENS); the rest of the file "
-                                   "is missing.]")
+    assert record.content.endswith(
+        "[The record stops early (MAX_TOKENS); the rest of the file is missing.]"
+    )
 
 
 # --- the worker -------------------------------------------------------------------
+
 
 def test_a_stored_file_is_queued_and_its_record_made_and_searchable(model):
     rec = store.add(JPEG, source="t")
@@ -83,8 +93,10 @@ def test_a_stored_file_is_queued_and_its_record_made_and_searchable(model):
     (derived,) = store.get_derived(rec.id)
     assert (derived["kind"], derived["version"]) == ("description", "image-1")
     assert jobs() == []
-    hits = index.rows("SELECT c.file_id FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid"
-                      " WHERE chunks_fts MATCH 'monstera'")
+    hits = index.rows(
+        "SELECT c.file_id FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid"
+        " WHERE chunks_fts MATCH 'monstera'"
+    )
     assert [h["file_id"] for h in hits] == [rec.id]
 
 
@@ -158,5 +170,6 @@ def test_a_job_runs_outside_the_turn_that_started_it():
             await worker._in_own_thread(lambda: seen.append(telemetry.TURN_ID.get()))
         finally:
             telemetry.TURN_ID.reset(token)
+
     asyncio.run(go())
     assert seen == [None]

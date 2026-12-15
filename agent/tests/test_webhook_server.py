@@ -34,7 +34,9 @@ class _FakeNotifier:
     async def dispatch_unknown_event(self, event_type: str, payload: dict) -> None:
         self.events.append(("unknown_event", event_type))
 
-    async def add_ready_item(self, key: str, item_name: str, *, image_id: str | None = None) -> None:
+    async def add_ready_item(
+        self, key: str, item_name: str, *, image_id: str | None = None
+    ) -> None:
         self.events.append(("add_ready_item", key, item_name, image_id))
 
 
@@ -56,7 +58,9 @@ async def test_arr_test_skip_grab_and_system_routes():
     notifier = _FakeNotifier()
     async with _client(notifier) as c:
         assert (await c.post("/webhook/arr", json={"eventType": "Test"})).json()["status"] == "ok"
-        assert (await c.post("/webhook/arr", json={"eventType": "Rename"})).json()["status"] == "skipped"
+        assert (await c.post("/webhook/arr", json={"eventType": "Rename"})).json()[
+            "status"
+        ] == "skipped"
 
         grab = await c.post(
             "/webhook/arr",
@@ -132,10 +136,14 @@ async def test_jellyfin_routing_episodes_season_skip_and_movie_pending_guard():
         assert (await c.post("/webhook/jellyfin", content=b"bad")).status_code == 400
         assert (await c.post("/webhook/jellyfin", json={})).json()["status"] == "ignored"
         assert (
-            await c.post("/webhook/jellyfin", json={"NotificationType": "ItemAdded", "Name": "Season 2"})
+            await c.post(
+                "/webhook/jellyfin", json={"NotificationType": "ItemAdded", "Name": "Season 2"}
+            )
         ).json()["reason"] == "season container"
         assert (
-            await c.post("/webhook/jellyfin", json={"NotificationType": "ItemAdded", "Name": "Dune"})
+            await c.post(
+                "/webhook/jellyfin", json={"NotificationType": "ItemAdded", "Name": "Dune"}
+            )
         ).json()["reason"] == "no pending movie download"
 
         ep = await c.post(

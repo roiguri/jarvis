@@ -90,9 +90,13 @@ def loop_bound() -> bool:
 
 
 class Outbox:
-    def __init__(self, channel: Channel, log_sink: LogSink | None = None,
-                 save_file: SaveFile | None = None,
-                 link_origin: LinkOrigin | None = None) -> None:
+    def __init__(
+        self,
+        channel: Channel,
+        log_sink: LogSink | None = None,
+        save_file: SaveFile | None = None,
+        link_origin: LinkOrigin | None = None,
+    ) -> None:
         self._channel = channel
         self._log_sink = log_sink
         self._save_file = save_file
@@ -135,14 +139,26 @@ class Outbox:
         stored file record via `link_origin` (best-effort)."""
         try:
             att_id = await self._channel.send_to_owner_media(
-                kind, payload, caption, event=event,
-                filename=filename, mime_type=mime_type,
+                kind,
+                payload,
+                caption,
+                event=event,
+                filename=filename,
+                mime_type=mime_type,
             )
         except Exception as e:
             logger.exception("Outbox: failed to send owner media (event=%s)", event)
             return SendOutcome(ok=False, error=str(e) or type(e).__name__)
-        saved = kept if kept is not None else await self._save(
-            kind, payload, caption, filename, mime_type,
+        saved = (
+            kept
+            if kept is not None
+            else await self._save(
+                kind,
+                payload,
+                caption,
+                filename,
+                mime_type,
+            )
         )
         if saved is None:
             await self._log(event, caption or f"[{kind}]", metadata)
@@ -172,21 +188,32 @@ class Outbox:
         except Exception as e:
             logger.exception(
                 "Outbox: failed to send owner block (kind=%s, event=%s)",
-                block.kind, event,
+                block.kind,
+                event,
             )
             return SendOutcome(ok=False, error=str(e))
         await self._log(event, text, metadata)
         return SendOutcome(ok=True)
 
-    async def _save(self, kind: str, payload: bytes, caption: str | None,
-                    filename: str | None = None,
-                    mime_type: str | None = None) -> tuple[str, str] | None:
+    async def _save(
+        self,
+        kind: str,
+        payload: bytes,
+        caption: str | None,
+        filename: str | None = None,
+        mime_type: str | None = None,
+    ) -> tuple[str, str] | None:
         """Saving must never turn a delivered message into a reported failure."""
         if self._save_file is None:
             return None
-        attachment = {"kind": kind, "mime_type": mime_type or "", "data": payload,
-                      "filename": filename,
-                      "source": SENT_SOURCE, "origin_id": None}
+        attachment = {
+            "kind": kind,
+            "mime_type": mime_type or "",
+            "data": payload,
+            "filename": filename,
+            "source": SENT_SOURCE,
+            "origin_id": None,
+        }
         try:
             return await self._save_file(attachment, caption)
         except Exception:
@@ -202,7 +229,9 @@ class Outbox:
         except Exception:
             logger.exception(
                 "Outbox: linking sent file %s to %s:%s failed",
-                file_id, self._channel.name, origin_id,
+                file_id,
+                self._channel.name,
+                origin_id,
             )
 
     async def _log(self, event: str | None, text: str, metadata: dict | None) -> None:

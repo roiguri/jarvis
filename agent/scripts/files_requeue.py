@@ -7,6 +7,7 @@ makes the records, one at a time.
 Run from the code root, for one instance:
   JARVIS_ROOT=/app venv/bin/python scripts/files_requeue.py --kind image
 """
+
 import argparse
 import os
 import sys

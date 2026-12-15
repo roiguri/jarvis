@@ -59,7 +59,9 @@ def add_dream(run) -> None:
     import dream as ms
     from timeutils import ISRAEL_TZ
 
-    grace = (datetime.combine(datetime.min, ms.CATCH_UP_UNTIL) - datetime.combine(datetime.min, ms.RUN_AT))
+    grace = datetime.combine(datetime.min, ms.CATCH_UP_UNTIL) - datetime.combine(
+        datetime.min, ms.RUN_AT
+    )
     get_scheduler().add_job(
         run,
         CronTrigger(hour=ms.RUN_AT.hour, minute=ms.RUN_AT.minute, timezone=ISRAEL_TZ),
@@ -75,9 +77,8 @@ def add_weekly_dream(run) -> None:
     import dream as ms
     from timeutils import ISRAEL_TZ
 
-    grace = (
-        datetime.combine(datetime.min, ms.WEEKLY_CATCH_UP_UNTIL)
-        - datetime.combine(datetime.min, ms.WEEKLY_RUN_AT)
+    grace = datetime.combine(datetime.min, ms.WEEKLY_CATCH_UP_UNTIL) - datetime.combine(
+        datetime.min, ms.WEEKLY_RUN_AT
     )
     get_scheduler().add_job(
         run,

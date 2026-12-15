@@ -29,6 +29,7 @@ def video_metadata(payload: bytes) -> dict:
 # (minus its pre-skip), Vorbis at the rate in its first header.
 # ---------------------------------------------------------------------------
 
+
 def _ogg_duration_ms(data: bytes) -> int | None:
     if not data.startswith(b"OggS"):
         return None
@@ -53,6 +54,7 @@ def _ogg_duration_ms(data: bytes) -> int | None:
 # MP4 / QuickTime: moov/mvhd holds the length; the video track's tkhd holds its
 # size, turned when its matrix rotates it (a phone held upright).
 # ---------------------------------------------------------------------------
+
 
 def _boxes(data: bytes, start: int, end: int):
     """(type, body start, body end) for each box in data[start:end]."""
@@ -111,4 +113,4 @@ def _mp4_info(data: bytes) -> dict:
 def _is_video(data: bytes, start: int, end: int) -> bool:
     mdia = _child(data, start, end, b"mdia")
     hdlr = mdia and _child(data, *mdia, b"hdlr")
-    return bool(hdlr) and data[hdlr[0] + 8:hdlr[0] + 12] == b"vide"
+    return bool(hdlr) and data[hdlr[0] + 8 : hdlr[0] + 12] == b"vide"

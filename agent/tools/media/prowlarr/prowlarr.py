@@ -20,7 +20,9 @@ def search_prowlarr(query: str) -> str:
     if not base_url or not api_key:
         return "Prowlarr is not configured (missing PROWLARR_URL or PROWLARR_API_KEY)."
     try:
-        results = _arr_get(base_url, api_key, "/api/v1/search", {"query": query, "type": "search", "limit": 10})
+        results = _arr_get(
+            base_url, api_key, "/api/v1/search", {"query": query, "type": "search", "limit": 10}
+        )
         if not results:
             return f"No indexer results found in Prowlarr for '{query}'."
         lines = []
@@ -30,10 +32,11 @@ def search_prowlarr(query: str) -> str:
             seeders = r.get("seeders", "?")
             size_mb = round(r.get("size", 0) / 1024 / 1024)
             age = r.get("age", "?")
-            lines.append(f"- [{indexer}] {name} | {seeders} seeders | {size_mb} MB | {age} days old")
+            lines.append(
+                f"- [{indexer}] {name} | {seeders} seeders | {size_mb} MB | {age} days old"
+            )
         return f"Prowlarr results for '{query}':\n" + "\n".join(lines)
     except _NETWORK_ERRORS:
         return "Error: Prowlarr is unreachable."
     except httpx.HTTPStatusError as e:
         return f"Error: Prowlarr returned {e.response.status_code} — check the API key."
-

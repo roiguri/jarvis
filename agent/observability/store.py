@@ -190,6 +190,7 @@ def loads(value):
 # Retention
 # ---------------------------------------------------------------------------
 
+
 def trim(days: int = RETENTION_DAYS) -> dict[str, int]:
     """Delete rows older than ``days`` from every table; returns counts."""
     cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
@@ -206,6 +207,7 @@ def trim(days: int = RETENTION_DAYS) -> dict[str, int]:
 # ---------------------------------------------------------------------------
 # Backup
 # ---------------------------------------------------------------------------
+
 
 def backup(dest: str) -> None:
     """A consistent copy of the live store via SQLite's online backup API."""

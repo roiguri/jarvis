@@ -392,8 +392,13 @@ def _unpriced_note(models: list[str]) -> str:
 
 
 def _extras(
-    no_action: int, ticks: int, errors: int, unpriced: list[str],
-    wrapped_up: int = 0, exhausted: int = 0, exhausted_by: dict | None = None,
+    no_action: int,
+    ticks: int,
+    errors: int,
+    unpriced: list[str],
+    wrapped_up: int = 0,
+    exhausted: int = 0,
+    exhausted_by: dict | None = None,
 ) -> list[str]:
     """The optional trailing annotations shared by the totals block and each
     row. Returned as parts so callers choose their own separator — the totals
@@ -423,8 +428,13 @@ def _row_line(r: dict) -> str:
     one line. Same reasoning as the /help handler.
     """
     parts = _extras(
-        r.get("no_action_count", 0), r.get("heartbeat_turns", 0), r.get("errors", 0), r.get("unpriced_models") or [],
-        r.get("wrapped_up", 0), r.get("budget_exhausted", 0), r.get("exhausted_by"),
+        r.get("no_action_count", 0),
+        r.get("heartbeat_turns", 0),
+        r.get("errors", 0),
+        r.get("unpriced_models") or [],
+        r.get("wrapped_up", 0),
+        r.get("budget_exhausted", 0),
+        r.get("exhausted_by"),
     )
     return (
         f"- **{r['group']}** — {r['turns']:,} turn{'s' if r['turns'] != 1 else ''} · "
@@ -432,8 +442,7 @@ def _row_line(r: dict) -> str:
         f"{_cache_pct(r['input_tokens'], r['cache_read_tokens'])}"
         f" → {_human_tokens(r['output_tokens'])} out"
         f"{_reasoning_pct(r['output_tokens'], r.get('reasoning_tokens', 0))} · "
-        f"{_usd(r['usd_cost'])}"
-        + (f" · {' · '.join(parts)}" if parts else "")
+        f"{_usd(r['usd_cost'])}" + (f" · {' · '.join(parts)}" if parts else "")
     )
 
 
@@ -477,9 +486,13 @@ def format_usage_table(rows: list[dict], title: str = "", telemetry_errors: int 
     than a fixed-width table — readable on mobile, no horizontal scroll.
     """
     tele_line = (
-        f"- ⚠ {telemetry_errors} telemetry error{'s' if telemetry_errors != 1 else ''} "
-        "(see the journal)"
-    ) if telemetry_errors else ""
+        (
+            f"- ⚠ {telemetry_errors} telemetry error{'s' if telemetry_errors != 1 else ''} "
+            "(see the journal)"
+        )
+        if telemetry_errors
+        else ""
+    )
     if not rows:
         body = "_No usage records in this period._" + (f"\n\n{tele_line}" if tele_line else "")
         return f"{title}\n\n{body}" if title else body
@@ -520,8 +533,13 @@ def format_usage_table(rows: list[dict], title: str = "", telemetry_errors: int 
 
     totals_unpriced = sorted({m for r in rows for m in (r.get("unpriced_models") or [])})
     extras_parts = _extras(
-        totals_no_action, totals_ticks, totals_errors, totals_unpriced,
-        totals_wrapped, totals_exhausted, totals_exhausted_by,
+        totals_no_action,
+        totals_ticks,
+        totals_errors,
+        totals_unpriced,
+        totals_wrapped,
+        totals_exhausted,
+        totals_exhausted_by,
     )
 
     out: list[str] = []

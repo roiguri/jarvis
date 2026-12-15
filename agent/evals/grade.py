@@ -24,7 +24,9 @@ from __future__ import annotations
 import re
 
 _NUMBERED_ITEM_RE = re.compile(r"(?m)^(?:\*\*)?\d+\.(?:\*\*)?\s+")
-_FILE_ITEM_RE = re.compile(r"(?m)^(?:[-*]\s+)?(?:`|\*\*)?[A-Za-z0-9_./-]+\.(?:md|txt)(?:`|\*\*)?(?:\s*:|\s*$)")
+_FILE_ITEM_RE = re.compile(
+    r"(?m)^(?:[-*]\s+)?(?:`|\*\*)?[A-Za-z0-9_./-]+\.(?:md|txt)(?:`|\*\*)?(?:\s*:|\s*$)"
+)
 
 
 def count_suggestions(text: str) -> int:
@@ -62,12 +64,22 @@ def grade(expect: dict, result) -> list[tuple[str, bool, str]]:
         else:
             want = expect["ack"]
             if "notify" in want:
-                checks.append((f"ack.notify == {want['notify']}", bool(ack.get("notify")) == want["notify"],
-                               f"got {ack.get('notify')!r}"))
+                checks.append(
+                    (
+                        f"ack.notify == {want['notify']}",
+                        bool(ack.get("notify")) == want["notify"],
+                        f"got {ack.get('notify')!r}",
+                    )
+                )
             if "acted_tasks" in want:
                 got = sorted(ack.get("acted_tasks") or [])
-                checks.append((f"ack.acted_tasks == {sorted(want['acted_tasks'])}",
-                               got == sorted(want["acted_tasks"]), f"got {got}"))
+                checks.append(
+                    (
+                        f"ack.acted_tasks == {sorted(want['acted_tasks'])}",
+                        got == sorted(want["acted_tasks"]),
+                        f"got {got}",
+                    )
+                )
     for name in expect.get("called") or []:
         checks.append((f"called {name}", name in called, f"calls: {called}"))
     for name in expect.get("not_called") or []:
@@ -75,26 +87,46 @@ def grade(expect: dict, result) -> list[tuple[str, bool, str]]:
     if "allowed_tools" in expect:
         allowed = set(expect["allowed_tools"] or [])
         unexpected = [t for t in called if t not in allowed]
-        checks.append((
-            "only allowed tools called",
-            not unexpected,
-            f"unexpected: {unexpected} (allowed: {sorted(allowed)})",
-        ))
+        checks.append(
+            (
+                "only allowed tools called",
+                not unexpected,
+                f"unexpected: {unexpected} (allowed: {sorted(allowed)})",
+            )
+        )
     for spec in expect.get("called_with") or []:
-        hits = [c for c in result.calls if c["tool"] == spec["tool"] and _args_match(spec["args"], c["args"])]
+        hits = [
+            c
+            for c in result.calls
+            if c["tool"] == spec["tool"] and _args_match(spec["args"], c["args"])
+        ]
         seen = [c["args"] for c in result.calls if c["tool"] == spec["tool"]]
         checks.append((f"called {spec['tool']} with {spec['args']}", bool(hits), f"got {seen}"))
     for spec in expect.get("not_called_with") or []:
-        hits = [c["args"] for c in result.calls if c["tool"] == spec["tool"] and _args_match(spec["args"], c["args"])]
+        hits = [
+            c["args"]
+            for c in result.calls
+            if c["tool"] == spec["tool"] and _args_match(spec["args"], c["args"])
+        ]
         checks.append((f"did not call {spec['tool']} with {spec['args']}", not hits, f"got {hits}"))
     if "sends" in expect:
-        checks.append((f"sends == {expect['sends']}", len(result.sends) == expect["sends"],
-                       f"got {len(result.sends)}: {[s['text'][:80] for s in result.sends]}"))
+        checks.append(
+            (
+                f"sends == {expect['sends']}",
+                len(result.sends) == expect["sends"],
+                f"got {len(result.sends)}: {[s['text'][:80] for s in result.sends]}",
+            )
+        )
     raw_text = "\n".join(s["text"] for s in result.sends)
     if "max_suggestions" in expect:
         count = count_suggestions(raw_text)
-        checks.append((f"suggestions <= {expect['max_suggestions']}", count <= expect["max_suggestions"],
-                       f"got {count}: {raw_text[:240]}"))
+        checks.append(
+            (
+                f"suggestions <= {expect['max_suggestions']}",
+                count <= expect["max_suggestions"],
+                f"got {count}: {raw_text[:240]}",
+            )
+        )
     text = raw_text.lower()
     for s in expect.get("message_contains") or []:
         checks.append((f"message contains {s!r}", s.lower() in text, text[:200]))
@@ -104,11 +136,13 @@ def grade(expect: dict, result) -> list[tuple[str, bool, str]]:
         checks.append((f"message matches /{p}/", bool(re.search(p, text, re.I)), text[:300]))
     for p in expect.get("message_not_matches") or []:
         checks.append((f"message does not match /{p}/", not re.search(p, text, re.I), text[:300]))
-    reply = (result.reply or "")
+    reply = result.reply or ""
     for s in expect.get("reply_contains") or []:
         checks.append((f"reply contains {s!r}", s.lower() in reply.lower(), reply[:200]))
     for s in expect.get("reply_not_contains") or []:
-        checks.append((f"reply does not contain {s!r}", s.lower() not in reply.lower(), reply[:200]))
+        checks.append(
+            (f"reply does not contain {s!r}", s.lower() not in reply.lower(), reply[:200])
+        )
     for p in expect.get("reply_matches") or []:
         checks.append((f"reply matches /{p}/", bool(re.search(p, reply)), reply[:200]))
     for p in expect.get("reply_not_matches") or []:

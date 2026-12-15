@@ -15,7 +15,16 @@ from triggers.model import At, Send, Trigger
 
 def test_skill_stores_discovered_and_hidden_from_chat_skill_block():
     summary = homes.summarize()
-    for name in ("collections", "cookbook", "files", "fitness", "heartbeat", "media", "travel", "triggers"):
+    for name in (
+        "collections",
+        "cookbook",
+        "files",
+        "fitness",
+        "heartbeat",
+        "media",
+        "travel",
+        "triggers",
+    ):
         assert f"- {name}:" in summary
     for stateless in ("web", "google_health", "github"):
         assert f"- {stateless}:" not in summary
@@ -79,11 +88,13 @@ def test_live_providers_render_collections_travel_heartbeat_and_triggers(monkeyp
     monkeypatch.setattr(heartbeat_state, "HEARTBEAT_PATH", str(hb))
 
     # Pending trigger
-    trigger_store.add(Trigger(
-        id="t-home-1",
-        when=At(instant=datetime.now(UTC) + timedelta(hours=2)),
-        action=Send(text="call dentist"),
-    ))
+    trigger_store.add(
+        Trigger(
+            id="t-home-1",
+            when=At(instant=datetime.now(UTC) + timedelta(hours=2)),
+            action=Send(text="call dentist"),
+        )
+    )
 
     summary = homes.summarize()
     assert "Reading List" in summary and "Old Archive" not in summary

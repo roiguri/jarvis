@@ -76,9 +76,9 @@ def _since_local(days: int) -> datetime:
     data's day boundaries follow the owner — the one surface that must NOT
     stay home-anchored."""
     days = max(1, int(days))
-    return datetime.now(owner_tz()).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    ) - timedelta(days=days - 1)
+    return datetime.now(owner_tz()).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(
+        days=days - 1
+    )
 
 
 def _local(ts: str) -> datetime:
@@ -166,8 +166,7 @@ def check_sleep(nights: int = 1) -> str:
 
         efficiency = f"{round(100 * asleep_m / in_bed_m)}%" if in_bed_m else "—"
         breakdown = ", ".join(
-            f"{k.title()} {_hm(timedelta(minutes=v))}"
-            for k, v in sorted(stage_min.items())
+            f"{k.title()} {_hm(timedelta(minutes=v))}" for k, v in sorted(stage_min.items())
         )
         extras = []
         if latency_m:
@@ -228,8 +227,12 @@ def _format_workout(p: dict) -> str:
     zones = m.get("heartRateZoneDurations", {}) or {}
     zone_parts = [
         f"{label} {_secs(zones.get(key)) // 60}m"
-        for key, label in (("lightTime", "light"), ("moderateTime", "moderate"),
-                           ("vigorousTime", "vigorous"), ("peakTime", "peak"))
+        for key, label in (
+            ("lightTime", "light"),
+            ("moderateTime", "moderate"),
+            ("vigorousTime", "vigorous"),
+            ("peakTime", "peak"),
+        )
         if _secs(zones.get(key)) >= 60
     ]
 
@@ -241,7 +244,9 @@ def _format_workout(p: dict) -> str:
         if int(sm.get("distanceMillimeters") or 0) < 500_000:
             continue  # skip sub-500m tail splits
         if sm.get("averagePaceSecondsPerMeter"):
-            split_paces.append(_pace(float(sm["averagePaceSecondsPerMeter"])).replace(" min/km", ""))
+            split_paces.append(
+                _pace(float(sm["averagePaceSecondsPerMeter"])).replace(" min/km", "")
+            )
 
     lines = [f"{when} — {name}, {dur}{manual}"]
     if movement:
@@ -305,7 +310,9 @@ def check_workouts(since_date: str = "", until_date: str = "") -> str:
 
     if not points:
         return f"No workouts {range_desc}."
-    return f"Workouts {range_desc}{_zone_note()}:\n\n" + "\n\n".join(_format_workout(p) for p in points)
+    return f"Workouts {range_desc}{_zone_note()}:\n\n" + "\n\n".join(
+        _format_workout(p) for p in points
+    )
 
 
 _STATUS_MAX_DAYS = 14  # the API caps total-calories rollups at 14 days
@@ -342,9 +349,7 @@ def _rollup(data_type: str, start: date, end: date) -> dict[str, dict]:
 def _daily_range(data_type: str, field: str, start: date, end: date) -> dict[str, dict]:
     """A once-a-day summary type for [start, end), keyed by its date."""
     member = re.sub(r"(?<!^)(?=[A-Z])", "_", field).lower()
-    points = _list(
-        data_type, f'{member}.date >= "{start}" AND {member}.date < "{end}"'
-    )
+    points = _list(data_type, f'{member}.date >= "{start}" AND {member}.date < "{end}"')
     return {_iso(p[field]["date"]): p[field] for p in points if p.get(field)}
 
 
@@ -365,6 +370,7 @@ def _sleep_minutes(s: dict) -> tuple[int, int]:
 
 def _sleep_by_wake_day(start: date, end: date) -> dict[str, tuple[int, int]]:
     """The main sleep (longest) of each night, keyed by the day it ended on."""
+
     def utc(d: date) -> str:
         midnight = datetime(d.year, d.month, d.day, tzinfo=owner_tz())
         return midnight.astimezone(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -409,7 +415,9 @@ def _avg(values) -> float | None:
 def _baseline(series: dict[str, float], day: str) -> float | None:
     """Mean of the `_BASELINE_DAYS` days before `day` that have a value."""
     d = date.fromisoformat(day)
-    return _avg(series.get((d - timedelta(days=i)).isoformat()) for i in range(1, _BASELINE_DAYS + 1))
+    return _avg(
+        series.get((d - timedelta(days=i)).isoformat()) for i in range(1, _BASELINE_DAYS + 1)
+    )
 
 
 def _azm(v: dict | None) -> tuple[int, str] | None:
@@ -417,9 +425,11 @@ def _azm(v: dict | None) -> tuple[int, str] | None:
         return None
     parts = [
         (label, int(v.get(key) or 0))
-        for key, label in (("sumInFatBurnHeartZone", "fat-burn"),
-                           ("sumInCardioHeartZone", "cardio"),
-                           ("sumInPeakHeartZone", "peak"))
+        for key, label in (
+            ("sumInFatBurnHeartZone", "fat-burn"),
+            ("sumInCardioHeartZone", "cardio"),
+            ("sumInPeakHeartZone", "peak"),
+        )
     ]
     total = sum(m for _, m in parts)
     detail = ", ".join(f"{label} {m}" for label, m in parts if m)
@@ -438,10 +448,18 @@ def _fetch_status(start: date, end: date) -> dict:
         "kcal": lambda: _rollup("total-calories", start, end),
         "sedentary": lambda: _rollup("sedentary-period", start, end),
         "sleep": lambda: _sleep_by_wake_day(start, end),
-        "rhr": lambda: _daily_range("daily-resting-heart-rate", "dailyRestingHeartRate", base_start, end),
-        "hrv": lambda: _daily_range("daily-heart-rate-variability", "dailyHeartRateVariability", base_start, end),
-        "spo2": lambda: _daily_range("daily-oxygen-saturation", "dailyOxygenSaturation", start, end),
-        "breathing": lambda: _daily_range("daily-respiratory-rate", "dailyRespiratoryRate", base_start, end),
+        "rhr": lambda: _daily_range(
+            "daily-resting-heart-rate", "dailyRestingHeartRate", base_start, end
+        ),
+        "hrv": lambda: _daily_range(
+            "daily-heart-rate-variability", "dailyHeartRateVariability", base_start, end
+        ),
+        "spo2": lambda: _daily_range(
+            "daily-oxygen-saturation", "dailyOxygenSaturation", start, end
+        ),
+        "breathing": lambda: _daily_range(
+            "daily-respiratory-rate", "dailyRespiratoryRate", base_start, end
+        ),
         "sync": _last_sync,
     }
     get_access_token()  # refresh once up front, not racing in every worker
@@ -502,11 +520,12 @@ def _format_day(day: str, data: dict, partial: bool) -> list[str]:
         rng = f" ({lo:g}–{hi:g})" if lo is not None and hi is not None else ""
         overnight.append(f"SpO2 {spo2['averagePercentage']:g}%{rng}")
     if breathing.get(day) is not None:
-        overnight.append("breathing " + _vs(breathing[day], _baseline(breathing, day), "{:.1f}/min"))
+        overnight.append(
+            "breathing " + _vs(breathing[day], _baseline(breathing, day), "{:.1f}/min")
+        )
 
     lines = [
-        "Activity" + (" (so far)" if partial else "") + ": "
-        + (" · ".join(activity) or "no data"),
+        "Activity" + (" (so far)" if partial else "") + ": " + (" · ".join(activity) or "no data"),
         "Recovery: " + " · ".join(recovery),
     ]
     if overnight:
@@ -567,13 +586,20 @@ def health_status(day: str = "", days: int = 1) -> str:
         return str(e)
 
     sync = data["sync"]
-    sync_note = f" · watch last synced {sync:%Y-%m-%d %H:%M}" if sync and last >= today - timedelta(days=1) else ""
+    sync_note = (
+        f" · watch last synced {sync:%Y-%m-%d %H:%M}"
+        if sync and last >= today - timedelta(days=1)
+        else ""
+    )
     failed = [k for k in ("steps", "azm", "sleep", "rhr", "hrv") if data[k] is None]
     fail_note = f"\n(Request failed for: {', '.join(failed)}.)" if failed else ""
 
     if days == 1:
         header = f"Health — {last:%a %Y-%m-%d}{sync_note}{_zone_note()}"
-        return "\n".join([header, *_format_day(last.isoformat(), data, partial=last == today)]) + fail_note
+        return (
+            "\n".join([header, *_format_day(last.isoformat(), data, partial=last == today)])
+            + fail_note
+        )
 
     header = f"Health — {first:%Y-%m-%d} to {last:%Y-%m-%d}{sync_note}{_zone_note()}"
     span = [(first + timedelta(days=i)).isoformat() for i in range(days)]

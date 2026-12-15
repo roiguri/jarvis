@@ -131,7 +131,9 @@ def _schema_lines(schema: dict) -> str:
 
 
 def _collection_lines(conn: sqlite3.Connection, include_archived: bool = True) -> str:
-    rows = conn.execute("SELECT * FROM collections ORDER BY archived_at IS NOT NULL, name").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM collections ORDER BY archived_at IS NOT NULL, name"
+    ).fetchall()
     out = []
     for r in rows:
         if r["archived_at"] and not include_archived:
@@ -210,11 +212,14 @@ def _tags_in(conn: sqlite3.Connection, collection_id: int, schema: dict) -> str:
     tag_fields = [f["name"] for f in schema["fields"] if f["type"] == "tags"]
     parts = []
     for name in tag_fields:
-        tags = [r[0] for r in conn.execute(
-            "SELECT DISTINCT j.value FROM items, json_each(items.extra, ?) AS j "
-            "WHERE items.collection_id = ? ORDER BY j.value",
-            (f"$.{name}", collection_id),
-        )]
+        tags = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT j.value FROM items, json_each(items.extra, ?) AS j "
+                "WHERE items.collection_id = ? ORDER BY j.value",
+                (f"$.{name}", collection_id),
+            )
+        ]
         if tags:
             parts.append(f"{name} in use: {', '.join(tags)}")
     return "; ".join(parts)
@@ -231,15 +236,16 @@ def _check_item(schema: dict, item) -> dict:
     """One model-supplied item -> the row values to store. Refuses rather than
     drops anything it can't place, and the refusal carries the schema."""
     if not isinstance(item, dict):
-        raise CollectionsError(f"An item is {{title, notes?, section?, status?, fields?}}, got {item!r}.")
+        raise CollectionsError(
+            f"An item is {{title, notes?, section?, status?, fields?}}, got {item!r}."
+        )
     fmap = _field_map(schema)
     unknown = set(item) - _ITEM_KEYS
     if unknown:
         stray = sorted(unknown & set(fmap))
         hint = f" Custom fields go inside 'fields': {stray}." if stray else ""
         raise CollectionsError(
-            f"Unknown item key(s) {sorted(unknown)}; an item has "
-            f"{sorted(_ITEM_KEYS)}.{hint}"
+            f"Unknown item key(s) {sorted(unknown)}; an item has {sorted(_ITEM_KEYS)}.{hint}"
         )
     title = str(item.get("title") or "").strip()
     if not title:
@@ -303,7 +309,8 @@ def _item_line(row: sqlite3.Row, schema: dict, full: bool = False) -> str:
     extra = json.loads(row["extra"])
     vals = [
         f"{f['name']}: {_fields.render(f, extra[f['name']])}"
-        for f in schema["fields"] if f["name"] in extra
+        for f in schema["fields"]
+        if f["name"] in extra
     ]
     line = f"#{row['item_id']}{status} {row['title']}"
     if vals:
@@ -311,7 +318,10 @@ def _item_line(row: sqlite3.Row, schema: dict, full: bool = False) -> str:
     notes = row["notes"]
     if notes:
         if not full and len(notes) > NOTES_PREVIEW:
-            notes = notes[:NOTES_PREVIEW].rstrip() + f"… (cut; list_items item_id={row['item_id']} for all)"
+            notes = (
+                notes[:NOTES_PREVIEW].rstrip()
+                + f"… (cut; list_items item_id={row['item_id']} for all)"
+            )
         line += "\n    notes: " + notes.replace("\n", "\n    ")
     return line
 
@@ -327,8 +337,15 @@ def _insert_items(conn: sqlite3.Connection, collection_id: int, rows: list[dict]
         cur = conn.execute(
             "INSERT INTO items (collection_id, title, notes, section, status, extra, position) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (collection_id, r["title"], r["notes"], r["section"], r["status"],
-             json.dumps(r["extra"], ensure_ascii=False), pos),
+            (
+                collection_id,
+                r["title"],
+                r["notes"],
+                r["section"],
+                r["status"],
+                json.dumps(r["extra"], ensure_ascii=False),
+                pos,
+            ),
         )
         ids.append(cur.lastrowid)
     _touch(conn, collection_id)

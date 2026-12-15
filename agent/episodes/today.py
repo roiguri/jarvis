@@ -44,7 +44,9 @@ def _build(now: datetime) -> str:
     lines = _background_lines(day_start, None)
     if not lines:
         return ""
-    return "--- Today in the background (heartbeat) ---\n" + "\n".join(f"- {line}" for line in lines[-MAX_LINES:])
+    return "--- Today in the background (heartbeat) ---\n" + "\n".join(
+        f"- {line}" for line in lines[-MAX_LINES:]
+    )
 
 
 def _bounds(day: date) -> tuple[datetime, datetime]:
@@ -67,14 +69,16 @@ def _background_lines(start: datetime, end: datetime | None) -> list[str]:
         "LEFT JOIN episodes i ON i.turn_id = a.turn_id AND i.role = 'system' "
         "AND (i.meta IS NULL OR i.meta NOT LIKE '%\"failed\"%') "
         "WHERE a.scope = 'heartbeat' AND a.role = 'tool_call' AND a.tool_name = 'heartbeat_respond' "
-        + where.format(t="a") + " ORDER BY a.ts, a.id",
+        + where.format(t="a")
+        + " ORDER BY a.ts, a.id",
         params,
     )
     failures = store.rows(
         "SELECT f.ts, f.content, f.source, i.meta FROM episodes f "
         "LEFT JOIN episodes i ON i.turn_id = f.turn_id AND i.role = 'system' AND i.id < f.id "
         "WHERE f.scope = 'heartbeat' AND f.role = 'system' AND f.meta LIKE '%\"failed\"%' "
-        + where.format(t="f") + " ORDER BY f.ts, f.id",
+        + where.format(t="f")
+        + " ORDER BY f.ts, f.id",
         params,
     )
     lines = []
@@ -119,7 +123,7 @@ def _conversation_lines(start: datetime, end: datetime) -> list[str]:
         who = {"owner": "Roi", "jarvis": "Jarvis"}.get(r["role"], "sent")
         text = " ".join(r["content"].split())
         if len(text) > DAY_TEXT_CAP:
-            text = text[:DAY_TEXT_CAP - 1] + "…"
+            text = text[: DAY_TEXT_CAP - 1] + "…"
         lines.append(f"{_hm(r['ts'])} {who}: {text}")
     return lines
 

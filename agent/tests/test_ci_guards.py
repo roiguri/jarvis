@@ -1,4 +1,5 @@
 """Unit tests for agent/scripts/ci/check_tool_contracts.py."""
+
 from __future__ import annotations
 
 import importlib.util

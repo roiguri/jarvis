@@ -168,9 +168,7 @@ class JarvisAppInboundRouter:
         menu matches the gateway's commands (same source Telegram's menu uses).
         Non-fatal — a hub that's down at startup just skips it; the poll loop's
         degraded mode carries on."""
-        commands = [
-            {"name": c.name, "description": c.description} for c in list_commands()
-        ]
+        commands = [{"name": c.name, "description": c.description} for c in list_commands()]
         try:
             await self._client.declare_commands(commands)
         except Exception as exc:
@@ -187,8 +185,7 @@ class JarvisAppInboundRouter:
                 "ns": app.ns,
                 "name": app.name,
                 "entries": [
-                    {"id": e.id, "method": e.method, "params": list(e.params)}
-                    for e in app.entries
+                    {"id": e.id, "method": e.method, "params": list(e.params)} for e in app.entries
                 ],
             }
             for app in list_apps()
@@ -393,9 +390,7 @@ class JarvisAppInboundRouter:
         if action.kind == "form":
             await self._handle_form_submit(action)
             return
-        logger.info(
-            "jarvis-app ignoring action for block_kind=%r (no handler yet)", action.kind
-        )
+        logger.info("jarvis-app ignoring action for block_kind=%r (no handler yet)", action.kind)
 
     async def _handle_form_submit(self, action: BlockAction) -> None:
         """Run a submitted form's values through the agent, then close the card.
@@ -414,9 +409,7 @@ class JarvisAppInboundRouter:
             # The turn already ran and replied; a lost PATCH costs a card stuck
             # on pending, which a re-tap or a later sweep can settle — never
             # worth failing the consumed update over.
-            logger.exception(
-                "jarvis-app PATCH logged failed for form %s", action.callback_id
-            )
+            logger.exception("jarvis-app PATCH logged failed for form %s", action.callback_id)
 
     async def _run_turn(
         self,
@@ -493,9 +486,7 @@ class JarvisAppInboundRouter:
             file_markers=file_markers,
         )
 
-    async def _resolve_reply_attachments(
-        self, raw: list[dict], *, caption: str
-    ) -> list[str]:
+    async def _resolve_reply_attachments(self, raw: list[dict], *, caption: str) -> list[str]:
         """Resolve each attachment in `reply_to_message` to its `[file:…]`
         marker via the host-injected resolver (zero downloads on cache hit)."""
         markers: list[str] = []
@@ -504,9 +495,7 @@ class JarvisAppInboundRouter:
                 continue
             att_id = att.get("id")
             if not isinstance(att_id, str) or not _ATT_ID_RE.match(att_id):
-                logger.warning(
-                    "jarvis-app skipping quoted attachment with malformed id %r", att_id
-                )
+                logger.warning("jarvis-app skipping quoted attachment with malformed id %r", att_id)
                 continue
             if self._resolve_attachment is None:
                 markers.append("[quoted attachment could not be retrieved]")
@@ -523,9 +512,7 @@ class JarvisAppInboundRouter:
             async def _fetch(aid: str = att_id) -> bytes:
                 return await self._client.download_attachment(aid)
 
-            marker = await self._resolve_attachment(
-                self._channel.name, att_id, _fetch, meta
-            )
+            marker = await self._resolve_attachment(self._channel.name, att_id, _fetch, meta)
             if marker:
                 markers.append(marker)
         return markers
@@ -541,9 +528,7 @@ class JarvisAppInboundRouter:
         """
         while True:
             try:
-                await self._client.post_event(
-                    "agent_thinking", {"ttl_ms": _THINKING_TTL_MS}
-                )
+                await self._client.post_event("agent_thinking", {"ttl_ms": _THINKING_TTL_MS})
             except Exception as exc:
                 logger.warning("jarvis-app thinking beat failed: %s", exc)
             await asyncio.sleep(_THINKING_INTERVAL_S)

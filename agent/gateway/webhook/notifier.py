@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 LLMFormat = Callable[[str], Awaitable[str]]
 OutboxProvider = Callable[[], Outbox]
 
-SILENCE_MOVIE = 120    # 2-min fallback — used when expected count is unknown
-SILENCE_SERIES = 600   # 10-min fallback — series timer if not all episodes arrive
+SILENCE_MOVIE = 120  # 2-min fallback — used when expected count is unknown
+SILENCE_SERIES = 600  # 10-min fallback — series timer if not all episodes arrive
 # A movie Radarr has imported waits this long for Jellyfin's ItemAdded, which
 # can lag the import by several minutes while the library scans.
 SILENCE_MOVIE_EXPECTED = 600
@@ -42,11 +42,12 @@ JELLYFIN_PUBLIC = os.getenv("JELLYFIN_PUBLIC_URL", "jellyfin.example.com")
 @dataclass
 class _Batch:
     """Tracks all events for one (series + season) or movie batch."""
-    ready:    list[tuple[str, str | None]] = field(default_factory=list)  # (name, image_id)
+
+    ready: list[tuple[str, str | None]] = field(default_factory=list)  # (name, image_id)
     upgraded: list[tuple[str, str | None]] = field(default_factory=list)
-    failed:   list[str]                    = field(default_factory=list)
-    expected: int = 0          # episodes/movies expected from Arr; 0 = unknown
-    timer:    asyncio.Task | None = None
+    failed: list[str] = field(default_factory=list)
+    expected: int = 0  # episodes/movies expected from Arr; 0 = unknown
+    timer: asyncio.Task | None = None
 
     def is_complete(self) -> bool:
         return self.expected > 0 and (len(self.ready) + len(self.failed)) >= self.expected
@@ -60,7 +61,7 @@ class _Batch:
 # ---------------------------------------------------------------------------
 
 _EPISODE_CODE = re.compile(r"^S\d+E(\d+)\b")
-MAX_LISTED = 10   # entries past this collapse to "+N more"
+MAX_LISTED = 10  # entries past this collapse to "+N more"
 
 
 def _episode_list(items: list[str]) -> str:
@@ -81,7 +82,9 @@ def _episode_list(items: list[str]) -> str:
             runs.append([n])
     entries = []
     for run in runs:
-        entries += [f"E{run[0]:02d}–E{run[-1]:02d}"] if len(run) >= 3 else [f"E{n:02d}" for n in run]
+        entries += (
+            [f"E{run[0]:02d}–E{run[-1]:02d}"] if len(run) >= 3 else [f"E{n:02d}" for n in run]
+        )
     entries += names
     if len(entries) > MAX_LISTED:
         entries = entries[:MAX_LISTED] + [f"+{len(entries) - MAX_LISTED} more"]
@@ -104,8 +107,7 @@ def _format_batch_ready_message(key: str, batch: _Batch) -> str:
 
     if count == 1 and nfail == 0:
         return (
-            f"**{series}** — {batch.ready[0][0]} is ready on Jellyfin."
-            f"\nWatch at {JELLYFIN_PUBLIC}"
+            f"**{series}** — {batch.ready[0][0]} is ready on Jellyfin.\nWatch at {JELLYFIN_PUBLIC}"
         )
 
     episodes = _episode_list([name for name, _ in batch.ready])
@@ -126,10 +128,7 @@ def _format_batch_upgrade_message(key: str, batch: _Batch) -> str:
 
     if key == "Movies":
         title = batch.upgraded[0][0] if count == 1 else f"{count} movies"
-        return (
-            f"**{title}** upgraded to better quality on Jellyfin."
-            f"\nWatch at {JELLYFIN_PUBLIC}"
-        )
+        return f"**{title}** upgraded to better quality on Jellyfin.\nWatch at {JELLYFIN_PUBLIC}"
 
     series, season_code = key.rsplit("__", 1)
     season_num = int(season_code.lstrip("S"))
@@ -149,6 +148,7 @@ def _format_batch_upgrade_message(key: str, batch: _Batch) -> str:
 # ---------------------------------------------------------------------------
 # LLM prompt builders (system/unknown events only)
 # ---------------------------------------------------------------------------
+
 
 def _build_system_prompt(event_type: str, payload: dict) -> str:
     message = payload.get("message") or payload.get("title") or ""
@@ -177,6 +177,7 @@ def _build_unknown_prompt(event_type: str, payload: dict) -> str:
 # Image fetcher
 # ---------------------------------------------------------------------------
 
+
 async def _fetch_image(image_id: str) -> bytes | None:
     url = f"{JELLYFIN_INTERNAL}/Items/{image_id}/Images/Primary?fillWidth=400"
     try:
@@ -192,6 +193,7 @@ async def _fetch_image(image_id: str) -> bytes | None:
 # ---------------------------------------------------------------------------
 # Notification manager
 # ---------------------------------------------------------------------------
+
 
 class MediaNotificationManager:
     """Per-batch media aggregator. Dispatch fires when all expected items are
@@ -217,8 +219,13 @@ class MediaNotificationManager:
             batch = self._get_or_create_batch(key)
             batch.expected += count
             complete = batch.is_complete()
-        logger.info("Arr download: key=%r expected=%d ready=%d complete=%s",
-                    key, batch.expected, len(batch.ready), complete)
+        logger.info(
+            "Arr download: key=%r expected=%d ready=%d complete=%s",
+            key,
+            batch.expected,
+            len(batch.ready),
+            complete,
+        )
         if complete:
             await self._dispatch_batch(key)
         else:
@@ -311,14 +318,23 @@ class MediaNotificationManager:
             return
         if not batch.has_content():
             if batch.expected > 0:
-                logger.warning("Batch %r closed with %d expected and nothing ready — no notice sent",
-                               key, batch.expected)
+                logger.warning(
+                    "Batch %r closed with %d expected and nothing ready — no notice sent",
+                    key,
+                    batch.expected,
+                )
             return
         if batch.timer and not batch.timer.done() and batch.timer is not asyncio.current_task():
             batch.timer.cancel()
 
-        logger.info("Dispatching batch %r: ready=%d upgraded=%d failed=%d expected=%d",
-                    key, len(batch.ready), len(batch.upgraded), len(batch.failed), batch.expected)
+        logger.info(
+            "Dispatching batch %r: ready=%d upgraded=%d failed=%d expected=%d",
+            key,
+            len(batch.ready),
+            len(batch.upgraded),
+            len(batch.failed),
+            batch.expected,
+        )
 
         if batch.ready:
             image_id = next((img for _, img in batch.ready if img), None)
@@ -330,13 +346,18 @@ class MediaNotificationManager:
             image_id = next((img for _, img in batch.upgraded if img), None)
             await self._send_direct(_format_batch_upgrade_message(key, batch), image_id=image_id)
 
-    async def _send_direct(self, text: str, image_id: str | None = None, log_event: str = EVENT_MEDIA) -> None:
+    async def _send_direct(
+        self, text: str, image_id: str | None = None, log_event: str = EVENT_MEDIA
+    ) -> None:
         if image_id:
             image_bytes = await _fetch_image(image_id)
             if image_bytes:
                 outcome = await self._outbox_provider().notify_owner_media(
-                    "image", image_bytes, caption=text,
-                    event=log_event, metadata={"has_image": True},
+                    "image",
+                    image_bytes,
+                    caption=text,
+                    event=log_event,
+                    metadata={"has_image": True},
                 )
                 if outcome.ok:
                     logger.info("Photo notification sent (image_id=%s)", image_id)

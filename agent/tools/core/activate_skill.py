@@ -47,10 +47,7 @@ def activate_skill(namespaces: list[str]) -> dict:
         parts.append(f"Activated: {', '.join(known)}. Tools are now available.")
     if unknown:
         avail = ", ".join(sorted(skill_namespaces())) or "(none)"
-        parts.append(
-            f"Unknown skill(s) ignored: {', '.join(unknown)}. "
-            f"Available skills: {avail}."
-        )
+        parts.append(f"Unknown skill(s) ignored: {', '.join(unknown)}. Available skills: {avail}.")
     if not known and not unknown:
         parts.append("No skills specified.")
     return {"_activate": known, "content": " ".join(parts)}

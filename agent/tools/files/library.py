@@ -23,8 +23,14 @@ _CHANNEL_KIND = {"text": "document"}
 
 @tool_register(namespace="files")
 @tool
-def find_files(query: str = "", kind: str = "", source: str = "", since: str = "",
-               until: str = "", limit: int = 10) -> str:
+def find_files(
+    query: str = "",
+    kind: str = "",
+    source: str = "",
+    since: str = "",
+    until: str = "",
+    limit: int = 10,
+) -> str:
     """Find stored files: photos, voice notes, videos, documents and text files
     the owner sent, and files you sent. Searches their names, the messages they
     came with, and what was recorded of them (descriptions, transcripts,
@@ -69,17 +75,28 @@ def send_file(file_id: str, caption: str = "") -> str:
     event = EVENT_HEARTBEAT if turn_context.current_scope() == "heartbeat" else None
     wait = media_send_wait_s(len(data))
     try:
-        outcome = outbox_mod.submit(origin_outbox().notify_owner_media(
-            _CHANNEL_KIND.get(rec.kind, rec.kind), data, caption or None, event=event,
-            filename=rec.filename, mime_type=rec.mime_type, kept=(rec.id, rec.marker()),
-        )).result(timeout=wait)
+        outcome = outbox_mod.submit(
+            origin_outbox().notify_owner_media(
+                _CHANNEL_KIND.get(rec.kind, rec.kind),
+                data,
+                caption or None,
+                event=event,
+                filename=rec.filename,
+                mime_type=rec.mime_type,
+                kept=(rec.id, rec.marker()),
+            )
+        ).result(timeout=wait)
     except concurrent.futures.TimeoutError:
-        return (f"Error: sending {rec.marker()} was not confirmed within "
-                f"{wait:.0f}s — it may still arrive. Do not send it again; ask "
-                "the owner whether it arrived.")
+        return (
+            f"Error: sending {rec.marker()} was not confirmed within "
+            f"{wait:.0f}s — it may still arrive. Do not send it again; ask "
+            "the owner whether it arrived."
+        )
     if not outcome.ok:
-        return (f"Error: {rec.marker()} could not be sent — {outcome.error}. Tell the owner "
-                "rather than sending it again now.")
+        return (
+            f"Error: {rec.marker()} could not be sent — {outcome.error}. Tell the owner "
+            "rather than sending it again now."
+        )
     return f"Sent {rec.marker()} to the owner."
 
 
@@ -132,7 +149,8 @@ def delete_file(file_ids: list[str]) -> str:
 
     try:
         return get_confirmation().request_confirmation_sync(
-            description="\n".join(lines), action_fn=_run,
+            description="\n".join(lines),
+            action_fn=_run,
             result_ok_text=f"Deleted {len(ids)} file{'s' if len(ids) != 1 else ''}.",
             result_cancel_text="Nothing was deleted.",
         )

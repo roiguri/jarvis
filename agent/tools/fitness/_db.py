@@ -217,7 +217,9 @@ def _fmt_pace(avg_pace_sec: int) -> str:
     return f"{avg_pace_sec // 60}'{avg_pace_sec % 60:02d}\"/km"
 
 
-def _target_for_week(conn: sqlite3.Connection, plan_id: int, week_start: str, fallback: int | None) -> int | None:
+def _target_for_week(
+    conn: sqlite3.Connection, plan_id: int, week_start: str, fallback: int | None
+) -> int | None:
     """The weekly target in force as of `week_start` (YYYY-MM-DD), per `plan_target_history`.
 
     A change made mid-week takes effect the following week, not retroactively

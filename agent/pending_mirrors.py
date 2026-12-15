@@ -82,8 +82,9 @@ def drain_pending() -> tuple[str | None, str | None]:
                         ts = ts.replace(tzinfo=_dt.UTC)
                     if ts < since or (cursor and ts_s <= cursor):
                         continue
-                    text = _cut((rec.get("message") or "").strip(),
-                                JOB_CAPS.get(rec.get("job"), ENTRY_CAP))
+                    text = _cut(
+                        (rec.get("message") or "").strip(), JOB_CAPS.get(rec.get("job"), ENTRY_CAP)
+                    )
                     if not text:
                         continue
                     entries.append(f"{PREFIX.get(event, '[Notification]')} {text}")

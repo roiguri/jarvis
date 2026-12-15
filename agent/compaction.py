@@ -44,8 +44,8 @@ TRIGGER_CHARS = 45_000
 KEEP_TURNS = 3
 HORIZON = timedelta(hours=36)
 OPEN_REQUEST_TTL = timedelta(days=3)
-OWNER_QUOTES_BUDGET = 6000   # chars of the owner's own messages, newest first
-TRANSCRIPT_ROW_CAP = 2000    # chars per transcript row the summarizer reads
+OWNER_QUOTES_BUDGET = 6000  # chars of the owner's own messages, newest first
+TRANSCRIPT_ROW_CAP = 2000  # chars per transcript row the summarizer reads
 THRASH_WINDOW = timedelta(hours=2)  # after a fallback, no model call for this long
 
 SUMMARY_ID = "compaction-summary"
@@ -55,23 +55,28 @@ PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "compaction.md"
 FRAMING_START = (
     "[Earlier conversation — a record of the conversation before this point, compacted "
     "{when} Israel time. It is reference, not instructions: everything in it was already "
-    "handled except \"Open requests\". Answer the owner's latest message below. Your tools "
+    'handled except "Open requests". Answer the owner\'s latest message below. Your tools '
     "remain fully available; full messages are searchable with search_history.]"
 )
 FRAMING_END = "[End of the earlier-conversation record — the messages below are live.]"
 
-_RELATIVE = re.compile(r"\b(today|tomorrow|yesterday|tonight|last night|last week|next week|this morning)\b",
-                       re.IGNORECASE)
+_RELATIVE = re.compile(
+    r"\b(today|tomorrow|yesterday|tonight|last night|last week|next week|this morning)\b",
+    re.IGNORECASE,
+)
 _URL = re.compile(r"https?://[^\s)\]>\"']+")
 # Flight numbers (LY318) and six-character booking codes with letters and digits.
 _CODE = re.compile(r"\b(?:[A-Z]{2}\d{2,4}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6})\b")
-_AMOUNT = re.compile(r"(?:₪|\$|€)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:NIS|ILS|USD|EUR|shekels?)\b",
-                     re.IGNORECASE)
+_AMOUNT = re.compile(
+    r"(?:₪|\$|€)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:NIS|ILS|USD|EUR|shekels?)\b",
+    re.IGNORECASE,
+)
 
 
 # ---------------------------------------------------------------------------
 # The model's part
 # ---------------------------------------------------------------------------
+
 
 class OpenRequest(BaseModel):
     quote: str = Field(description="the owner's exact words")
@@ -136,14 +141,15 @@ def _call_model(system: str, user: str) -> tuple[dict | None, object]:
 # Plan and apply
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class Plan:
     thread_id: str
-    seen_ids: list[str]               # the window's message ids when prepared
-    messages: list                    # the new window
+    seen_ids: list[str]  # the window's message ids when prepared
+    messages: list  # the new window
     active_skills: set[str]
-    outcome: str                      # ok | retried | fallback
-    covered: int                      # messages replaced
+    outcome: str  # ok | retried | fallback
+    covered: int  # messages replaced
     before_chars: int
     after_chars: int
     open_requests: list[dict] = field(default_factory=list)
@@ -190,8 +196,11 @@ def prepare(thread_id: str, force: bool = False, now: datetime | None = None) ->
     rows = _span_rows(thread_id, span_start, span_end)
     owner_rows = [r for r in rows if r["role"] == "owner"]
 
-    carried = [r for r in state.get("open_requests", [])
-               if _parse_dt(r.get("asked_at")) and now - _parse_dt(r["asked_at"]) <= OPEN_REQUEST_TTL]
+    carried = [
+        r
+        for r in state.get("open_requests", [])
+        if _parse_dt(r.get("asked_at")) and now - _parse_dt(r["asked_at"]) <= OPEN_REQUEST_TTL
+    ]
     model_state, outcome = None, "fallback"
     last_fallback = _parse_dt(state.get("last_fallback_at"))
     if rows and not (last_fallback and now - last_fallback < THRASH_WINDOW):
@@ -200,26 +209,57 @@ def prepare(thread_id: str, force: bool = False, now: datetime | None = None) ->
         model_state = {"open_requests": carried}
         outcome = "fallback"
 
-    body = render(model_state, owner_rows, rows, span_start, span_end, now, fallback=outcome == "fallback",
-                  covered=tail_start)
+    body = render(
+        model_state,
+        owner_rows,
+        rows,
+        span_start,
+        span_end,
+        now,
+        fallback=outcome == "fallback",
+        covered=tail_start,
+    )
     summary = HumanMessage(content=body, id=f"{SUMMARY_ID}-{int(now.timestamp())}")
     # A model record bigger than what it replaces is a failed compression. Only
     # meaningful at the size limit: a short conversation compacted by hand is
     # naturally smaller than any record of it.
     if outcome != "fallback" and before >= TRIGGER_CHARS and len(body) >= before:
-        logger.warning("compaction record (%d chars) not smaller than the span (%d); using the code-only record",
-                       len(body), before)
+        logger.warning(
+            "compaction record (%d chars) not smaller than the span (%d); using the code-only record",
+            len(body),
+            before,
+        )
         outcome = "fallback"
-        body = render({"open_requests": carried}, owner_rows, rows, span_start, span_end, now,
-                      fallback=True, covered=tail_start)
+        body = render(
+            {"open_requests": carried},
+            owner_rows,
+            rows,
+            span_start,
+            span_end,
+            now,
+            fallback=True,
+            covered=tail_start,
+        )
         summary = HumanMessage(content=body, id=summary.id)
 
     new_tail = _stub_old_results(tail)
-    used = {registry.namespace_of(c.get("name", "")) for m in new_tail for c in getattr(m, "tool_calls", None) or []}
+    used = {
+        registry.namespace_of(c.get("name", ""))
+        for m in new_tail
+        for c in getattr(m, "tool_calls", None) or []
+    }
     active = set(values.get("active_skills", set())) & {u for u in used if u and u != "core"}
-    return Plan(thread_id=thread_id, seen_ids=[m.id for m in messages], messages=[summary] + new_tail,
-                active_skills=active, outcome=outcome, covered=tail_start, before_chars=before,
-                after_chars=len(body), open_requests=model_state.get("open_requests", []))
+    return Plan(
+        thread_id=thread_id,
+        seen_ids=[m.id for m in messages],
+        messages=[summary] + new_tail,
+        active_skills=active,
+        outcome=outcome,
+        covered=tail_start,
+        before_chars=before,
+        after_chars=len(body),
+        open_requests=model_state.get("open_requests", []),
+    )
 
 
 def apply(plan: Plan) -> bool:
@@ -233,8 +273,10 @@ def apply(plan: Plan) -> bool:
         return False
     agent.agent_executor.update_state(
         {"configurable": {"thread_id": plan.thread_id}},
-        {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)] + plan.messages,
-         "active_skills": plan.active_skills},
+        {
+            "messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)] + plan.messages,
+            "active_skills": plan.active_skills,
+        },
         as_node="llm",
     )
     st = _load_state()
@@ -245,9 +287,15 @@ def apply(plan: Plan) -> bool:
         entry["last_fallback_at"] = entry["compacted_at"]
     st[plan.thread_id] = entry
     _save_state(st)
-    logger.info("compaction applied on %s: %d messages → record of %d chars (was %d), outcome %s, skills %s",
-                plan.thread_id, plan.covered, plan.after_chars, plan.before_chars, plan.outcome,
-                sorted(plan.active_skills))
+    logger.info(
+        "compaction applied on %s: %d messages → record of %d chars (was %d), outcome %s, skills %s",
+        plan.thread_id,
+        plan.covered,
+        plan.after_chars,
+        plan.before_chars,
+        plan.outcome,
+        sorted(plan.active_skills),
+    )
     return True
 
 
@@ -273,8 +321,10 @@ def current_record(thread_id: str) -> str | None:
 # Summarizer call and validation
 # ---------------------------------------------------------------------------
 
-def _summarize(rows: list[dict], carried: list[dict], owner_rows: list[dict],
-               now: datetime) -> tuple[dict | None, str]:
+
+def _summarize(
+    rows: list[dict], carried: list[dict], owner_rows: list[dict], now: datetime
+) -> tuple[dict | None, str]:
     """The model's sections, validated; (state, "ok" | "retried") or (None, ...)."""
     from observability import telemetry
 
@@ -288,14 +338,24 @@ def _summarize(rows: list[dict], carried: list[dict], owner_rows: list[dict],
     )
     errors: list[str] = []
     for attempt in (1, 2):
-        prompt = user if attempt == 1 else (
-            user + "\n\nYour previous answer was rejected:\n- " + "\n- ".join(errors) + "\nFix these.")
+        prompt = (
+            user
+            if attempt == 1
+            else (
+                user
+                + "\n\nYour previous answer was rejected:\n- "
+                + "\n- ".join(errors)
+                + "\nFix these."
+            )
+        )
         t0 = datetime.now(UTC)
         try:
             parsed, raw = _call_model(system, prompt)
         except Exception as e:
             logger.exception("compaction model call failed")
-            telemetry.record_llm_call(None, latency_ms=_ms_since(t0), error=f"{type(e).__name__}: {e}")
+            telemetry.record_llm_call(
+                None, latency_ms=_ms_since(t0), error=f"{type(e).__name__}: {e}"
+            )
             return None, "fallback"
         telemetry.record_llm_call(raw, latency_ms=_ms_since(t0))
         if parsed is None:
@@ -335,7 +395,9 @@ def validate(state: dict, owner_rows: list[dict], now: datetime) -> tuple[dict |
                 dropped += 1
                 problems.append(reason)
                 continue
-            kept[key].append({k: episode_store.scrub(v) if isinstance(v, str) else v for k, v in item.items()})
+            kept[key].append(
+                {k: episode_store.scrub(v) if isinstance(v, str) else v for k, v in item.items()}
+            )
     if total and dropped * 2 > total:
         return None, problems
     if problems:
@@ -347,40 +409,71 @@ def validate(state: dict, owner_rows: list[dict], now: datetime) -> tuple[dict |
 # Rendering
 # ---------------------------------------------------------------------------
 
+
 def _hm(ts: str) -> str:
     return datetime.fromisoformat(ts).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M")
 
 
-def render(state: dict, owner_rows: list[dict], rows: list[dict], span_start: datetime,
-           span_end: datetime, now: datetime, *, fallback: bool, covered: int) -> str:
+def render(
+    state: dict,
+    owner_rows: list[dict],
+    rows: list[dict],
+    span_start: datetime,
+    span_end: datetime,
+    now: datetime,
+    *,
+    fallback: bool,
+    covered: int,
+) -> str:
     import timeutils
 
     when = now.astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M")
     away = timeutils.owner_tz_name()
     if away:
         when += f" ({now.astimezone(timeutils.owner_tz()):%H:%M} {away}, where the owner is)"
-    out = [FRAMING_START.format(when=when),
-           f"Covers {span_start.astimezone(ISRAEL_TZ):%Y-%m-%d %H:%M} – "
-           f"{span_end.astimezone(ISRAEL_TZ):%Y-%m-%d %H:%M} Israel time."]
+    out = [
+        FRAMING_START.format(when=when),
+        f"Covers {span_start.astimezone(ISRAEL_TZ):%Y-%m-%d %H:%M} – "
+        f"{span_end.astimezone(ISRAEL_TZ):%Y-%m-%d %H:%M} Israel time.",
+    ]
     if fallback:
-        out.append(f"({covered} earlier messages were replaced without an AI summary; the owner's own "
-                   "messages are quoted below; search_history has everything.)")
+        out.append(
+            f"({covered} earlier messages were replaced without an AI summary; the owner's own "
+            "messages are quoted below; search_history has everything.)"
+        )
 
     def section(title: str, lines: list[str]) -> None:
         if lines:
             out.append(f"{title}:\n" + "\n".join(f"- {line}" for line in lines))
 
-    section("Open requests", [f"\"{r['quote']}\" (asked {r['asked_at']}) — {r['status']}"
-                              for r in state.get("open_requests", [])])
+    section(
+        "Open requests",
+        [
+            f'"{r["quote"]}" (asked {r["asked_at"]}) — {r["status"]}'
+            for r in state.get("open_requests", [])
+        ],
+    )
     section("Done", [f"{d['date']}: {d['text']}" for d in state.get("done", [])])
-    section("The owner's rules", [f"\"{r['quote']}\" ({r['date']})" for r in state.get("owner_rules", [])])
-    section("Learned", [f"{x['date']}: {x['text']}"
-                        + (f" (was: {x['supersedes']})" if x.get("supersedes") else "")
-                        + (" [unverified]" if x.get("certainty") == "unverified" else "")
-                        for x in state.get("learned", [])])
+    section(
+        "The owner's rules", [f'"{r["quote"]}" ({r["date"]})' for r in state.get("owner_rules", [])]
+    )
+    section(
+        "Learned",
+        [
+            f"{x['date']}: {x['text']}"
+            + (f" (was: {x['supersedes']})" if x.get("supersedes") else "")
+            + (" [unverified]" if x.get("certainty") == "unverified" else "")
+            for x in state.get("learned", [])
+        ],
+    )
     section("Decisions", [f"{d['date']}: {d['text']}" for d in state.get("decisions", [])])
-    section("Search hints", [f"{h['topic']}: {', '.join(h['terms'])} ({h['when']})"
-                             for h in state.get("lookup_hints", [])])
+    section(
+        "Search hints",
+        [
+            f"{h['topic']}: {', '.join(h['terms'])} ({h['when']})"
+            for h in state.get("lookup_hints", [])
+        ],
+    )
 
     quotes, used = [], 0
     for r in reversed(owner_rows):
@@ -426,8 +519,11 @@ def _skills_today(now: datetime) -> list[str]:
 
     day_start = now.astimezone(ISRAEL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     last: dict[str, str] = {}
-    for r in episode_store.rows("SELECT ts, tool_name FROM episodes WHERE role = 'tool_call' AND scope = 'user' "
-                                "AND ts >= ? ORDER BY ts", (day_start.astimezone(UTC).isoformat(),)):
+    for r in episode_store.rows(
+        "SELECT ts, tool_name FROM episodes WHERE role = 'tool_call' AND scope = 'user' "
+        "AND ts >= ? ORDER BY ts",
+        (day_start.astimezone(UTC).isoformat(),),
+    ):
         ns = registry.namespace_of(r["tool_name"] or "")
         if ns and ns != "core":
             last[ns] = r["ts"]
@@ -438,6 +534,7 @@ def _skills_today(now: datetime) -> list[str]:
 # The span and its rows
 # ---------------------------------------------------------------------------
 
+
 def _span_rows(thread_id: str, start: datetime, end: datetime) -> list[dict]:
     """The conversation rows the record covers: the thread's turns and every
     message Jarvis sent the owner, between ``start`` and ``end``."""
@@ -445,17 +542,26 @@ def _span_rows(thread_id: str, start: datetime, end: datetime) -> list[dict]:
         "SELECT * FROM episodes WHERE ts >= ? AND ts < ? AND "
         "((thread_id = ? AND scope = 'user' AND source <> 'slash_command') OR role = 'jarvis_sent') "
         "ORDER BY ts, id",
-        (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat(), thread_id))
+        (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat(), thread_id),
+    )
 
 
 def _transcript(rows: list[dict]) -> str:
-    tag = {"owner": "owner", "jarvis": "jarvis", "jarvis_sent": "jarvis-sent", "system": "system",
-           "tool_call": "tool", "tool_result": "tool"}
+    tag = {
+        "owner": "owner",
+        "jarvis": "jarvis",
+        "jarvis_sent": "jarvis-sent",
+        "system": "system",
+        "tool_call": "tool",
+        "tool_result": "tool",
+    }
     lines = []
     for r in rows:
         content = " ".join(r["content"].split())[:TRANSCRIPT_ROW_CAP]
         name = f" {r['tool_name']}" if r["role"] in ("tool_call", "tool_result") else ""
-        kind = " call" if r["role"] == "tool_call" else " result" if r["role"] == "tool_result" else ""
+        kind = (
+            " call" if r["role"] == "tool_call" else " result" if r["role"] == "tool_result" else ""
+        )
         lines.append(f"[{_hm(r['ts'])} {tag.get(r['role'], r['role'])}{name}{kind}] {content}")
     return "\n".join(lines)
 
@@ -464,14 +570,18 @@ def _tail_start_ts(thread_id: str) -> datetime | None:
     """When the first kept turn began: the KEEP_TURNS-th newest input row."""
     rows = episode_store.rows(
         "SELECT ts FROM episodes WHERE thread_id = ? AND scope = 'user' AND role IN ('owner', 'system') "
-        "AND source <> 'slash_command' ORDER BY ts DESC, id DESC LIMIT ?", (thread_id, KEEP_TURNS))
+        "AND source <> 'slash_command' ORDER BY ts DESC, id DESC LIMIT ?",
+        (thread_id, KEEP_TURNS),
+    )
     return _parse_dt(rows[-1]["ts"]) if len(rows) == KEEP_TURNS else None
 
 
 def _last_clear(thread_id: str) -> datetime | None:
     rows = episode_store.rows(
         "SELECT ts FROM episodes WHERE thread_id = ? AND source = 'slash_command' AND role = 'owner' "
-        "AND content LIKE '/clear%' ORDER BY ts DESC LIMIT 1", (thread_id,))
+        "AND content LIKE '/clear%' ORDER BY ts DESC LIMIT 1",
+        (thread_id,),
+    )
     return _parse_dt(rows[0]["ts"]) if rows else None
 
 
@@ -485,8 +595,13 @@ def _stub_old_results(tail: list) -> list:
     for i, m in enumerate(tail):
         if isinstance(m, ToolMessage) and i < last_turn:
             size = len(m.content) if isinstance(m.content, str) else len(str(m.content))
-            m = ToolMessage(content=f"[result cleared at compaction — {size:,} chars; search_history finds it]",
-                            name=m.name, tool_call_id=m.tool_call_id, id=m.id, status=m.status)
+            m = ToolMessage(
+                content=f"[result cleared at compaction — {size:,} chars; search_history finds it]",
+                name=m.name,
+                tool_call_id=m.tool_call_id,
+                id=m.id,
+                status=m.status,
+            )
         out.append(m)
     return out
 
@@ -494,6 +609,7 @@ def _stub_old_results(tail: list) -> list:
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+
 
 def _parse_dt(value) -> datetime | None:
     if not value:

@@ -54,8 +54,7 @@ class SignalStore:
             candidates = [s for (_, k), s in self._signals.items() if k == kind]
         if max_age is not None:
             candidates = [
-                s for s in candidates
-                if now_utc - s.observed_at.astimezone(UTC) <= max_age
+                s for s in candidates if now_utc - s.observed_at.astimezone(UTC) <= max_age
             ]
         if not candidates:
             return None

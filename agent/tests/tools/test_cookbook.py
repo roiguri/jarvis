@@ -1,43 +1,83 @@
 """The cookbook skill against a fake Recipe API: settings, reads, rendering, errors.
 No network."""
+
 import httpx
 import pytest
 
 from tools.cookbook import _client, find_recipes, get_recipe
 
 TOKEN = "ckb_test-secret"
-CATEGORIES = {"categories": [{"id": "desserts", "label": "קינוחים"},
-                             {"id": "breakfast-brunch", "label": "ארוחות בוקר"}]}
-MINE = {"recipes": [
-    {"id": "r1", "name": "עוגת שוקולד", "category": "desserts", "stage": "tested",
-     "visibility": "private", "isMine": True, "path": "/recipe/r1"},
-    {"id": "r2", "name": "שקשוקה", "category": "breakfast-brunch", "stage": "to-try",
-     "visibility": "private", "isMine": True, "path": "/recipe/r2"},
-]}
-FULL = {"id": "r2", "path": "/recipe/r2", "visibility": "private", "stage": "to-try",
-        "isMine": True, "recipe": {
-            "name": "שקשוקה", "category": "breakfast-brunch", "difficulty": "קלה",
-            "prepTime": 25, "servings": 4, "attribution": "https://example.com/shakshuka",
-            "ingredients": [{"item": "ביצים", "amount": 6}, {"item": "רסק", "amount": 0.5,
-                                                              "unit": "כוס"}],
-            "instructions": ["לטגן בצל", "לשבור ביצים"], "comments": ["חריף"]},
-        "images": [{"id": "img-1", "isPrimary": True, "url": "https://img/1.jpg"}],
-        "mediaInstructions": []}
+CATEGORIES = {
+    "categories": [
+        {"id": "desserts", "label": "קינוחים"},
+        {"id": "breakfast-brunch", "label": "ארוחות בוקר"},
+    ]
+}
+MINE = {
+    "recipes": [
+        {
+            "id": "r1",
+            "name": "עוגת שוקולד",
+            "category": "desserts",
+            "stage": "tested",
+            "visibility": "private",
+            "isMine": True,
+            "path": "/recipe/r1",
+        },
+        {
+            "id": "r2",
+            "name": "שקשוקה",
+            "category": "breakfast-brunch",
+            "stage": "to-try",
+            "visibility": "private",
+            "isMine": True,
+            "path": "/recipe/r2",
+        },
+    ]
+}
+FULL = {
+    "id": "r2",
+    "path": "/recipe/r2",
+    "visibility": "private",
+    "stage": "to-try",
+    "isMine": True,
+    "recipe": {
+        "name": "שקשוקה",
+        "category": "breakfast-brunch",
+        "difficulty": "קלה",
+        "prepTime": 25,
+        "servings": 4,
+        "attribution": "https://example.com/shakshuka",
+        "ingredients": [
+            {"item": "ביצים", "amount": 6},
+            {"item": "רסק", "amount": 0.5, "unit": "כוס"},
+        ],
+        "instructions": ["לטגן בצל", "לשבור ביצים"],
+        "comments": ["חריף"],
+    },
+    "images": [{"id": "img-1", "isPrimary": True, "url": "https://img/1.jpg"}],
+    "mediaInstructions": [],
+}
 
 
 @pytest.fixture
 def api(monkeypatch):
     """A fake API: `routes` maps (method, path) to (status, body); `seen` the requests."""
-    state = {"routes": {("GET", "/v1/categories"): (200, CATEGORIES),
-                        ("GET", "/v1/recipes/mine"): (200, MINE),
-                        ("GET", "/v1/recipes/r2"): (200, FULL)},
-             "seen": []}
+    state = {
+        "routes": {
+            ("GET", "/v1/categories"): (200, CATEGORIES),
+            ("GET", "/v1/recipes/mine"): (200, MINE),
+            ("GET", "/v1/recipes/r2"): (200, FULL),
+        },
+        "seen": [],
+    }
 
     def handler(request):
         state["seen"].append(request)
         path = request.url.path.removeprefix("/recipeApi")
-        status, body = state["routes"].get((request.method, path),
-                                           (404, {"error": {"code": "not-found", "message": "x"}}))
+        status, body = state["routes"].get(
+            (request.method, path), (404, {"error": {"code": "not-found", "message": "x"}})
+        )
         if isinstance(body, str):
             return httpx.Response(status, text=body)
         return httpx.Response(status, json=body)
@@ -53,8 +93,10 @@ def test_every_call_carries_the_token_and_nothing_shows_it(api):
     out = find_recipes.invoke({})
     assert all(r.headers["Authorization"] == f"Bearer {TOKEN}" for r in api["seen"])
     assert TOKEN not in out
-    api["routes"][("GET", "/v1/recipes/mine")] = (401, {"error": {"code": "unauthorized",
-                                                                  "message": "bad token"}})
+    api["routes"][("GET", "/v1/recipes/mine")] = (
+        401,
+        {"error": {"code": "unauthorized", "message": "bad token"}},
+    )
     assert TOKEN not in find_recipes.invoke({})
 
 
@@ -66,15 +108,18 @@ def test_own_recipes_are_listed_with_their_category_label_and_id(api):
 
 def test_own_recipes_are_filtered_by_name_and_category_here(api):
     assert "r2" in find_recipes.invoke({"query": "שקשו"}) and "r1" not in find_recipes.invoke(
-        {"query": "שקשו"})
+        {"query": "שקשו"}
+    )
     assert "r1" not in find_recipes.invoke({"category": "breakfast-brunch"})
     find_recipes.invoke({"stage": "tested"})
     assert api["seen"][-1].url.params["stage"] == "tested"
 
 
 def test_published_recipes_are_searched_by_the_api(api):
-    api["routes"][("GET", "/v1/recipes")] = (200, {"recipes": [dict(MINE["recipes"][0],
-                                                                   visibility="published")]})
+    api["routes"][("GET", "/v1/recipes")] = (
+        200,
+        {"recipes": [dict(MINE["recipes"][0], visibility="published")]},
+    )
     out = find_recipes.invoke({"query": "עוגה", "mine": False, "category": "desserts"})
     params = api["seen"][-1].url.params
     assert (params["q"], params["category"]) == ("עוגה", "desserts")
@@ -91,22 +136,36 @@ def test_a_full_recipe_is_rendered_as_data(api):
 
 
 def test_sections_and_stages_are_rendered_with_their_titles(api):
-    full = dict(FULL, recipe=dict(FULL["recipe"], ingredients=None, instructions=None,
-                                  ingredientSections=[{"title": "בצק", "items": [{"item": "קמח"}]},
-                                                      {"title": "מלית", "items": [{"item": "גבינה"}]}],
-                                  stages=[{"title": "הכנה", "instructions": ["ללוש"]},
-                                          {"title": "אפייה", "instructions": ["לאפות"]}]))
+    full = dict(
+        FULL,
+        recipe=dict(
+            FULL["recipe"],
+            ingredients=None,
+            instructions=None,
+            ingredientSections=[
+                {"title": "בצק", "items": [{"item": "קמח"}]},
+                {"title": "מלית", "items": [{"item": "גבינה"}]},
+            ],
+            stages=[
+                {"title": "הכנה", "instructions": ["ללוש"]},
+                {"title": "אפייה", "instructions": ["לאפות"]},
+            ],
+        ),
+    )
     api["routes"][("GET", "/v1/recipes/r2")] = (200, full)
     out = get_recipe.invoke({"recipe_id": "r2"})
     assert "  בצק:\n    - קמח" in out and "  אפייה:\n    1. לאפות" in out
 
 
-@pytest.mark.parametrize("status, body, says", [
-    (404, {"error": {"code": "not-found", "message": "x"}}, "No such recipe"),
-    (403, {"error": {"code": "forbidden", "message": "x"}}, "refused"),
-    (429, {"error": {"code": "rate-limited", "message": "x"}}, "daily request limit"),
-    (502, "<html>bad gateway</html>", "HTTP 502"),
-])
+@pytest.mark.parametrize(
+    "status, body, says",
+    [
+        (404, {"error": {"code": "not-found", "message": "x"}}, "No such recipe"),
+        (403, {"error": {"code": "forbidden", "message": "x"}}, "refused"),
+        (429, {"error": {"code": "rate-limited", "message": "x"}}, "daily request limit"),
+        (502, "<html>bad gateway</html>", "HTTP 502"),
+    ],
+)
 def test_errors_become_one_sentence(api, status, body, says):
     api["routes"][("GET", "/v1/recipes/r2")] = (status, body)
     out = get_recipe.invoke({"recipe_id": "r2"})
@@ -122,6 +181,7 @@ def test_without_settings_the_tools_say_so(api, monkeypatch):
 def test_a_timeout_is_reported(api, monkeypatch):
     def slow(request):
         raise httpx.ReadTimeout("slow", request=request)
+
     monkeypatch.setattr(_client, "_transport", httpx.MockTransport(slow))
     assert "didn't answer in time" in get_recipe.invoke({"recipe_id": "r2"})
 
@@ -141,13 +201,20 @@ from files import store  # noqa: E402
 from tools.cookbook import save as save_mod  # noqa: E402
 from tools.cookbook import save_recipe  # noqa: E402
 
-RECIPE = {"name": "ראמן חמאת בוטנים", "category": "desserts", "difficulty": "קלה",
-          "prepTime": 20, "servings": 2,
-          "ingredients": [{"item": "אטריות ראמן", "amount": "2", "unit": "חבילות"},
-                          {"item": "חמאת בוטנים", "amount": "1/2", "unit": "כוס"},
-                          {"item": "מלח", "amount": None}],
-          "instructions": ["לבשל אטריות", "לערבב רוטב"],
-          "attribution": "@homemade_style_recipe, https://www.instagram.com/reel/De1X6FFP_tt/"}
+RECIPE = {
+    "name": "ראמן חמאת בוטנים",
+    "category": "desserts",
+    "difficulty": "קלה",
+    "prepTime": 20,
+    "servings": 2,
+    "ingredients": [
+        {"item": "אטריות ראמן", "amount": "2", "unit": "חבילות"},
+        {"item": "חמאת בוטנים", "amount": "1/2", "unit": "כוס"},
+        {"item": "מלח", "amount": None},
+    ],
+    "instructions": ["לבשל אטריות", "לערבב רוטב"],
+    "attribution": "@homemade_style_recipe, https://www.instagram.com/reel/De1X6FFP_tt/",
+}
 REEL = "https://www.instagram.com/reel/De1X6FFP_tt/"
 
 
@@ -176,11 +243,19 @@ def created(api):
         first = payload["id"] not in seen_ids
         seen_ids.add(payload["id"])
         api["posted"].append((payload, request))
-        return httpx.Response(201 if first else 200, json={
-            "id": payload["id"], "path": f"/recipe/{payload['id']}", "stage": payload["stage"],
-            "submitted": payload.get("submit", False), "created": first,
-            "images": len(payload.get("images", [])),
-            "mediaInstructions": len(payload.get("mediaInstructions", []))})
+        return httpx.Response(
+            201 if first else 200,
+            json={
+                "id": payload["id"],
+                "path": f"/recipe/{payload['id']}",
+                "stage": payload["stage"],
+                "submitted": payload.get("submit", False),
+                "created": first,
+                "images": len(payload.get("images", [])),
+                "mediaInstructions": len(payload.get("mediaInstructions", [])),
+            },
+        )
+
     api["posted"] = []
     inner = _client._transport
 
@@ -188,6 +263,7 @@ def created(api):
         if request.method == "POST":
             return post(request)
         return inner.handle_request(request)
+
     _client._transport = httpx.MockTransport(route)
     return api
 
@@ -208,7 +284,7 @@ def test_nothing_is_sent_before_the_owner_confirms(created, confirm):
 def test_the_body_is_the_apis_shape(created, confirm):
     save(source=REEL)
     confirm.tap()
-    (payload, request), = created["posted"]
+    ((payload, request),) = created["posted"]
     assert request.headers["content-type"] == "application/json"
     assert (payload["stage"], payload["submit"]) == ("to-try", False)
     items = payload["recipe"]["ingredients"]
@@ -237,8 +313,10 @@ def test_the_estimate_note_is_plain_hebrew():
     note = save_mod.estimate_note
     assert note(["difficulty"]) == "רמת הקושי היא הערכה בלבד."
     assert note(["prepTime"]) == "זמן ההכנה הוא הערכה בלבד."
-    assert note(["prepTime", "waitTime", "servings"]) == \
-        "זמן ההכנה, זמן ההמתנה וכמות המנות הם הערכה בלבד."
+    assert (
+        note(["prepTime", "waitTime", "servings"])
+        == "זמן ההכנה, זמן ההמתנה וכמות המנות הם הערכה בלבד."
+    )
 
 
 def test_tested_and_submit_go_through(created, confirm):
@@ -264,16 +342,26 @@ def test_api_refusals_come_back_as_the_outcome(created, confirm):
 
     def refuse(request):
         if request.method == "POST":
-            return httpx.Response(400, json={"error": {"code": "invalid-recipe", "message": "x",
-                                                       "details": [{"field": "servings",
-                                                                    "message": "too many"}]}})
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "invalid-recipe",
+                        "message": "x",
+                        "details": [{"field": "servings", "message": "too many"}],
+                    }
+                },
+            )
         return httpx.Response(200, json=CATEGORIES)
+
     _client._transport = httpx.MockTransport(refuse)
     save(source=REEL)
     with pytest.raises(_client.CookbookError) as e:
         confirm.tap()
-    assert str(e.value) == ("Not saved: The cookbook refused the recipe (invalid-recipe). "
-                            "Fix these fields: servings: too many."), "the prompt shows a failure"
+    assert str(e.value) == (
+        "Not saved: The cookbook refused the recipe (invalid-recipe). "
+        "Fix these fields: servings: too many."
+    ), "the prompt shows a failure"
 
 
 # --- files --------------------------------------------------------------------------
@@ -283,6 +371,7 @@ JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"0" * 64
 
 def _png(size=(64, 48)) -> bytes:
     from PIL import Image
+
     out = io.BytesIO()
     Image.new("RGB", size, (200, 30, 30)).save(out, "PNG")
     return out.getvalue()
@@ -291,20 +380,31 @@ def _png(size=(64, 48)) -> bytes:
 def test_photos_and_step_media_go_as_multipart(created, confirm):
     photo = store.add(_png(), source="t", filename="dish.png")
     page = store.add(_png((30, 40)), source="t", filename="handwritten.png")
-    video = store.add(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, source="web",
-                      filename="reel.mp4", mime_hint="video/mp4")
+    video = store.add(
+        b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64,
+        source="web",
+        filename="reel.mp4",
+        mime_hint="video/mp4",
+    )
     assert video.kind == "video"
-    save(source=REEL, photo_file_ids=[photo.id],
-         step_media=[{"file_id": video.id, "caption": "ללוש"}, {"file_id": page.id,
-                                                                "caption": "המתכון המקורי"}])
+    save(
+        source=REEL,
+        photo_file_ids=[photo.id],
+        step_media=[
+            {"file_id": video.id, "caption": "ללוש"},
+            {"file_id": page.id, "caption": "המתכון המקורי"},
+        ],
+    )
     assert "1 photo(s) and 2 step media file(s)" in confirm.pending[0][0]
     out = confirm.tap()
     assert "(1 photo(s), 2 step media file(s))" in out
-    (payload, request), = created["posted"]
+    ((payload, request),) = created["posted"]
     assert request.headers["content-type"].startswith("multipart/form-data")
     assert payload["images"] == [{"part": "photo1", "isPrimary": True}]
-    assert payload["mediaInstructions"] == [{"part": "step1", "caption": "ללוש"},
-                                            {"part": "step2", "caption": "המתכון המקורי"}]
+    assert payload["mediaInstructions"] == [
+        {"part": "step1", "caption": "ללוש"},
+        {"part": "step2", "caption": "המתכון המקורי"},
+    ]
     raw = request.read()
     assert b'name="photo1"; filename="photo1.png"' in raw
     assert b'name="step1"; filename="step1.mp4"' in raw
@@ -342,39 +442,54 @@ def test_files_that_cant_be_used_are_refused_before_asking(created, confirm):
 
 def test_step_media_over_the_request_limit_is_left_out_and_said(created, confirm, monkeypatch):
     monkeypatch.setattr(save_mod, "REQUEST_MAX_BYTES", 50)
-    video = store.add(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, source="web", mime_hint="video/mp4")
+    video = store.add(
+        b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, source="web", mime_hint="video/mp4"
+    )
     save(source=REEL, step_media=[{"file_id": video.id}])
     assert "step media 1" in confirm.pending[0][0] and "left out" in confirm.pending[0][0]
     out = confirm.tap()
-    assert "left out" in out and created["posted"][0][1].headers["content-type"] == "application/json"
-
+    assert (
+        "left out" in out and created["posted"][0][1].headers["content-type"] == "application/json"
+    )
 
 
 def test_a_link_shared_twice_gives_the_same_id():
     rid = lambda url: save_mod.recipe_id(url, {})  # noqa: E731
     reel = "https://www.instagram.com/reel/De1ZQmYsGlk/"
-    assert rid(reel + "?srtk=bDdudjA5MDEwOXds") == rid(reel + "?igsh=abc") == rid(reel) \
-        == rid("https://instagram.com/reel/De1ZQmYsGlk") == rid(reel + "?utm_source=ig#x")
-    assert rid("https://www.youtube.com/watch?v=AODAwMANijw&si=xyz") == \
-        rid("https://youtube.com/watch?v=AODAwMANijw")
+    assert (
+        rid(reel + "?srtk=bDdudjA5MDEwOXds")
+        == rid(reel + "?igsh=abc")
+        == rid(reel)
+        == rid("https://instagram.com/reel/De1ZQmYsGlk")
+        == rid(reel + "?utm_source=ig#x")
+    )
+    assert rid("https://www.youtube.com/watch?v=AODAwMANijw&si=xyz") == rid(
+        "https://youtube.com/watch?v=AODAwMANijw"
+    )
     assert rid("https://www.youtube.com/watch?v=AAAAAAAAAAA") != rid(
-        "https://www.youtube.com/watch?v=BBBBBBBBBBB"), "the page's own parameters stay"
+        "https://www.youtube.com/watch?v=BBBBBBBBBBB"
+    ), "the page's own parameters stay"
     assert rid("file:2s11xcez") == rid(" file:2s11xcez ")
 
 
-
 def test_a_second_recipe_from_the_same_source_gets_its_own_id():
-    assert save_mod.recipe_id(REEL, {"name": "חומוס"}) != save_mod.recipe_id(REEL, {"name": "טחינה"})
-    assert save_mod.recipe_id(REEL, {"name": "חומוס"}) == save_mod.recipe_id(REEL + "?igsh=1",
-                                                                            {"name": " חומוס "})
+    assert save_mod.recipe_id(REEL, {"name": "חומוס"}) != save_mod.recipe_id(
+        REEL, {"name": "טחינה"}
+    )
+    assert save_mod.recipe_id(REEL, {"name": "חומוס"}) == save_mod.recipe_id(
+        REEL + "?igsh=1", {"name": " חומוס "}
+    )
 
 
 def test_youtube_link_forms_and_timestamps_are_one_link():
     rid = lambda url: save_mod.recipe_id(url, {"name": "x"})  # noqa: E731
-    assert rid("https://youtu.be/AODAwMANijw?t=30") == rid("https://www.youtube.com/watch?v=AODAwMANijw&t=1m")
+    assert rid("https://youtu.be/AODAwMANijw?t=30") == rid(
+        "https://www.youtube.com/watch?v=AODAwMANijw&t=1m"
+    )
 
 
-@pytest.mark.parametrize("amount, sent", [("2", 2), ("0.5", 0.5), (".5", 0.5), ("1/2", "1/2"),
-                                          ("1½", "1½")])
+@pytest.mark.parametrize(
+    "amount, sent", [("2", 2), ("0.5", 0.5), (".5", 0.5), ("1/2", "1/2"), ("1½", "1½")]
+)
 def test_plain_numbers_go_as_numbers_and_the_rest_as_given(amount, sent):
     assert save_mod._amount(amount) == sent

@@ -68,6 +68,7 @@ def fake_trakt(monkeypatch):
 
 # --- Watchlist ----------------------------------------------------------------
 
+
 def test_get_watchlist_all(fake_trakt):
     gets, _, routes_get, _ = fake_trakt
     routes_get["/sync/watchlist"] = [
@@ -97,6 +98,7 @@ def test_get_watchlist_empty_and_invalid(fake_trakt):
 
 # --- Custom Lists -------------------------------------------------------------
 
+
 def test_get_lists_index_and_items(fake_trakt):
     _, _, routes_get, _ = fake_trakt
     routes_get["/users/me/lists"] = [
@@ -124,6 +126,7 @@ def test_get_lists_index_and_items(fake_trakt):
 
 
 # --- History ------------------------------------------------------------------
+
 
 def test_get_history_mixed_and_shows_alias(fake_trakt):
     gets, _, routes_get, _ = fake_trakt
@@ -202,7 +205,9 @@ def test_check_status_show_overall_season_and_episode(fake_trakt):
     assert "S01: 9/9, S02: 4/10" in out
 
     # Specific season
-    out_s2 = trakt_mod.trakt_check_status.invoke({"title": "Severance", "media_type": "show", "season": 2})
+    out_s2 = trakt_mod.trakt_check_status.invoke(
+        {"title": "Severance", "media_type": "show", "season": 2}
+    )
     assert "Season 2: 4/10 watched" in out_s2
     assert "- [x] S02E04 (watched 2026-12-01)" in out_s2
     assert "- [ ] S02E05 (unwatched)" in out_s2
@@ -286,6 +291,7 @@ def test_ambiguity_returns_candidates_and_year_or_id_disambiguates(fake_trakt):
 
 # --- Calendar -----------------------------------------------------------------
 
+
 def test_get_calendar_shows_and_clamping(fake_trakt):
     gets, _, routes_get, _ = fake_trakt
     routes_get["/calendars/my/shows/2026-12-03/7"] = [
@@ -296,7 +302,7 @@ def test_get_calendar_shows_and_clamping(fake_trakt):
         }
     ]
     out = trakt_mod.trakt_get_calendar.invoke({"media_type": "shows", "days": 7})
-    assert "2026-12-05: Severance S02E05 \"Trojan's Horse\"" in out
+    assert '2026-12-05: Severance S02E05 "Trojan\'s Horse"' in out
 
     routes_get["/calendars/my/movies/2026-12-03/33"] = []
     out2 = trakt_mod.trakt_get_calendar.invoke({"media_type": "movies", "days": 99})
@@ -305,6 +311,7 @@ def test_get_calendar_shows_and_clamping(fake_trakt):
 
 
 # --- List Writes & Confirmation ----------------------------------------------
+
 
 def test_add_item_watchlist_and_custom_list(fake_trakt):
     _, posts, routes_get, routes_post = fake_trakt
@@ -320,7 +327,10 @@ def test_add_item_watchlist_and_custom_list(fake_trakt):
     assert out == "Added Anora (2024) [trakt_id: 912345] to Trakt watchlist."
     assert posts[-1] == ("/sync/watchlist", {"movies": [{"ids": {"trakt": 912345}}]}, True)
 
-    routes_post["/users/me/lists/favorites/items"] = {"added": {"movies": 0}, "existing": {"movies": 1}}
+    routes_post["/users/me/lists/favorites/items"] = {
+        "added": {"movies": 0},
+        "existing": {"movies": 1},
+    }
     out2 = trakt_mod.trakt_add_item.invoke(
         {"title": "Anora", "media_type": "movie", "list_slug": "favorites"}
     )
@@ -362,8 +372,16 @@ def test_remove_item_is_destructive_and_uses_confirmation(fake_trakt, monkeypatc
 def test_remove_item_ambiguous_does_not_prompt_confirmation(fake_trakt, monkeypatch):
     _, posts, routes_get, _ = fake_trakt
     routes_get["/search/show"] = [
-        {"type": "show", "score": 1000.0, "show": {"title": "The Office", "year": 2005, "ids": {"trakt": 2305}}},
-        {"type": "show", "score": 950.0, "show": {"title": "The Office", "year": 2001, "ids": {"trakt": 2980}}},
+        {
+            "type": "show",
+            "score": 1000.0,
+            "show": {"title": "The Office", "year": 2005, "ids": {"trakt": 2305}},
+        },
+        {
+            "type": "show",
+            "score": 950.0,
+            "show": {"title": "The Office", "year": 2001, "ids": {"trakt": 2980}},
+        },
     ]
     import gateway.factory as gf
 

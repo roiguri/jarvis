@@ -29,6 +29,7 @@ tests/ (which seed Israel-dated fixtures) are excluded.
 
 Run:  python3 scripts/ci/check_timezone_anchors.py    (exit 0 = clean, 1 = defect)
 """
+
 import os
 import re
 import sys
@@ -39,31 +40,67 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 # only; "both" = deliberately renders/uses both clocks.
 ANCHORS: dict[str, tuple[str, str]] = {
     "agent.py": ("both", "Israel turn stamp + envelope date + away-only owner clock"),
-    "reply_context.py": ("both", "quoted message timestamp in Israel time, plus away-mode owner local clock matching _turn_stamp"),
+    "reply_context.py": (
+        "both",
+        "quoted message timestamp in Israel time, plus away-mode owner local clock matching _turn_stamp",
+    ),
     "gateway/apps/fitness.py": ("home", "Arbox gym is physically in Israel"),
-    "gateway/commands/handlers.py": ("both", "/tz shows both clocks; /logs and /usage cut Israel days"),
+    "gateway/commands/handlers.py": (
+        "both",
+        "/tz shows both clocks; /logs and /usage cut Israel days",
+    ),
     "heartbeat.py": ("home", "tick-failure notice is Israel time by design"),
     "heartbeat_state.py": ("home", "due: windows are defined in Israel time"),
-    "observability/usage.py": ("home", "usage buckets report the server's own Israel-dated activity"),
-    "episodes/search.py": ("home", "search_history's plain-date bounds are Israel days, as the logs it replaced"),
+    "observability/usage.py": (
+        "home",
+        "usage buckets report the server's own Israel-dated activity",
+    ),
+    "episodes/search.py": (
+        "home",
+        "search_history's plain-date bounds are Israel days, as the logs it replaced",
+    ),
     "episodes/today.py": ("home", "the today and day views are Israel days"),
-    "tools/core/files.py": ("home", "open_file shows when a file arrived in Israel time, as search_history does"),
-    "files/search.py": ("home", "find_files dates and shows arrivals in Israel time, as search_history does"),
+    "tools/core/files.py": (
+        "home",
+        "open_file shows when a file arrived in Israel time, as search_history does",
+    ),
+    "files/search.py": (
+        "home",
+        "find_files dates and shows arrivals in Israel time, as search_history does",
+    ),
     "tools/files/library.py": ("home", "delete_file's confirmation shows arrivals in Israel time"),
-    "compaction.py": ("both", "record times in Israel time, plus the owner's local time in away mode, as the turn stamp"),
-    "evals/harness.py": ("home", "cases pin Israel wall-clock times, like the heartbeat they exercise"),
-    "tools/fitness/_adherence.py": ("home", "adherence weeks are Israel-Sunday-anchored counting windows by design"),
+    "compaction.py": (
+        "both",
+        "record times in Israel time, plus the owner's local time in away mode, as the turn stamp",
+    ),
+    "evals/harness.py": (
+        "home",
+        "cases pin Israel wall-clock times, like the heartbeat they exercise",
+    ),
+    "tools/fitness/_adherence.py": (
+        "home",
+        "adherence weeks are Israel-Sunday-anchored counting windows by design",
+    ),
     "tools/core/scheduling.py": ("both", "Israel rendering + away-mode owner-local echo"),
-    "triggers/runner.py": ("home", "late-send annotation renders Israel time, as reminders always have"),
+    "triggers/runner.py": (
+        "home",
+        "late-send annotation renders Israel time, as reminders always have",
+    ),
     "triggers/scheduler.py": ("home", "the morning job runs at an Israel wall-clock time"),
     "memory_suggestions.py": ("home", "the suggestions cover an Israel day"),
     "daily_log.py": ("home", "a daily log covers an Israel day"),
     "dream.py": ("home", "the morning job runs once per Israel day"),
-    "tools/fitness/_db.py": ("home", "workout dates are Israel-local strings; the gym is in Israel"),
+    "tools/fitness/_db.py": (
+        "home",
+        "workout dates are Israel-local strings; the gym is in Israel",
+    ),
     "tools/fitness/plans.py": ("home", "Sunday-anchored Israel week quotas"),
     "tools/fitness/reports.py": ("home", "reports over Israel-dated fitness rows"),
     "tools/google_health/google_health_tools.py": ("owner", "the watch travels with the owner"),
-    "tools/media/trakt/trakt.py": ("owner", "Trakt calendar 'starting today' follows the owner's current date"),
+    "tools/media/trakt/trakt.py": (
+        "owner",
+        "Trakt calendar 'starting today' follows the owner's current date",
+    ),
     "signals/wake_up.py": ("owner", "phone alarm and watch travel with the owner"),
 }
 

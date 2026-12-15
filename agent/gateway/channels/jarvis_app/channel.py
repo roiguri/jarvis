@@ -82,8 +82,9 @@ def _hub_kind(mime_type: str) -> str:
     return "file"
 
 
-def _upload_meta(kind: str, payload: bytes, filename: str | None = None,
-                 mime_type: str | None = None) -> tuple[str, str]:
+def _upload_meta(
+    kind: str, payload: bytes, filename: str | None = None, mime_type: str | None = None
+) -> tuple[str, str]:
     """Upload name and mime. The hub infers its kind (image, audio or file) from
     the mime, so any other kind goes up as a file under its own name."""
     if kind == "image":
@@ -176,8 +177,14 @@ class JarvisAppChannel(Channel):
         await self._client.send_message({"text": text})
 
     async def send_media(
-        self, chat_id: str, kind: str, payload: bytes, caption: str | None = None,
-        *, filename: str | None = None, mime_type: str | None = None,
+        self,
+        chat_id: str,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         # One owner, one conversation — chat_id is not a routing key here.
         return await self._upload_and_send(kind, payload, caption, None, filename, mime_type)
@@ -186,14 +193,25 @@ class JarvisAppChannel(Channel):
         await self._client.send_message(_with_source({"text": text}, event))
 
     async def send_to_owner_media(
-        self, kind: str, payload: bytes, caption: str | None = None,
-        *, event: str | None = None, filename: str | None = None, mime_type: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        event: str | None = None,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         return await self._upload_and_send(kind, payload, caption, event, filename, mime_type)
 
     async def _upload_and_send(
-        self, kind: str, payload: bytes, caption: str | None, event: str | None = None,
-        filename: str | None = None, mime_type: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        caption: str | None,
+        event: str | None = None,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str:
         uploaded = await self.upload_attachment(
             kind, payload, filename=filename, mime_type=mime_type
@@ -209,7 +227,11 @@ class JarvisAppChannel(Channel):
         return _upload_metadata(kind, mime_type, payload)
 
     async def upload_attachment(
-        self, kind: str, payload: bytes, *, filename: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        *,
+        filename: str | None = None,
         mime_type: str | None = None,
     ) -> dict:
         filename, mime_type = _upload_meta(kind, payload, filename, mime_type)

@@ -36,9 +36,7 @@ class PendingAction:
     description: str
     result_ok_text: str
     result_cancel_text: str
-    expires_at: datetime = field(
-        default_factory=lambda: datetime.utcnow() + timedelta(minutes=5)
-    )
+    expires_at: datetime = field(default_factory=lambda: datetime.utcnow() + timedelta(minutes=5))
 
 
 class Confirmation(ABC):

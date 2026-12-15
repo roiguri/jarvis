@@ -50,8 +50,12 @@ def _zones(entry, trip_tz: str | None) -> tuple[str | None, str | None]:
 
 
 def _duration(
-    start_date: str, start_time: str | None, end_date: str | None,
-    end_time: str | None, dep_tz: str | None, arr_tz: str | None,
+    start_date: str,
+    start_time: str | None,
+    end_date: str | None,
+    end_time: str | None,
+    dep_tz: str | None,
+    arr_tz: str | None,
 ) -> str | None:
     """How long something actually takes, once both ends are resolved.
 
@@ -64,11 +68,13 @@ def _duration(
         return None
     try:
         dep = datetime.combine(
-            date.fromisoformat(start_date), time.fromisoformat(start_time),
+            date.fromisoformat(start_date),
+            time.fromisoformat(start_time),
             tzinfo=ZoneInfo(dep_tz),
         )
         arr = datetime.combine(
-            date.fromisoformat(end_date or start_date), time.fromisoformat(end_time),
+            date.fromisoformat(end_date or start_date),
+            time.fromisoformat(end_time),
             tzinfo=ZoneInfo(arr_tz),
         )
     except (ValueError, ZoneInfoNotFoundError):
@@ -169,10 +175,7 @@ def day_span(rows, trip) -> list[str]:
         return []
     lo, hi = min(edges), max(edges)
     d0, d1 = date.fromisoformat(lo), date.fromisoformat(hi)
-    return [
-        date.fromordinal(d0.toordinal() + n).isoformat()
-        for n in range((d1 - d0).days + 1)
-    ]
+    return [date.fromordinal(d0.toordinal() + n).isoformat() for n in range((d1 - d0).days + 1)]
 
 
 def place_rows(rows, trip) -> dict[str, list[tuple[str, object]]]:
@@ -200,9 +203,12 @@ def place_rows(rows, trip) -> dict[str, list[tuple[str, object]]]:
         for n in range(n_days + 1):
             day = date.fromordinal(d0.toordinal() + n).isoformat()
             role = (
-                "single" if n_days == 0
-                else "start" if n == 0
-                else "end" if n == n_days
+                "single"
+                if n_days == 0
+                else "start"
+                if n == 0
+                else "end"
+                if n == n_days
                 else "continuation"
             )
             by_date.setdefault(day, []).append((role, r))
@@ -451,7 +457,13 @@ def manage_itinerary(
         move_to_trip: on update, the trip_id to move this entry to.
     """
     action = (action or "").strip().lower()
-    if action not in ("list", "schedule", "reschedule", "update", "remove",):
+    if action not in (
+        "list",
+        "schedule",
+        "reschedule",
+        "update",
+        "remove",
+    ):
         # Checked before anything else is required: an unknown action must not
         # be reported as a missing id, which is what the model would then try to
         # fix.
@@ -488,11 +500,22 @@ def manage_itinerary(
                 st = _resolve_alias(start_time, check_in_time, "start_time", "check_in_time")
                 et = _resolve_alias(end_time, check_out_time, "end_time", "check_out_time")
                 return _schedule(
-                    conn, trip, place_id, google_place_id, _plain(title), item_type, date,
-                    end_date or arrival_date, st, et,
-                    _plain(from_location), _plain(to_location),
-                    _plain(confirmation_code), _plain(notes),
-                    departure_timezone, arrival_timezone,
+                    conn,
+                    trip,
+                    place_id,
+                    google_place_id,
+                    _plain(title),
+                    item_type,
+                    date,
+                    end_date or arrival_date,
+                    st,
+                    et,
+                    _plain(from_location),
+                    _plain(to_location),
+                    _plain(confirmation_code),
+                    _plain(notes),
+                    departure_timezone,
+                    arrival_timezone,
                 )
 
             entry = _require_entry(conn, trip, entry_id)
@@ -504,8 +527,16 @@ def manage_itinerary(
 
             if action == "update":
                 return _update_entry(
-                    conn, entry, title, notes, confirmation_code, from_location,
-                    to_location, item_type, move_to_trip, place_id,
+                    conn,
+                    entry,
+                    title,
+                    notes,
+                    confirmation_code,
+                    from_location,
+                    to_location,
+                    item_type,
+                    move_to_trip,
+                    place_id,
                 )
 
             if action == "remove":
@@ -540,8 +571,7 @@ def _resolve_alias(generic: str, semantic: str, generic_name: str, semantic_name
     validated rather than silently preferring one."""
     if generic.strip() and semantic.strip():
         raise TravelError(
-            f"Give {generic_name} or {semantic_name}, not both — they write the "
-            "same column."
+            f"Give {generic_name} or {semantic_name}, not both — they write the same column."
         )
     return generic or semantic
 
@@ -576,8 +606,11 @@ def _update_entry(
     """Everything reschedule does not touch."""
     sets, args, said = [], [], []
     for col, raw in (
-        ("title", title), ("notes", notes), ("confirmation_code", confirmation_code),
-        ("from_location", from_location), ("to_location", to_location),
+        ("title", title),
+        ("notes", notes),
+        ("confirmation_code", confirmation_code),
+        ("from_location", from_location),
+        ("to_location", to_location),
     ):
         given, value = _clearable(raw)
         if given:
@@ -588,9 +621,7 @@ def _update_entry(
     kind = (item_type or "").strip().lower()
     if kind:
         if kind not in ITEM_TYPES:
-            raise TravelError(
-                f"Unknown item_type {kind!r}. Use one of: {', '.join(ITEM_TYPES)}."
-            )
+            raise TravelError(f"Unknown item_type {kind!r}. Use one of: {', '.join(ITEM_TYPES)}.")
         sets.append("item_type = ?")
         args.append(kind)
         said.append(f"item_type → {kind}")
@@ -619,9 +650,7 @@ def _update_entry(
             raise TravelError("a tag needs a title.")
 
     if place_id:
-        if conn.execute(
-            "SELECT 1 FROM places WHERE place_id = ?", (place_id,)
-        ).fetchone() is None:
+        if conn.execute("SELECT 1 FROM places WHERE place_id = ?", (place_id,)).fetchone() is None:
             raise TravelError(f"No place with id {place_id}.")
         sets.append("place_id = ?")
         args.append(place_id)
@@ -719,9 +748,7 @@ def _schedule(
 
     kind = (item_type or "").strip().lower()
     if kind and kind not in ITEM_TYPES:
-        raise TravelError(
-            f"Unknown item_type {kind!r}. Use one of: {', '.join(ITEM_TYPES)}."
-        )
+        raise TravelError(f"Unknown item_type {kind!r}. Use one of: {', '.join(ITEM_TYPES)}.")
 
     # A tag labels the day itself — no place, no time, just a date range.
     if kind == "tag":
@@ -746,15 +773,12 @@ def _schedule(
     elif place_id or google_place_id.strip() or (kind in ("place", "lodging")):
         # The trip supplies the destination when the caller did not name one —
         # a hotel scheduled on a Lisbon trip is a place in Lisbon.
-        pid = _resolve_place(
-            conn, place_id, google_place_id, title, "", "", "", trip_id=tid
-        )
+        pid = _resolve_place(conn, place_id, google_place_id, title, "", "", "", trip_id=tid)
     elif title.strip():
         kind = kind or "note"
     else:
         raise TravelError(
-            "schedule needs something to schedule: a place_id, a google_place_id, "
-            "or a title."
+            "schedule needs something to schedule: a place_id, a google_place_id, or a title."
         )
     if not kind:
         kind = "place" if pid else "note"
@@ -781,28 +805,47 @@ def _schedule(
         "to_location, confirmation_code, notes) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            tid, pid, kind, title.strip() or None, start, finish, st, et,
-            dep_tz, arr_tz, from_location.strip() or None, to_location.strip() or None,
-            confirmation_code.strip() or None, notes.strip() or None,
+            tid,
+            pid,
+            kind,
+            title.strip() or None,
+            start,
+            finish,
+            st,
+            et,
+            dep_tz,
+            arr_tz,
+            from_location.strip() or None,
+            to_location.strip() or None,
+            confirmation_code.strip() or None,
+            notes.strip() or None,
         ),
     )
     conn.commit()
-    label = title.strip() or conn.execute(
-        "SELECT title FROM places WHERE place_id = ?", (pid,)
-    ).fetchone()["title"]
+    label = (
+        title.strip()
+        or conn.execute("SELECT title FROM places WHERE place_id = ?", (pid,)).fetchone()["title"]
+    )
     n = _day_number(trip, start)
     where = f"day {n}, {start}" if n and n >= 1 else start
     at = f" at {st}" if st else ""
     # rolled always has st set (the rollover only fires when both st and et are
     # given), so this never doubles up with `over` below.
     until = f" until {et}" if et and not st else ""
-    booked = " Booked — it will not be moved if the trip's dates change." if confirmation_code.strip() else ""
+    booked = (
+        " Booked — it will not be moved if the trip's dates change."
+        if confirmation_code.strip()
+        else ""
+    )
     over = f" Ends {et} the next day ({finish})." if rolled else ""
     dur = _duration(start, st, finish, et, dep_tz or trip["timezone"], arr_tz or trip["timezone"])
     took = f" Duration {dur}." if dur else ""
     return (
         f"Scheduled '{label}' ({kind}) on {where}{at}{until} [entry {cur.lastrowid}]."
-        + over + took + _window_note(trip, start, finish) + booked
+        + over
+        + took
+        + _window_note(trip, start, finish)
+        + booked
     )
 
 
@@ -816,9 +859,7 @@ def _reschedule(
     end_time: str,
 ) -> str:
     if entry["item_type"] == "tag" and (start_time.strip() or end_time.strip()):
-        raise TravelError(
-            "A tag has no time — only date and end_date can be changed here."
-        )
+        raise TravelError("A tag has no time — only date and end_date can be changed here.")
 
     sets, args, said = [], [], []
     start = entry["start_date"]
@@ -887,15 +928,10 @@ def _reschedule(
         said.append(f"ending the next day ({finish})")
 
     if not sets:
-        return (
-            f"Nothing to change on entry {entry['entry_id']} — pass a date or a time."
-        )
+        return f"Nothing to change on entry {entry['entry_id']} — pass a date or a time."
     conn.execute(
         f"UPDATE itinerary SET {', '.join(sets)} WHERE entry_id = ?",
         (*args, entry["entry_id"]),
     )
     conn.commit()
-    return (
-        f"Moved '{entry['label']}': " + ", ".join(said) + "."
-        + _window_note(trip, start, finish)
-    )
+    return f"Moved '{entry['label']}': " + ", ".join(said) + "." + _window_note(trip, start, finish)

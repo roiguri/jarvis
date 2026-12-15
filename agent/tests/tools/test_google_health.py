@@ -25,19 +25,38 @@ def series(field_key, values):
 
 def canned():
     rhr = {f"2026-09-{d}": 64 for d in range(27, 31)} | {
-        "2026-10-02": 65, "2026-10-03": 62, "2026-10-04": 59, "2026-10-05": 58}
+        "2026-10-02": 65,
+        "2026-10-03": 62,
+        "2026-10-04": 59,
+        "2026-10-05": 58,
+    }
     return {
-        "steps": rollup(**{"2026-10-03": {"countSum": "1318"}, "2026-10-04": {"countSum": "5567"},
-                           "2026-10-05": {"countSum": "7517"}}),
-        "azm": {"2026-10-04": {"sumInFatBurnHeartZone": "6", "sumInCardioHeartZone": "0",
-                               "sumInPeakHeartZone": "0"}},
+        "steps": rollup(
+            **{
+                "2026-10-03": {"countSum": "1318"},
+                "2026-10-04": {"countSum": "5567"},
+                "2026-10-05": {"countSum": "7517"},
+            }
+        ),
+        "azm": {
+            "2026-10-04": {
+                "sumInFatBurnHeartZone": "6",
+                "sumInCardioHeartZone": "0",
+                "sumInPeakHeartZone": "0",
+            }
+        },
         "kcal": {"2026-10-04": {"kcalSum": 2289.4}},
         "sedentary": {"2026-10-04": {"durationSum": "49920s"}},
         "sleep": {"2026-10-04": (429, 403)},
         "rhr": series("beatsPerMinute", {d: str(v) for d, v in rhr.items()}),
         "hrv": series("averageHeartRateVariabilityMilliseconds", {"2026-10-04": 71.9}),
-        "spo2": {"2026-10-04": {"averagePercentage": 96.7, "lowerBoundPercentage": 94.8,
-                                "upperBoundPercentage": 98.4}},
+        "spo2": {
+            "2026-10-04": {
+                "averagePercentage": 96.7,
+                "lowerBoundPercentage": 94.8,
+                "upperBoundPercentage": 98.4,
+            }
+        },
         "breathing": series("breathsPerMinute", {"2026-10-04": 15.8}),
         "sync": datetime(2026, 10, 5, 21, 45, tzinfo=ISRAEL_TZ),
     }

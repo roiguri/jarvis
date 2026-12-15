@@ -104,9 +104,9 @@ class DueWindow:
                     return True
             else:
                 start = datetime.combine(day, self.start, tzinfo=_ISRAEL_TZ)
-                duration = (
-                    datetime.combine(day, self.end, tzinfo=_ISRAEL_TZ) - start
-                ) % timedelta(days=1)
+                duration = (datetime.combine(day, self.end, tzinfo=_ISRAEL_TZ) - start) % timedelta(
+                    days=1
+                )
                 if not duration:
                     duration = timedelta(days=1)  # end == start: full day
                 if start <= now < start + duration:
@@ -122,16 +122,12 @@ def parse_window(spec: str) -> DueWindow | None:
     try:
         days = None
         if m.group("days"):
-            days = frozenset(
-                _DAY_NUM[d.strip().lower()] for d in m.group("days").split(",")
-            )
+            days = frozenset(_DAY_NUM[d.strip().lower()] for d in m.group("days").split(","))
         t1 = dt_time(int(m.group("h1")), int(m.group("m1")))
         if m.group("h2") is not None:
             t2 = dt_time(int(m.group("h2")), int(m.group("m2")))
             return DueWindow(days=days, start=t1, end=t2)
-        return DueWindow(
-            days=days, center=t1, radius=timedelta(hours=float(m.group("rad")))
-        )
+        return DueWindow(days=days, center=t1, radius=timedelta(hours=float(m.group("rad"))))
     except ValueError:
         return None
 
@@ -407,9 +403,11 @@ def any_due(
                     # eight-minute-old stamp an hour old. A task whose cadence
                     # is one tick is due from the raw comparison anyway.
                     if not cadence_due and t.cadence > _TICK_INTERVAL:
-                        cadence_due = _floor_to_tick(
-                            now.astimezone(UTC)
-                        ) - _floor_to_tick(prev.astimezone(UTC)) >= threshold
+                        cadence_due = (
+                            _floor_to_tick(now.astimezone(UTC))
+                            - _floor_to_tick(prev.astimezone(UTC))
+                            >= threshold
+                        )
                 except ValueError:
                     logger.warning(
                         "heartbeat_state: unreadable last_run for %r — treating as due",
@@ -437,9 +435,7 @@ def stamp(
     valid = [n.strip() for n in task_names if n and n.strip()]
     stamped = [n for n in valid if n in known]
     for unknown in set(valid) - set(stamped):
-        logger.warning(
-            "heartbeat_state: ack named unknown task %r — not stamping", unknown
-        )
+        logger.warning("heartbeat_state: ack named unknown task %r — not stamping", unknown)
     if not stamped:
         return []
 

@@ -33,10 +33,18 @@ INLINE_MEDIA_MAX_BYTES = 100 * 1024 * 1024
 # API error.
 SUPPORTED_MEDIA_MIMES = {
     "image": {"image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"},
-    "audio": {"audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg",
-              "audio/flac"},
-    "video": {"video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv",
-              "video/mpg", "video/webm", "video/wmv", "video/3gpp"},
+    "audio": {"audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac"},
+    "video": {
+        "video/mp4",
+        "video/mpeg",
+        "video/mov",
+        "video/avi",
+        "video/x-flv",
+        "video/mpg",
+        "video/webm",
+        "video/wmv",
+        "video/3gpp",
+    },
     "document": {"application/pdf"},
 }
 
@@ -66,6 +74,7 @@ MAX_PAGE_CHARS = 20000
 class ToolFiles:
     """A tool result that carries stored files: `text` plus each file's blocks.
     Any tool may return one; the files must already be in the store."""
+
     text: str
     files: list[store.FileRecord] = field(default_factory=list)
 
@@ -107,8 +116,9 @@ def text_page(rec: store.FileRecord, start: int = 0, length: int = PAGE_CHARS) -
     return page(text, rec.id, start, length)
 
 
-def page(text: str, file_id: str, start: int = 0, length: int = PAGE_CHARS, *,
-         tag: str = "file content") -> str:
+def page(
+    text: str, file_id: str, start: int = 0, length: int = PAGE_CHARS, *, tag: str = "file content"
+) -> str:
     """One page of `text` inside <tag> tags, ending with how to read on with
     open_file when there is more."""
     start = max(0, start)
@@ -147,8 +157,11 @@ def media_block(rec: store.FileRecord) -> tuple[dict | None, str | None]:
     except (LookupError, OSError) as e:
         logger.warning("could not read %s: %s", rec.id, e)
         return None, "— the original could not be read."
-    return {"type": _BLOCK_TYPE[rec.kind], "base64": base64.b64encode(data).decode("ascii"),
-            "mime_type": mime}, None
+    return {
+        "type": _BLOCK_TYPE[rec.kind],
+        "base64": base64.b64encode(data).decode("ascii"),
+        "mime_type": mime,
+    }, None
 
 
 def is_media_block(block) -> bool:

@@ -36,9 +36,13 @@ def _creator() -> tuple[str, str | None, str | None]:
     if running is None:
         return ORIGIN_JARVIS, PARENT_TICK, None
     if running.origin == ORIGIN_JARVIS:
-        return ORIGIN_JARVIS, running.id, (
-            "Error: this wake was itself scheduled by a background turn, so it can't schedule "
-            "another wake. Message the owner instead if a follow-up is needed."
+        return (
+            ORIGIN_JARVIS,
+            running.id,
+            (
+                "Error: this wake was itself scheduled by a background turn, so it can't schedule "
+                "another wake. Message the owner instead if a follow-up is needed."
+            ),
         )
     return ORIGIN_JARVIS, running.id, None
 
@@ -50,6 +54,7 @@ def _local(dt: datetime) -> str:
 # ---------------------------------------------------------------------------
 # LangChain tools
 # ---------------------------------------------------------------------------
+
 
 @tool_register(namespace="core")
 @tool
@@ -85,8 +90,10 @@ def manage_trigger(
         except ValueError as e:
             return f"Error: invalid `at` — {e}. Use ISO 8601 UTC, e.g. '2026-05-08T09:00:00Z'."
         if at_dt.tzinfo is None:
-            return ("Error: `at` has no timezone offset, so the instant is ambiguous. "
-                    "Use ISO 8601 UTC, e.g. '2026-05-08T09:00:00Z'.")
+            return (
+                "Error: `at` has no timezone offset, so the instant is ambiguous. "
+                "Use ISO 8601 UTC, e.g. '2026-05-08T09:00:00Z'."
+            )
         if at_dt <= datetime.now(UTC):
             return "Error: `at` must be in the future."
 
@@ -95,11 +102,16 @@ def manage_trigger(
             if refusal:
                 return refusal
             if origin == ORIGIN_JARVIS:
-                pending = sum(1 for t in store.all_triggers()
-                              if isinstance(t.action, Turn) and t.origin == ORIGIN_JARVIS)
+                pending = sum(
+                    1
+                    for t in store.all_triggers()
+                    if isinstance(t.action, Turn) and t.origin == ORIGIN_JARVIS
+                )
                 if pending >= MAX_PENDING_JARVIS_WAKES:
-                    return (f"Error: {pending} wakes from background turns are already pending "
-                            f"(limit {MAX_PENDING_JARVIS_WAKES}). Cancel one first.")
+                    return (
+                        f"Error: {pending} wakes from background turns are already pending "
+                        f"(limit {MAX_PENDING_JARVIS_WAKES}). Cancel one first."
+                    )
             act, kind, body = Turn(instruction), "Wake", instruction
         else:
             act, kind, body = Send(message), "Reminder", message
@@ -107,8 +119,14 @@ def manage_trigger(
         trigger_id = str(uuid.uuid4())[:8]
         trigger = Trigger(id=trigger_id, when=At(at_dt), action=act, origin=origin, parent=parent)
         store.add(trigger)
-        logger.info("manage_trigger create: id=%s kind=%s at=%s origin=%s parent=%s",
-                    trigger_id, kind.lower(), at_dt, origin, parent)
+        logger.info(
+            "manage_trigger create: id=%s kind=%s at=%s origin=%s parent=%s",
+            trigger_id,
+            kind.lower(),
+            at_dt,
+            origin,
+            parent,
+        )
         try:
             scheduler.arm(trigger)
         except Exception as e:
@@ -116,7 +134,7 @@ def manage_trigger(
             return f"Error scheduling {kind.lower()}: {e}"
 
         return (
-            f"{kind} [{trigger_id}] scheduled for {_local(at_dt)}{_owner_local_note(at_dt)}: \"{body}\". "
+            f'{kind} [{trigger_id}] scheduled for {_local(at_dt)}{_owner_local_note(at_dt)}: "{body}". '
             f"(Current time is {_local(datetime.now(UTC))}. "
             "Do not call manage_trigger again for this request.)"
         )
@@ -129,12 +147,18 @@ def manage_trigger(
         lines = []
         for t in sorted(triggers, key=lambda x: x.when.instant):
             total_secs = (t.when.instant - now).total_seconds()
-            due_str = f"in {int(total_secs // 3600)}h {int((total_secs % 3600) // 60)}m" if total_secs > 0 else "overdue"
+            due_str = (
+                f"in {int(total_secs // 3600)}h {int((total_secs % 3600) // 60)}m"
+                if total_secs > 0
+                else "overdue"
+            )
             if isinstance(t.action, Turn):
-                what = f"wake: \"{t.action.instruction}\""
+                what = f'wake: "{t.action.instruction}"'
             else:
-                what = f"reminder: \"{t.action.text}\""
-            lines.append(f"[{t.id}] {_local(t.when.instant)}{_owner_local_note(t.when.instant)} ({due_str}) {what}")
+                what = f'reminder: "{t.action.text}"'
+            lines.append(
+                f"[{t.id}] {_local(t.when.instant)}{_owner_local_note(t.when.instant)} ({due_str}) {what}"
+            )
         return "\n".join(lines)
 
     elif action == "cancel":
@@ -142,7 +166,9 @@ def manage_trigger(
             return "Error: cancel requires trigger_id. Use action='list' to see current IDs."
         match = store.get(trigger_id)
         if not match:
-            return f"Nothing scheduled with id '{trigger_id}'. Use action='list' to see current IDs."
+            return (
+                f"Nothing scheduled with id '{trigger_id}'. Use action='list' to see current IDs."
+            )
         store.remove(trigger_id)
         scheduler.disarm(trigger_id)
         kind = "wake" if isinstance(match.action, Turn) else "reminder"

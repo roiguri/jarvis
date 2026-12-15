@@ -13,6 +13,7 @@ Read-only. Model-call rows carry their own latency and input composition, so
 the timeline is measured, not inferred. Turns imported from the old JSONL
 streams have no model-call rows and show tool calls only.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,7 +60,7 @@ def _ms_since(t0: datetime, ts: str) -> int:
 
 def _short(s: str, n: int = 80) -> str:
     s = s.replace("\n", " ").strip()
-    return s if len(s) <= n else s[:n - 1] + "…"
+    return s if len(s) <= n else s[: n - 1] + "…"
 
 
 def _k(n) -> str:
@@ -67,8 +68,9 @@ def _k(n) -> str:
     return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
 
-def render_turn(turn: dict, calls: list[dict], tools: list[dict],
-                chat: list[dict], notifs: list[dict]) -> str:
+def render_turn(
+    turn: dict, calls: list[dict], tools: list[dict], chat: list[dict], notifs: list[dict]
+) -> str:
     tid = turn["turn_id"]
     t0 = _parse(turn["started_at"] or turn["ts"])
     t0_local = t0.astimezone(IL_TZ).strftime("%Y-%m-%d %H:%M:%S")
@@ -83,8 +85,9 @@ def render_turn(turn: dict, calls: list[dict], tools: list[dict],
         f"    Started {t0_local} Israel"
         + (f"  trigger={turn['trigger_id']}" if turn.get("trigger_id") else "")
         + (f"  due={','.join(due)}" if due else ""),
-        "    OPEN — no end recorded (still running, or the process stopped mid-turn)" if is_open else
-        f"    duration={turn['duration_ms']}ms  llm_calls={turn['llm_calls']}  tool_calls={turn['tool_calls']}",
+        "    OPEN — no end recorded (still running, or the process stopped mid-turn)"
+        if is_open
+        else f"    duration={turn['duration_ms']}ms  llm_calls={turn['llm_calls']}  tool_calls={turn['tool_calls']}",
         f"    tokens: in={turn.get('input_tokens') or 0} (cache={turn.get('cache_read_tokens') or 0}) "
         f"out={turn.get('output_tokens') or 0}",
         f"    outcome={turn.get('outcome')}"
@@ -94,9 +97,16 @@ def render_turn(turn: dict, calls: list[dict], tools: list[dict],
 
     events: list[tuple[int, str]] = []
     for c in chat:
-        events.append((_ms_since(t0, c["ts"]), f"CHAT[{c.get('role','?')}]  {_short(c.get('content',''))}"))
+        events.append(
+            (_ms_since(t0, c["ts"]), f"CHAT[{c.get('role', '?')}]  {_short(c.get('content', ''))}")
+        )
     for n in notifs:
-        events.append((_ms_since(t0, n["ts"]), f"NOTIF[{n.get('event','?')}]  {_short(n.get('message',''))}"))
+        events.append(
+            (
+                _ms_since(t0, n["ts"]),
+                f"NOTIF[{n.get('event', '?')}]  {_short(n.get('message', ''))}",
+            )
+        )
     for c in calls:
         start_ms = _ms_since(t0, c["started_at"] or c["ts"])
         line = (
@@ -105,7 +115,11 @@ def render_turn(turn: dict, calls: list[dict], tools: list[dict],
             f"[prompt {_k(c.get('prompt_chars'))} · schemas {_k(c.get('schema_chars'))} "
             f"({c.get('bound_tool_count') or 0} tools) · history {_k(c.get('history_chars'))} · "
             f"turn {_k(c.get('turn_chars'))} chars]"
-            + (f"  finish={c['finish_reason']}" if c.get("finish_reason") not in (None, "", "STOP") else "")
+            + (
+                f"  finish={c['finish_reason']}"
+                if c.get("finish_reason") not in (None, "", "STOP")
+                else ""
+            )
         )
         events.append((start_ms, line))
         if c.get("error"):
@@ -136,21 +150,23 @@ def render_turn(turn: dict, calls: list[dict], tools: list[dict],
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Per-turn timeline.")
-    parser.add_argument("--last", type=int, default=5,
-                        help="Show the last N turns (default 5).")
-    parser.add_argument("--turn", type=str, default=None,
-                        help="Show a single turn matching this id prefix.")
+    parser.add_argument("--last", type=int, default=5, help="Show the last N turns (default 5).")
+    parser.add_argument(
+        "--turn", type=str, default=None, help="Show a single turn matching this id prefix."
+    )
     args = parser.parse_args(argv)
 
     if args.turn:
-        selected = store.rows("SELECT * FROM turns WHERE turn_id LIKE ? ORDER BY ts",
-                              (args.turn + "%",))
+        selected = store.rows(
+            "SELECT * FROM turns WHERE turn_id LIKE ? ORDER BY ts", (args.turn + "%",)
+        )
         if not selected:
             print(f"No turn matches prefix {args.turn!r}", file=sys.stderr)
             return 2
     else:
-        selected = list(reversed(store.rows(
-            "SELECT * FROM turns ORDER BY ts DESC LIMIT ?", (args.last,))))
+        selected = list(
+            reversed(store.rows("SELECT * FROM turns ORDER BY ts DESC LIMIT ?", (args.last,)))
+        )
         if not selected:
             print(f"No turns found in {store.STORE_PATH}", file=sys.stderr)
             return 1
@@ -171,10 +187,7 @@ def main(argv: list[str] | None = None) -> int:
             "ORDER BY ts ASC, id ASC",
             (tid,),
         )
-        my_notifs = [
-            n for n in all_notifs
-            if window_start <= _parse(n["ts"]) <= window_end
-        ]
+        my_notifs = [n for n in all_notifs if window_start <= _parse(n["ts"]) <= window_end]
         print(render_turn(turn, calls, tools, my_chat, my_notifs))
         print()
     return 0

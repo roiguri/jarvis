@@ -55,12 +55,11 @@ def query_fitness_db(sql: str = "") -> str:
             if not rows:
                 return "(0 rows)"
             header = " | ".join(cols)
-            body = "\n".join(
-                " | ".join("" if v is None else str(v) for v in r) for r in rows
-            )
+            body = "\n".join(" | ".join("" if v is None else str(v) for v in r) for r in rows)
             tail = (
                 f"\n\n[truncated to {_QUERY_ROW_CAP} rows — add LIMIT or aggregate]"
-                if truncated else f"\n\n({len(rows)} row(s))"
+                if truncated
+                else f"\n\n({len(rows)} row(s))"
             )
             return f"{header}\n{body}{tail}"
         finally:

@@ -20,8 +20,9 @@ from files.model_input import article
 logger = logging.getLogger(__name__)
 
 
-def save_attachments(attachments: list[dict], *, caption: str = "",
-                     turn_id: str | None = None) -> tuple[list[store.FileRecord], list[str]]:
+def save_attachments(
+    attachments: list[dict], *, caption: str = "", turn_id: str | None = None
+) -> tuple[list[store.FileRecord], list[str]]:
     """(records saved, notes for those that weren't). `caption` is the message text,
     kept on each record so the file can be found by it later."""
     records, notes = [], []
@@ -34,18 +35,29 @@ def save_attachments(attachments: list[dict], *, caption: str = "",
             continue
         origin = {"id": att["origin_id"]} if att.get("origin_id") else {}
         try:
-            records.append(store.add(
-                data, source=att.get("source") or "unknown", filename=att.get("filename"),
-                caption=caption, origin=origin, turn_id=turn_id,
-                mime_hint=att.get("mime_type")))
+            records.append(
+                store.add(
+                    data,
+                    source=att.get("source") or "unknown",
+                    filename=att.get("filename"),
+                    caption=caption,
+                    origin=origin,
+                    turn_id=turn_id,
+                    mime_hint=att.get("mime_type"),
+                )
+            )
         except store.FileTooLarge:
             mb = len(data) / (1024 * 1024)
-            notes.append(f"[{article(what).capitalize()} {what} was sent but is too large "
-                         f"to keep ({mb:.0f} MB).]")
+            notes.append(
+                f"[{article(what).capitalize()} {what} was sent but is too large "
+                f"to keep ({mb:.0f} MB).]"
+            )
         except Exception as e:
             logger.exception("could not save a %s attachment", kind)
-            notes.append(f"[{article(what).capitalize()} {what} was sent but couldn't be "
-                         f"saved ({type(e).__name__}).]")
+            notes.append(
+                f"[{article(what).capitalize()} {what} was sent but couldn't be "
+                f"saved ({type(e).__name__}).]"
+            )
     return records, notes
 
 
@@ -59,18 +71,32 @@ def save_sent(attachment: dict, caption: str | None) -> tuple[str, str] | None:
     return records[0].id, records[0].marker()
 
 
-def save_fetched(data: bytes, *, source: str, filename: str | None = None,
-                 caption: str | None = None, origin: dict | None = None,
-                 mime_hint: str | None = None, record=None) -> store.FileRecord | None:
+def save_fetched(
+    data: bytes,
+    *,
+    source: str,
+    filename: str | None = None,
+    caption: str | None = None,
+    origin: dict | None = None,
+    mime_hint: str | None = None,
+    record=None,
+) -> store.FileRecord | None:
     """Keep a file a tool obtained, tied to the running turn. `record` is a written
     record the tool already made (see store.add). None when it couldn't be kept:
     the tool's answer goes on without the file."""
     from observability import telemetry
 
     try:
-        return store.add(data, source=source, filename=filename, caption=caption,
-                         origin=origin, turn_id=telemetry.TURN_ID.get(),
-                         mime_hint=mime_hint, record=record)
+        return store.add(
+            data,
+            source=source,
+            filename=filename,
+            caption=caption,
+            origin=origin,
+            turn_id=telemetry.TURN_ID.get(),
+            mime_hint=mime_hint,
+            record=record,
+        )
     except Exception:
         logger.exception("could not keep a fetched file (%s)", source)
         return None
@@ -119,9 +145,7 @@ async def resolve_origin_attachment(
             "source": channel,
             "origin_id": origin_id,
         }
-        records, notes = save_attachments(
-            [attachment], caption=meta.get("caption") or ""
-        )
+        records, notes = save_attachments([attachment], caption=meta.get("caption") or "")
         if records:
             return records[0].marker()
         return notes[0] if notes else "[quoted attachment could not be retrieved]"

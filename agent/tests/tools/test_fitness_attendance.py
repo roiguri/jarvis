@@ -70,8 +70,8 @@ def test_sync_attendance_completed_missed_manual_and_idempotent(monkeypatch):
 
 def test_sync_attendance_waits_12h_grace_before_marking_missed(monkeypatch):
     now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
-    recent_id = _insert_workout("2026-11-25 19:00:00")   # 3h ago
-    old_id = _insert_workout("2026-11-25 08:00:00")      # 14h ago
+    recent_id = _insert_workout("2026-11-25 19:00:00")  # 3h ago
+    old_id = _insert_workout("2026-11-25 08:00:00")  # 14h ago
 
     monkeypatch.setattr(classes, "_arbox_post", lambda *a, **kw: [])
     assert classes._sync_attendance(now=now) == (0, 1)

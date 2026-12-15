@@ -247,8 +247,12 @@ def _build_telegram_stack(
     register_confirmation(channel.name, store)
     logger.info("Telegram stack built (owner_id=%d)", owner_id)
     return TelegramStack(
-        channel=channel, router=router, store=store,
-        confirmation_ui=confirmation_ui, outbox=outbox, host=host,
+        channel=channel,
+        router=router,
+        store=store,
+        confirmation_ui=confirmation_ui,
+        outbox=outbox,
+        host=host,
     )
 
 
@@ -296,7 +300,10 @@ def _build_jarvis_app_stack(
     )
     confirmation_ui.bind_store(store)
     router = JarvisAppInboundRouter(
-        channel, client, on_message, confirmation_ui,
+        channel,
+        client,
+        on_message,
+        confirmation_ui,
         resolve_attachment=resolve_attachment,
         on_device_signal=on_device_signal,
         on_signals_sync=on_signals_sync,
@@ -306,8 +313,12 @@ def _build_jarvis_app_stack(
     register_confirmation(channel.name, store)
     logger.info("jarvis-app stack built (owner=%s)", owner)
     return JarvisAppStack(
-        channel=channel, client=client, router=router,
-        store=store, confirmation_ui=confirmation_ui, outbox=outbox,
+        channel=channel,
+        client=client,
+        router=router,
+        store=store,
+        confirmation_ui=confirmation_ui,
+        outbox=outbox,
     )
 
 
@@ -336,6 +347,12 @@ def build_stack(
     except KeyError:
         raise ValueError(f"Unknown channel: {name!r}") from None
     return builder(
-        on_message, on_confirmation_outcome, log_sink, save_file,
-        link_origin, resolve_attachment, on_device_signal, on_signals_sync,
+        on_message,
+        on_confirmation_outcome,
+        log_sink,
+        save_file,
+        link_origin,
+        resolve_attachment,
+        on_device_signal,
+        on_signals_sync,
     )

@@ -35,20 +35,30 @@ def find_recipes(query: str = "", mine: bool = True, category: str = "", stage: 
     found = [r for r in body.get("recipes") or [] if isinstance(r, dict)]
     if mine:
         q = query.strip().casefold()
-        found = [r for r in found if (not q or q in (r.get("name") or "").casefold())
-                 and (not category or r.get("category") == category)]
+        found = [
+            r
+            for r in found
+            if (not q or q in (r.get("name") or "").casefold())
+            and (not category or r.get("category") == category)
+        ]
     if not found:
-        return "No recipes found." + (" Try part of the name, or mine=False for published ones."
-                                      if query else "")
+        return "No recipes found." + (
+            " Try part of the name, or mine=False for published ones." if query else ""
+        )
     lines = [f"{len(found)} recipe(s){'' if len(found) <= _LIST_CAP else f', first {_LIST_CAP}'}:"]
     for r in found[:_LIST_CAP]:
         cat = r.get("category")
-        bits = [f"{labels.get(cat, cat)} ({cat})" if cat else "no category",
-                _STAGES.get(r.get("stage"), r.get("stage") or ""), r.get("visibility") or ""]
+        bits = [
+            f"{labels.get(cat, cat)} ({cat})" if cat else "no category",
+            _STAGES.get(r.get("stage"), r.get("stage") or ""),
+            r.get("visibility") or "",
+        ]
         if not mine and r.get("isMine"):
             bits.append("yours")
-        lines.append(f"• {r.get('name') or '(no name)'} — {' · '.join(b for b in bits if b)}"
-                     f" · id {r.get('id')}")
+        lines.append(
+            f"• {r.get('name') or '(no name)'} — {' · '.join(b for b in bits if b)}"
+            f" · id {r.get('id')}"
+        )
     return "\n".join(lines)
 
 
@@ -73,14 +83,20 @@ def render(full: dict, labels: dict[str, str]) -> str:
     """A full recipe as text, its content inside <recipe> tags (it is data)."""
     r = full.get("recipe") or {}
     cat = r.get("category")
-    head = [f"{r.get('name') or '(no name)'} — id {full.get('id')}, {full.get('path')}",
-            f"{labels.get(cat, cat)} · {_STAGES.get(full.get('stage'), full.get('stage'))} · "
-            f"{full.get('visibility')}{' · yours' if full.get('isMine') else ''}"]
+    head = [
+        f"{r.get('name') or '(no name)'} — id {full.get('id')}, {full.get('path')}",
+        f"{labels.get(cat, cat)} · {_STAGES.get(full.get('stage'), full.get('stage'))} · "
+        f"{full.get('visibility')}{' · yours' if full.get('isMine') else ''}",
+    ]
     body = []
-    facts = [("Difficulty", r.get("difficulty")), ("Prep time", _minutes(r.get("prepTime"))),
-             ("Waiting time", _minutes(r.get("waitTime"))),
-             ("Servings", " ".join(str(x) for x in (r.get("servings"), r.get("servingsUnit")) if x)),
-             ("Main ingredient", r.get("mainIngredient")), ("From", r.get("attribution"))]
+    facts = [
+        ("Difficulty", r.get("difficulty")),
+        ("Prep time", _minutes(r.get("prepTime"))),
+        ("Waiting time", _minutes(r.get("waitTime"))),
+        ("Servings", " ".join(str(x) for x in (r.get("servings"), r.get("servingsUnit")) if x)),
+        ("Main ingredient", r.get("mainIngredient")),
+        ("From", r.get("attribution")),
+    ]
     body += [f"{k}: {v}" for k, v in facts if v]
     if r.get("description"):
         body.append(f"Description: {r['description']}")
@@ -101,10 +117,14 @@ def render(full: dict, labels: dict[str, str]) -> str:
     for label, key in (("Tags", "tags"), ("Notes", "comments")):
         if r.get(key):
             body.append(f"{label}: {' | '.join(r[key])}")
-    files = [f"Photo{' (main)' if i.get('isPrimary') else ''}: {i.get('url') or 'missing'}"
-             for i in full.get("images") or []]
-    files += [f"Step {m.get('type')}: {m.get('caption') or ''} {m.get('url') or 'missing'}".strip()
-              for m in full.get("mediaInstructions") or []]
+    files = [
+        f"Photo{' (main)' if i.get('isPrimary') else ''}: {i.get('url') or 'missing'}"
+        for i in full.get("images") or []
+    ]
+    files += [
+        f"Step {m.get('type')}: {m.get('caption') or ''} {m.get('url') or 'missing'}".strip()
+        for m in full.get("mediaInstructions") or []
+    ]
     return "\n".join(head + ["<recipe>", *body, "</recipe>", *files])
 
 

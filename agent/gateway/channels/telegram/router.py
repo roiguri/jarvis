@@ -34,6 +34,7 @@ def _neutral_kind(mime_type: str) -> str:
             return kind
     return "file"  # unidentified — the agent surfaces it as text
 
+
 class TelegramInboundRouter:
     def __init__(
         self,
@@ -59,12 +60,14 @@ class TelegramInboundRouter:
         user_id = msg.from_user.id
         if not self._authorized(user_id):
             return
-        await self._dispatch(InboundMessage(
-            user_id=user_id,
-            chat_id=update.effective_chat.id,
-            thread_id=self._channel.owner_thread_id,
-            user_text=msg.text or "",
-        ))
+        await self._dispatch(
+            InboundMessage(
+                user_id=user_id,
+                chat_id=update.effective_chat.id,
+                thread_id=self._channel.owner_thread_id,
+                user_text=msg.text or "",
+            )
+        )
 
     async def handle_photo(self, update: Update, context) -> None:
         msg = update.message
@@ -76,15 +79,19 @@ class TelegramInboundRouter:
         if not media_group_id:
             attachment = await self._download(msg.photo[-1].file_id, "image", "image/jpeg")
             if not attachment:
-                await self._channel.send(str(update.effective_chat.id), "Failed to download media. Please try again.")
+                await self._channel.send(
+                    str(update.effective_chat.id), "Failed to download media. Please try again."
+                )
                 return
-            await self._dispatch(InboundMessage(
-                user_id=user_id,
-                chat_id=update.effective_chat.id,
-                thread_id=self._channel.owner_thread_id,
-                user_text=msg.caption or "",
-                attachments=[attachment],
-            ))
+            await self._dispatch(
+                InboundMessage(
+                    user_id=user_id,
+                    chat_id=update.effective_chat.id,
+                    thread_id=self._channel.owner_thread_id,
+                    user_text=msg.caption or "",
+                    attachments=[attachment],
+                )
+            )
             return
 
         async with self._media_group_lock:
@@ -119,15 +126,19 @@ class TelegramInboundRouter:
         mime_type = msg.video.mime_type or "video/mp4"
         attachment = await self._download(msg.video.file_id, "video", mime_type)
         if not attachment:
-            await self._channel.send(str(update.effective_chat.id), "Failed to download media. Please try again.")
+            await self._channel.send(
+                str(update.effective_chat.id), "Failed to download media. Please try again."
+            )
             return
-        await self._dispatch(InboundMessage(
-            user_id=user_id,
-            chat_id=update.effective_chat.id,
-            thread_id=self._channel.owner_thread_id,
-            user_text=msg.caption or "",
-            attachments=[attachment],
-        ))
+        await self._dispatch(
+            InboundMessage(
+                user_id=user_id,
+                chat_id=update.effective_chat.id,
+                thread_id=self._channel.owner_thread_id,
+                user_text=msg.caption or "",
+                attachments=[attachment],
+            )
+        )
 
     async def handle_voice(self, update: Update, context) -> None:
         msg = update.message
@@ -138,15 +149,19 @@ class TelegramInboundRouter:
         mime_type = msg.voice.mime_type or "audio/ogg"
         attachment = await self._download(msg.voice.file_id, "audio", mime_type)
         if not attachment:
-            await self._channel.send(str(update.effective_chat.id), "Failed to download media. Please try again.")
+            await self._channel.send(
+                str(update.effective_chat.id), "Failed to download media. Please try again."
+            )
             return
-        await self._dispatch(InboundMessage(
-            user_id=user_id,
-            chat_id=update.effective_chat.id,
-            thread_id=self._channel.owner_thread_id,
-            user_text=msg.caption or "",
-            attachments=[attachment],
-        ))
+        await self._dispatch(
+            InboundMessage(
+                user_id=user_id,
+                chat_id=update.effective_chat.id,
+                thread_id=self._channel.owner_thread_id,
+                user_text=msg.caption or "",
+                attachments=[attachment],
+            )
+        )
 
     async def handle_document(self, update: Update, context) -> None:
         msg = update.message
@@ -164,24 +179,35 @@ class TelegramInboundRouter:
 
         attachment = await self._download(doc.file_id, kind, mime_type, filename=doc.file_name)
         if not attachment:
-            await self._channel.send(str(update.effective_chat.id), "Failed to download media. Please try again.")
+            await self._channel.send(
+                str(update.effective_chat.id), "Failed to download media. Please try again."
+            )
             return
-        await self._dispatch(InboundMessage(
-            user_id=user_id,
-            chat_id=update.effective_chat.id,
-            thread_id=self._channel.owner_thread_id,
-            user_text=msg.caption or "",
-            attachments=[attachment],
-        ))
+        await self._dispatch(
+            InboundMessage(
+                user_id=user_id,
+                chat_id=update.effective_chat.id,
+                thread_id=self._channel.owner_thread_id,
+                user_text=msg.caption or "",
+                attachments=[attachment],
+            )
+        )
 
-    async def _download(self, file_id: str, kind: str, mime_type: str,
-                        filename: str | None = None) -> dict | None:
+    async def _download(
+        self, file_id: str, kind: str, mime_type: str, filename: str | None = None
+    ) -> dict | None:
         """The neutral attachment for one Telegram file: its bytes, for core to store."""
         media_bytes = await self._channel.download_media(file_id)
         if not media_bytes:
             return None
-        return {"kind": kind, "mime_type": mime_type, "data": media_bytes,
-                "filename": filename, "source": self._channel.name, "origin_id": file_id}
+        return {
+            "kind": kind,
+            "mime_type": mime_type,
+            "data": media_bytes,
+            "filename": filename,
+            "source": self._channel.name,
+            "origin_id": file_id,
+        }
 
     async def _flush_media_group(self, group_id: str) -> None:
         try:
@@ -201,17 +227,21 @@ class TelegramInboundRouter:
                     attachments.append(attachment)
 
             if not attachments:
-                await self._channel.send(str(payload["chat_id"]), "Failed to download media. Please try again.")
+                await self._channel.send(
+                    str(payload["chat_id"]), "Failed to download media. Please try again."
+                )
                 return
 
             user_text = payload["caption"] or ""
-            await self._dispatch(InboundMessage(
-                user_id=payload["user_id"],
-                chat_id=payload["chat_id"],
-                thread_id=self._channel.owner_thread_id,
-                user_text=user_text,
-                attachments=attachments,
-            ))
+            await self._dispatch(
+                InboundMessage(
+                    user_id=payload["user_id"],
+                    chat_id=payload["chat_id"],
+                    thread_id=self._channel.owner_thread_id,
+                    user_text=user_text,
+                    attachments=attachments,
+                )
+            )
         except asyncio.CancelledError:
             return
         except Exception:
@@ -232,10 +262,14 @@ class TelegramInboundRouter:
             if response:
                 await self._channel.send(str(inbound.chat_id), response)
             else:
-                await self._channel.send(str(inbound.chat_id), "I'm sorry, I encountered an error generating a response.")
+                await self._channel.send(
+                    str(inbound.chat_id), "I'm sorry, I encountered an error generating a response."
+                )
         except Exception:
             logger.exception("Error while dispatching inbound message")
-            await self._channel.send(str(inbound.chat_id), "A system error occurred while processing your request.")
+            await self._channel.send(
+                str(inbound.chat_id), "A system error occurred while processing your request."
+            )
         finally:
             typing_task.cancel()
             try:

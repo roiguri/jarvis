@@ -57,7 +57,9 @@ def _tracked_ids(candidates: list[dict], media_type: str) -> tuple[set[int], set
         except Exception:
             break  # unauthenticated or offline — skip remaining candidates
     try:
-        for entry in trakt_get(f"/sync/watchlist/{plural}", params={"limit": 1000}, auth=True) or []:
+        for entry in (
+            trakt_get(f"/sync/watchlist/{plural}", params={"limit": 1000}, auth=True) or []
+        ):
             tid = ((entry.get(media_type) or {}).get("ids") or {}).get("trakt")
             if tid is not None:
                 watchlist.add(tid)
@@ -109,7 +111,8 @@ def _resolve_media(
 
     raw = trakt_get(f"/search/{media_type}", params={"query": query, "limit": 5}, auth=False)
     results = [
-        r for r in (raw or [])
+        r
+        for r in (raw or [])
         if isinstance(r, dict)
         and isinstance(r.get(media_type), dict)
         and (r[media_type].get("ids") or {}).get("trakt") is not None
@@ -132,10 +135,7 @@ def _resolve_media(
         return candidates[0][media_type], None
 
     norm_q = query.lower()
-    exact = [
-        r for r in candidates
-        if (r[media_type].get("title") or "").strip().lower() == norm_q
-    ]
+    exact = [r for r in candidates if (r[media_type].get("title") or "").strip().lower() == norm_q]
     if len(exact) == 1:
         return exact[0][media_type], None
 
@@ -201,9 +201,10 @@ def trakt_get_lists(list_slug: str = "", limit: int = 25) -> str:
             return f"Trakt custom lists ({len(lines)}):\n" + "\n".join(lines)
 
         safe_slug = _urlquote(slug, safe="")
-        items = trakt_get(
-            f"/users/me/lists/{safe_slug}/items", params={"limit": limit}, auth=True
-        ) or []
+        items = (
+            trakt_get(f"/users/me/lists/{safe_slug}/items", params={"limit": limit}, auth=True)
+            or []
+        )
     except _HANDLED_ERRORS as exc:
         return format_trakt_error(exc)
 
@@ -218,9 +219,7 @@ def trakt_get_lists(list_slug: str = "", limit: int = 25) -> str:
             show = entry.get("show") or {}
             ep = entry.get("episode") or {}
             code = f"S{ep.get('season', 0):02d}E{ep.get('number', 0):02d}"
-            lines.append(
-                f"- {show.get('title', '?')} {code} \"{ep.get('title', '?')}\" [episode]"
-            )
+            lines.append(f'- {show.get("title", "?")} {code} "{ep.get("title", "?")}" [episode]')
         else:
             lines.append(f"- {_format_label(media)} [{mtype}]")
     return f"Trakt list '{slug}' ({len(lines)} shown):\n" + "\n".join(lines)
@@ -340,7 +339,9 @@ def trakt_check_status(
             num = ep_obj.get("number", 0)
             code = f"S{season:02d}E{num:02d}"
             if ep_obj.get("completed"):
-                ep_lines.append(f"- [x] {code} (watched {_short_date(ep_obj.get('last_watched_at'))})")
+                ep_lines.append(
+                    f"- [x] {code} (watched {_short_date(ep_obj.get('last_watched_at'))})"
+                )
             else:
                 ep_lines.append(f"- [ ] {code} (unwatched)")
         header = f"{label} — Season {season}: {s_completed}/{s_aired} watched"

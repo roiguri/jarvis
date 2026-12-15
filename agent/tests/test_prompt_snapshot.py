@@ -38,20 +38,40 @@ def fixture_memory(monkeypatch):
             copied.append(dest)
     with episode_store.write() as con:
         episode_store.insert(
-            con, ts="2026-03-09T20:00:00+00:00", thread_id="owner", scope="user",
-            role="owner", source="chat", content="yesterday's message (before today's start; excluded)",
+            con,
+            ts="2026-03-09T20:00:00+00:00",
+            thread_id="owner",
+            scope="user",
+            role="owner",
+            source="chat",
+            content="yesterday's message (before today's start; excluded)",
         )
         episode_store.insert(
-            con, ts="2026-03-10T06:15:00+00:00", thread_id="owner", scope="user",
-            role="owner", source="chat", content="already did the inbox check myself",
+            con,
+            ts="2026-03-10T06:15:00+00:00",
+            thread_id="owner",
+            scope="user",
+            role="owner",
+            source="chat",
+            content="already did the inbox check myself",
         )
         episode_store.insert(
-            con, ts="2026-03-10T06:16:00+00:00", thread_id="owner", scope="user",
-            role="jarvis", source="chat", content="Noted, skipping it.",
+            con,
+            ts="2026-03-10T06:16:00+00:00",
+            thread_id="owner",
+            scope="user",
+            role="jarvis",
+            source="chat",
+            content="Noted, skipping it.",
         )
         episode_store.insert(
-            con, ts="2026-03-10T07:00:00+00:00", thread_id="heartbeat", scope="heartbeat",
-            role="jarvis", source="heartbeat", content="the tick's own message (excluded)",
+            con,
+            ts="2026-03-10T07:00:00+00:00",
+            thread_id="heartbeat",
+            scope="heartbeat",
+            role="jarvis",
+            source="heartbeat",
+            content="the tick's own message (excluded)",
         )
     yield
     for path in copied:
@@ -63,7 +83,9 @@ def test_user_prompt(fixture_memory, golden):
 
 
 def test_heartbeat_prompt(fixture_memory, golden):
-    golden("prompt_heartbeat.md", agent.build_system_prompt("heartbeat", set(), due_tasks=["due-task"]))
+    golden(
+        "prompt_heartbeat.md", agent.build_system_prompt("heartbeat", set(), due_tasks=["due-task"])
+    )
 
 
 def test_skill_block_all_active(golden):

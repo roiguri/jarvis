@@ -53,13 +53,17 @@ class AppConfirmationUI(ConfirmationUI):
         # summary == payload.body verbatim: the architecture's own canonical
         # example does the same — the confirmation's question has one source
         # of truth, restated only where the wire's block envelope requires it.
-        message = await self._client.send_message({
-            "blocks": [{
-                "kind": "confirmation",
-                "summary": description,
-                "payload": {"callback_id": callback_id, "body": description},
-            }]
-        })
+        message = await self._client.send_message(
+            {
+                "blocks": [
+                    {
+                        "kind": "confirmation",
+                        "summary": description,
+                        "payload": {"callback_id": callback_id, "body": description},
+                    }
+                ]
+            }
+        )
         self._message_ids[callback_id] = message["id"]
 
     async def apply_outcome(
@@ -74,7 +78,9 @@ class AppConfirmationUI(ConfirmationUI):
         except MessageAlreadyResolved as e:
             logger.warning(
                 "jarvis-app PATCH state=%s for callback %s lost to already-settled state=%s",
-                wire_state, callback_id, e.state,
+                wire_state,
+                callback_id,
+                e.state,
             )
             # Record what stands, not what we attempted, so a further tap agrees.
             self._remember_resolved(callback_id, e.state)
@@ -83,9 +89,7 @@ class AppConfirmationUI(ConfirmationUI):
         else:
             self._remember_resolved(callback_id, wire_state)
 
-    def _wire_state_for(
-        self, callback_id: str, outcome: ConfirmationOutcome
-    ) -> str:
+    def _wire_state_for(self, callback_id: str, outcome: ConfirmationOutcome) -> str:
         """The `state` to PATCH. ALREADY_HANDLED means nothing was pending —
         two cases the store cannot separate but this side can: a block this
         process already settled (re-affirm it; the hub refuses a change), or a
@@ -109,9 +113,7 @@ class AppConfirmationUI(ConfirmationUI):
         with a registered below-LLM resolution today; any other block_kind
         (buttons/card/form) is Stage D territory and falls through."""
         if block_kind != "confirmation":
-            logger.info(
-                "jarvis-app ignoring action for block_kind=%r (no handler yet)", block_kind
-            )
+            logger.info("jarvis-app ignoring action for block_kind=%r (no handler yet)", block_kind)
             return
         if callback_id is None:
             logger.warning(

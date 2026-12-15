@@ -71,7 +71,9 @@ def _check_watch_sleep_end() -> datetime | None:
     try:
         return _latest_sleep_end_local(nights=1)
     except Exception:
-        logger.warning("wake_up gate: Google Health sleep check failed; falling back", exc_info=True)
+        logger.warning(
+            "wake_up gate: Google Health sleep check failed; falling back", exc_info=True
+        )
         return None
 
 
@@ -176,13 +178,21 @@ def check(state: dict | None) -> GateResult:
                 upserts.append((today_key, now_utc, f"Wake-up trigger ({reason})."))
                 messages.append(reason)
                 if not new_sched:
-                    new_sched = {"date": today.isoformat(), "at": now_utc.isoformat(), "source": "watch"}
+                    new_sched = {
+                        "date": today.isoformat(),
+                        "at": now_utc.isoformat(),
+                        "source": "watch",
+                    }
             elif now_local.time() >= HARD_FALLBACK_TIME:
                 reason = f"Morning fallback at {now_local.strftime('%H:%M')} local time"
                 upserts.append((today_key, now_utc, f"Wake-up trigger ({reason})."))
                 messages.append(reason)
                 if not new_sched:
-                    new_sched = {"date": today.isoformat(), "at": now_utc.isoformat(), "source": "fallback"}
+                    new_sched = {
+                        "date": today.isoformat(),
+                        "at": now_utc.isoformat(),
+                        "source": "fallback",
+                    }
 
     new_state = {"scheduled": new_sched} if new_sched else {}
     if cancel_keys or upserts:

@@ -41,9 +41,7 @@ def list_repo_pulls(repo_name: str, state: str = "open") -> str:
     if not token:
         return _NOT_CONFIGURED
     try:
-        pulls = _gh_get(
-            token, f"/repos/{repo_name}/pulls", {"state": state, "per_page": 50}
-        )
+        pulls = _gh_get(token, f"/repos/{repo_name}/pulls", {"state": state, "per_page": 50})
         if not pulls:
             return f"No {state} pull requests in {repo_name}."
         lines = []
@@ -52,8 +50,7 @@ def list_repo_pulls(repo_name: str, state: str = "open") -> str:
             head = p.get("head", {}).get("ref", "?")
             base = p.get("base", {}).get("ref", "?")
             lines.append(
-                f"- #{p.get('number')} {p.get('title')}{draft} "
-                f"[{p.get('state')}] {head} -> {base}"
+                f"- #{p.get('number')} {p.get('title')}{draft} [{p.get('state')}] {head} -> {base}"
             )
         return f"{state.capitalize()} PRs in {repo_name}:\n" + "\n".join(lines)
     except _NETWORK_ERRORS:

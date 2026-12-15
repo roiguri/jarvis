@@ -14,6 +14,7 @@ network included — is unreachable. The download lives in a temporary directory
 for the length of the call; the video is then kept in the file store, with the
 record as its description, so it is never described twice.
 """
+
 import base64
 import glob
 import json
@@ -63,8 +64,10 @@ _MIMES = {"mp4": "video/mp4", "webm": "video/webm"}
 
 _PROMPT = records.VIDEO_PROMPT
 _YOUTUBE_PROMPT = (
-    records.VIDEO_INTRO + "What is said is covered by a separate transcript, so leave speech out.\n"
-    + records.VIDEO_ON_SCREEN + records.VIDEO_SHOWN
+    records.VIDEO_INTRO
+    + "What is said is covered by a separate transcript, so leave speech out.\n"
+    + records.VIDEO_ON_SCREEN
+    + records.VIDEO_SHOWN
     + "Keep the record under about 400 words. Do not say who posted it. Output only the two "
     "sections, with no introduction or closing line."
 )
@@ -119,7 +122,9 @@ def read_youtube(url: str, page: str | None) -> str:
     if page:
         cut = len(page) > YOUTUBE_PAGE_MAX_CHARS
         head = page[:YOUTUBE_PAGE_MAX_CHARS] + (" […page truncated]" if cut else "")
-        header = f"Source: {url}\nYouTube page as published (its transcript is what is said):\n{head}"
+        header = (
+            f"Source: {url}\nYouTube page as published (its transcript is what is said):\n{head}"
+        )
     else:
         header = f"Source: {url}\nYouTube · the page could not be read, so who posted it is unknown"
 
@@ -127,15 +132,25 @@ def read_youtube(url: str, page: str | None) -> str:
     if describe_s is None:
         return f"{header}\n[not enough time left in this turn to watch the video]"
     part = {
-        "type": "media", "file_uri": url, "mime_type": "video/*",
+        "type": "media",
+        "file_uri": url,
+        "mime_type": "video/*",
         "video_metadata": {"end_offset": f"{YOUTUBE_CLIP_S}s", "fps": YOUTUBE_FPS},
     }
-    record, note = _describe(part, describe_s, prompt=_YOUTUBE_PROMPT, unwatched=(
-        "the video itself could not be watched (it may be private, unlisted or age-restricted)"))
+    record, note = _describe(
+        part,
+        describe_s,
+        prompt=_YOUTUBE_PROMPT,
+        unwatched=(
+            "the video itself could not be watched (it may be private, unlisted or age-restricted)"
+        ),
+    )
     if record is None:
         return f"{header}\n[{note}]"
-    marker = (f"[Video described by a model from its first {YOUTUBE_CLIP_S // 60} minutes at most — "
-              "what is said is in the page's transcript above; the video itself is not kept]")
+    marker = (
+        f"[Video described by a model from its first {YOUTUBE_CLIP_S // 60} minutes at most — "
+        "what is said is in the page's transcript above; the video itself is not kept]"
+    )
     if note:
         marker += f"\n[{note}]"
     return f"{header}\n{marker}\n{record}"
@@ -146,7 +161,9 @@ def read(url: str, platform: str) -> str:
     remaining = _remaining_s()
     download_s = _step_budget(DOWNLOAD_MAX_S, remaining, reserve=_ANSWER_RESERVE_S + 60)
     if download_s is None:
-        return f"Could not read {url} — not enough time left in this turn to watch it. {_DONT_GUESS}"
+        return (
+            f"Could not read {url} — not enough time left in this turn to watch it. {_DONT_GUESS}"
+        )
 
     _sweep_stale()
     os.makedirs(_TMP_DIR, exist_ok=True)
@@ -181,8 +198,12 @@ def read(url: str, platform: str) -> str:
         with open(video, "rb") as f:
             raw = f.read()
         part = {"type": "media", "mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}
-        record, note = _describe(part, describe_s, prompt=_PROMPT, unwatched=(
-            "the video itself could not be watched — only the caption was read"))
+        record, note = _describe(
+            part,
+            describe_s,
+            prompt=_PROMPT,
+            unwatched=("the video itself could not be watched — only the caption was read"),
+        )
     kept = _keep(url, platform, info, raw, mime, record, note)
     kept_note = f"kept as {kept.marker()}" if kept else "the video itself is not kept"
     if record is None:
@@ -211,25 +232,37 @@ def _keep_cover(url: str, platform: str, info: dict, data: bytes | None):
     if kind != "image":
         return None
     return attachments.save_fetched(
-        data, source="web",
+        data,
+        source="web",
         filename=f"{platform.lower()}-{info.get('id') or 'post'}-cover.{mime.split('/')[1]}",
         caption=(info.get("description") or "").strip()[:CAPTION_MAX_CHARS] or None,
-        origin=_origin(url, platform, info), mime_hint=mime)
+        origin=_origin(url, platform, info),
+        mime_hint=mime,
+    )
 
 
-def _keep(url: str, platform: str, info: dict, raw: bytes, mime: str,
-          record: str | None, note: str | None):
+def _keep(
+    url: str, platform: str, info: dict, raw: bytes, mime: str, record: str | None, note: str | None
+):
     """Store the downloaded video, with its record when one was made (so it is
     never described twice). The file record, or None if it couldn't be kept."""
     written = None
     if record:
         content = record + (f"\n[{note}]" if note else "")
-        written = records.Record("description", content, config.BACKGROUND_MODEL, records.VIDEO_VERSION)
+        written = records.Record(
+            "description", content, config.BACKGROUND_MODEL, records.VIDEO_VERSION
+        )
     ext = "webm" if mime == "video/webm" else "mp4"
     caption = (info.get("description") or "").strip()[:CAPTION_MAX_CHARS] or None
     return attachments.save_fetched(
-        raw, source="web", filename=f"{platform.lower()}-{info.get('id') or 'video'}.{ext}",
-        caption=caption, origin=_origin(url, platform, info), mime_hint=mime, record=written)
+        raw,
+        source="web",
+        filename=f"{platform.lower()}-{info.get('id') or 'video'}.{ext}",
+        caption=caption,
+        origin=_origin(url, platform, info),
+        mime_hint=mime,
+        record=written,
+    )
 
 
 def _remaining_s() -> float | None:
@@ -265,16 +298,35 @@ def _download(url: str, work: str, timeout_s: float) -> tuple[str | None, str]:
     """Run yt-dlp in a child process. Returns (problem or None, its stdout)."""
     extractors = ",".join(name for _, _, name in _allowed())
     cmd = [
-        sys.executable, "-m", "yt_dlp",
-        "--ignore-config", "--no-cache-dir", "--no-playlist", "--no-progress", "--no-warnings",
-        "--use-extractors", extractors,
-        "--socket-timeout", "15",
-        "-S", _FORMAT_SORT, "-f", _FORMAT,
-        "--max-filesize", str(MAX_BYTES),
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--ignore-config",
+        "--no-cache-dir",
+        "--no-playlist",
+        "--no-progress",
+        "--no-warnings",
+        "--use-extractors",
+        extractors,
+        "--socket-timeout",
+        "15",
+        "-S",
+        _FORMAT_SORT,
+        "-f",
+        _FORMAT,
+        "--max-filesize",
+        str(MAX_BYTES),
         "--ignore-no-formats-error",
-        "--write-info-json", "--write-thumbnail",
-        "-P", work, "-o", "%(id)s.%(ext)s", "-o", f"thumbnail:%(id)s{_COVER}%(ext)s",
-        "--", url,
+        "--write-info-json",
+        "--write-thumbnail",
+        "-P",
+        work,
+        "-o",
+        "%(id)s.%(ext)s",
+        "-o",
+        f"thumbnail:%(id)s{_COVER}%(ext)s",
+        "--",
+        url,
     ]
     # A bare environment: the child needs no API keys, and no inherited config.
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": work, "LANG": "C.UTF-8"}
@@ -311,8 +363,11 @@ def _load_info(work: str) -> dict | None:
 
 def _video_file(work: str) -> str | None:
     for path in glob.glob(os.path.join(work, "*")):
-        if (not path.endswith((".info.json", ".part", ".ytdl")) and _COVER not in path
-                and os.path.isfile(path)):
+        if (
+            not path.endswith((".info.json", ".part", ".ytdl"))
+            and _COVER not in path
+            and os.path.isfile(path)
+        ):
             return path
     return None
 
@@ -364,13 +419,19 @@ def _header(url: str, platform: str, info: dict) -> str:
     return "\n".join(lines)
 
 
-def _describe(part: dict, timeout_s: float, *, prompt: str,
-              unwatched: str) -> tuple[str | None, str | None]:
+def _describe(
+    part: dict, timeout_s: float, *, prompt: str, unwatched: str
+) -> tuple[str | None, str | None]:
     """One side model call on a media part. Returns (record or None, a note on what
     was missed); ``unwatched`` is the note when there is no record at all."""
     text, finish, response = records.side_call(
-        [part], prompt, job="web_media", timeout_s=timeout_s,
-        max_output_tokens=DESCRIBE_MAX_TOKENS, low_resolution=True)
+        [part],
+        prompt,
+        job="web_media",
+        timeout_s=timeout_s,
+        max_output_tokens=DESCRIBE_MAX_TOKENS,
+        low_resolution=True,
+    )
     if response is None:
         logger.warning("video description failed: %s", finish)
         return None, unwatched

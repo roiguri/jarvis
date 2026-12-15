@@ -48,7 +48,9 @@ def _fake_httpx_client(responses: list[httpx.Response], recorded: list[tuple] | 
 
     def handler(request: httpx.Request) -> httpx.Response:
         if recorded is not None:
-            recorded.append((request.method, str(request.url), dict(request.headers), request.content))
+            recorded.append(
+                (request.method, str(request.url), dict(request.headers), request.content)
+            )
         return next(it)
 
     transport = httpx.MockTransport(handler)
@@ -62,6 +64,7 @@ def _fake_httpx_client(responses: list[httpx.Response], recorded: list[tuple] | 
 
 
 # --- _auth --------------------------------------------------------------------
+
 
 def test_missing_client_id_raises_not_configured():
     with pytest.raises(_auth.TraktNotConfigured, match="TRAKT_CLIENT_ID"):
@@ -89,7 +92,9 @@ def test_valid_cached_token_returned_without_network(tmp_path, monkeypatch):
 
 def test_near_expiry_triggers_refresh_and_rotates_tokens_on_disk(tmp_path, monkeypatch):
     monkeypatch.setenv("TRAKT_CLIENT_ID", "cid")
-    path = _write_tokens(tmp_path, access="old_tok", refresh="old_ref", expires_at=int(time.time()) + 60)
+    path = _write_tokens(
+        tmp_path, access="old_tok", refresh="old_ref", expires_at=int(time.time()) + 60
+    )
 
     recorded: list[tuple] = []
     now = int(time.time())
@@ -194,9 +199,7 @@ def test_poll_device_auth_saves_tokens_and_notifies(tmp_path, monkeypatch):
     monkeypatch.setattr(_auth.time, "sleep", lambda _: None)
 
     seen: list[tuple[bool, str]] = []
-    ok, msg = _auth.poll_device_auth(
-        "dcode", 60, 0, on_complete=lambda o, m: seen.append((o, m))
-    )
+    ok, msg = _auth.poll_device_auth("dcode", 60, 0, on_complete=lambda o, m: seen.append((o, m)))
     assert ok is True
     assert "connected" in msg.lower()
     assert seen == [(True, msg)]
@@ -223,6 +226,7 @@ def test_corrupt_token_file_raises_auth_error(tmp_path, monkeypatch):
 
 
 # --- _client ------------------------------------------------------------------
+
 
 def test_public_get_sends_api_key_without_bearer(monkeypatch):
     monkeypatch.setenv("TRAKT_CLIENT_ID", "my_client_id")
@@ -272,13 +276,21 @@ def test_authenticated_request_retries_once_on_401(tmp_path, monkeypatch):
 
 
 def test_format_trakt_error_cases():
-    assert "not configured" in _client.format_trakt_error(_auth.TraktNotConfigured("not configured"))
+    assert "not configured" in _client.format_trakt_error(
+        _auth.TraktNotConfigured("not configured")
+    )
     assert "unreachable" in _client.format_trakt_error(httpx.ConnectError("boom"))
 
-    r429 = httpx.Response(429, headers={"Retry-After": "12"}, request=httpx.Request("GET", "https://api.trakt.tv/x"))
-    msg429 = _client.format_trakt_error(httpx.HTTPStatusError("429", request=r429.request, response=r429))
+    r429 = httpx.Response(
+        429, headers={"Retry-After": "12"}, request=httpx.Request("GET", "https://api.trakt.tv/x")
+    )
+    msg429 = _client.format_trakt_error(
+        httpx.HTTPStatusError("429", request=r429.request, response=r429)
+    )
     assert "429" in msg429 and "12s" in msg429
 
     r420 = httpx.Response(420, request=httpx.Request("POST", "https://api.trakt.tv/x"))
-    msg420 = _client.format_trakt_error(httpx.HTTPStatusError("420", request=r420.request, response=r420))
+    msg420 = _client.format_trakt_error(
+        httpx.HTTPStatusError("420", request=r420.request, response=r420)
+    )
     assert "420" in msg420 and "VIP" in msg420

@@ -30,8 +30,11 @@ GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden")
 
 
 def pytest_addoption(parser):
-    parser.addoption("--update-golden", action="store_true",
-                     help="rewrite tests/golden/ from the current code instead of comparing")
+    parser.addoption(
+        "--update-golden",
+        action="store_true",
+        help="rewrite tests/golden/ from the current code instead of comparing",
+    )
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -55,10 +58,17 @@ def golden(request):
         with open(path, encoding="utf-8") as f:
             want = f.read()
         if text != want:
-            diff = difflib.unified_diff(want.splitlines(keepends=True), text.splitlines(keepends=True),
-                                        f"golden/{name}", "current")
-            pytest.fail(f"{name} changed. If intended, run pytest --update-golden and commit the "
-                        f"diff.\n\n{''.join(diff)}", pytrace=False)
+            diff = difflib.unified_diff(
+                want.splitlines(keepends=True),
+                text.splitlines(keepends=True),
+                f"golden/{name}",
+                "current",
+            )
+            pytest.fail(
+                f"{name} changed. If intended, run pytest --update-golden and commit the "
+                f"diff.\n\n{''.join(diff)}",
+                pytrace=False,
+            )
 
     return check
 

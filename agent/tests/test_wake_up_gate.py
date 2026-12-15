@@ -50,12 +50,20 @@ def test_signal_store_staleness_dedup_and_snapshot() -> None:
     now = datetime(2026, 11, 30, 5, 0, tzinfo=UTC)
     alarm = datetime(2026, 11, 30, 7, 0, tzinfo=ISRAEL_TZ)
 
-    assert s.update("dev_1", "next_alarm", _signal_dict(device_id="dev_1", next_alarm_at=alarm, observed_at=now))
+    assert s.update(
+        "dev_1", "next_alarm", _signal_dict(device_id="dev_1", next_alarm_at=alarm, observed_at=now)
+    )
     # Unchanged payload returns False.
     assert not s.update(
-        "dev_1", "next_alarm", _signal_dict(device_id="dev_1", next_alarm_at=alarm, observed_at=now + timedelta(minutes=5))
+        "dev_1",
+        "next_alarm",
+        _signal_dict(
+            device_id="dev_1", next_alarm_at=alarm, observed_at=now + timedelta(minutes=5)
+        ),
     )
-    assert s.get("next_alarm", max_age=timedelta(hours=36), now=now + timedelta(hours=1)) is not None
+    assert (
+        s.get("next_alarm", max_age=timedelta(hours=36), now=now + timedelta(hours=1)) is not None
+    )
     # Stale beyond max_age returns None.
     assert s.get("next_alarm", max_age=timedelta(hours=36), now=now + timedelta(hours=37)) is None
 
@@ -93,7 +101,9 @@ async def test_alarm_schedule_move_cancel_and_ignore_afternoon(monkeypatch) -> N
 
     # 1. Alarm at 07:00 → schedules morning-brief:wake_up:2026-11-30 at 07:10.
     alarm1 = datetime(2026, 11, 30, 7, 0, tzinfo=ISRAEL_TZ)
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm1, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm1, observed_at=now)
+    )
     assert await gates.evaluate("morning-brief", "wake_up")
     t = store.get_by_key("morning-brief:wake_up:2026-11-30")
     assert t is not None
@@ -102,7 +112,9 @@ async def test_alarm_schedule_move_cancel_and_ignore_afternoon(monkeypatch) -> N
 
     # 2. Alarm moved to 07:45 → replaces trigger in place (still only 1 trigger).
     alarm2 = datetime(2026, 11, 30, 7, 45, tzinfo=ISRAEL_TZ)
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm2, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm2, observed_at=now)
+    )
     assert await gates.evaluate("morning-brief", "wake_up")
     assert len(store.all_triggers()) == 1
     t2 = store.get_by_key("morning-brief:wake_up:2026-11-30")
@@ -110,13 +122,17 @@ async def test_alarm_schedule_move_cancel_and_ignore_afternoon(monkeypatch) -> N
     assert t2.when.instant == (alarm2 + timedelta(minutes=10)).astimezone(UTC)
 
     # 3. Alarm cleared (None) → cancels trigger.
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=None, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=None, observed_at=now)
+    )
     assert await gates.evaluate("morning-brief", "wake_up")
     assert store.all_triggers() == []
 
     # 4. Afternoon alarm (17:00) → ignored.
     afternoon = datetime(2026, 11, 30, 17, 0, tzinfo=ISRAEL_TZ)
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=afternoon, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=afternoon, observed_at=now)
+    )
     assert await gates.evaluate("morning-brief", "wake_up")
     assert store.all_triggers() == []
 
@@ -132,11 +148,15 @@ async def test_last_wake_run_prevents_double_fire_on_snooze_or_watch(monkeypatch
     )
 
     # Simulate run_wake having already run at 07:10 today.
-    store.record_wake_run("morning-brief", datetime(2026, 11, 30, 7, 10, tzinfo=ISRAEL_TZ).isoformat())
+    store.record_wake_run(
+        "morning-brief", datetime(2026, 11, 30, 7, 10, tzinfo=ISRAEL_TZ).isoformat()
+    )
 
     # Even with a snoozed alarm at 08:15 AND watch sleep ended today, nothing fires.
     snooze = datetime(2026, 11, 30, 8, 15, tzinfo=ISRAEL_TZ)
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=snooze, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=snooze, observed_at=now)
+    )
     assert await gates.evaluate("morning-brief", "wake_up")
     assert store.all_triggers() == []
 
@@ -199,7 +219,9 @@ async def test_tomorrows_alarm_does_not_block_todays_fallback(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_notify_signal_evaluates_only_unpaused_subscribed_tasks(tmp_path, monkeypatch) -> None:
+async def test_notify_signal_evaluates_only_unpaused_subscribed_tasks(
+    tmp_path, monkeypatch
+) -> None:
     hb = tmp_path / "HEARTBEAT.md"
     hb.write_text(
         "- **morning-brief** | every 1h | due: 06:00-11:30 | gate: wake_up\n"
@@ -215,7 +237,9 @@ async def test_notify_signal_evaluates_only_unpaused_subscribed_tasks(tmp_path, 
     now = datetime(2026, 11, 29, 23, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     monkeypatch.setattr(wake_up_gate, "_now_utc", lambda: now)
     alarm = datetime(2026, 11, 30, 7, 0, tzinfo=ISRAEL_TZ)
-    default_signal_store().update("dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm, observed_at=now))
+    default_signal_store().update(
+        "dev_1", "next_alarm", _signal_dict(next_alarm_at=alarm, observed_at=now)
+    )
 
     evaluated = await gates.notify_signal("next_alarm")
     assert evaluated == ["morning-brief"]
@@ -238,7 +262,12 @@ async def test_run_wake_records_last_wake_run() -> None:
     fake_outcome = type(
         "Outcome",
         (),
-        {"finished": True, "ack": {"notify": False, "summary": "ok"}, "committed_calls": [], "active_skills": []},
+        {
+            "finished": True,
+            "ack": {"notify": False, "summary": "ok"},
+            "committed_calls": [],
+            "active_skills": [],
+        },
     )()
     with patch("agent.ask_jarvis", return_value=fake_outcome):
         await heartbeat.run_wake(trig)
@@ -291,4 +320,3 @@ async def test_post_ring_dismissal_keeps_todays_pending_wake_armed(monkeypatch) 
     )
     assert await gates.evaluate("morning-brief", "wake_up")
     assert store.get_by_key("morning-brief:wake_up:2026-11-30") is not None
-

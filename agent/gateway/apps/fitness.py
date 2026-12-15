@@ -92,7 +92,9 @@ def _dashboard_sync() -> dict[str, Any]:
     now = datetime.now(ISRAEL_TZ)
     conn = _connect()
     try:
-        plans = conn.execute("SELECT * FROM plans WHERE status='active' ORDER BY plan_id").fetchall()
+        plans = conn.execute(
+            "SELECT * FROM plans WHERE status='active' ORDER BY plan_id"
+        ).fetchall()
 
         # Plan-agnostic: every completed workout counts here, whether it
         # belongs to an active plan, a stopped one, or no plan at all. This is
@@ -124,8 +126,12 @@ def _dashboard_sync() -> dict[str, Any]:
                     "name": p["name"],
                     "tracking_mode": p["tracking_mode"],
                     "weekly_target_count": p["weekly_target_count"],
-                    "this_week_done": completed_count(conn, p["plan_id"], this_week_start, this_week_end),
-                    "streak_weeks": streak_weeks(conn, p["plan_id"], p["weekly_target_count"], p["start_date"], now),
+                    "this_week_done": completed_count(
+                        conn, p["plan_id"], this_week_start, this_week_end
+                    ),
+                    "streak_weeks": streak_weeks(
+                        conn, p["plan_id"], p["weekly_target_count"], p["start_date"], now
+                    ),
                     "total_year": total_year,
                     "marks": marks,
                 }
@@ -163,7 +169,9 @@ def _history_sync(before: str) -> dict[str, Any]:
         try:
             datetime.strptime(before, "%Y-%m-%d %H:%M:%S")
         except ValueError as exc:
-            raise AppInvalidRequest(f"'before' must be 'YYYY-MM-DD HH:MM:SS', got {before!r}") from exc
+            raise AppInvalidRequest(
+                f"'before' must be 'YYYY-MM-DD HH:MM:SS', got {before!r}"
+            ) from exc
 
     conn = _connect()
     try:
@@ -191,8 +199,10 @@ def _history_sync(before: str) -> dict[str, Any]:
     sessions = []
     for r in rows:
         session_type = r["session_type"] or "crossfit"
-        summary = _running_summary(r) if session_type == "running" else _crossfit_summary(
-            r["wod_result"], r["notes"], r["description"]
+        summary = (
+            _running_summary(r)
+            if session_type == "running"
+            else _crossfit_summary(r["wod_result"], r["notes"], r["description"])
         )
         sessions.append(
             {
@@ -268,7 +278,11 @@ def _exercises_sync() -> dict[str, Any]:
         key = r["exercise_name"].strip().lower()
         entry = seen.get(key)
         if entry is None:
-            seen[key] = {"exercise_name": r["exercise_name"], "last_logged_at": r["logged_at"], "log_count": 1}
+            seen[key] = {
+                "exercise_name": r["exercise_name"],
+                "last_logged_at": r["logged_at"],
+                "log_count": 1,
+            }
         else:
             entry["log_count"] += 1
 
@@ -331,7 +345,9 @@ FITNESS_APP = register_app(
             AppEntry(id="history", method="GET", params=("before",), handler=_history),
             AppEntry(id="session", method="GET", params=("workout_id",), handler=_session),
             AppEntry(id="exercises", method="GET", params=(), handler=_exercises),
-            AppEntry(id="exercise_log", method="GET", params=("exercise_name",), handler=_exercise_log),
+            AppEntry(
+                id="exercise_log", method="GET", params=("exercise_name",), handler=_exercise_log
+            ),
         ),
     )
 )

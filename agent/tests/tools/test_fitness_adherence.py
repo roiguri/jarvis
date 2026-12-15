@@ -27,10 +27,13 @@ def add_plan(conn, target=3, start="2025-01-05", history=None):
     """A plan; ``history`` is [(effective_from, target)], default one row from the start."""
     plan_id = conn.execute(
         "INSERT INTO plans (name, tracking_mode, weekly_target_count, start_date) VALUES (?,?,?,?)",
-        ("CrossFit", "flexible_quota", target, start)).lastrowid
+        ("CrossFit", "flexible_quota", target, start),
+    ).lastrowid
     for eff, t in history or [(start, target)]:
-        conn.execute("INSERT INTO plan_target_history (plan_id, target, effective_from) VALUES (?,?,?)",
-                     (plan_id, t, eff))
+        conn.execute(
+            "INSERT INTO plan_target_history (plan_id, target, effective_from) VALUES (?,?,?)",
+            (plan_id, t, eff),
+        )
     conn.commit()
     return plan_id
 
@@ -39,8 +42,10 @@ def add_workouts(conn, plan_id, weeks_ago, n, status="completed"):
     """``n`` workouts on the Monday of the week ``weeks_ago`` weeks back (0 = this week)."""
     monday = THIS_SUNDAY - timedelta(weeks=weeks_ago) + timedelta(days=1)
     for i in range(n):
-        conn.execute("INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (?,?,?)",
-                     (plan_id, f"{monday} {7 + i:02d}:00", status))
+        conn.execute(
+            "INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (?,?,?)",
+            (plan_id, f"{monday} {7 + i:02d}:00", status),
+        )
     conn.commit()
 
 
@@ -100,8 +105,10 @@ def test_what_counts_toward_a_week(conn):
     add_workouts(conn, plan, 0, 1, status="scheduled")
     add_workouts(conn, plan, 0, 1, status="missed")
     add_workouts(conn, other, 0, 1)
-    conn.execute("INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (NULL, ?, 'completed')",
-                 (f"{THIS_SUNDAY} 18:00",))
+    conn.execute(
+        "INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (NULL, ?, 'completed')",
+        (f"{THIS_SUNDAY} 18:00",),
+    )
     conn.commit()
     week = ("2026-03-08", "2026-03-14")
     assert _adherence.completed_count(conn, plan, *week) == 2, "only this plan's completed sessions"
@@ -111,7 +118,9 @@ def test_what_counts_toward_a_week(conn):
 def test_week_edges_are_inclusive(conn):
     plan = add_plan(conn)
     for day in ("2026-03-07 23:30", "2026-03-08 00:10", "2026-03-14 23:50", "2026-03-15 00:05"):
-        conn.execute("INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (?, ?, 'completed')",
-                     (plan, day))
+        conn.execute(
+            "INSERT INTO workouts (plan_id, scheduled_time, status) VALUES (?, ?, 'completed')",
+            (plan, day),
+        )
     conn.commit()
     assert _adherence.completed_count(conn, plan, "2026-03-08", "2026-03-14") == 2

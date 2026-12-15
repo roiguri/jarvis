@@ -95,6 +95,7 @@ class FileRecord:
 
         def flat(key):  # untrusted text from the source: one short line
             return " ".join(str(o[key]).split())[:200]
+
         bits = [f"from {flat('url')}"] if o.get("url") else []
         if o.get("poster"):
             bits.append(f"posted by {flat('poster')}")
@@ -119,9 +120,20 @@ class FileRecord:
 # Adding
 # ---------------------------------------------------------------------------
 
-def add(data: bytes, *, source: str, filename: str | None = None, caption: str | None = None,
-        origin: dict | None = None, turn_id: str | None = None, mime_hint: str | None = None,
-        retention: str = "kept", created: str | None = None, record=None) -> FileRecord:
+
+def add(
+    data: bytes,
+    *,
+    source: str,
+    filename: str | None = None,
+    caption: str | None = None,
+    origin: dict | None = None,
+    turn_id: str | None = None,
+    mime_hint: str | None = None,
+    retention: str = "kept",
+    created: str | None = None,
+    record=None,
+) -> FileRecord:
     """Store `data` and return its new record. Every call makes a record; identical
     bytes are stored once. `created` defaults to now (an import passes the original
     arrival time). `record` (anything with kind, content, producer and version, such
@@ -142,18 +154,32 @@ def add(data: bytes, *, source: str, filename: str | None = None, caption: str |
         now = created or index.now_iso()
         origin_dict = origin or {}
         with index.write() as con:
-            file_id = _insert(con, sha, kind, mime, len(data), name, caption, source,
-                              origin_dict, turn_id, now, retention)
+            file_id = _insert(
+                con,
+                sha,
+                kind,
+                mime,
+                len(data),
+                name,
+                caption,
+                source,
+                origin_dict,
+                turn_id,
+                now,
+                retention,
+            )
             if origin_dict.get("id"):
                 _link_origin(con, file_id, source, str(origin_dict["id"]))
             _write_chunks(con, file_id, "meta", _meta_text(name, caption, source, origin))
             if record is not None:
-                _put_derived(con, file_id, record.kind, record.content, record.producer,
-                             record.version)
+                _put_derived(
+                    con, file_id, record.kind, record.content, record.producer, record.version
+                )
             else:
-                con.execute("INSERT INTO jobs (file_id, kind, next_at, created)"
-                            " VALUES (?, ?, ?, ?)",
-                            (file_id, RECORD_JOB, index.now_iso(), index.now_iso()))
+                con.execute(
+                    "INSERT INTO jobs (file_id, kind, next_at, created) VALUES (?, ?, ?, ?)",
+                    (file_id, RECORD_JOB, index.now_iso(), index.now_iso()),
+                )
     return get(file_id)
 
 
@@ -165,8 +191,21 @@ def _insert(con, sha, kind, mime, size, name, caption, source, origin, turn_id, 
                 "INSERT INTO files (id, hash, kind, mime_type, size, filename, caption, source,"
                 " origin, turn_id, created, retention, state) VALUES"
                 " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available')",
-                (file_id, sha, kind, mime, size, name, caption, source,
-                 json.dumps(origin, ensure_ascii=False), turn_id, now, retention))
+                (
+                    file_id,
+                    sha,
+                    kind,
+                    mime,
+                    size,
+                    name,
+                    caption,
+                    source,
+                    json.dumps(origin, ensure_ascii=False),
+                    turn_id,
+                    now,
+                    retention,
+                ),
+            )
             return file_id
         except sqlite3.IntegrityError:
             if not con.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone():
@@ -194,8 +233,14 @@ def classify(data: bytes, mime_hint: str | None, filename: str | None) -> tuple[
     return "file", hint or "application/octet-stream"
 
 
-_TEXT_APPLICATION_TYPES = {"application/json", "application/xml", "application/javascript",
-                           "application/x-sh", "application/x-yaml", "application/toml"}
+_TEXT_APPLICATION_TYPES = {
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/x-sh",
+    "application/x-yaml",
+    "application/toml",
+}
 
 
 def _kind_of(mime: str) -> str:
@@ -244,6 +289,7 @@ def _meta_text(name, caption, source, origin) -> str:
 # Reading
 # ---------------------------------------------------------------------------
 
+
 def get(file_id: str) -> FileRecord | None:
     """The record, with `missing` computed; None for an unknown or malformed id."""
     fid = ids.normalize(file_id)
@@ -258,11 +304,22 @@ def _record(row: dict) -> FileRecord:
     if state in _STATES_WITH_BYTES and not blobs.exists(row["hash"]):
         state = "missing"
     return FileRecord(
-        id=row["id"], hash=row["hash"], kind=row["kind"], mime_type=row["mime_type"],
-        size=row["size"], filename=row["filename"], caption=row["caption"],
-        source=row["source"], origin=json.loads(row["origin"] or "{}"), turn_id=row["turn_id"],
-        created=row["created"], retention=row["retention"], state=state,
-        state_changed=row["state_changed"], removed_reason=row["removed_reason"])
+        id=row["id"],
+        hash=row["hash"],
+        kind=row["kind"],
+        mime_type=row["mime_type"],
+        size=row["size"],
+        filename=row["filename"],
+        caption=row["caption"],
+        source=row["source"],
+        origin=json.loads(row["origin"] or "{}"),
+        turn_id=row["turn_id"],
+        created=row["created"],
+        retention=row["retention"],
+        state=state,
+        state_changed=row["state_changed"],
+        removed_reason=row["removed_reason"],
+    )
 
 
 def read_bytes(file_id: str) -> bytes:
@@ -288,7 +345,9 @@ def sharing_bytes(file_id: str, *, include_expired: bool = False) -> list[FileRe
     states = ("available", "trash", "expired") if include_expired else ("available", "trash")
     found = index.rows(
         f"SELECT * FROM files WHERE hash = ? AND id != ? AND state IN ({','.join('?' * len(states))})"
-        " ORDER BY created", (rec.hash, rec.id, *states))
+        " ORDER BY created",
+        (rec.hash, rec.id, *states),
+    )
     return [_record(r) for r in found]
 
 
@@ -362,6 +421,7 @@ def latest_by_hash(sha256: str) -> FileRecord | None:
 # Derived content
 # ---------------------------------------------------------------------------
 
+
 def put_derived(file_id: str, kind: str, content: str, *, producer: str, version: str) -> None:
     """Store (or replace) what `producer` made from the file, and index it for search."""
     rec = get(file_id)
@@ -386,7 +446,8 @@ def _put_derived(con, file_id: str, kind: str, content: str, producer: str, vers
         " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(file_id, kind) DO UPDATE SET"
         " producer = excluded.producer, version = excluded.version,"
         " created = excluded.created, content = excluded.content",
-        (file_id, kind, producer, version, index.now_iso(), content))
+        (file_id, kind, producer, version, index.now_iso(), content),
+    )
     _write_chunks(con, file_id, kind, content)
 
 
@@ -402,8 +463,10 @@ def get_derived(file_id: str, kind: str | None = None) -> list[dict]:
 def _write_chunks(con, file_id: str, origin: str, text: str) -> None:
     con.execute("DELETE FROM chunks WHERE file_id = ? AND origin = ?", (file_id, origin))
     for position, piece in chunk(text):
-        con.execute("INSERT INTO chunks (file_id, origin, position, text) VALUES (?, ?, ?, ?)",
-                    (file_id, origin, position, piece))
+        con.execute(
+            "INSERT INTO chunks (file_id, origin, position, text) VALUES (?, ?, ?, ?)",
+            (file_id, origin, position, piece),
+        )
 
 
 def chunk(text: str, size: int = CHUNK_CHARS) -> list[tuple[int, str]]:
@@ -427,6 +490,7 @@ def chunk(text: str, size: int = CHUNK_CHARS) -> list[tuple[int, str]]:
 # ---------------------------------------------------------------------------
 # State changes
 # ---------------------------------------------------------------------------
+
 
 def trash(file_id: str) -> FileRecord:
     return _transition(file_id, "trash", reason=None)
@@ -457,20 +521,25 @@ def _transition(file_id: str, to: str, *, reason: str | None) -> FileRecord:
         stored = con.execute("SELECT state FROM files WHERE id = ?", (rec.id,)).fetchone()["state"]
         if to not in _TRANSITIONS[stored]:
             raise ValueError(f"{rec.id} is {stored}; it can't become {to}")
-        con.execute("UPDATE files SET state = ?, state_changed = ?, removed_reason = ?"
-                    " WHERE id = ?", (to, now, reason, rec.id))
+        con.execute(
+            "UPDATE files SET state = ?, state_changed = ?, removed_reason = ? WHERE id = ?",
+            (to, now, reason, rec.id),
+        )
         if to == "deleted":
             con.execute("DELETE FROM derived WHERE file_id = ?", (rec.id,))
             con.execute("DELETE FROM chunks WHERE file_id = ?", (rec.id,))
             con.execute("DELETE FROM jobs WHERE file_id = ?", (rec.id,))
-            con.execute("UPDATE files SET filename = NULL, caption = NULL, origin = NULL"
-                        " WHERE id = ?", (rec.id,))
+            con.execute(
+                "UPDATE files SET filename = NULL, caption = NULL, origin = NULL WHERE id = ?",
+                (rec.id,),
+            )
     return get(rec.id)
 
 
 # ---------------------------------------------------------------------------
 # Collecting unused bytes
 # ---------------------------------------------------------------------------
+
 
 def collect_unused(grace_s: float = UNUSED_GRACE_S) -> list[str]:
     """Delete bytes the index knows were released (only deleted or expired records
@@ -501,8 +570,10 @@ def collect_unused(grace_s: float = UNUSED_GRACE_S) -> list[str]:
 
 
 def _needed_hashes() -> set[str]:
-    return {r["hash"] for r in index.rows(
-        "SELECT DISTINCT hash FROM files WHERE state IN ('available', 'trash')")}
+    return {
+        r["hash"]
+        for r in index.rows("SELECT DISTINCT hash FROM files WHERE state IN ('available', 'trash')")
+    }
 
 
 def _released_hashes() -> set[str]:
@@ -513,6 +584,7 @@ def _released_hashes() -> set[str]:
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
+
 
 def disk_status() -> dict:
     """Bytes stored, free space where they live, and whether free space is low."""
@@ -546,9 +618,14 @@ def verify(check_hashes: bool = False) -> dict:
     released = _released_hashes()
     known = {r["hash"] for r in index.rows("SELECT DISTINCT hash FROM files")}
     on_disk = list(blobs.hashes())
-    return {"records": len(index.rows("SELECT id FROM files")), "missing": missing,
-            "corrupt": corrupt, "unused": [s for s in on_disk if s in released],
-            "unknown": [s for s in on_disk if s not in known], **disk_status()}
+    return {
+        "records": len(index.rows("SELECT id FROM files")),
+        "missing": missing,
+        "corrupt": corrupt,
+        "unused": [s for s in on_disk if s in released],
+        "unknown": [s for s in on_disk if s not in known],
+        **disk_status(),
+    }
 
 
 def _human_size(n: int) -> str:

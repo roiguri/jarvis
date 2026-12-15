@@ -125,6 +125,7 @@ def _entry(r: sqlite3.Row) -> dict[str, Any]:
         "place": _place_of(r),
     }
 
+
 def _tile_sync(trip_id: str) -> dict[str, Any]:
     conn = _connect()
     try:
@@ -170,17 +171,17 @@ def _tile_sync(trip_id: str) -> dict[str, Any]:
             n = None
             if trip["start_date"]:
                 n = (date.fromisoformat(d) - date.fromisoformat(trip["start_date"])).days + 1
-            outside = bool(
-                trip["start_date"] and (d < trip["start_date"] or d > trip["end_date"])
+            outside = bool(trip["start_date"] and (d < trip["start_date"] or d > trip["end_date"]))
+            days.append(
+                {
+                    "date": d,
+                    "day_number": n,
+                    "outside_window": outside,
+                    "is_today": d == today,
+                    "items": [dict(_entry(r), role=role) for role, r in placed.get(d, [])],
+                    "tags": tags.get(d, []),
+                }
             )
-            days.append({
-                "date": d,
-                "day_number": n,
-                "outside_window": outside,
-                "is_today": d == today,
-                "items": [dict(_entry(r), role=role) for role, r in placed.get(d, [])],
-                "tags": tags.get(d, []),
-            })
 
         # The list hangs off the destination, so a trip reaches it through the
         # one it points at — which is why returning finds what was left.
@@ -196,19 +197,21 @@ def _tile_sync(trip_id: str) -> dict[str, Any]:
         ).fetchall()
         groups: dict[str, list[dict]] = {}
         for r in wish:
-            groups.setdefault(r["category"] or "unsorted", []).append({
-                "wishlist_id": r["wishlist_id"],
-                "place_id": r["place_id"],
-                "city": r["city"],
-                "title": r["title"],
-                "address": r["address"],
-                "maps_url": r["maps_url"],
-                "lat": r["lat"],
-                "lng": r["lng"],
-                "type_label": r["google_type_label"],
-                "notes": r["notes"],
-                "priority": r["priority"],
-            })
+            groups.setdefault(r["category"] or "unsorted", []).append(
+                {
+                    "wishlist_id": r["wishlist_id"],
+                    "place_id": r["place_id"],
+                    "city": r["city"],
+                    "title": r["title"],
+                    "address": r["address"],
+                    "maps_url": r["maps_url"],
+                    "lat": r["lat"],
+                    "lng": r["lng"],
+                    "type_label": r["google_type_label"],
+                    "notes": r["notes"],
+                    "priority": r["priority"],
+                }
+            )
         wishlist = [
             {
                 "category": cat,
@@ -260,8 +263,6 @@ TRAVEL_APP = register_app(
     AppSpec(
         ns="travel",
         name="Travel",
-        entries=(
-            AppEntry(id="tile", method="GET", params=("trip_id",), handler=_tile),
-        ),
+        entries=(AppEntry(id="tile", method="GET", params=("trip_id",), handler=_tile),),
     )
 )

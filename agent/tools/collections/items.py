@@ -51,8 +51,10 @@ def add_items(collection: str, items: list[dict]) -> str:
         coll = _require_collection(conn, collection)
         schema = _schema(coll)
         ids, rows, dupes = add(conn, coll, items)
-        out = [f"Added to {coll['name']}: " + ", ".join(
-            f"#{i} {r['title']}" for i, r in zip(ids, rows, strict=True))]
+        out = [
+            f"Added to {coll['name']}: "
+            + ", ".join(f"#{i} {r['title']}" for i, r in zip(ids, rows, strict=True))
+        ]
         if dupes:
             out.append("Possible duplicates (both kept; delete one if so): " + "; ".join(dupes))
         tags = _tags_in(conn, coll["collection_id"], schema)
@@ -65,7 +67,9 @@ def add_items(collection: str, items: list[dict]) -> str:
         conn.close()
 
 
-def add(conn: sqlite3.Connection, coll: sqlite3.Row, items) -> tuple[list[int], list[dict], list[str]]:
+def add(
+    conn: sqlite3.Connection, coll: sqlite3.Row, items
+) -> tuple[list[int], list[dict], list[str]]:
     """Validate every item, then insert all of them or none."""
     _require_writable(coll)
     schema = _schema(coll)
@@ -93,8 +97,7 @@ def _duplicates(conn: sqlite3.Connection, cid: int, schema: dict, rows: list[dic
             if name not in r["extra"]:
                 continue
             hit = conn.execute(
-                "SELECT item_id FROM items WHERE collection_id = ? "
-                "AND json_extract(extra, ?) = ?",
+                "SELECT item_id FROM items WHERE collection_id = ? AND json_extract(extra, ?) = ?",
                 (cid, f"$.{name}", r["extra"][name]),
             ).fetchone()
             if hit:
@@ -137,8 +140,15 @@ def update_item(
         conn.close()
 
 
-def update(conn: sqlite3.Connection, item_id, title=None, notes=None, section=None,
-           status=None, fields=None) -> tuple[sqlite3.Row, sqlite3.Row, list[str]]:
+def update(
+    conn: sqlite3.Connection,
+    item_id,
+    title=None,
+    notes=None,
+    section=None,
+    status=None,
+    fields=None,
+) -> tuple[sqlite3.Row, sqlite3.Row, list[str]]:
     """Apply the given changes to one item; None leaves a value alone."""
     item, coll = _require_item(conn, item_id)
     _require_writable(coll)
@@ -151,10 +161,18 @@ def update(conn: sqlite3.Connection, item_id, title=None, notes=None, section=No
         sets.append("title = ?"), args.append(t), said.append(f"title → {t}")
     if notes is not None:
         n = notes.strip() or None
-        sets.append("notes = ?"), args.append(n), said.append("notes updated" if n else "notes cleared")
+        (
+            sets.append("notes = ?"),
+            args.append(n),
+            said.append("notes updated" if n else "notes cleared"),
+        )
     if section is not None:
         s = _check_section(schema, section)
-        sets.append("section = ?"), args.append(s), said.append(f"section → {s}" if s else "section cleared")
+        (
+            sets.append("section = ?"),
+            args.append(s),
+            said.append(f"section → {s}" if s else "section cleared"),
+        )
     if status is not None:
         st = _check_state(schema, status)
         if st is None:
@@ -231,9 +249,14 @@ def list_items(
             tag_fields = [f["name"] for f in schema["fields"] if f["type"] == "tags"]
             if not tag_fields:
                 raise CollectionsError(f"{coll['name']} has no tags field.")
-            where.append("(" + " OR ".join(
-                "EXISTS (SELECT 1 FROM json_each(items.extra, ?) WHERE value = ?)"
-                for _ in tag_fields) + ")")
+            where.append(
+                "("
+                + " OR ".join(
+                    "EXISTS (SELECT 1 FROM json_each(items.extra, ?) WHERE value = ?)"
+                    for _ in tag_fields
+                )
+                + ")"
+            )
             for name in tag_fields:
                 args.extend([f"$.{name}", tag.strip().lower()])
         if (search or "").strip():

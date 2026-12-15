@@ -90,12 +90,8 @@ class InMemoryConfirmationStore(Confirmation):
             )
 
         future = outbox_mod.submit(self._ui.send_prompt(callback_id, description))
-        future.add_done_callback(
-            lambda fut: self._on_prompt_done(callback_id, description, fut)
-        )
-        return (
-            f"Confirmation request sent. Awaiting your approval to: {description}"
-        )
+        future.add_done_callback(lambda fut: self._on_prompt_done(callback_id, description, fut))
+        return f"Confirmation request sent. Awaiting your approval to: {description}"
 
     def _on_prompt_done(
         self,
@@ -116,9 +112,7 @@ class InMemoryConfirmationStore(Confirmation):
             exc = None
         if exc is None:
             return
-        logger.exception(
-            "Confirmation prompt delivery failed for %s", callback_id, exc_info=exc
-        )
+        logger.exception("Confirmation prompt delivery failed for %s", callback_id, exc_info=exc)
         with self._lock:
             self._pending.pop(callback_id, None)
         notice = (
@@ -162,18 +156,14 @@ class InMemoryConfirmationStore(Confirmation):
                 f"✅ {action.result_ok_text}\n{result}",
             )
             feedback = (
-                f"[System: The user confirmed the requested action. "
-                f"Task: {desc}. Result: {result}]"
+                f"[System: The user confirmed the requested action. Task: {desc}. Result: {result}]"
             )
         except Exception as e:
             logger.exception("Confirmed action raised")
             await self._apply_outcome(
                 callback_id, ConfirmationOutcome.FAILED, f"❌ Action failed: {e}"
             )
-            feedback = (
-                f"[System: The confirmed action failed. "
-                f"Task: {desc}. Error: {e}]"
-            )
+            feedback = f"[System: The confirmed action failed. Task: {desc}. Error: {e}]"
 
         await self._deliver_outcome(feedback)
 
@@ -218,11 +208,7 @@ class InMemoryConfirmationStore(Confirmation):
     async def _evict_expired(self) -> None:
         now = datetime.utcnow()
         with self._lock:
-            expired = [
-                (k, v.description)
-                for k, v in self._pending.items()
-                if v.expires_at < now
-            ]
+            expired = [(k, v.description) for k, v in self._pending.items() if v.expires_at < now]
             for k, _ in expired:
                 del self._pending[k]
         if not expired:
@@ -234,6 +220,5 @@ class InMemoryConfirmationStore(Confirmation):
             except Exception:
                 logger.exception("UI.expire failed for %s", callback_id)
             await self._deliver_outcome(
-                f"[System: The confirmation request expired without a response. "
-                f"Task: {desc}]"
+                f"[System: The confirmation request expired without a response. Task: {desc}]"
             )

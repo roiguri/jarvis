@@ -100,7 +100,11 @@ def _geocode_location(location: str, key: str) -> tuple[float, float, str]:
         and isinstance(cached.get("lat"), (int, float))
         and isinstance(cached.get("lng"), (int, float))
     ):
-        return float(cached["lat"]), float(cached["lng"]), str(cached.get("label") or location.strip())
+        return (
+            float(cached["lat"]),
+            float(cached["lng"]),
+            str(cached.get("label") or location.strip()),
+        )
 
     try:
         resp = requests.post(
@@ -114,14 +118,18 @@ def _geocode_location(location: str, key: str) -> tuple[float, float, str]:
             timeout=_TIMEOUT_S,
         )
     except requests.RequestException as e:
-        raise WeatherError(f"Location lookup failed to reach Google ({type(e).__name__}: {e}).") from e
+        raise WeatherError(
+            f"Location lookup failed to reach Google ({type(e).__name__}: {e})."
+        ) from e
     if resp.status_code != 200:
         raise WeatherError(
             f"Location lookup rejected by Google (HTTP {resp.status_code}): {resp.text[:400]}"
         )
     places = (resp.json() or {}).get("places") or []
     if not places:
-        raise WeatherError(f"Could not find location {location.strip()!r}. Try a more specific city or address.")
+        raise WeatherError(
+            f"Could not find location {location.strip()!r}. Try a more specific city or address."
+        )
     top = places[0]
     loc = top.get("location") or {}
     lat, lng = loc.get("latitude"), loc.get("longitude")
@@ -148,7 +156,9 @@ def _weather_get(endpoint: str, params: dict, key: str) -> dict:
             timeout=_TIMEOUT_S,
         )
     except requests.RequestException as e:
-        raise WeatherError(f"Weather lookup failed to reach Google ({type(e).__name__}: {e}).") from e
+        raise WeatherError(
+            f"Weather lookup failed to reach Google ({type(e).__name__}: {e})."
+        ) from e
     if resp.status_code == 403:
         raise WeatherError(
             f"Weather API access denied (HTTP 403): {resp.text[:300]}. "

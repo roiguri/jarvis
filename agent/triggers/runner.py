@@ -29,6 +29,7 @@ _LATE_AFTER = timedelta(seconds=60)
 async def run(trigger: Trigger, attempt: int = 0) -> None:
     if isinstance(trigger.action, Turn):
         from heartbeat import run_wake
+
         await run_wake(trigger)
         return
     await _send(trigger, attempt)
@@ -43,8 +44,12 @@ async def _send(trigger: Trigger, attempt: int) -> None:
         scheduled_local = trigger.when.instant.astimezone(ISRAEL_TZ).strftime("%H:%M Israel time")
         text = f"[Originally scheduled for {scheduled_local}]\n{text}"
 
-    logger.info("Trigger: firing id=%s at=%s text=%r",
-                trigger.id, trigger.when.instant.isoformat(), text[:80])
+    logger.info(
+        "Trigger: firing id=%s at=%s text=%r",
+        trigger.id,
+        trigger.when.instant.isoformat(),
+        text[:80],
+    )
     outcome = await default_outbox().notify_owner(text, event=EVENT_REMINDER)
     if outcome.ok:
         await asyncio.to_thread(store.remove, trigger.id)
@@ -52,8 +57,12 @@ async def _send(trigger: Trigger, attempt: int) -> None:
         return
 
     if attempt >= _MAX_RETRIES:
-        logger.error("Trigger: id=%s undeliverable after %d retries (%s) — dropping",
-                     trigger.id, attempt, outcome.error)
+        logger.error(
+            "Trigger: id=%s undeliverable after %d retries (%s) — dropping",
+            trigger.id,
+            attempt,
+            outcome.error,
+        )
         await asyncio.to_thread(store.remove, trigger.id)
         return
     retry(trigger, attempt, outcome.error)
@@ -65,6 +74,11 @@ def retry(trigger: Trigger, attempt: int, error: str | None) -> None:
 
     retry_at = datetime.now(UTC) + _RETRY_DELAY
     scheduler.arm(trigger, run_date=retry_at, attempt=attempt + 1)
-    logger.warning("Trigger: id=%s send failed (%s) — retry %d/%d at %s",
-                   trigger.id, error, attempt + 1, _MAX_RETRIES,
-                   retry_at.isoformat(timespec="seconds"))
+    logger.warning(
+        "Trigger: id=%s send failed (%s) — retry %d/%d at %s",
+        trigger.id,
+        error,
+        attempt + 1,
+        _MAX_RETRIES,
+        retry_at.isoformat(timespec="seconds"),
+    )

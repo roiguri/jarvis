@@ -51,6 +51,7 @@ def holder(name: str, *, strength: str):
             raise ValueError(f"holder {name!r} is already registered")
         _HOLDERS[name] = Holder(name, strength, fn)
         return fn
+
     return register
 
 
@@ -76,8 +77,9 @@ def where_used(file_id: str) -> list[Holder]:
     return scan().get(fid, []) if fid else []
 
 
-def sweep_candidates(eligible: Callable[[store.FileRecord], bool],
-                     *, grace: timedelta = SWEEP_GRACE) -> list[store.FileRecord]:
+def sweep_candidates(
+    eligible: Callable[[store.FileRecord], bool], *, grace: timedelta = SWEEP_GRACE
+) -> list[store.FileRecord]:
     """What a retention policy would remove — a report; nothing is changed.
 
     A file qualifies when the policy says so, it is available, it is older than

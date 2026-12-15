@@ -16,6 +16,7 @@ def _jellyseerr_search(base_url: str, api_key: str, title: str) -> dict:
     avoid httpx re-encoding issues that cause Jellyseerr 400 errors.
     """
     from urllib.parse import urlencode
+
     qs = urlencode({"query": title, "page": 1}, quote_via=_urlquote)
     with httpx.Client(timeout=10) as client:
         r = client.get(
@@ -38,8 +39,11 @@ def search_jellyseerr(title: str) -> str:
         return "Jellyseerr is not configured (missing JELLYSEERR_URL or JELLYSEERR_API_KEY)."
 
     MEDIA_STATUS = {
-        1: "unknown", 2: "pending", 3: "processing",
-        4: "partially available", 5: "available",
+        1: "unknown",
+        2: "pending",
+        3: "processing",
+        4: "partially available",
+        5: "available",
     }
 
     try:
@@ -56,7 +60,9 @@ def search_jellyseerr(title: str) -> str:
             media_info = item.get("mediaInfo") or {}
             media_status = MEDIA_STATUS.get(media_info.get("status"), "not requested")
             requests = media_info.get("requests", [])
-            requester = requests[0].get("requestedBy", {}).get("displayName", "—") if requests else "—"
+            requester = (
+                requests[0].get("requestedBy", {}).get("displayName", "—") if requests else "—"
+            )
             lines.append(
                 f"- {name} ({year}) [{media_type}]: {media_status}"
                 + (f", requested by {requester}" if requester != "—" else "")
@@ -148,7 +154,9 @@ def request_media(title: str, media_type: str) -> str:
         payload: dict = {"mediaType": media_type, "mediaId": media_id}
         if media_type == "tv":
             # Jellyseerr requires explicit season list for TV requests
-            seasons = [s["seasonNumber"] for s in item.get("seasons", []) if s.get("seasonNumber", 0) > 0]
+            seasons = [
+                s["seasonNumber"] for s in item.get("seasons", []) if s.get("seasonNumber", 0) > 0
+            ]
             payload["seasons"] = seasons
         result = _arr_post(base_url, api_key, "/api/v1/request", payload)
         return f"Request submitted for '{name}' [{media_type}] (request ID: {result.get('id')})."
@@ -163,4 +171,3 @@ def request_media(title: str, media_type: str) -> str:
         except Exception:
             body = e.response.text[:200]
         return f"Error: Jellyseerr returned {e.response.status_code} — {body}"
-

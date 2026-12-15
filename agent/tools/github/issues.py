@@ -23,8 +23,7 @@ _NOT_CONFIGURED = "GitHub is not configured (missing GITHUB_TOKEN)."
 # from main as a transparent PNG so it blends into both light and dark GitHub
 # themes and stays in sync whenever docs/agent/assets/jarvis-banner.png updates.
 _SIG_IMG = (
-    "https://raw.githubusercontent.com/roiguri/jarvis/main/"
-    "docs/agent/assets/jarvis-banner.png"
+    "https://raw.githubusercontent.com/roiguri/jarvis/main/docs/agent/assets/jarvis-banner.png"
 )
 _SIGNATURE = (
     "\n\n---\n"
@@ -60,9 +59,7 @@ def list_repo_issues(repo_name: str, state: str = "open") -> str:
     if not token:
         return _NOT_CONFIGURED
     try:
-        items = _gh_get(
-            token, f"/repos/{repo_name}/issues", {"state": state, "per_page": 50}
-        )
+        items = _gh_get(token, f"/repos/{repo_name}/issues", {"state": state, "per_page": 50})
         # GitHub's issues endpoint also returns PRs — skip those.
         issues = [i for i in items if "pull_request" not in i]
         if not issues:
@@ -71,10 +68,7 @@ def list_repo_issues(repo_name: str, state: str = "open") -> str:
         for i in issues:
             labels = ", ".join(lbl.get("name", "") for lbl in i.get("labels", []))
             label_str = f" [{labels}]" if labels else ""
-            lines.append(
-                f"- #{i.get('number')} {i.get('title')} "
-                f"({i.get('state')}){label_str}"
-            )
+            lines.append(f"- #{i.get('number')} {i.get('title')} ({i.get('state')}){label_str}")
         return f"{state.capitalize()} issues in {repo_name}:\n" + "\n".join(lines)
     except _NETWORK_ERRORS:
         return "Error: GitHub is unreachable."
@@ -138,8 +132,7 @@ def draft_github_issue(
         f"Create a GitHub issue in {repo_name}\n"
         f"Title: {title}\n"
         f"Labels: {label_line}\n"
-        f"Body:\n"
-        + _fenced(body)
+        f"Body:\n" + _fenced(body)
     )
 
     try:
@@ -156,10 +149,7 @@ def draft_github_issue(
 def _exec_create_issue(token: str, repo_name: str, payload: dict) -> str:
     try:
         issue = _gh_post(token, f"/repos/{repo_name}/issues", payload)
-        return (
-            f"Created issue #{issue.get('number')} in {repo_name}: "
-            f"{issue.get('html_url')}"
-        )
+        return f"Created issue #{issue.get('number')} in {repo_name}: {issue.get('html_url')}"
     except _NETWORK_ERRORS:
         return f"GitHub unreachable when creating the issue in {repo_name}."
     except httpx.HTTPStatusError as e:
@@ -180,9 +170,7 @@ def update_issue_status(repo_name: str, issue_number: int, state: str) -> str:
     from gateway.factory import get_confirmation
 
     async def _do_update() -> str:
-        return await asyncio.to_thread(
-            _exec_update_issue, token, repo_name, issue_number, state
-        )
+        return await asyncio.to_thread(_exec_update_issue, token, repo_name, issue_number, state)
 
     title = _issue_title(token, repo_name, issue_number)
     verb = "Close" if state == "closed" else "Reopen"
@@ -200,9 +188,7 @@ def update_issue_status(repo_name: str, issue_number: int, state: str) -> str:
         return f"Error requesting status-change confirmation: {e}"
 
 
-def _exec_update_issue(
-    token: str, repo_name: str, issue_number: int, state: str
-) -> str:
+def _exec_update_issue(token: str, repo_name: str, issue_number: int, state: str) -> str:
     try:
         _gh_patch(token, f"/repos/{repo_name}/issues/{issue_number}", {"state": state})
         return f"Issue #{issue_number} in {repo_name} is now {state}."
@@ -223,17 +209,11 @@ def add_issue_comment(repo_name: str, issue_number: int, body: str) -> str:
     from gateway.factory import get_confirmation
 
     async def _do_comment() -> str:
-        return await asyncio.to_thread(
-            _exec_add_comment, token, repo_name, issue_number, body
-        )
+        return await asyncio.to_thread(_exec_add_comment, token, repo_name, issue_number, body)
 
     title = _issue_title(token, repo_name, issue_number)
     title_line = f': "{title}"' if title else ""
-    detail = (
-        f"Comment on issue #{issue_number} in {repo_name}{title_line}\n"
-        f"Body:\n"
-        + _fenced(body)
-    )
+    detail = f"Comment on issue #{issue_number} in {repo_name}{title_line}\nBody:\n" + _fenced(body)
 
     try:
         return get_confirmation().request_confirmation_sync(
@@ -246,9 +226,7 @@ def add_issue_comment(repo_name: str, issue_number: int, body: str) -> str:
         return f"Error requesting comment confirmation: {e}"
 
 
-def _exec_add_comment(
-    token: str, repo_name: str, issue_number: int, body: str
-) -> str:
+def _exec_add_comment(token: str, repo_name: str, issue_number: int, body: str) -> str:
     try:
         c = _gh_post(
             token,

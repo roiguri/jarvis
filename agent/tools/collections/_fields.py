@@ -12,10 +12,22 @@ from urllib.parse import urlparse
 TYPES = ("text", "url", "number", "money", "date", "rating", "choice", "tags", "file")
 
 # Core item columns: a custom field by one of these names would shadow them.
-RESERVED = frozenset({
-    "id", "item_id", "collection_id", "title", "notes", "section", "status",
-    "position", "fields", "extra", "created_at", "updated_at",
-})
+RESERVED = frozenset(
+    {
+        "id",
+        "item_id",
+        "collection_id",
+        "title",
+        "notes",
+        "section",
+        "status",
+        "position",
+        "fields",
+        "extra",
+        "created_at",
+        "updated_at",
+    }
+)
 
 DEFAULT_CURRENCY = "ILS"
 _CURRENCY_SYMBOLS = {"₪": "ILS", "$": "USD", "€": "EUR", "£": "GBP"}
@@ -51,8 +63,9 @@ def check_defs(defs) -> list[dict]:
             raise FieldError(f"A field definition is {{name, type, options?}}, got {d!r}.")
         unknown = set(d) - {"name", "type", "options"}
         if unknown:
-            raise FieldError(f"Field definition has unknown key(s) {sorted(unknown)}; "
-                             "use name, type, options.")
+            raise FieldError(
+                f"Field definition has unknown key(s) {sorted(unknown)}; use name, type, options."
+            )
         name = check_name(d.get("name"))
         if name in seen:
             raise FieldError(f"Field {name!r} is defined twice.")
@@ -161,8 +174,9 @@ def _choice(field, value):
     for opt in field["options"]:
         if opt.lower() == s:
             return opt
-    raise FieldError(f"{field['name']}: {value!r} is not an option. "
-                     f"Options: {', '.join(field['options'])}.")
+    raise FieldError(
+        f"{field['name']}: {value!r} is not an option. Options: {', '.join(field['options'])}."
+    )
 
 
 def _tags(field, value):
@@ -184,16 +198,25 @@ def _file(field, value):
 
     rec = store.get(str(value))
     if rec is None:
-        raise FieldError(f"{field['name']}: no stored file {value!r}. Give a file id "
-                         "(the `file:…` in its marker).")
+        raise FieldError(
+            f"{field['name']}: no stored file {value!r}. Give a file id "
+            "(the `file:…` in its marker)."
+        )
     if rec.state == "deleted":
         raise FieldError(f"{field['name']}: {rec.id} was deleted.")
     return rec.id
 
 
 _NORMALIZERS = {
-    "text": _text, "url": _url, "number": _number, "money": _money,
-    "date": _date, "rating": _rating, "choice": _choice, "tags": _tags, "file": _file,
+    "text": _text,
+    "url": _url,
+    "number": _number,
+    "money": _money,
+    "date": _date,
+    "rating": _rating,
+    "choice": _choice,
+    "tags": _tags,
+    "file": _file,
 }
 
 _HINTS = {
@@ -201,7 +224,7 @@ _HINTS = {
     "url": "Give a full http(s) URL.",
     "number": "Give a number; units belong in the field name.",
     "money": "Give an amount, optionally with a currency: 3400, '3400 USD', '$12', "
-             "or {amount, currency}.",
+    "or {amount, currency}.",
     "date": "Give YYYY-MM-DD.",
     "rating": "Give a whole number from 1 to 5.",
     "choice": "Give one of the options.",

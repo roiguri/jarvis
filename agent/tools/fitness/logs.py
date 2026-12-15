@@ -58,8 +58,13 @@ def _resolve_plan(conn, plan: str | None, session_type: str) -> tuple[int | None
     ).fetchall()
     if len(rows) == 1:
         return rows[0]["plan_id"], None
-    active = conn.execute("SELECT plan_id, name, binding FROM plans WHERE status='active'").fetchall()
-    listing = "; ".join(f"[{r['plan_id']}] {r['name']} (binding: {r['binding'] or '—'})" for r in active) or "none"
+    active = conn.execute(
+        "SELECT plan_id, name, binding FROM plans WHERE status='active'"
+    ).fetchall()
+    listing = (
+        "; ".join(f"[{r['plan_id']}] {r['name']} (binding: {r['binding'] or '—'})" for r in active)
+        or "none"
+    )
     problem = "no active plan has" if not rows else f"{len(rows)} active plans have"
     return None, (
         f"Can't attach this {session_type} session: {problem} binding='{home}'. "
@@ -68,11 +73,15 @@ def _resolve_plan(conn, plan: str | None, session_type: str) -> tuple[int | None
 
 
 def _stat_shape(conn, session_type: str) -> str | None:
-    row = conn.execute("SELECT stat_shape FROM session_types WHERE name=?", (session_type,)).fetchone()
+    row = conn.execute(
+        "SELECT stat_shape FROM session_types WHERE name=?", (session_type,)
+    ).fetchone()
     return row["stat_shape"] if row else None
 
 
-def _create_workout(conn, description: str, session_date: str, session_type: str, plan_id: int | None) -> int:
+def _create_workout(
+    conn, description: str, session_date: str, session_type: str, plan_id: int | None
+) -> int:
     """Insert one completed manual workout row and return its id."""
     conn.execute(
         "INSERT INTO workouts (plan_id, session_type, scheduled_time, status, description, source) "
@@ -84,8 +93,15 @@ def _create_workout(conn, description: str, session_date: str, session_type: str
 
 
 def _insert_cardio(
-    conn, workout_id: int, duration_min: float, distance_km, avg_hr,
-    pain_level: int, prehab_done: bool, prehab_notes: str, notes: str,
+    conn,
+    workout_id: int,
+    duration_min: float,
+    distance_km,
+    avg_hr,
+    pain_level: int,
+    prehab_done: bool,
+    prehab_notes: str,
+    notes: str,
 ) -> int | None:
     """Insert the cardio row (pace derived), mark the workout completed; returns avg_pace_sec."""
     avg_pace_sec = None
@@ -94,8 +110,17 @@ def _insert_cardio(
     conn.execute(
         "INSERT INTO cardio_logs (workout_id, duration_min, distance_km, avg_pace_sec, avg_hr, "
         "pain_level, prehab_done, prehab_notes, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (workout_id, duration_min, distance_km, avg_pace_sec, avg_hr,
-         pain_level, int(prehab_done), prehab_notes.strip() or None, notes.strip() or None),
+        (
+            workout_id,
+            duration_min,
+            distance_km,
+            avg_pace_sec,
+            avg_hr,
+            pain_level,
+            int(prehab_done),
+            prehab_notes.strip() or None,
+            notes.strip() or None,
+        ),
     )
     # Stats arriving means the session happened — a still-'scheduled' row
     # (e.g. a synced endurance class) completes on enrichment, mirroring
@@ -105,7 +130,9 @@ def _insert_cardio(
     return avg_pace_sec
 
 
-def _cardio_parts(duration_min, distance_km, avg_pace_sec, avg_hr, pain_level, prehab_done, prehab_notes) -> list[str]:
+def _cardio_parts(
+    duration_min, distance_km, avg_pace_sec, avg_hr, pain_level, prehab_done, prehab_notes
+) -> list[str]:
     parts = [f"  Duration: {duration_min} min"]
     if distance_km:
         parts.append(f"  Distance: {distance_km} km")
@@ -271,7 +298,9 @@ def log_workout(
 
         workout_id = _create_workout(conn, description, session_date, session_type, plan_id)
         shape = _stat_shape(conn, session_type)
-        plan_name = conn.execute("SELECT name FROM plans WHERE plan_id=?", (plan_id,)).fetchone()["name"]
+        plan_name = conn.execute("SELECT name FROM plans WHERE plan_id=?", (plan_id,)).fetchone()[
+            "name"
+        ]
         conn.close()
 
         reply = (
@@ -388,9 +417,7 @@ def log_cardio_stats(
                 return f"Error: no workout {workout_id}."
             target_desc = row["description"] or ""
 
-        if conn.execute(
-            "SELECT 1 FROM cardio_logs WHERE workout_id=?", (workout_id,)
-        ).fetchone():
+        if conn.execute("SELECT 1 FROM cardio_logs WHERE workout_id=?", (workout_id,)).fetchone():
             conn.close()
             return (
                 f"Error: workout {workout_id} already has cardio stats — this tool never "
@@ -398,15 +425,28 @@ def log_cardio_stats(
             )
 
         avg_pace_sec = _insert_cardio(
-            conn, workout_id, duration_min, distance_km, avg_hr,
-            pain_level, prehab_done, prehab_notes, notes,
+            conn,
+            workout_id,
+            duration_min,
+            distance_km,
+            avg_hr,
+            pain_level,
+            prehab_done,
+            prehab_notes,
+            notes,
         )
         conn.close()
 
         verb = "Logged" if created else f"Stats attached to workout {workout_id}:"
-        head = f"{verb} {target_desc}".rstrip() if created or target_desc else f"Stats attached to workout {workout_id}"
+        head = (
+            f"{verb} {target_desc}".rstrip()
+            if created or target_desc
+            else f"Stats attached to workout {workout_id}"
+        )
         parts = [head + (f" (workout {workout_id})" if created else "")]
-        parts += _cardio_parts(duration_min, distance_km, avg_pace_sec, avg_hr, pain_level, prehab_done, prehab_notes)
+        parts += _cardio_parts(
+            duration_min, distance_km, avg_pace_sec, avg_hr, pain_level, prehab_done, prehab_notes
+        )
         return "\n".join(parts)
 
     except Exception as e:

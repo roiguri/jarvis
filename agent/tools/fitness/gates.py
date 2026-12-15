@@ -34,7 +34,9 @@ CLASS_LENGTH = timedelta(minutes=60)
 
 def _start(c: dict) -> datetime:
     """The class's start as a UTC instant, so lead times are exact across DST."""
-    local = datetime.strptime(f"{c['date']} {c['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    local = datetime.strptime(f"{c['date']} {c['time']}", "%Y-%m-%d %H:%M").replace(
+        tzinfo=ISRAEL_TZ
+    )
     return local.astimezone(UTC)
 
 
@@ -65,22 +67,41 @@ def check(state: dict | None) -> GateResult:
     }
     # Only classes still ahead matter; one that has started needs no wakes.
     current = {i: c for i, c in current.items() if _start(c) > now}
-    if not current and any(_start(c) > now for c in known.values()) and not (state or {}).get("empty_once"):
-        return GateResult(fire=False, state={**(state or {}), "empty_once": True},
-                          message="empty fetch; waiting for the next tick to confirm")
+    if (
+        not current
+        and any(_start(c) > now for c in known.values())
+        and not (state or {}).get("empty_once")
+    ):
+        return GateResult(
+            fire=False,
+            state={**(state or {}), "empty_once": True},
+            message="empty fetch; waiting for the next tick to confirm",
+        )
     added = [i for i in current if i not in known]
     moved = [i for i in current if i in known and known[i] != current[i]]
     # A known class missing from the fetch was dropped only if it hasn't
     # started — a class that already happened just left the window.
     dropped = {i: c for i, c in known.items() if i not in current and _start(c) > now}
-    parts = [f"{verb}: {', '.join(_label(cs[i]) for i in ids)}" for verb, ids, cs in (
-        ("new", added, current), ("moved", moved, current), ("dropped", list(dropped), known)) if ids]
+    parts = [
+        f"{verb}: {', '.join(_label(cs[i]) for i in ids)}"
+        for verb, ids, cs in (
+            ("new", added, current),
+            ("moved", moved, current),
+            ("dropped", list(dropped), known),
+        )
+        if ids
+    ]
     return GateResult(
         fire=bool(added or moved or dropped),
         state={"classes": current},
         message="; ".join(parts),
-        data={"registered": registered, "current": current,
-              "changed": added + moved, "dropped": dropped, "first_run": state is None},
+        data={
+            "registered": registered,
+            "current": current,
+            "changed": added + moved,
+            "dropped": dropped,
+            "first_run": state is None,
+        },
     )
 
 
@@ -93,11 +114,17 @@ def apply(result: GateResult) -> list:
     for i in result.data["changed"]:
         c, start = current[i], _start(current[i])
         brief, checkin = max(start - BRIEFING_LEAD, now), start + CLASS_LENGTH
-        followups.append(Upsert(f"arbox:{i}:brief", brief, Turn(f"Pre-class briefing: {_label(c)}.")))
-        followups.append(Upsert(f"arbox:{i}:checkin", checkin, Turn(f"End-of-class check-in: {_label(c)}.")))
+        followups.append(
+            Upsert(f"arbox:{i}:brief", brief, Turn(f"Pre-class briefing: {_label(c)}."))
+        )
+        followups.append(
+            Upsert(f"arbox:{i}:checkin", checkin, Turn(f"End-of-class check-in: {_label(c)}."))
+        )
         # So the change wake states the real times instead of guessing them.
-        scheduled.append(f"{_label(c)} — briefing {'now' if brief == now else _hhmm(brief)}, "
-                         f"check-in {_hhmm(checkin)}")
+        scheduled.append(
+            f"{_label(c)} — briefing {'now' if brief == now else _hhmm(brief)}, "
+            f"check-in {_hhmm(checkin)}"
+        )
     for i in result.data["dropped"]:
         followups.append(Cancel(f"arbox:{i}:"))
     if not result.data["first_run"]:

@@ -20,10 +20,14 @@ def prepare() -> str:
         logger.exception("file store: collecting unused bytes failed")
     try:
         status = store.disk_status()
-        parts.append(f"{status['stored_bytes'] / 1024**2:.0f} MB stored, "
-                     f"{status['free_bytes'] / 1024**3:.1f} GB free")
+        parts.append(
+            f"{status['stored_bytes'] / 1024**2:.0f} MB stored, "
+            f"{status['free_bytes'] / 1024**3:.1f} GB free"
+        )
         if status["low"]:
-            logger.warning("file store: free space is low (%.1f GB)", status["free_bytes"] / 1024**3)
+            logger.warning(
+                "file store: free space is low (%.1f GB)", status["free_bytes"] / 1024**3
+            )
     except Exception:
         logger.exception("file store: disk check failed")
     return ", ".join(parts)

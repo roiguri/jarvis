@@ -23,7 +23,9 @@ def fresh_thread():
 
 
 def window(thread=T):
-    return agent.agent_executor.get_state({"configurable": {"thread_id": thread}}).values.get("messages", [])
+    return agent.agent_executor.get_state({"configurable": {"thread_id": thread}}).values.get(
+        "messages", []
+    )
 
 
 _TURN_COUNTER = [0]
@@ -49,8 +51,11 @@ def model(monkeypatch):
         a = answers.pop(0)
         if isinstance(a, BaseException):
             raise a
-        return a, AIMessage(content="", usage_metadata={"input_tokens": 1000, "output_tokens": 100,
-                                                        "total_tokens": 1100})
+        return a, AIMessage(
+            content="",
+            usage_metadata={"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100},
+        )
+
     fake.prompts = []
     monkeypatch.setattr(compaction, "_call_model", fake)
     return answers, fake
@@ -61,9 +66,14 @@ def today():
 
 
 def good_state(**over):
-    state = {"open_requests": [], "done": [{"text": f"Added a book on {today()}", "date": today()}],
-             "owner_rules": [{"quote": "always answer in English", "date": today()}],
-             "learned": [], "decisions": [], "lookup_hints": []}
+    state = {
+        "open_requests": [],
+        "done": [{"text": f"Added a book on {today()}", "date": today()}],
+        "owner_rules": [{"quote": "always answer in English", "date": today()}],
+        "learned": [],
+        "decisions": [],
+        "lookup_hints": [],
+    }
     state.update(over)
     return state
 
@@ -106,15 +116,18 @@ def test_old_tool_results_are_stubbed_except_the_newest_turn(use_llm, model):
     answers.append(good_state())
     compaction.compact_thread(T, force=True)
     results = [m for m in window() if isinstance(m, ToolMessage)]
-    assert results[0].content.startswith("[result cleared at compaction"), "an older kept turn's result"
+    assert results[0].content.startswith("[result cleared at compaction"), (
+        "an older kept turn's result"
+    )
     assert not results[-1].content.startswith("[result cleared"), "the newest turn keeps its result"
 
 
 def test_skills_without_a_call_in_the_kept_turns_go_off(use_llm, model):
     answers, _ = model
     day(use_llm)
-    agent.agent_executor.update_state({"configurable": {"thread_id": T}},
-                                      {"active_skills": {"fitness", "travel"}}, as_node="llm")
+    agent.agent_executor.update_state(
+        {"configurable": {"thread_id": T}}, {"active_skills": {"fitness", "travel"}}, as_node="llm"
+    )
     answers.append(good_state())
     plan = compaction.compact_thread(T, force=True)
     assert plan.active_skills == set()
@@ -126,16 +139,39 @@ def test_validation_drops_bad_items(use_llm, model):
     answers, _ = model
     day(use_llm)
     future = (datetime.now(UTC) + timedelta(days=3)).strftime("%Y-%m-%d")
-    answers.append(good_state(
-        owner_rules=[{"quote": "always answer in English", "date": today()},
-                     {"quote": "never book flights", "date": today()}],
-        done=[{"text": f"Added a book on {today()}", "date": today()},
-              {"text": "Will remind him tomorrow", "date": today()},
-              {"text": "Planned trip", "date": future}],
-        learned=[{"text": "His sister arrives on LY318", "date": today(), "supersedes": None, "certainty": "stated"},
-                 {"text": "Prefers English replies", "date": today(), "supersedes": None, "certainty": "stated"},
-                 {"text": "Checks memory often", "date": today(), "supersedes": None, "certainty": "unverified"}],
-    ))
+    answers.append(
+        good_state(
+            owner_rules=[
+                {"quote": "always answer in English", "date": today()},
+                {"quote": "never book flights", "date": today()},
+            ],
+            done=[
+                {"text": f"Added a book on {today()}", "date": today()},
+                {"text": "Will remind him tomorrow", "date": today()},
+                {"text": "Planned trip", "date": future},
+            ],
+            learned=[
+                {
+                    "text": "His sister arrives on LY318",
+                    "date": today(),
+                    "supersedes": None,
+                    "certainty": "stated",
+                },
+                {
+                    "text": "Prefers English replies",
+                    "date": today(),
+                    "supersedes": None,
+                    "certainty": "stated",
+                },
+                {
+                    "text": "Checks memory often",
+                    "date": today(),
+                    "supersedes": None,
+                    "certainty": "unverified",
+                },
+            ],
+        )
+    )
     compaction.compact_thread(T, force=True)
     record = window()[0].content
     assert "never book flights" not in record, "a quote the owner never wrote"
@@ -165,7 +201,9 @@ def test_model_failure_falls_back_to_a_code_only_record_and_guards_against_thras
     turn(use_llm, "one more", "ok")
     turn(use_llm, "and another", "ok")
     plan = compaction.compact_thread(T, force=True)
-    assert plan.outcome == "fallback" and len(fake.prompts) == 1, "no model call right after a fallback"
+    assert plan.outcome == "fallback" and len(fake.prompts) == 1, (
+        "no model call right after a fallback"
+    )
 
 
 def test_a_turn_between_prepare_and_apply_skips_it(use_llm, model):
@@ -183,7 +221,12 @@ def test_nothing_from_before_a_clear_comes_back(use_llm, model):
     turn(use_llm, "my secret plan is Lisbon", "ok")
     import main
     from gateway.base import InboundMessage
-    asyncio.run(main.process_inbound_message(InboundMessage(user_id=1, chat_id=1, thread_id=T, user_text="/clear")))
+
+    asyncio.run(
+        main.process_inbound_message(
+            InboundMessage(user_id=1, chat_id=1, thread_id=T, user_text="/clear")
+        )
+    )
     day(use_llm)
     answers.append(good_state())
     compaction.compact_thread(T, force=True)
@@ -195,9 +238,20 @@ def test_open_requests_are_carried_then_expire(use_llm, model):
     day(use_llm)
     old = (datetime.now(UTC) - timedelta(days=5)).astimezone(compaction.ISRAEL_TZ)
     recent = datetime.now(UTC).astimezone(compaction.ISRAEL_TZ)
-    compaction._save_state({T: {"open_requests": [
-        {"quote": "find a restaurant", "asked_at": f"{recent:%Y-%m-%d %H:%M}", "status": "no choice yet"},
-        {"quote": "an ancient ask", "asked_at": f"{old:%Y-%m-%d %H:%M}", "status": "?"}]}})
+    compaction._save_state(
+        {
+            T: {
+                "open_requests": [
+                    {
+                        "quote": "find a restaurant",
+                        "asked_at": f"{recent:%Y-%m-%d %H:%M}",
+                        "status": "no choice yet",
+                    },
+                    {"quote": "an ancient ask", "asked_at": f"{old:%Y-%m-%d %H:%M}", "status": "?"},
+                ]
+            }
+        }
+    )
     answers.append(good_state())
     compaction.compact_thread(T, force=True)
     assert "find a restaurant" in fake.prompts[0] and "an ancient ask" not in fake.prompts[0]
@@ -224,7 +278,9 @@ def test_the_next_turn_sees_the_record_first(use_llm, model):
     use_llm(llm)
     agent.ask_jarvis("when does she land?", T)
     sent = llm.sent[0]
-    assert sent[1].content.startswith("[Earlier conversation"), "the record follows the system prompt"
+    assert sent[1].content.startswith("[Earlier conversation"), (
+        "the record follows the system prompt"
+    )
 
 
 def test_context_and_compact_commands(use_llm, model):
@@ -232,8 +288,11 @@ def test_context_and_compact_commands(use_llm, model):
     from gateway.base import InboundMessage
 
     def run(text):
-        return asyncio.run(main.process_inbound_message(
-            InboundMessage(user_id=1, chat_id=1, thread_id=T, user_text=text)))
+        return asyncio.run(
+            main.process_inbound_message(
+                InboundMessage(user_id=1, chat_id=1, thread_id=T, user_text=text)
+            )
+        )
 
     assert "No compacted record yet" in run("/context")
     assert "Nothing to compact" in run("/compact")
@@ -246,15 +305,49 @@ def test_context_and_compact_commands(use_llm, model):
 
 def test_record_layout(golden):
     now = datetime(2026, 3, 10, 15, 0, tzinfo=UTC)
-    rows = [{"ts": "2026-03-10T07:10:00+00:00", "role": "owner", "content": "book LY318 to Rome https://example.com/x",
-             "tool_name": None},
-            {"ts": "2026-03-10T07:11:00+00:00", "role": "jarvis", "content": "Booked, code K7X2PQ, ₪1,200.",
-             "tool_name": None}]
-    state = {"open_requests": [{"quote": "book LY318 to Rome", "asked_at": "2026-03-10 09:10", "status": "awaiting seat"}],
-             "done": [{"text": "Booked LY318 on 2026-03-10", "date": "2026-03-10"}],
-             "owner_rules": [], "learned": [{"text": "Prefers aisle seats", "date": "2026-03-10", "supersedes": "window",
-                                            "certainty": "stated"}],
-             "decisions": [], "lookup_hints": [{"topic": "Rome trip", "terms": ["LY318", "Rome"], "when": "2026-03-10"}]}
-    record = compaction.render(state, rows[:1], rows, now - timedelta(hours=36), now - timedelta(hours=1), now,
-                               fallback=False, covered=12)
+    rows = [
+        {
+            "ts": "2026-03-10T07:10:00+00:00",
+            "role": "owner",
+            "content": "book LY318 to Rome https://example.com/x",
+            "tool_name": None,
+        },
+        {
+            "ts": "2026-03-10T07:11:00+00:00",
+            "role": "jarvis",
+            "content": "Booked, code K7X2PQ, ₪1,200.",
+            "tool_name": None,
+        },
+    ]
+    state = {
+        "open_requests": [
+            {
+                "quote": "book LY318 to Rome",
+                "asked_at": "2026-03-10 09:10",
+                "status": "awaiting seat",
+            }
+        ],
+        "done": [{"text": "Booked LY318 on 2026-03-10", "date": "2026-03-10"}],
+        "owner_rules": [],
+        "learned": [
+            {
+                "text": "Prefers aisle seats",
+                "date": "2026-03-10",
+                "supersedes": "window",
+                "certainty": "stated",
+            }
+        ],
+        "decisions": [],
+        "lookup_hints": [{"topic": "Rome trip", "terms": ["LY318", "Rome"], "when": "2026-03-10"}],
+    }
+    record = compaction.render(
+        state,
+        rows[:1],
+        rows,
+        now - timedelta(hours=36),
+        now - timedelta(hours=1),
+        now,
+        fallback=False,
+        covered=12,
+    )
     golden("compaction_record.md", record)

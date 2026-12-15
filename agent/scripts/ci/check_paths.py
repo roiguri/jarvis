@@ -10,6 +10,7 @@ silently sharing prod's memory, database, and logs.
 Run:  python3 scripts/ci/check_paths.py     (exit 0 = clean, 1 = leak)
 Must run in a fresh interpreter — it sets JARVIS_ROOT before the app imports.
 """
+
 import os
 import shutil
 import sys
@@ -50,8 +51,9 @@ def _scan_for_leaks() -> list[str]:
 
 def main() -> int:
     # The root must be set BEFORE the app imports, or config binds first.
-    assert "config" not in sys.modules and "agent" not in sys.modules, \
+    assert "config" not in sys.modules and "agent" not in sys.modules, (
         "check_paths must run in a fresh interpreter (config/agent not yet imported)"
+    )
 
     scratch = tempfile.mkdtemp(prefix="jarvis-check-paths-")
     try:
@@ -65,6 +67,7 @@ def main() -> int:
 
         # derive() is a pure function — sanity-check both a normal and a trailing-slash root.
         import config
+
         d = config.derive("/tmp/x/")
         assert d["INSTANCE"] == "x", d
         assert d["MEMORY_DIR"] == "/tmp/x/jarvis_memory", d

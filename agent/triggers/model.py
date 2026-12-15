@@ -22,12 +22,14 @@ PARENT_TICK = "heartbeat"
 @dataclass(frozen=True)
 class At:
     """A one-shot instant. Always timezone-aware."""
+
     instant: datetime
 
 
 @dataclass(frozen=True)
 class Send:
     """Deliver fixed text to the owner. No model involved."""
+
     text: str
 
 
@@ -35,6 +37,7 @@ class Send:
 class Turn:
     """Wake Jarvis: run a background turn with this instruction. ``task``
     names a HEARTBEAT.md task whose block the turn is shown."""
+
     instruction: str
     task: str | None = None
 
@@ -59,8 +62,12 @@ class Trigger:
                 action["turn"]["task"] = self.action.task
         else:
             action = {"send": {"text": self.action.text}}
-        d = {"id": self.id, "when": {"at": self.when.instant.isoformat()}, "action": action,
-             "origin": self.origin}
+        d = {
+            "id": self.id,
+            "when": {"at": self.when.instant.isoformat()},
+            "action": action,
+            "origin": self.origin,
+        }
         if self.parent is not None:
             d["parent"] = self.parent
         if self.key is not None:

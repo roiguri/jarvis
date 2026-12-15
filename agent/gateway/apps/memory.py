@@ -43,10 +43,7 @@ _MAX_READ_BYTES = 1024 * 1024
 def _iso(ts: float) -> str:
     """Epoch seconds as ISO-8601 UTC, whole seconds."""
     return (
-        datetime.fromtimestamp(ts, tz=UTC)
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
+        datetime.fromtimestamp(ts, tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     )
 
 
@@ -131,9 +128,7 @@ def _read_sync(path: str) -> dict[str, Any]:
 
     st = os.stat(resolved)
     if st.st_size > _MAX_READ_BYTES:
-        raise AppInvalidRequest(
-            f"File is {st.st_size} bytes, over the {_MAX_READ_BYTES} limit"
-        )
+        raise AppInvalidRequest(f"File is {st.st_size} bytes, over the {_MAX_READ_BYTES} limit")
     try:
         with open(resolved, encoding="utf-8") as fh:
             content = fh.read()

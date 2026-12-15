@@ -78,9 +78,7 @@ def _require_destination(conn: sqlite3.Connection, ref: str | int) -> sqlite3.Ro
     else:
         name = (ref or "").strip()
         if not name:
-            raise TravelError(
-                f"A destination is required. Existing:\n{_destination_lines(conn)}"
-            )
+            raise TravelError(f"A destination is required. Existing:\n{_destination_lines(conn)}")
         row = conn.execute(
             "SELECT * FROM destinations WHERE name = ? COLLATE NOCASE", (name,)
         ).fetchone()
@@ -131,9 +129,7 @@ def manage_destination(
     """
     action = (action or "").strip().lower()
     if action not in ("list", "create", "update", "merge"):
-        return (
-            f"Error: Unknown action {action!r}. Use one of: list, create, update, merge."
-        )
+        return f"Error: Unknown action {action!r}. Use one of: list, create, update, merge."
     conn = _get_db()
     try:
         try:
@@ -153,8 +149,7 @@ def manage_destination(
                 tz = _validate_tz(timezone)
                 k = _validate_kind(kind)
                 cur = conn.execute(
-                    "INSERT INTO destinations(name, kind, country, timezone) "
-                    "VALUES(?,?,?,?)",
+                    "INSERT INTO destinations(name, kind, country, timezone) VALUES(?,?,?,?)",
                     (nm, k, country.strip() or None, tz),
                 )
                 conn.commit()
@@ -199,7 +194,8 @@ def manage_destination(
                 )
                 conn.commit()
                 return (
-                    f"Updated {dest['name']}: " + "; ".join(said)
+                    f"Updated {dest['name']}: "
+                    + "; ".join(said)
                     + ". This applies to every trip and place there."
                 )
 

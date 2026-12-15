@@ -37,16 +37,30 @@ from triggers.model import (
     Turn,
 )
 
-GATED_AND_PLAIN = ("# Heartbeat Tasks\n\n"
-                   "- **gated** | every 1h | gate: fake | notes: `heartbeat/gated.md`\n  Gated body.\n\n"
-                   "- **plain** | every 1h | notes: `heartbeat/plain.md`\n  Plain body.\n")
+GATED_AND_PLAIN = (
+    "# Heartbeat Tasks\n\n"
+    "- **gated** | every 1h | gate: fake | notes: `heartbeat/gated.md`\n  Gated body.\n\n"
+    "- **plain** | every 1h | notes: `heartbeat/plain.md`\n  Plain body.\n"
+)
 
 
 def ack(text="", n=90):
     """A heartbeat_respond call, notifying with ``text`` when given."""
-    return AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": [], "notify": bool(text), "summary": "wake done",
-        "notification_text": text}, n)])
+    return AIMessage(
+        content="",
+        tool_calls=[
+            tool_call(
+                "heartbeat_respond",
+                {
+                    "acted_tasks": [],
+                    "notify": bool(text),
+                    "summary": "wake done",
+                    "notification_text": text,
+                },
+                n,
+            )
+        ],
+    )
 
 
 def reset_store():
@@ -117,7 +131,13 @@ async def sched(monkeypatch, fake_outbox):
 @pytest.fixture
 def fake_gate(monkeypatch):
     """Registers the gate "fake", steered by the returned dict."""
-    fake = {"fire": False, "followups": [], "raise_check": False, "raise_handler": False, "seen": []}
+    fake = {
+        "fire": False,
+        "followups": [],
+        "raise_check": False,
+        "raise_handler": False,
+        "seen": [],
+    }
 
     def check(state):
         fake["seen"].append(state)
@@ -147,13 +167,16 @@ def heartbeat_md():
 
 # --- Scheduler and store -------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_hourly_tick_registered_on_the_hour():
     s = scheduler.init_scheduler()
     scheduler.add_heartbeat(heartbeat.run_heartbeat)
     job = s.get_job("heartbeat")
-    assert (job is not None, str(job.trigger) if job else None) == \
-        (True, "cron[hour='*/1', minute='0']")
+    assert (job is not None, str(job.trigger) if job else None) == (
+        True,
+        "cron[hour='*/1', minute='0']",
+    )
 
 
 def test_fresh_store_is_empty():
@@ -191,6 +214,7 @@ def test_corrupt_store_moved_aside():
 
 # --- manage_trigger ------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_create_list_cancel(sched):
     at = soon(3600).replace(microsecond=0)
@@ -198,39 +222,51 @@ async def test_create_list_cancel(sched):
     assert out.startswith("Reminder ["), "create reminder: confirms"
     rid = created_id(out)
     assert store.get(rid).action == Send("water the plants"), "create reminder: stored as a send"
-    assert (store.get(rid).origin, store.get(rid).parent) == (ORIGIN_OWNER, None), \
+    assert (store.get(rid).origin, store.get(rid).parent) == (ORIGIN_OWNER, None), (
         "create reminder: from chat is the owner's"
+    )
     assert sched.get_job(f"trigger_{rid}") is not None, "create reminder: armed"
     out = trig("create", at=at.isoformat(), instruction="check the download")
     assert out.startswith("Wake ["), "create wake: confirms"
     wid = created_id(out)
     assert store.get(wid).action == Turn("check the download"), "create wake: stored as a turn"
     listed = trig("list")
-    assert (f"[{rid}]" in listed and 'reminder: "water the plants"' in listed
-            and f"[{wid}]" in listed and 'wake: "check the download"' in listed
-            and "in 0h 59m" in listed), "list: shows both kinds"
+    assert (
+        f"[{rid}]" in listed
+        and 'reminder: "water the plants"' in listed
+        and f"[{wid}]" in listed
+        and 'wake: "check the download"' in listed
+        and "in 0h 59m" in listed
+    ), "list: shows both kinds"
     out = trig("cancel", trigger_id=rid)
     assert out.startswith(f"Cancelled reminder [{rid}]"), "cancel: confirms"
     assert store.get(rid) is None, "cancel: removed from store"
     assert sched.get_job(f"trigger_{rid}") is None, "cancel: disarmed"
     trig("cancel", trigger_id=wid)
     assert trig("list") == "Nothing scheduled.", "list: empty"
-    assert trig("cancel", trigger_id="nope").startswith("Nothing scheduled with id"), "cancel: unknown id"
+    assert trig("cancel", trigger_id="nope").startswith("Nothing scheduled with id"), (
+        "cancel: unknown id"
+    )
 
 
 @pytest.mark.asyncio
 async def test_create_refusals(sched):
     at = soon(3600).replace(microsecond=0)
-    assert trig("create", at="2020-01-01T00:00:00Z", message="x") == \
-        "Error: `at` must be in the future.", "past instant refused"
-    assert "no timezone offset" in trig("create", at="2030-01-01T09:00:00", message="x"), \
+    assert (
+        trig("create", at="2020-01-01T00:00:00Z", message="x")
+        == "Error: `at` must be in the future."
+    ), "past instant refused"
+    assert "no timezone offset" in trig("create", at="2030-01-01T09:00:00", message="x"), (
         "naive instant refused"
+    )
     assert trig("create", at=at.isoformat(), message="a", instruction="b").startswith(
-        "Error: create requires"), "needs exactly one of message/instruction"
+        "Error: create requires"
+    ), "needs exactly one of message/instruction"
     assert store.all_triggers() == [], "nothing stored by refusals"
 
 
 # --- Reminders firing ----------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_reminder_fires_on_time(sched, fake_outbox):
@@ -246,8 +282,9 @@ async def test_restore_after_restart(sched, fake_outbox):
     store.add(Trigger("next1", At(soon(3600)), Send("later")))
     await asyncio.gather(*scheduler.restore_pending())
     assert len(fake_outbox.sent) == 1, "past-due ran once"
-    assert fake_outbox.sent[0][1].startswith("[Originally scheduled for ") \
-        and fake_outbox.sent[0][1].endswith("missed while down"), "past-due carries its original time"
+    assert fake_outbox.sent[0][1].startswith("[Originally scheduled for ") and fake_outbox.sent[0][
+        1
+    ].endswith("missed while down"), "past-due carries its original time"
     assert store.get("late1") is None, "past-due removed"
     assert sched.get_job("trigger_next1") is not None, "future one armed"
     assert store.get("next1") is not None, "future one kept"
@@ -277,6 +314,7 @@ async def test_failed_send_gives_up(sched, fake_outbox):
 
 # --- Self-scheduling limits ----------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_self_scheduling_limits(sched):
     later = soon(30 * 24 * 3600).isoformat()  # no horizon limit: a month out is fine
@@ -284,43 +322,57 @@ async def test_self_scheduling_limits(sched):
     out = trig("create", at=later, instruction="follow up")
     assert out.startswith("Wake ["), "tick: may schedule a wake"
     tick_wake = store.get(created_id(out))
-    assert (tick_wake.origin, tick_wake.parent) == (ORIGIN_JARVIS, PARENT_TICK), \
+    assert (tick_wake.origin, tick_wake.parent) == (ORIGIN_JARVIS, PARENT_TICK), (
         "tick: wake is Jarvis's, parented to the tick"
+    )
     owner_wake = Trigger("ownwake1", At(soon(3600)), Turn("x"))
     as_background(owner_wake)
     out = trig("create", at=later, instruction="one more")
     assert out.startswith("Wake ["), "owner's wake: may schedule one follow-up"
     child = store.get(created_id(out))
-    assert (child.origin, child.parent) == (ORIGIN_JARVIS, "ownwake1"), \
+    assert (child.origin, child.parent) == (ORIGIN_JARVIS, "ownwake1"), (
         "owner's wake: follow-up parented to it"
+    )
     as_background(child)
-    assert "can't schedule another wake" in trig("create", at=later, instruction="and again"), \
+    assert "can't schedule another wake" in trig("create", at=later, instruction="and again"), (
         "follow-up wake: can't schedule another wake"
-    assert trig("create", at=later, message="fixed text").startswith("Reminder ["), \
+    )
+    assert trig("create", at=later, message="fixed text").startswith("Reminder ["), (
         "follow-up wake: can still set a plain reminder"
+    )
     as_background()
     for _ in range(MAX_PENDING_JARVIS_WAKES - 2):
         trig("create", at=later, instruction="filler")
-    assert "already pending" in trig("create", at=later, instruction="one too many"), \
+    assert "already pending" in trig("create", at=later, instruction="one too many"), (
         "cap: refused past the pending limit"
-    assert trig("create", at=later, message="still fine").startswith("Reminder ["), \
+    )
+    assert trig("create", at=later, message="still fine").startswith("Reminder ["), (
         "cap: reminders are not capped"
+    )
     as_chat()
-    assert trig("create", at=later, instruction="from the owner").startswith("Wake ["), \
+    assert trig("create", at=later, instruction="from the owner").startswith("Wake ["), (
         "chat: not capped"
+    )
 
 
 # --- Wakes ---------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_wake_runs_its_turn_and_delivers(sched, fake_outbox, use_llm):
     llm = use_llm(FakeLLM([ack("The download finished."), AIMessage(content="ok")]))
-    wid = created_id(trig("create", at=soon(1).isoformat(), instruction="check whether the download finished"))
+    wid = created_id(
+        trig("create", at=soon(1).isoformat(), instruction="check whether the download finished")
+    )
     await asyncio.sleep(2.5)
     first_input = [m for m in llm.sent[0] if m.type == "human"][-1].content
-    assert f"Scheduled wake [{wid}]" in first_input \
-        and "check whether the download finished" in first_input, "turn got its instruction"
-    assert fake_outbox.sent == [(EVENT_HEARTBEAT, "The download finished.")], "delivered as a heartbeat event"
+    assert (
+        f"Scheduled wake [{wid}]" in first_input
+        and "check whether the download finished" in first_input
+    ), "turn got its instruction"
+    assert fake_outbox.sent == [(EVENT_HEARTBEAT, "The download finished.")], (
+        "delivered as a heartbeat event"
+    )
     assert fake_outbox.meta == [{"trigger": wid}], "delivery names its trigger"
     assert store.get(wid) is None, "removed"
 
@@ -341,8 +393,10 @@ async def test_broken_wake_reported_never_rerun(sched, fake_outbox, use_llm):
     await asyncio.sleep(2.5)
     assert len(fake_outbox.sent) == 1, "one failure notice"
     assert fake_outbox.meta[0] == {"tick_failed": True}, "notice marked tick_failed"
-    assert "Scheduled wake" in fake_outbox.sent[0][1] and "summarize my inbox" in fake_outbox.sent[0][1], \
-        "notice names the wake"
+    assert (
+        "Scheduled wake" in fake_outbox.sent[0][1]
+        and "summarize my inbox" in fake_outbox.sent[0][1]
+    ), "notice names the wake"
     assert store.all_triggers() == [], "not kept for a re-run"
 
 
@@ -354,7 +408,9 @@ async def test_failed_delivery_retries_text_not_turn(sched, fake_outbox, use_llm
     wid = created_id(trig("create", at=soon(1).isoformat(), instruction="brief me before class"))
     await asyncio.sleep(1.6)
     kept = store.get(wid)
-    assert (kept.action if kept else None) == Send("Your class starts at 20:00."), "text kept as a send"
+    assert (kept.action if kept else None) == Send("Your class starts at 20:00."), (
+        "text kept as a send"
+    )
     await asyncio.sleep(2)
     assert [t for _, t in fake_outbox.sent] == ["Your class starts at 20:00."] * 2, "resent"
     assert len(llm.sent) == 2, "the turn ran once"
@@ -370,7 +426,9 @@ async def test_wake_waits_for_running_tick(sched, fake_outbox, use_llm):
     assert (len(llm.sent), fake_outbox.sent) == (0, []), "wake waits while a tick holds the thread"
     heartbeat.TURN_LOCK.release()
     await asyncio.sleep(1)
-    assert fake_outbox.sent == [(EVENT_HEARTBEAT, "done waiting")], "wake runs once the tick is done"
+    assert fake_outbox.sent == [(EVENT_HEARTBEAT, "done waiting")], (
+        "wake runs once the tick is done"
+    )
 
 
 @pytest.mark.asyncio
@@ -389,20 +447,35 @@ async def test_cancelled_queued_wake_does_not_run(sched, fake_outbox, use_llm):
 async def test_wake_sees_itself_in_turn(sched, use_llm):
     """Inside a real wake turn, the tool sees the running wake."""
     later = soon(7200).isoformat()
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("manage_trigger", {
-            "action": "create", "at": later, "instruction": "check again"}, 91)]),
-        ack(""), AIMessage(content="ok"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call(
+                            "manage_trigger",
+                            {"action": "create", "at": later, "instruction": "check again"},
+                            91,
+                        )
+                    ],
+                ),
+                ack(""),
+                AIMessage(content="ok"),
+            ]
+        )
+    )
     wid = created_id(trig("create", at=soon(1).isoformat(), instruction="check, then follow up"))
     await asyncio.sleep(2.5)
     rest = store.all_triggers()
     assert len(rest) == 1, "the wake created one follow-up"
-    assert (rest[0].origin, rest[0].parent) == (ORIGIN_JARVIS, wid), \
+    assert (rest[0].origin, rest[0].parent) == (ORIGIN_JARVIS, wid), (
         "follow-up is Jarvis's, parented to the wake"
+    )
 
 
 # --- The gate engine -----------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_gate_engine(sched, fake_outbox, fake_gate):
@@ -411,12 +484,15 @@ async def test_gate_engine(sched, fake_outbox, fake_gate):
     assert store.gate_state("t1") == {"n": 1}, "quiet check commits its state"
     assert store.all_triggers() == [], "quiet check schedules nothing"
     at = soon(3600).replace(microsecond=0)
-    fake.update(fire=True, followups=[Upsert("k:1:a", at, Turn("brief")), Upsert("k:1:b", at, Send("hi"))])
+    fake.update(
+        fire=True, followups=[Upsert("k:1:a", at, Turn("brief")), Upsert("k:1:b", at, Send("hi"))]
+    )
     assert await gates.evaluate("t1", "fake") is True, "fired check completes"
     made = {t.key: t for t in store.all_triggers()}
     assert sorted(made) == ["k:1:a", "k:1:b"], "follow-ups created"
-    assert {(t.origin, t.parent) for t in made.values()} == {(ORIGIN_CODE, "t1")}, \
+    assert {(t.origin, t.parent) for t in made.values()} == {(ORIGIN_CODE, "t1")}, (
         "follow-ups are code's, parented to the task"
+    )
     assert made["k:1:a"].action == Turn("brief", "t1"), "a gate's wake belongs to its task"
     assert all(sched.get_job(f"trigger_{t.id}") for t in made.values()), "follow-ups armed"
     ids = sorted(t.id for t in made.values())
@@ -424,8 +500,9 @@ async def test_gate_engine(sched, fake_outbox, fake_gate):
     assert sorted(t.id for t in store.all_triggers()) == ids, "same follow-ups twice change nothing"
     fake["followups"] = [Upsert("k:1:a", at + timedelta(hours=1), Turn("brief"))]
     await gates.evaluate("t1", "fake")
-    assert [t.when.instant for t in store.all_triggers() if t.key == "k:1:a"] == [at + timedelta(hours=1)], \
-        "a moved key is replaced, not doubled"
+    assert [t.when.instant for t in store.all_triggers() if t.key == "k:1:a"] == [
+        at + timedelta(hours=1)
+    ], "a moved key is replaced, not doubled"
     fake["followups"] = [Cancel("k:1:")]
     await gates.evaluate("t1", "fake")
     assert store.all_triggers() == [], "cancel by key prefix"
@@ -481,8 +558,9 @@ def arbox_fake(monkeypatch):
     registered, applied = [], []
     monkeypatch.setattr(arbox, "_fetch_registered", lambda: list(registered))
     monkeypatch.setattr(arbox, "_sync_attendance", lambda: (0, 0))
-    monkeypatch.setattr(arbox, "_apply_registered",
-                        lambda regs: applied.append([c["id"] for c in regs]) or "synced")
+    monkeypatch.setattr(
+        arbox, "_apply_registered", lambda regs: applied.append([c["id"] for c in regs]) or "synced"
+    )
     monkeypatch.setattr(gates, "_failures", {})
     return registered, applied
 
@@ -497,27 +575,41 @@ async def test_arbox_gate(sched, fake_outbox, arbox_fake):
     # never compares equal across zones, so a local start fails the night of the change.
     start = il(30)[2].astimezone(UTC)
     assert applied == [[101]], "DB synced with the fetched set"
-    assert k["arbox:101:brief"].when.instant == start - timedelta(hours=2), "briefing 2h before the class"
-    assert k["arbox:101:checkin"].when.instant == start + timedelta(minutes=60), "check-in when the class ends"
+    assert k["arbox:101:brief"].when.instant == start - timedelta(hours=2), (
+        "briefing 2h before the class"
+    )
+    assert k["arbox:101:checkin"].when.instant == start + timedelta(minutes=60), (
+        "check-in when the class ends"
+    )
     assert {t.action.task for t in k.values()} == {TASK}, "wakes are linked to the crossfit task"
-    assert [x for x in k if x.startswith("arbox:change:")] == [], "the first run records the set, no change wake"
+    assert [x for x in k if x.startswith("arbox:change:")] == [], (
+        "the first run records the set, no change wake"
+    )
     applied.clear()
     await gates.evaluate(TASK, arbox.GATE)
-    assert (applied, sorted(by_key())) == ([], ["arbox:101:brief", "arbox:101:checkin"]), \
+    assert (applied, sorted(by_key())) == ([], ["arbox:101:brief", "arbox:101:checkin"]), (
         "unchanged registrations don't sync or schedule"
+    )
 
     registered.append(cls(102, 1))
     await gates.evaluate(TASK, arbox.GATE)
     k = by_key()
     brief = k["arbox:102:brief"].when.instant
-    assert abs((brief - datetime.now(UTC)).total_seconds()) < 10, "a class under 2h away is briefed now"
+    assert abs((brief - datetime.now(UTC)).total_seconds()) < 10, (
+        "a class under 2h away is briefed now"
+    )
     change = [t for x, t in k.items() if x.startswith("arbox:change:")]
     assert len(change) == 1, "a new booking wakes Jarvis now, once"
-    assert change[0].action.instruction.startswith("The hourly Arbox check found the bookings changed — new: ") \
-        and (change[0].when.instant - datetime.now(UTC)).total_seconds() < 10, "...naming the change"
+    assert (
+        change[0].action.instruction.startswith(
+            "The hourly Arbox check found the bookings changed — new: "
+        )
+        and (change[0].when.instant - datetime.now(UTC)).total_seconds() < 10
+    ), "...naming the change"
     checkin = k["arbox:102:checkin"].when.instant.astimezone(ISRAEL_TZ).strftime("%H:%M")
-    assert f"— briefing now, check-in {checkin}." in change[0].action.instruction, \
+    assert f"— briefing now, check-in {checkin}." in change[0].action.instruction, (
         "...and the times its wakes were scheduled for"
+    )
     for t in change:
         store.remove(t.id)
         scheduler.disarm(t.id)
@@ -527,14 +619,21 @@ async def test_arbox_gate(sched, fake_outbox, arbox_fake):
     k = by_key()
     assert [x for x in k if x.startswith("arbox:101:")] == [], "a dropped class loses its wakes"
     change = [t for x, t in k.items() if x.startswith("arbox:change:")]
-    assert len(change) == 1 and "dropped: " in change[0].action.instruction \
-        and "Scheduled:" not in change[0].action.instruction, "...and wakes Jarvis now about it"
+    assert (
+        len(change) == 1
+        and "dropped: " in change[0].action.instruction
+        and "Scheduled:" not in change[0].action.instruction
+    ), "...and wakes Jarvis now about it"
     for t in change:
         store.remove(t.id)
         scheduler.disarm(t.id)
 
-    past = {"classes": {"103": {"date": il(-3)[0], "time": il(-3)[1], "category": "WOD"},
-                        "102": store.gate_state(TASK)["classes"]["102"]}}
+    past = {
+        "classes": {
+            "103": {"date": il(-3)[0], "time": il(-3)[1], "category": "WOD"},
+            "102": store.gate_state(TASK)["classes"]["102"],
+        }
+    }
     store.set_gate_state(TASK, past)
     applied.clear()
     await gates.evaluate(TASK, arbox.GATE)
@@ -546,12 +645,15 @@ async def test_arbox_gate(sched, fake_outbox, arbox_fake):
     registered[:] = []
     applied.clear()
     await gates.evaluate(TASK, arbox.GATE)
-    assert (applied, [t.key for t in store.all_triggers()]) == ([], []), "a single empty fetch drops nothing"
+    assert (applied, [t.key for t in store.all_triggers()]) == ([], []), (
+        "a single empty fetch drops nothing"
+    )
     assert sorted(store.gate_state(TASK)["classes"]) == ["102"], "...and keeps the known classes"
     await gates.evaluate(TASK, arbox.GATE)
     assert applied == [[]], "a second empty fetch is believed"
-    assert any("dropped: " in t.action.instruction for t in store.all_triggers()), \
+    assert any("dropped: " in t.action.instruction for t in store.all_triggers()), (
         "...and wakes Jarvis about the drop"
+    )
 
 
 @pytest.mark.asyncio
@@ -576,15 +678,35 @@ async def test_arbox_unchanged_tick_writes_nothing(sched, arbox_fake):
 
 # --- Ticks and gated tasks -----------------------------------------------------
 
+
 @pytest.mark.asyncio
-async def test_gated_tasks_never_reach_the_model(sched, use_llm, fake_gate, heartbeat_md, monkeypatch):
+async def test_gated_tasks_never_reach_the_model(
+    sched, use_llm, fake_gate, heartbeat_md, monkeypatch
+):
     heartbeat_md(GATED_AND_PLAIN)
     monkeypatch.setattr(heartbeat_state, "any_due", lambda now: (True, ["gated", "plain"]))
-    llm = use_llm(FakeLLM([AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": ["plain"], "notify": False, "summary": "s"}, 92)]), AIMessage(content="ok")]))
+    llm = use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call(
+                            "heartbeat_respond",
+                            {"acted_tasks": ["plain"], "notify": False, "summary": "s"},
+                            92,
+                        )
+                    ],
+                ),
+                AIMessage(content="ok"),
+            ]
+        )
+    )
     await heartbeat.run_heartbeat()
     system = llm.sent[0][0].content
-    assert "Plain body." in system and "Gated body." not in system, "only the ungated task reaches the model"
+    assert "Plain body." in system and "Gated body." not in system, (
+        "only the ungated task reaches the model"
+    )
     assert "gated" not in system.replace("ungated", ""), "the gated task isn't even named"
     stamps = heartbeat_state.load_state().get("last_run", {})
     assert sorted(stamps) == ["gated", "plain"], "both tasks stamped"
@@ -598,7 +720,9 @@ async def test_gated_tasks_never_reach_the_model(sched, use_llm, fake_gate, hear
 
 
 @pytest.mark.asyncio
-async def test_fail_open_tick_keeps_gated_tasks_away(sched, use_llm, fake_gate, heartbeat_md, monkeypatch):
+async def test_fail_open_tick_keeps_gated_tasks_away(
+    sched, use_llm, fake_gate, heartbeat_md, monkeypatch
+):
     """The due-gate failing open still keeps gated tasks away from the model."""
     heartbeat_md(GATED_AND_PLAIN)
 
@@ -606,8 +730,23 @@ async def test_fail_open_tick_keeps_gated_tasks_away(sched, use_llm, fake_gate, 
         raise RuntimeError("gate maths broke")
 
     monkeypatch.setattr(heartbeat_state, "any_due", broken)
-    llm = use_llm(FakeLLM([AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": [], "notify": False, "summary": "s"}, 93)]), AIMessage(content="ok")]))
+    llm = use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call(
+                            "heartbeat_respond",
+                            {"acted_tasks": [], "notify": False, "summary": "s"},
+                            93,
+                        )
+                    ],
+                ),
+                AIMessage(content="ok"),
+            ]
+        )
+    )
     await heartbeat.run_heartbeat()
     system = llm.sent[0][0].content
     assert "Plain body." in system and "Gated body." not in system, "ungated tasks shown, gated not"
@@ -616,11 +755,28 @@ async def test_fail_open_tick_keeps_gated_tasks_away(sched, use_llm, fake_gate, 
 @pytest.mark.asyncio
 async def test_unknown_gate_falls_back_to_the_model(sched, use_llm, heartbeat_md, monkeypatch):
     """A typo'd gate name runs the task in the model rather than hiding it."""
-    heartbeat_md("# Heartbeat Tasks\n\n"
-                 "- **typo** | every 1h | gate: arbx | notes: `heartbeat/typo.md`\n  Typo body.\n")
+    heartbeat_md(
+        "# Heartbeat Tasks\n\n"
+        "- **typo** | every 1h | gate: arbx | notes: `heartbeat/typo.md`\n  Typo body.\n"
+    )
     monkeypatch.setattr(heartbeat_state, "any_due", lambda now: (True, ["typo"]))
-    llm = use_llm(FakeLLM([AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": ["typo"], "notify": False, "summary": "s"}, 94)]), AIMessage(content="ok")]))
+    llm = use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call(
+                            "heartbeat_respond",
+                            {"acted_tasks": ["typo"], "notify": False, "summary": "s"},
+                            94,
+                        )
+                    ],
+                ),
+                AIMessage(content="ok"),
+            ]
+        )
+    )
     await heartbeat.run_heartbeat()
     assert bool(llm.sent) and "Typo body." in llm.sent[0][0].content
 
@@ -629,7 +785,13 @@ async def test_unknown_gate_falls_back_to_the_model(sched, use_llm, heartbeat_md
 async def test_task_linked_wake_sees_its_block(sched, use_llm, fake_gate, heartbeat_md):
     heartbeat_md(GATED_AND_PLAIN)
     llm = use_llm(FakeLLM([ack(""), AIMessage(content="ok")]))
-    wake = Trigger("linked01", At(soon(-1)), Turn("Pre-class briefing: Mon 20:00 WOD.", "gated"), ORIGIN_CODE, "gated")
+    wake = Trigger(
+        "linked01",
+        At(soon(-1)),
+        Turn("Pre-class briefing: Mon 20:00 WOD.", "gated"),
+        ORIGIN_CODE,
+        "gated",
+    )
     store.add(wake)
     await heartbeat.run_wake(wake)
     system = llm.sent[0][0].content

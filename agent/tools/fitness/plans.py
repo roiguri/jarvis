@@ -87,7 +87,9 @@ def manage_fitness_plan(
             # Capture the pre-update target so a real change can be recorded in
             # plan_target_history — past weeks stay judged by the target that
             # was actually in force then, not silently rewritten by this edit.
-            prev = conn.execute("SELECT weekly_target_count FROM plans WHERE plan_id=?", (plan_id,)).fetchone()
+            prev = conn.execute(
+                "SELECT weekly_target_count FROM plans WHERE plan_id=?", (plan_id,)
+            ).fetchone()
             target_changed = (
                 weekly_target_count is not None
                 and prev is not None
@@ -112,7 +114,9 @@ def manage_fitness_plan(
 
             conn.commit()
             conn.close()
-            summary = ", ".join(f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1], strict=True))
+            summary = ", ".join(
+                f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1], strict=True)
+            )
             return f"Updated plan {plan_id}: {summary}."
 
         elif action == "list":

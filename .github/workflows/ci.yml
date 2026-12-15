@@ -200,8 +200,10 @@ jobs:
       - name: Install dependencies
         run: pip install -e ../packages/bot-contract -r requirements-dev.txt
 
-      - name: Boundary lint (ruff TID251)
-        run: ruff check .
+      - name: Lint and format check (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
 
       - name: Path-isolation guard
         run: python scripts/ci/check_paths.py

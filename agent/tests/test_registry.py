@@ -14,6 +14,7 @@ def make_tool(name):
     def t(x: str) -> str:
         """A fake tool."""
         return x
+
     return t
 
 
@@ -29,12 +30,14 @@ def fake_registry(monkeypatch):
     reg(namespace="travel")(make_tool("trip_tool"))
     reg(namespace="media/radarr", destructive=True)(make_tool("radarr_tool"))
     reg(namespace="media/sonarr")(make_tool("sonarr_tool"))
-    meta.update({
-        "travel": ("Trips.", "Travel rules."),
-        "media": ("Media index.", ""),
-        "media/radarr": ("Movies.", "Radarr rules."),
-        "media/sonarr": ("Series.", ""),
-    })
+    meta.update(
+        {
+            "travel": ("Trips.", "Travel rules."),
+            "media": ("Media index.", ""),
+            "media/radarr": ("Movies.", "Radarr rules."),
+            "media/sonarr": ("Series.", ""),
+        }
+    )
     return meta
 
 
@@ -43,6 +46,7 @@ def names(tools):
 
 
 # --- registration ---------------------------------------------------------------
+
 
 def test_reregistering_with_same_metadata_is_idempotent(fake_registry):
     t = registry._REGISTRY["trip_tool"].tool
@@ -61,6 +65,7 @@ def test_register_must_wrap_a_tool(fake_registry):
 
 
 # --- binding --------------------------------------------------------------------
+
 
 def test_core_always_bound_skills_only_when_active(fake_registry):
     assert names(registry.get_tools("user", set())) == ["core_tool"]
@@ -97,6 +102,7 @@ def test_skill_namespaces_include_derived_parents(fake_registry):
 
 # --- the prompt's skill block ---------------------------------------------------
 
+
 def test_children_hidden_until_the_parent_is_active(fake_registry):
     idle = registry.compact_skill_list("user", set())
     assert "- media: Media index." in idle and "media/radarr" not in idle
@@ -125,19 +131,28 @@ def test_missing_description_is_marked(fake_registry):
 
 # --- SKILL.md frontmatter -------------------------------------------------------
 
-@pytest.mark.parametrize("text, meta, body", [
-    ("---\nname: x\ndescription: Does X.\n---\nRule one.\n", {"name": "x", "description": "Does X."}, "Rule one."),
-    ("---\ndescription: Only a header.\n---\n", {"description": "Only a header."}, ""),
-    ("No frontmatter at all.\n", {}, "No frontmatter at all."),
-    ("---\ndescription: never closed\nbody\n", {}, "---\ndescription: never closed\nbody"),
-    ("---\n: : bad yaml [\n---\nBody.\n", {}, "Body."),
-    ("---\n- a list\n---\nBody.\n", {}, "Body."),
-])
+
+@pytest.mark.parametrize(
+    "text, meta, body",
+    [
+        (
+            "---\nname: x\ndescription: Does X.\n---\nRule one.\n",
+            {"name": "x", "description": "Does X."},
+            "Rule one.",
+        ),
+        ("---\ndescription: Only a header.\n---\n", {"description": "Only a header."}, ""),
+        ("No frontmatter at all.\n", {}, "No frontmatter at all."),
+        ("---\ndescription: never closed\nbody\n", {}, "---\ndescription: never closed\nbody"),
+        ("---\n: : bad yaml [\n---\nBody.\n", {}, "Body."),
+        ("---\n- a list\n---\nBody.\n", {}, "Body."),
+    ],
+)
 def test_parse_frontmatter(text, meta, body):
     assert registry._parse_frontmatter(text) == (meta, body)
 
 
 # --- the real repo --------------------------------------------------------------
+
 
 @pytest.mark.parametrize("ns", sorted(registry.skill_namespaces()))
 def test_every_skill_has_a_description(ns):

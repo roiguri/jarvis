@@ -25,17 +25,19 @@ _SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 #
 # So this is a constant and must stay one. Never build it from caller input, and
 # treat adding a field as a deliberate pricing change rather than a code tweak.
-_FIELD_MASK = ",".join((
-    "places.id",
-    "places.displayName",
-    "places.formattedAddress",
-    "places.location",
-    "places.types",
-    "places.primaryType",
-    "places.primaryTypeDisplayName",
-    "places.googleMapsUri",
-    "places.addressComponents",
-))
+_FIELD_MASK = ",".join(
+    (
+        "places.id",
+        "places.displayName",
+        "places.formattedAddress",
+        "places.location",
+        "places.types",
+        "places.primaryType",
+        "places.primaryTypeDisplayName",
+        "places.googleMapsUri",
+        "places.addressComponents",
+    )
+)
 
 # Enough to choose between branches of a chain without turning the reply into a
 # directory. The whole reason lookup is its own tool is that a human or the model
@@ -170,60 +172,126 @@ def _locality_of(candidate: dict) -> tuple[str | None, str | None]:
 # survives in google_type / google_type_label / google_types, so re-cutting
 # these buckets later is a migration, not a re-fetch.
 CATEGORIES = (
-    "restaurant", "cafe", "dessert", "bar", "market",
-    "sights", "outdoors", "shopping", "lodging", "transit", "other",
+    "restaurant",
+    "cafe",
+    "dessert",
+    "bar",
+    "market",
+    "sights",
+    "outdoors",
+    "shopping",
+    "lodging",
+    "transit",
+    "other",
 )
 
 # Exact type -> bucket. Only types worth naming individually; the suffix rules
 # below catch the long tail, including cuisines Google has not invented yet.
 _TYPE_TO_CATEGORY = {
     # eating
-    "restaurant": "restaurant", "fine_dining_restaurant": "restaurant",
-    "fast_food_restaurant": "restaurant", "food_court": "restaurant",
-    "steak_house": "restaurant", "buffet_restaurant": "restaurant",
+    "restaurant": "restaurant",
+    "fine_dining_restaurant": "restaurant",
+    "fast_food_restaurant": "restaurant",
+    "food_court": "restaurant",
+    "steak_house": "restaurant",
+    "buffet_restaurant": "restaurant",
     # drinking coffee
-    "cafe": "cafe", "coffee_shop": "cafe", "cafeteria": "cafe",
-    "tea_house": "cafe", "juice_shop": "cafe", "bubble_tea_shop": "cafe",
-    "breakfast_restaurant": "cafe", "brunch_restaurant": "cafe",
-    "sandwich_shop": "restaurant", "bagel_shop": "restaurant",
-    "kebab_shop": "restaurant", "pizza_shop": "restaurant",
+    "cafe": "cafe",
+    "coffee_shop": "cafe",
+    "cafeteria": "cafe",
+    "tea_house": "cafe",
+    "juice_shop": "cafe",
+    "bubble_tea_shop": "cafe",
+    "breakfast_restaurant": "cafe",
+    "brunch_restaurant": "cafe",
+    "sandwich_shop": "restaurant",
+    "bagel_shop": "restaurant",
+    "kebab_shop": "restaurant",
+    "pizza_shop": "restaurant",
     "acai_shop": "dessert",
     # sweet things
-    "bakery": "dessert", "pastry_shop": "dessert", "dessert_shop": "dessert",
-    "dessert_restaurant": "dessert", "ice_cream_shop": "dessert",
-    "chocolate_shop": "dessert", "chocolate_factory": "dessert",
-    "candy_store": "dessert", "donut_shop": "dessert", "confectionery": "dessert",
+    "bakery": "dessert",
+    "pastry_shop": "dessert",
+    "dessert_shop": "dessert",
+    "dessert_restaurant": "dessert",
+    "ice_cream_shop": "dessert",
+    "chocolate_shop": "dessert",
+    "chocolate_factory": "dessert",
+    "candy_store": "dessert",
+    "donut_shop": "dessert",
+    "confectionery": "dessert",
     # drinking otherwise
-    "bar": "bar", "pub": "bar", "wine_bar": "bar", "bar_and_grill": "bar",
-    "night_club": "bar", "brewery": "bar", "distillery": "bar",
+    "bar": "bar",
+    "pub": "bar",
+    "wine_bar": "bar",
+    "bar_and_grill": "bar",
+    "night_club": "bar",
+    "brewery": "bar",
+    "distillery": "bar",
     # buying food
-    "market": "market", "farmers_market": "market", "supermarket": "market",
-    "grocery_store": "market", "food_store": "market",
+    "market": "market",
+    "farmers_market": "market",
+    "supermarket": "market",
+    "grocery_store": "market",
+    "food_store": "market",
     # things to look at
-    "museum": "sights", "art_gallery": "sights", "tourist_attraction": "sights",
-    "historical_landmark": "sights", "historical_place": "sights",
-    "monument": "sights", "cultural_landmark": "sights", "cultural_center": "sights",
-    "church": "sights", "mosque": "sights", "synagogue": "sights",
-    "hindu_temple": "sights", "place_of_worship": "sights",
-    "performing_arts_theater": "sights", "opera_house": "sights",
-    "concert_hall": "sights", "observation_deck": "sights", "planetarium": "sights",
-    "zoo": "sights", "aquarium": "sights", "amusement_park": "sights",
-    "castle": "sights", "palace": "sights",
+    "museum": "sights",
+    "art_gallery": "sights",
+    "tourist_attraction": "sights",
+    "historical_landmark": "sights",
+    "historical_place": "sights",
+    "monument": "sights",
+    "cultural_landmark": "sights",
+    "cultural_center": "sights",
+    "church": "sights",
+    "mosque": "sights",
+    "synagogue": "sights",
+    "hindu_temple": "sights",
+    "place_of_worship": "sights",
+    "performing_arts_theater": "sights",
+    "opera_house": "sights",
+    "concert_hall": "sights",
+    "observation_deck": "sights",
+    "planetarium": "sights",
+    "zoo": "sights",
+    "aquarium": "sights",
+    "amusement_park": "sights",
+    "castle": "sights",
+    "palace": "sights",
     # things to be outside in
-    "park": "outdoors", "national_park": "outdoors", "state_park": "outdoors",
-    "garden": "outdoors", "botanical_garden": "outdoors", "beach": "outdoors",
-    "hiking_area": "outdoors", "wildlife_park": "outdoors", "campground": "outdoors",
-    "natural_feature": "outdoors", "marina": "outdoors",
+    "park": "outdoors",
+    "national_park": "outdoors",
+    "state_park": "outdoors",
+    "garden": "outdoors",
+    "botanical_garden": "outdoors",
+    "beach": "outdoors",
+    "hiking_area": "outdoors",
+    "wildlife_park": "outdoors",
+    "campground": "outdoors",
+    "natural_feature": "outdoors",
+    "marina": "outdoors",
     # sleeping
-    "hotel": "lodging", "lodging": "lodging", "motel": "lodging",
-    "hostel": "lodging", "guest_house": "lodging", "resort_hotel": "lodging",
-    "bed_and_breakfast": "lodging", "inn": "lodging", "cottage": "lodging",
+    "hotel": "lodging",
+    "lodging": "lodging",
+    "motel": "lodging",
+    "hostel": "lodging",
+    "guest_house": "lodging",
+    "resort_hotel": "lodging",
+    "bed_and_breakfast": "lodging",
+    "inn": "lodging",
+    "cottage": "lodging",
     # moving
-    "airport": "transit", "international_airport": "transit",
-    "transit_station": "transit", "bus_stop": "transit", "ferry_terminal": "transit",
-    "taxi_stand": "transit", "car_rental": "transit", "parking": "transit",
+    "airport": "transit",
+    "international_airport": "transit",
+    "transit_station": "transit",
+    "bus_stop": "transit",
+    "ferry_terminal": "transit",
+    "taxi_stand": "transit",
+    "car_rental": "transit",
+    "parking": "transit",
     # buying otherwise
-    "shopping_mall": "shopping", "market_place": "shopping",
+    "shopping_mall": "shopping",
+    "market_place": "shopping",
 }
 
 # Checked in order, after the exact table misses. `_restaurant` alone covers
@@ -265,9 +333,7 @@ def _validate_category(category: str) -> str | None:
     if not c:
         return None
     if c not in CATEGORIES:
-        raise TravelError(
-            f"Unknown category {c!r}. Use one of: {', '.join(CATEGORIES)}."
-        )
+        raise TravelError(f"Unknown category {c!r}. Use one of: {', '.join(CATEGORIES)}.")
     return c
 
 
@@ -345,9 +411,7 @@ def _require_place(conn: sqlite3.Connection, place_id: int) -> sqlite3.Row:
         raise TravelError(f"A place_id is required. Saved places:\n{_place_lines(conn)}")
     row = conn.execute("SELECT * FROM places WHERE place_id = ?", (place_id,)).fetchone()
     if row is None:
-        raise TravelError(
-            f"No place with id {place_id}. Saved places:\n{_place_lines(conn)}"
-        )
+        raise TravelError(f"No place with id {place_id}. Saved places:\n{_place_lines(conn)}")
     return row
 
 
@@ -439,7 +503,13 @@ def manage_place(
             not know, or to correct a bucket that came out wrong.
     """
     action = (action or "").strip().lower()
-    if action not in ("search", "save", "list", "update", "delete",):
+    if action not in (
+        "search",
+        "save",
+        "list",
+        "update",
+        "delete",
+    ):
         # Checked before anything else is required: an unknown action must not
         # be reported as a missing id, which is what the model would then try to
         # fix.
@@ -483,14 +553,16 @@ def manage_place(
                 # passed win — the caller correcting a name is more current than
                 # the lookup that produced it.
                 fields = dict(_SEARCH_CACHE.get(gid, {})) if gid else {}
-                fields.update({
-                    "google_place_id": gid,
-                    "title": title.strip(),
-                    "address": address.strip() or fields.get("address"),
-                    "maps_url": maps_url.strip() or fields.get("maps_url"),
-                    "category": _validate_category(category)
-                                or _categorize(fields.get("google_type")),
-                })
+                fields.update(
+                    {
+                        "google_place_id": gid,
+                        "title": title.strip(),
+                        "address": address.strip() or fields.get("address"),
+                        "maps_url": maps_url.strip() or fields.get("maps_url"),
+                        "category": _validate_category(category)
+                        or _categorize(fields.get("google_type")),
+                    }
+                )
                 fields.setdefault("lat", None)
                 fields.setdefault("lng", None)
                 fields.setdefault("google_type", None)
@@ -498,9 +570,7 @@ def manage_place(
                 fields.setdefault("google_types", None)
                 fields.setdefault("city", None)
                 fields.setdefault("country", None)
-                fields["destination_id"] = _resolve_destination(
-                    conn, destination, "", fields
-                )
+                fields["destination_id"] = _resolve_destination(conn, destination, "", fields)
                 pid, created = _upsert_place(conn, fields)
                 conn.commit()
                 if not created:
@@ -514,8 +584,10 @@ def manage_place(
                 if category.strip():
                     _validate_category(category)
                 for col, val in (
-                    ("title", title), ("address", address),
-                    ("maps_url", maps_url), ("category", category),
+                    ("title", title),
+                    ("address", address),
+                    ("maps_url", maps_url),
+                    ("category", category),
                 ):
                     if val.strip():
                         value = val.strip().lower() if col == "category" else val.strip()
@@ -548,12 +620,8 @@ def _delete_place(conn: sqlite3.Connection, place: sqlite3.Row) -> str:
     what makes this refuse in the first place.
     """
     pid = place["place_id"]
-    n_wish = conn.execute(
-        "SELECT COUNT(*) FROM wishlist WHERE place_id = ?", (pid,)
-    ).fetchone()[0]
-    n_itin = conn.execute(
-        "SELECT COUNT(*) FROM itinerary WHERE place_id = ?", (pid,)
-    ).fetchone()[0]
+    n_wish = conn.execute("SELECT COUNT(*) FROM wishlist WHERE place_id = ?", (pid,)).fetchone()[0]
+    n_itin = conn.execute("SELECT COUNT(*) FROM itinerary WHERE place_id = ?", (pid,)).fetchone()[0]
     if n_wish or n_itin:
         raise TravelError(
             f"Place {pid} ({place['title']}) is still used by {n_wish} wishlist item(s) "
@@ -563,6 +631,7 @@ def _delete_place(conn: sqlite3.Connection, place: sqlite3.Row) -> str:
     conn.execute("DELETE FROM places WHERE place_id = ?", (pid,))
     conn.commit()
     return f"Deleted place {pid} — {place['title']}."
+
 
 def _resolve_destination(
     conn, destination: str, trip_id: str = "", place_fields: dict | None = None
@@ -587,10 +656,16 @@ def _resolve_destination(
         if row:
             return row["destination_id"]
     city = (place_fields or {}).get("city")
-    hint = f" Google filed it under {city!r}, which may or may not be the name you use." if city else ""
+    hint = (
+        f" Google filed it under {city!r}, which may or may not be the name you use."
+        if city
+        else ""
+    )
     raise TravelError(
-        "Which destination is this place in? Pass destination=<name>." + hint
-        + "\nExisting:\n" + _destination_lines(conn)
+        "Which destination is this place in? Pass destination=<name>."
+        + hint
+        + "\nExisting:\n"
+        + _destination_lines(conn)
     )
 
 
@@ -614,13 +689,9 @@ def _resolve_place(
     restaurant.
     """
     if place_id:
-        row = conn.execute(
-            "SELECT place_id FROM places WHERE place_id = ?", (place_id,)
-        ).fetchone()
+        row = conn.execute("SELECT place_id FROM places WHERE place_id = ?", (place_id,)).fetchone()
         if row is None:
-            raise TravelError(
-                f"No place with id {place_id}. Saved places:\n{_place_lines(conn)}"
-            )
+            raise TravelError(f"No place with id {place_id}. Saved places:\n{_place_lines(conn)}")
         return place_id
 
     gid = google_place_id.strip() or None
@@ -637,15 +708,16 @@ def _resolve_place(
             f"google_place_id {gid!r} is not from a recent search, so there is no "
             "title for it. Search for the place again, or pass a title."
         )
-    fields.update({
-        "google_place_id": gid,
-        "title": resolved_title,
-        "address": address.strip() or fields.get("address"),
-        "maps_url": maps_url.strip() or fields.get("maps_url"),
-        "category": _validate_category(category) or _categorize(fields.get("google_type")),
-    })
-    for k in ("lat", "lng", "google_type", "google_type_label", "google_types",
-              "city", "country"):
+    fields.update(
+        {
+            "google_place_id": gid,
+            "title": resolved_title,
+            "address": address.strip() or fields.get("address"),
+            "maps_url": maps_url.strip() or fields.get("maps_url"),
+            "category": _validate_category(category) or _categorize(fields.get("google_type")),
+        }
+    )
+    for k in ("lat", "lng", "google_type", "google_type_label", "google_types", "city", "country"):
         fields.setdefault(k, None)
     fields["destination_id"] = _resolve_destination(conn, destination, trip_id, fields)
     new_id, _ = _upsert_place(conn, fields)

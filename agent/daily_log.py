@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 DAILY_DIR = os.path.join(config.MEMORY_DIR, "daily")
 PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "daily_log.md")
 TIMEOUT_S = 180
-MAX_TOKENS = 16384   # the model's thinking counts against it too
+MAX_TOKENS = 16384  # the model's thinking counts against it too
 
 
 class Truncated(Exception):
@@ -60,16 +60,21 @@ def build_input(day: date, until: datetime | None = None) -> str | None:
     if until is not None:
         end = min(end, until)
     background = episodes_today._background_lines(start.astimezone(UTC), end.astimezone(UTC))
-    rows = [r for r in compaction._span_rows(OWNER_THREAD_ID, start, end)
-            if r["role"] in ("owner", "jarvis", "jarvis_sent")]
+    rows = [
+        r
+        for r in compaction._span_rows(OWNER_THREAD_ID, start, end)
+        if r["role"] in ("owner", "jarvis", "jarvis_sent")
+    ]
     if not (background or rows):
         return None
-    return "\n\n".join([
-        f"Day: {day:%A %Y-%m-%d}, Israel time.",
-        "In the background (heartbeat checks and scheduled wakes):\n"
-        + ("\n".join(f"- {line}" for line in background) or "(nothing)"),
-        "Conversation:\n" + (compaction._transcript(rows) or "(none)"),
-    ])
+    return "\n\n".join(
+        [
+            f"Day: {day:%A %Y-%m-%d}, Israel time.",
+            "In the background (heartbeat checks and scheduled wakes):\n"
+            + ("\n".join(f"- {line}" for line in background) or "(nothing)"),
+            "Conversation:\n" + (compaction._transcript(rows) or "(none)"),
+        ]
+    )
 
 
 def compose(day: date, now: datetime | None = None) -> str | None:
@@ -90,7 +95,9 @@ def compose(day: date, now: datetime | None = None) -> str | None:
         try:
             response = _model().invoke([SystemMessage(content=system), HumanMessage(content=user)])
         except Exception as e:
-            telemetry.record_llm_call(None, latency_ms=_ms_since(t0), error=f"{type(e).__name__}: {e}")
+            telemetry.record_llm_call(
+                None, latency_ms=_ms_since(t0), error=f"{type(e).__name__}: {e}"
+            )
             raise
         reason = agent._finish_reason(response)
         telemetry.record_llm_call(response, latency_ms=_ms_since(t0), finish_reason=reason)

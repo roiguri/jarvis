@@ -51,9 +51,13 @@ def _get_safe_path(filename: str) -> str:
     root = os.path.realpath(config.MEMORY_DIR)
     safe_path = os.path.realpath(os.path.join(config.MEMORY_DIR, filename))
     if not safe_path.startswith(root + os.sep) and safe_path != root:
-        raise ValueError("Security Violation: Attempted access outside of sandboxed memory directory.")
+        raise ValueError(
+            "Security Violation: Attempted access outside of sandboxed memory directory."
+        )
     if os.path.basename(safe_path).startswith(_DENIED_PREFIX):
-        raise ValueError("'threads.sqlite' is the conversation-state database, not memory — access denied.")
+        raise ValueError(
+            "'threads.sqlite' is the conversation-state database, not memory — access denied."
+        )
     return safe_path
 
 
@@ -122,10 +126,7 @@ def _diff_preview(filename: str, new_content: str) -> str:
         return f"(could not read current '{filename}' for diff: {e})"
 
     if not existed:
-        return (
-            "New file (no prior content). Full new content:\n"
-            + _fenced(_truncate(new_content))
-        )
+        return "New file (no prior content). Full new content:\n" + _fenced(_truncate(new_content))
     if old == new_content:
         return "No changes — proposed content is identical to the current file."
     diff = difflib.unified_diff(
@@ -145,10 +146,7 @@ def _delete_preview(path: str, filename: str) -> str:
         with open(path, encoding="utf-8") as f:
             content = f.read()
         lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
-        return (
-            f"{lines} line(s), {size} byte(s). Content:\n"
-            + _fenced(_truncate(content))
-        )
+        return f"{lines} line(s), {size} byte(s). Content:\n" + _fenced(_truncate(content))
     except Exception as e:  # noqa: BLE001 — preview is best-effort
         return f"(could not read '{filename}' for preview: {e})"
 
@@ -258,9 +256,9 @@ def list_memory() -> str:
     try:
         result = []
         for root, dirs, files in os.walk(config.MEMORY_DIR):
-            dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for f in sorted(files):
-                if f.endswith(('.txt', '.md')):
+                if f.endswith((".txt", ".md")):
                     rel_path = os.path.relpath(os.path.join(root, f), config.MEMORY_DIR)
                     result.append(f"- {rel_path}")
         return "Memory files:\n" + "\n".join(result) if result else "No memory files found."
