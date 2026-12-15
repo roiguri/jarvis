@@ -2,9 +2,6 @@ package com.jarvis.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,9 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,25 +137,15 @@ private fun DrawerHandle() {
 @Composable
 private fun CloseButton(onClick: () -> Unit) {
     val colors = LocalJarvisColors.current
-    val interactions = remember { MutableInteractionSource() }
 
-    Box(
-        modifier = Modifier
-            .clickable(
-                interactionSource = interactions,
-                indication = null,
-                onClick = onClick,
-            )
-            .size(48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    TouchTargetBox(onClick = onClick) { rippleModifier ->
         Box(
             modifier = Modifier
                 .size(CLOSE_SIZE)
                 .clip(CLOSE_SHAPE)
                 .background(colors.emptyStateSurface)
                 .border(CLOSE_BORDER_WIDTH, colors.borderCard, CLOSE_SHAPE)
-                .indication(interactions, ripple()),
+                .then(rippleModifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

@@ -9,6 +9,7 @@ import com.jarvis.app.data.apps.AppsCache
 import com.jarvis.app.data.apps.AppsManifestStore
 import com.jarvis.app.data.apps.CachedQuery
 import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.model.protocolJson
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
@@ -96,7 +97,6 @@ class MenuViewModelTest {
         val peekCalls = mutableListOf<Pair<String, String>>()
         val getCalls = mutableListOf<Pair<String, String>>()
 
-        @Suppress("UNCHECKED_CAST")
         override suspend fun <T> peek(
             ns: String,
             entryId: String,
@@ -104,10 +104,11 @@ class MenuViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): CachedQuery<T>? {
             peekCalls += ns to entryId
-            return peekResult as CachedQuery<T>?
+            return peekResult?.let {
+                CachedQuery(protocolJson.decodeFromJsonElement(deserializer, it.value), it.fetchedAtMs)
+            }
         }
 
-        @Suppress("UNCHECKED_CAST")
         override suspend fun <T> get(
             baseUrl: String,
             token: String,
@@ -117,7 +118,15 @@ class MenuViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): NetworkOutcome<T> {
             getCalls += ns to entryId
-            return onGet(ns, entryId, params) as NetworkOutcome<T>
+            return when (val outcome = onGet(ns, entryId, params)) {
+                is NetworkOutcome.Success ->
+                    NetworkOutcome.Success(protocolJson.decodeFromJsonElement(deserializer, outcome.body))
+                is NetworkOutcome.HttpFailure -> outcome
+                NetworkOutcome.Offline -> NetworkOutcome.Offline
+                NetworkOutcome.Timeout -> NetworkOutcome.Timeout
+                NetworkOutcome.Unreachable -> NetworkOutcome.Unreachable
+                NetworkOutcome.UnexpectedBody -> NetworkOutcome.UnexpectedBody
+            }
         }
 
         override suspend fun <T> post(

@@ -2,6 +2,11 @@ package com.jarvis.app.ui.apps.fitness
 
 import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CachedQuery
+import com.jarvis.app.data.apps.RawCachedQuery
+import com.jarvis.app.data.apps.RawQueryOutcome
+import com.jarvis.app.data.apps.decodeWith
+import com.jarvis.app.data.apps.queryCached
+import com.jarvis.app.data.apps.querySuccess
 import com.jarvis.app.data.apps.FitnessDashboardDto
 import com.jarvis.app.data.apps.FitnessExerciseDto
 import com.jarvis.app.data.apps.FitnessExerciseLogDto
@@ -353,10 +358,10 @@ class FitnessViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): NetworkOutcome<T> = throw NotImplementedError()
 
-        val memoryHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
-        val diskHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
+        val memoryHits = mutableMapOf<Pair<String, Map<String, String>>, RawCachedQuery>()
+        val diskHits = mutableMapOf<Pair<String, Map<String, String>>, RawCachedQuery>()
         val gates = mutableMapOf<Pair<String, Map<String, String>>, CompletableDeferred<Unit>>()
-        private val outcomes = mutableMapOf<Pair<String, Map<String, String>>, ArrayDeque<NetworkOutcome<Any>>>()
+        private val outcomes = mutableMapOf<Pair<String, Map<String, String>>, ArrayDeque<RawQueryOutcome>>()
 
         val peekMemoryCalls = mutableListOf<Pair<String, Map<String, String>>>()
         val peekCalls = mutableListOf<Pair<String, Map<String, String>>>()
@@ -365,13 +370,12 @@ class FitnessViewModelTest {
         fun enqueue(
             entryId: String,
             params: Map<String, String> = emptyMap(),
-            vararg items: NetworkOutcome<Any>,
+            vararg items: RawQueryOutcome,
         ) {
             val queue = outcomes.getOrPut(entryId to params) { ArrayDeque() }
             items.forEach { queue.addLast(it) }
         }
 
-        @Suppress("UNCHECKED_CAST")
         override fun <T> peekMemory(
             ns: String,
             entryId: String,
@@ -379,10 +383,9 @@ class FitnessViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): CachedQuery<T>? {
             peekMemoryCalls += entryId to params
-            return memoryHits[entryId to params] as CachedQuery<T>?
+            return memoryHits[entryId to params]?.decodeWith(deserializer)
         }
 
-        @Suppress("UNCHECKED_CAST")
         override suspend fun <T> peek(
             ns: String,
             entryId: String,
@@ -390,10 +393,9 @@ class FitnessViewModelTest {
             deserializer: DeserializationStrategy<T>,
         ): CachedQuery<T>? {
             peekCalls += entryId to params
-            return diskHits[entryId to params] as CachedQuery<T>?
+            return diskHits[entryId to params]?.decodeWith(deserializer)
         }
 
-        @Suppress("UNCHECKED_CAST")
         override suspend fun <T> get(
             baseUrl: String,
             token: String,
@@ -407,7 +409,7 @@ class FitnessViewModelTest {
             gates[key]?.await()
             val queue = outcomes[key] ?: error("No queued outcome for $key")
             val next = if (queue.size > 1) queue.removeFirst() else queue.first()
-            return next as NetworkOutcome<T>
+            return next.decodeWith(deserializer)
         }
     }
 
@@ -465,7 +467,7 @@ class FitnessViewModelTest {
     fun `cold dashboard starts Loading with everLoaded and refreshing false then loads`() = runTest {
         val fresh = dashboard(totalYear = 42)
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(fresh))
         }
 
         val model = vm(client)
@@ -488,7 +490,7 @@ class FitnessViewModelTest {
                 FitnessViewModel.ENTRY_DASHBOARD,
                 emptyMap(),
                 NetworkOutcome.Timeout,
-                NetworkOutcome.Success(fresh),
+                querySuccess(fresh),
             )
         }
 
@@ -517,9 +519,9 @@ class FitnessViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
             memoryHits[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] = gate
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(fresh))
         }
 
         val model = vm(client)
@@ -542,9 +544,9 @@ class FitnessViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
             diskHits[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
             gates[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] = gate
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(fresh))
         }
 
         val model = vm(client)
@@ -568,7 +570,7 @@ class FitnessViewModelTest {
         val cached = dashboard(totalYear = 20)
         val client = FakeQueryClient().apply {
             memoryHits[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
             enqueue(
                 FitnessViewModel.ENTRY_DASHBOARD,
                 emptyMap(),
@@ -608,12 +610,12 @@ class FitnessViewModelTest {
         val retryGate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
             memoryHits[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             enqueue(
                 FitnessViewModel.ENTRY_DASHBOARD,
                 emptyMap(),
                 NetworkOutcome.Offline,
-                NetworkOutcome.Success(fresh),
+                querySuccess(fresh),
             )
         }
         val model = vm(client)
@@ -644,11 +646,11 @@ class FitnessViewModelTest {
         val freshPage = history(listOf(2, 3), nextBefore = "c2")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_HISTORY to emptyMap()] =
-                CachedQuery(cachedPage, fixedNow.minusSeconds(90).toEpochMilli())
+                queryCached(cachedPage, fixedNow.minusSeconds(90).toEpochMilli())
             gates[FitnessViewModel.ENTRY_HISTORY to emptyMap()] = gate
-            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), NetworkOutcome.Success(freshPage))
+            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), querySuccess(freshPage))
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -675,15 +677,15 @@ class FitnessViewModelTest {
         val freshPage = history(listOf(4, 5), nextBefore = null)
         val historyGate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             diskHits[FitnessViewModel.ENTRY_HISTORY to emptyMap()] =
-                CachedQuery(cachedPage, fixedNow.minusSeconds(180).toEpochMilli())
+                queryCached(cachedPage, fixedNow.minusSeconds(180).toEpochMilli())
             gates[FitnessViewModel.ENTRY_HISTORY to emptyMap()] = historyGate
             enqueue(
                 FitnessViewModel.ENTRY_HISTORY,
                 emptyMap(),
                 NetworkOutcome.Timeout,
-                NetworkOutcome.Success(freshPage),
+                querySuccess(freshPage),
             )
         }
         val model = vm(client)
@@ -736,14 +738,14 @@ class FitnessViewModelTest {
         val page2Params = mapOf("before" to "c1")
         val page2Gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
-            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), NetworkOutcome.Success(page1))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), querySuccess(page1))
             gates[FitnessViewModel.ENTRY_HISTORY to page2Params] = page2Gate
             enqueue(
                 FitnessViewModel.ENTRY_HISTORY,
                 page2Params,
                 NetworkOutcome.Offline,
-                NetworkOutcome.Success(page2),
+                querySuccess(page2),
             )
         }
         val model = vm(client)
@@ -787,15 +789,15 @@ class FitnessViewModelTest {
         val fresh = exercises("Squat", "Bench", "Deadlift")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             diskHits[FitnessViewModel.ENTRY_EXERCISES to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(240).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(240).toEpochMilli())
             gates[FitnessViewModel.ENTRY_EXERCISES to emptyMap()] = gate
             enqueue(
                 FitnessViewModel.ENTRY_EXERCISES,
                 emptyMap(),
                 NetworkOutcome.Offline,
-                NetworkOutcome.Success(fresh),
+                querySuccess(fresh),
             )
         }
         val model = vm(client)
@@ -839,15 +841,15 @@ class FitnessViewModelTest {
         val freshLog = log("Squat", 100.0)
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_EXERCISE_LOG to squatParams] =
-                CachedQuery(emptyCachedLog, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(emptyCachedLog, fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_EXERCISE_LOG to squatParams] = gate
             enqueue(
                 FitnessViewModel.ENTRY_EXERCISE_LOG,
                 squatParams,
                 NetworkOutcome.Offline,
-                NetworkOutcome.Success(freshLog),
+                querySuccess(freshLog),
             )
         }
         val model = vm(client)
@@ -896,13 +898,13 @@ class FitnessViewModelTest {
         val squatGate = CompletableDeferred<Unit>()
         val benchGate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_EXERCISE_LOG to squatParams] =
-                CachedQuery(log("Squat", 120.0), fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(log("Squat", 120.0), fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_EXERCISE_LOG to squatParams] = squatGate
             gates[FitnessViewModel.ENTRY_EXERCISE_LOG to benchParams] = benchGate
-            enqueue(FitnessViewModel.ENTRY_EXERCISE_LOG, squatParams, NetworkOutcome.Success(log("Squat", 125.0)))
-            enqueue(FitnessViewModel.ENTRY_EXERCISE_LOG, benchParams, NetworkOutcome.Success(log("Bench", 80.0)))
+            enqueue(FitnessViewModel.ENTRY_EXERCISE_LOG, squatParams, querySuccess(log("Squat", 125.0)))
+            enqueue(FitnessViewModel.ENTRY_EXERCISE_LOG, benchParams, querySuccess(log("Bench", 80.0)))
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -935,15 +937,15 @@ class FitnessViewModelTest {
         val fresh = detail(7, result = "Fresh 09:45")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             diskHits[FitnessViewModel.ENTRY_SESSION to sessionParams] =
-                CachedQuery(cached, fixedNow.minusSeconds(300).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(300).toEpochMilli())
             gates[FitnessViewModel.ENTRY_SESSION to sessionParams] = gate
             enqueue(
                 FitnessViewModel.ENTRY_SESSION,
                 sessionParams,
                 NetworkOutcome.Timeout,
-                NetworkOutcome.Success(fresh),
+                querySuccess(fresh),
             )
         }
         val model = vm(client)
@@ -997,11 +999,11 @@ class FitnessViewModelTest {
         val fresh = detail(7, result = "Fresh")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_SESSION to sessionParams] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_SESSION to sessionParams] = gate
-            enqueue(FitnessViewModel.ENTRY_SESSION, sessionParams, NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_SESSION, sessionParams, querySuccess(fresh))
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -1027,13 +1029,13 @@ class FitnessViewModelTest {
         val histGate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
             memoryHits[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] =
-                CachedQuery(dashboard(1), fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(dashboard(1), fixedNow.minusSeconds(60).toEpochMilli())
             memoryHits[FitnessViewModel.ENTRY_HISTORY to emptyMap()] =
-                CachedQuery(history(listOf(1)), fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(history(listOf(1)), fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_DASHBOARD to emptyMap()] = dashGate
             gates[FitnessViewModel.ENTRY_HISTORY to emptyMap()] = histGate
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard(2)))
-            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), NetworkOutcome.Success(history(listOf(2))))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard(2)))
+            enqueue(FitnessViewModel.ENTRY_HISTORY, emptyMap(), querySuccess(history(listOf(2))))
         }
         val model = vm(client)
         assertTrue(model.refreshing.value)
@@ -1056,11 +1058,11 @@ class FitnessViewModelTest {
         val fresh = exercises("Clean", "Snatch", "Jerk")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_EXERCISES to emptyMap()] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_EXERCISES to emptyMap()] = gate
-            enqueue(FitnessViewModel.ENTRY_EXERCISES, emptyMap(), NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_EXERCISES, emptyMap(), querySuccess(fresh))
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -1078,7 +1080,7 @@ class FitnessViewModelTest {
 
         // Cold failure path on uncached exercises still shows inline error without refresh toast.
         val coldClient = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             enqueue(FitnessViewModel.ENTRY_EXERCISES, emptyMap(), NetworkOutcome.Offline)
         }
         val coldModel = vm(coldClient)
@@ -1095,9 +1097,9 @@ class FitnessViewModelTest {
         val cached = log("Deadlift", 140.0)
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             diskHits[FitnessViewModel.ENTRY_EXERCISE_LOG to params] =
-                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
             gates[FitnessViewModel.ENTRY_EXERCISE_LOG to params] = gate
             enqueue(FitnessViewModel.ENTRY_EXERCISE_LOG, params, NetworkOutcome.Timeout)
         }
@@ -1136,11 +1138,11 @@ class FitnessViewModelTest {
         val fresh = detail(9, result = "Live 11:30")
         val gate = CompletableDeferred<Unit>()
         val client = FakeQueryClient().apply {
-            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), NetworkOutcome.Success(dashboard()))
+            enqueue(FitnessViewModel.ENTRY_DASHBOARD, emptyMap(), querySuccess(dashboard()))
             memoryHits[FitnessViewModel.ENTRY_SESSION to params] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             gates[FitnessViewModel.ENTRY_SESSION to params] = gate
-            enqueue(FitnessViewModel.ENTRY_SESSION, params, NetworkOutcome.Success(fresh))
+            enqueue(FitnessViewModel.ENTRY_SESSION, params, querySuccess(fresh))
         }
         val model = vm(client)
         advanceUntilIdle()
