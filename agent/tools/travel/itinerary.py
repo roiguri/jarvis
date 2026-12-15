@@ -355,7 +355,7 @@ def _window_note(trip: sqlite3.Row, start: str, end: str | None) -> str:
     return ""
 
 
-@tool_register(namespace="travel", destructive=True)
+@tool_register(namespace="travel")
 @tool
 def manage_itinerary(
     action: str,

@@ -10,7 +10,7 @@ Report-only sweep of the heartbeat system: no code, prompt, or memory-file chang
 
 An optional argument sets the window start (e.g. `2026-07-15` or `2026-07-15 06:00`, UTC). Default window: the last 48 hours.
 
-All timestamps in the journal, `state.json`, and `turns.jsonl` are **UTC**; task `due:` windows and tick summaries are **Israel time (UTC+3)**. Convert before judging whether a tick was in-window — a "night" tick at 20:12 UTC is 23:12 in Israel.
+All timestamps in the journal, `triggers/triggers.json`, and `telemetry.sqlite` are **UTC**; task `due:` windows and tick summaries are **Israel time (UTC+3)**. Convert before judging whether a tick was in-window — a "night" tick at 20:12 UTC is 23:12 in Israel.
 
 Ticks fire on a fixed lattice: **minute 0 of every hour, UTC**, independent of when the service last restarted (`CronTrigger` in `main.py`). Several checks below assert against that lattice rather than re-deriving the phase per run.
 
@@ -52,7 +52,7 @@ Done when every tick in the window is classified: skip, clean silent turn, clean
 
 ```bash
 grep -rn "last_run" /app/jarvis_memory/heartbeat/          # expect no output
-cat /app/jarvis_data/heartbeat/state.json
+cat /app/jarvis_data/triggers/triggers.json
 cd agent && JARVIS_ROOT=/app venv/bin/python3 -c "
 import heartbeat_state
 for t in heartbeat_state.parse_tasks():
@@ -64,7 +64,7 @@ for t in heartbeat_state.parse_tasks():
 Assert:
 
 - **Notes hygiene** — zero `last_run` matches in `heartbeat/*.md`. Run timestamps are code-owned; a reappeared line names its task, and the notes file's content dates when it was written.
-- **Stamps** — every task acted on during the window has a `state.json` stamp equal to that tick's *start* time (matches the journal's `due tasks:` line timestamp, not the ack's). Tasks that never fired in-window keep their old stamp.
+- **Stamps** — every task acted on during the window has a `triggers.json` `task_stamps` entry equal to that tick's *start* time (matches the journal's `due tasks:` line timestamp, not the ack's). Tasks that never fired in-window keep their old stamp.
 - **Stamps on the lattice** — every stamp reads `HH:00:0x`. An off-lattice stamp is either a leftover predating the fixed-phase trigger (harmless; the floored comparison absorbs it, and it self-corrects the next time the task fires) or a tick that fired late. Two or more off-lattice stamps written *during* the window is a finding — pair it with §0.
 - **Task list parses** — every task prints with a cadence and `window=True`. A task missing either is being treated as always-due (fail-open) and needs a header fix via `manage_heartbeat_task`.
 - **Notes content moved** — for one task that acted in the window, read its `heartbeat/*.md` and confirm the narrative state (target dates, schedules) was refreshed.
@@ -110,18 +110,22 @@ Heartbeat-scoped regression detection against the frozen gating baseline below �
 
 ```bash
 python3 - <<'EOF'
-import json, collections
-days = collections.defaultdict(lambda: dict(turns=0, input=0, noact=0))
-for line in open('/app/jarvis_data/logs/turns.jsonl'):
-    try: t = json.loads(line)
-    except Exception: continue
-    if t.get('scope') != 'heartbeat': continue
-    b = days[t.get('ts','')[:10]]
-    b['turns'] += 1; b['input'] += t.get('input_tokens',0) or 0
-    b['noact'] += bool(t.get('no_action'))
-for d in sorted(days)[-10:]:
-    b = days[d]
-    print(f"{d}  turns={b['turns']:>3}  input={b['input']:>10,}  avg={b['input']//max(b['turns'],1):>7,}  no_action={b['noact']}")
+import sqlite3
+conn = sqlite3.connect("file:/app/jarvis_data/observability/telemetry.sqlite?mode=ro", uri=True)
+rows = conn.execute("""
+    SELECT substr(ts, 1, 10) AS day,
+           COUNT(*) AS turns,
+           COALESCE(SUM(input_tokens), 0) AS inp,
+           SUM(CASE WHEN no_action != 0 THEN 1 ELSE 0 END) AS noact
+    FROM turns
+    WHERE scope = 'heartbeat'
+    GROUP BY day
+    ORDER BY day DESC
+    LIMIT 10
+""").fetchall()
+conn.close()
+for day, turns, inp, noact in reversed(rows):
+    print(f"{day}  turns={turns:>3}  input={inp:>10,}  avg={inp//max(turns,1):>7,}  no_action={noact}")
 EOF
 ```
 
@@ -143,39 +147,41 @@ Done when the table is printed and each of the three holds or is explained.
 
 ## 3b. Tool-call profile — ceremony vs the work
 
-`turns.jsonl` alone cannot see *which* tools a tick spends its round-trips on. Join `tool_calls.jsonl` to catch ceremony — round-trips fetching context the prompt already holds — before it shows up as a token regression in §3.
+`turns` alone cannot see *which* tools a tick spends its round-trips on. Join `tool_calls` in `telemetry.sqlite` to catch ceremony — round-trips fetching context the prompt already holds — before it shows up as a token regression in §3.
 
 ```bash
 python3 - <<'EOF'
-import json, collections
-scope = {}
-for line in open('/app/jarvis_data/logs/turns.jsonl'):
-    try: t = json.loads(line)
-    except Exception: continue
-    scope[t.get('turn_id')] = t.get('scope')
-ticks, tools = set(), collections.Counter()
-for line in open('/app/jarvis_data/logs/tool_calls.jsonl'):
-    try: c = json.loads(line)
-    except Exception: continue
-    ts = c.get('ts','') or c.get('timestamp','')
-    if ts < "<WINDOW_START>": continue          # UTC; ISO-8601 string compare
-    if scope.get(c.get('turn_id')) != 'heartbeat': continue
-    ticks.add(c.get('turn_id'))
-    tools[c.get('tool') or c.get('name')] += 1
-n = max(len(ticks), 1)
-print(f"heartbeat ticks in window: {len(ticks)}")
-for name, tot in tools.most_common():
+import sqlite3
+conn = sqlite3.connect("file:/app/jarvis_data/observability/telemetry.sqlite?mode=ro", uri=True)
+ticks = conn.execute("""
+    SELECT COUNT(DISTINCT tc.turn_id)
+    FROM tool_calls tc
+    JOIN turns t ON t.turn_id = tc.turn_id
+    WHERE t.scope = 'heartbeat' AND tc.ts >= ?
+""", ("<WINDOW_START>",)).fetchone()[0]
+rows = conn.execute("""
+    SELECT tc.tool, COUNT(*) AS tot
+    FROM tool_calls tc
+    JOIN turns t ON t.turn_id = tc.turn_id
+    WHERE t.scope = 'heartbeat' AND tc.ts >= ?
+    GROUP BY tc.tool
+    ORDER BY tot DESC
+""", ("<WINDOW_START>",)).fetchall()
+conn.close()
+n = max(ticks, 1)
+print(f"heartbeat ticks in window: {ticks}")
+for name, tot in rows:
     print(f"  {name:32} {tot:>4}  ({tot/n:.2f}/tick)")
 EOF
 ```
 
-Baseline per-tick (pre-Phase-1, `TESTING_AND_FEEDBACK_LOOP_PLAN.md` §0.7): `read_memory` 3.1, `write_memory` 2.3, `get_chat_history` 0.95, `fetch_upcoming_arbox_classes` 1.0.
+Baseline per-tick (pre-gating historical reference): `read_memory` 3.1, `write_memory` 2.3, `get_chat_history` 0.95, `fetch_upcoming_arbox_classes` 1.0.
 
 Assert:
 
-- **`get_chat_history` → ~0.** This is the Phase-1a verification and it **gates slice 0 (the merge) of `STAGING_AND_DEPLOY.md`.** The docstring fix (`0191dc4`) deployed 2026-07-21 06:11 UTC; measure only ticks after that stamp. The instruction removal (`a8e1b70`, 07-20) left it at ~0.7/tick because the driver was `get_chat_history`'s own docstring, not the prompt — so a *non-zero* rate here means the docstring fix did not take, not imitation. If it holds at ~0 across a full day of ticks, this check is green.
-- **No ceremony creep** — `read_memory`/`write_memory` per tick at or below baseline. A climb is the notes-injection / hourly-daily-log work (Phase 1b/1c) still unshipped, not a regression — name it, don't fail it.
-- **One real-work call/tick** — `fetch_upcoming_arbox_classes` ≈ 1.0 on ticks that run it; the rest is bookkeeping (§0.7's finding).
+- **`get_chat_history` → ~0.** A non-zero rate means heartbeat ticks are redundantly fetching chat history already injected into the prompt.
+- **No ceremony creep** — `read_memory`/`write_memory` per tick at or below baseline.
+- **One real-work call/tick** — `fetch_upcoming_arbox_classes` ≈ 1.0 on ticks that run it; the rest is bookkeeping.
 
 Done when the profile is printed and `get_chat_history/tick` is stated against the ~0 criterion with its measurement window.
 

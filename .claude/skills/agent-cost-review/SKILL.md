@@ -67,43 +67,44 @@ Done when every entry is stated as match or mismatch, with both figures.
 
 ---
 
-## 3. Log integrity and coverage — can the data be trusted at all
+## 3. Telemetry store integrity and coverage — can the data be trusted at all
 
-Every downstream number assumes the log is complete and parseable. Check that before believing any of them.
+Every downstream number assumes `telemetry.sqlite` is intact and still receiving rows. Check that before believing any of them.
 
 ```bash
 JARVIS_ROOT=/app venv/bin/python - <<'EOF' 2>&1 | grep -v tool-registry
-import json, os, collections
+import os, sqlite3
 from datetime import datetime, timezone
 from observability import MODEL_PRICES
-p = '/app/jarvis_data/logs/turns.jsonl'
-n = bad = 0; seen = collections.Counter(); nomodel = 0; last = None; badlines = []
-for i, line in enumerate(open(p), 1):
-    line = line.strip()
-    if not line: continue
-    n += 1
-    try: t = json.loads(line)
-    except Exception as e:
-        bad += 1; badlines.append((i, str(e)[:50])); continue
-    last = t.get('ts') or last
-    if t.get('model'): seen[t['model']] += 1
-    else: nomodel += 1
+from observability.store import STORE_PATH
+
+conn = sqlite3.connect(f"file:{STORE_PATH}?mode=ro", uri=True)
+integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+n = conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
+open_turns = conn.execute("SELECT COUNT(*) FROM turns WHERE ended_at IS NULL").fetchone()[0]
+nomodel = conn.execute("SELECT COUNT(*) FROM turns WHERE model IS NULL").fetchone()[0]
+last = conn.execute("SELECT MAX(ts) FROM turns").fetchone()[0]
+seen = conn.execute(
+    "SELECT model, COUNT(*) FROM turns WHERE model IS NOT NULL GROUP BY model ORDER BY 2 DESC"
+).fetchall()
+conn.close()
+
 age = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds()/3600 if last else None
-print(f"records      : {n}")
-print(f"unparseable  : {bad}" + (f"  {badlines}" if bad else ""))
-print(f"no-LLM turns : {nomodel}   (model:null — not a pricing gap)")
+print(f"integrity    : {integrity}")
+print(f"records      : {n}  (open/unfinished: {open_turns})")
+print(f"no-LLM turns : {nomodel}   (model IS NULL — not a pricing gap)")
 print(f"last entry   : {last}  ({age:.1f}h ago)" if last else "last entry   : none")
-print(f"file mtime   : {datetime.fromtimestamp(os.path.getmtime(p), timezone.utc).isoformat()}")
+print(f"file mtime   : {datetime.fromtimestamp(os.path.getmtime(STORE_PATH), timezone.utc).isoformat()}")
 print("models seen:")
-for m, c in seen.most_common():
+for m, c in seen:
     print(f"  {'ok ' if m in MODEL_PRICES else 'GAP'}  {m:32} {c:>6} turns")
 EOF
 ```
 
 Assert:
 
-- **Unparseable count is 0**, or each line is named and explained. A dropped record is spend that is invisible to every figure below. An *interleaved* line (two records spliced mid-line, rather than truncated) means concurrent writers got past `_append_line`'s `_APPEND_LOCK` — that is a live concurrency finding and belongs in an issue. A single old one predating the current code is history, not news; say which.
-- **The log is still being written.** `last entry` recent relative to expected traffic. A service that stopped logging makes spend look *better* — silently. This is the failure mode most likely to be mistaken for good news.
+- **SQLite integrity is `ok`**, and open/unfinished turns are zero or explained by a known crash/restart. A corrupt or silently dropped write is spend that is invisible to every figure below.
+- **The store is still being written.** `last entry` recent relative to expected traffic. A service that stopped recording makes spend look *better* — silently. This is the failure mode most likely to be mistaken for good news.
 - **Every model seen is priced.** A `GAP` means those turns contributed **$0.00** to every historical rollup. If a gap exists, confirm `/usage` surfaces it — `summarize_usage` sets `unpriced_models` and `_unpriced_note` renders it; a gap with no marker is a second, worse finding.
 
 ---

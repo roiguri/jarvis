@@ -10,6 +10,7 @@ from check_docs import (
     check_indexed_docs,
     check_mermaid_blocks,
     check_relative_links,
+    check_stale_instruction_paths,
     check_stale_paths,
     list_live_markdown_files,
 )
@@ -97,6 +98,20 @@ class TestCheckDocs(unittest.TestCase):
             errors = check_mermaid_blocks(root, live)
             self.assertEqual(len(errors), 1)
             self.assertIn(":4:", errors[0])
+
+    def test_stale_instruction_paths_caught_in_skills_and_claude_md(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root,
+                ".claude/skills/demo/SKILL.md",
+                "Read /app/jarvis_data/logs/turns.jsonl and heartbeat/state.json\n",
+            )
+            _write(root, "docs/agent/architecture/OBSERVABILITY.md", "History: turns.jsonl\n")
+            live = list_live_markdown_files(root)
+            errors = check_stale_instruction_paths(root, live)
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(all(".claude/skills/demo/SKILL.md" in e for e in errors))
 
 
 if __name__ == "__main__":

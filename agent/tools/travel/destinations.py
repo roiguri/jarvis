@@ -92,7 +92,7 @@ def _require_destination(conn: sqlite3.Connection, ref: str | int) -> sqlite3.Ro
     return row
 
 
-@tool_register(namespace="travel", destructive=True)
+@tool_register(namespace="travel")
 @tool
 def manage_destination(
     action: str,

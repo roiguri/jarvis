@@ -64,8 +64,27 @@ _REVERSE_EXEMPT = (
 
 # tools/ carries prompt content; no channel may be named there. agent.py is
 # domain logic and must not special-case a channel by name either.
-_FORBIDDEN_TOOL_TOKENS = ("telegram", "inlinekeyboard")
+# gateway/confirmation/ and gateway/outbox.py are channel-neutral core contracts.
+_FORBIDDEN_TOOL_TOKENS = ("telegram", "inlinekeyboard", "jarvis_app", "jarvis-app")
 _FORBIDDEN_AGENT_TOKENS = ("telegram", "jarvis-app")
+_FORBIDDEN_CORE_GATEWAY_TOKENS = ("telegram", "inlinekeyboard", "jarvis_app", "jarvis-app")
+_CORE_GATEWAY_TARGETS = (
+    os.path.join("gateway", "confirmation"),
+    os.path.join("gateway", "outbox.py"),
+)
+
+# Owner-config env (ALLOWED_USER_ID) is read only at channel construction
+# (gateway/factory.py) or inside a concrete channel package (gateway/channels/).
+_OWNER_ENV_TOKEN = "ALLOWED_USER_ID"
+_OWNER_ENV_EXEMPT_FILES = {
+    "config.py",
+    os.path.join("gateway", "factory.py"),
+    os.path.join("scripts", "ci", "check_channel_agnostic.py"),
+}
+_OWNER_ENV_EXEMPT_TREES = (
+    os.path.join("gateway", "channels") + os.sep,
+    "tests" + os.sep,
+)
 
 # .claude/ holds local agent state, including git worktrees of other branches
 # whose code is not this tree's code.
@@ -159,12 +178,45 @@ def check_agent_channel_names():
     return leaks
 
 
+def check_core_gateway_channel_names():
+    """#5 — channel-neutral gateway core (confirmation/, outbox.py) must not
+    reference channel-specific types or names."""
+    leaks = []
+    for path in _py_files(*_CORE_GATEWAY_TARGETS):
+        with open(path, encoding="utf-8") as fh:
+            for i, raw in enumerate(fh, 1):
+                low = raw.lower()
+                for tok in _FORBIDDEN_CORE_GATEWAY_TOKENS:
+                    if tok in low:
+                        leaks.append(f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}")
+    return leaks
+
+
+def check_owner_env_seam():
+    """#6 — ALLOWED_USER_ID may only be referenced in channel construction
+    (gateway/factory.py) or concrete channel packages (gateway/channels/)."""
+    leaks = []
+    for path in _py_files("."):
+        rel = _rel(path)
+        if rel in _OWNER_ENV_EXEMPT_FILES or rel.startswith(_OWNER_ENV_EXEMPT_TREES):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            for i, raw in enumerate(fh, 1):
+                if _OWNER_ENV_TOKEN in raw:
+                    leaks.append(
+                        f"{rel}:{i} references {_OWNER_ENV_TOKEN} — proactive sends must use send_to_owner"
+                    )
+    return leaks
+
+
 def main():
     checks = (
         ("domain code imports a concrete channel (gateway.channels.*)", check_domain_imports),
         ("gateway/ reverse-imports the app", check_reverse_imports),
         ("tools/ names a channel", check_tool_channel_names),
         ("agent.py names a channel", check_agent_channel_names),
+        ("core gateway (confirmation/, outbox.py) names a channel", check_core_gateway_channel_names),
+        ("ALLOWED_USER_ID referenced outside gateway factory/channels", check_owner_env_seam),
     )
     failed = False
     for label, fn in checks:

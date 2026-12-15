@@ -207,6 +207,9 @@ jobs:
       - name: Channel-agnosticism guard
         run: python scripts/ci/check_channel_agnostic.py
 
+      - name: Tool-contracts guard
+        run: python scripts/ci/check_tool_contracts.py
+
       - name: Timezone-anchoring guard
         run: python scripts/ci/check_timezone_anchors.py
 

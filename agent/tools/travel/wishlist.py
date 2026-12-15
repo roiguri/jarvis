@@ -122,7 +122,7 @@ def _require_entry(conn: sqlite3.Connection, wishlist_id: int) -> sqlite3.Row:
     return row
 
 
-@tool_register(namespace="travel", destructive=True)
+@tool_register(namespace="travel")
 @tool
 def manage_wishlist(
     action: str,

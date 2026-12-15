@@ -390,7 +390,7 @@ def _upsert_place(conn: sqlite3.Connection, fields: dict) -> tuple[int, bool]:
     return cur.lastrowid, True
 
 
-@tool_register(namespace="travel", destructive=True)
+@tool_register(namespace="travel")
 @tool
 def manage_place(
     action: str,
