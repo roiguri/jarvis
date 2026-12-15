@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -49,9 +48,6 @@ import com.jarvis.app.ui.chat.attachments.attachmentImageRequest
 import com.jarvis.app.ui.chat.attachments.attachmentUrl
 import com.jarvis.app.ui.chat.attachments.formatAttachmentSize
 import com.jarvis.app.ui.theme.LocalJarvisColors
-
-private val PREVIEW_SCRIM = Color(0x88141210)
-private val PREVIEW_INK = Color(0xFFF8F4ED)
 
 /**
  * Renders one visual image/video field inside a bounded box, triggering lazy `collections/file`
@@ -145,12 +141,12 @@ internal fun CollectionVisualTile(
                     modifier = Modifier
                         .size(if (compact) 22.dp else 40.dp)
                         .clip(CircleShape)
-                        .background(PREVIEW_SCRIM),
+                        .background(colors.imageGridOverflowScrim),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
                         contentDescription = "Play video",
-                        tint = PREVIEW_INK,
+                        tint = colors.imageViewerCloseStroke,
                         modifier = Modifier.size(if (compact) 14.dp else 24.dp),
                     )
                 }
@@ -164,7 +160,7 @@ internal fun CollectionVisualTile(
                         .align(Alignment.BottomEnd)
                         .padding(2.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xC0141210))
+                        .background(colors.imageViewerScrim.copy(alpha = 0.75f))
                         .padding(horizontal = 4.dp, vertical = 1.dp),
                 ) {
                     Text(
@@ -172,7 +168,7 @@ internal fun CollectionVisualTile(
                         fontSize = 9.5.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = PREVIEW_INK,
+                        color = colors.imageViewerCloseStroke,
                     )
                 }
             } else {
@@ -180,13 +176,13 @@ internal fun CollectionVisualTile(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(PREVIEW_SCRIM),
+                        .background(colors.imageGridOverflowScrim),
                 ) {
                     Text(
                         text = "+$overflowCount",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = PREVIEW_INK,
+                        color = colors.imageViewerCloseStroke,
                     )
                 }
             }
@@ -196,7 +192,7 @@ internal fun CollectionVisualTile(
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xA6141210))
+                    .background(colors.imageViewerScrim.copy(alpha = 0.65f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
@@ -204,7 +200,7 @@ internal fun CollectionVisualTile(
                     fontSize = 10.sp,
                     lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = PREVIEW_INK,
+                    color = colors.imageViewerCloseStroke,
                 )
             }
         }
