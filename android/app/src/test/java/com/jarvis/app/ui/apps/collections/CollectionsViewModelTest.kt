@@ -2,6 +2,12 @@ package com.jarvis.app.ui.apps.collections
 
 import com.jarvis.app.data.apps.AppQueryClient
 import com.jarvis.app.data.apps.CachedQuery
+import com.jarvis.app.data.apps.FakeAppQueryClient
+import com.jarvis.app.data.apps.RawCachedQuery
+import com.jarvis.app.data.apps.RawQueryOutcome
+import com.jarvis.app.data.apps.decodeWith
+import com.jarvis.app.data.apps.queryCached
+import com.jarvis.app.data.apps.querySuccess
 import com.jarvis.app.data.apps.CollectionDetailDto
 import com.jarvis.app.data.apps.CollectionHeaderDto
 import com.jarvis.app.data.apps.CollectionItemDto
@@ -137,35 +143,6 @@ class CollectionsViewModelTest {
         override suspend fun signOut() = Unit
     }
 
-    private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
-        override suspend fun <T> post(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> = throw NotImplementedError()
-
-        val calls = mutableListOf<Pair<String, Map<String, String>>>()
-        private var index = 0
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> get(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> {
-            calls += entryId to params
-            val outcome = outcomes[minOf(index, outcomes.lastIndex)]
-            index++
-            return outcome as NetworkOutcome<T>
-        }
-    }
-
     private val session = ActiveSession(
         connection = Connection(
             baseUrl = "https://jarvis.example.com",
@@ -176,21 +153,20 @@ class CollectionsViewModelTest {
         token = "tok",
     )
 
-    @Suppress("UNCHECKED_CAST")
-    private fun answer(vararg names: String) = NetworkOutcome.Success(
+    private fun answer(vararg names: String) = querySuccess(
         CollectionsHomeDto(
             names.mapIndexed { i, n ->
                 CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z")
             },
         ),
-    ) as NetworkOutcome<Any>
+    )
 
-    private fun vm(client: FakeQueryClient, repo: SessionRepository = FakeSession(session)) =
+    private fun vm(client: FakeAppQueryClient, repo: SessionRepository = FakeSession(session)) =
         CollectionsViewModel(repo, client, ns = "collections")
 
     @Test
     fun `the query asks for home with no parameters`() = runTest {
-        val client = FakeQueryClient(answer("Shopping"))
+        val client = FakeAppQueryClient(answer("Shopping"))
         vm(client)
         advanceUntilIdle()
 
@@ -199,7 +175,7 @@ class CollectionsViewModelTest {
 
     @Test
     fun `waiting is shown until the answer lands, then the home`() = runTest {
-        val model = vm(FakeQueryClient(answer("Shopping")))
+        val model = vm(FakeAppQueryClient(answer("Shopping")))
         assertEquals(CollectionsUiState.Loading, model.state.value)
 
         advanceUntilIdle()
@@ -210,7 +186,7 @@ class CollectionsViewModelTest {
 
     @Test
     fun `an empty answer loads as empty rather than failing`() = runTest {
-        val model = vm(FakeQueryClient(answer()))
+        val model = vm(FakeAppQueryClient(answer()))
         advanceUntilIdle()
 
         assertTrue((model.state.value as CollectionsUiState.Loaded).home.isEmpty)
@@ -218,7 +194,7 @@ class CollectionsViewModelTest {
 
     @Test
     fun `retry asks again after silence and can recover`() = runTest {
-        val client = FakeQueryClient(NetworkOutcome.Timeout, answer("Shopping"))
+        val client = FakeAppQueryClient(NetworkOutcome.Timeout, answer("Shopping"))
         val model = vm(client)
         advanceUntilIdle()
         assertEquals(CollectionsUiState.TimedOut, model.state.value)
@@ -232,7 +208,7 @@ class CollectionsViewModelTest {
 
     @Test
     fun `a failed read shows its message`() = runTest {
-        val model = vm(FakeQueryClient(NetworkOutcome.Offline))
+        val model = vm(FakeAppQueryClient(NetworkOutcome.Offline))
         advanceUntilIdle()
 
         assertEquals(CollectionsUiState.Failed("You are offline."), model.state.value)
@@ -240,7 +216,7 @@ class CollectionsViewModelTest {
 
     @Test
     fun `no session fails rather than querying`() = runTest {
-        val client = FakeQueryClient(answer("Shopping"))
+        val client = FakeAppQueryClient(answer("Shopping"))
         val model = vm(client, repo = FakeSession(null))
         advanceUntilIdle()
 
@@ -295,9 +271,9 @@ class CollectionUiStateMappingTest {
 
 /** Answers each entry from its own queue, repeating the last answer once a queue runs dry. */
 private class RoutedClient(
-    val home: MutableList<NetworkOutcome<Any>>,
-    val collection: MutableList<NetworkOutcome<Any>> = mutableListOf(),
-    val writes: MutableList<NetworkOutcome<Any>> = mutableListOf(),
+    val home: MutableList<RawQueryOutcome>,
+    val collection: MutableList<RawQueryOutcome> = mutableListOf(),
+    val writes: MutableList<RawQueryOutcome> = mutableListOf(),
 ) : AppQueryClient {
     val calls = mutableListOf<Pair<String, Map<String, String>>>()
     private val taken = mutableMapOf<String, Int>()
@@ -306,8 +282,8 @@ private class RoutedClient(
     val posts = mutableListOf<Pair<String, Map<String, String>>>()
 
     /** Cached responses keyed by `(entryId, params)` for synchronous memory and disk peek tests. */
-    val memoryHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
-    val diskHits = mutableMapOf<Pair<String, Map<String, String>>, CachedQuery<Any>>()
+    val memoryHits = mutableMapOf<Pair<String, Map<String, String>>, RawCachedQuery>()
+    val diskHits = mutableMapOf<Pair<String, Map<String, String>>, RawCachedQuery>()
     val evicted = mutableListOf<Pair<String, Map<String, String>>>()
 
     /** When set, a write waits on it before answering, so a test can hold one in flight. */
@@ -322,21 +298,19 @@ private class RoutedClient(
     /** Optional per-call gates for collection reads (consumed FIFO before falling back to [collectionGate]). */
     val collectionGates = mutableListOf<CompletableDeferred<Unit>>()
 
-    @Suppress("UNCHECKED_CAST")
     override fun <T> peekMemory(
         ns: String,
         entryId: String,
         params: Map<String, String>,
         deserializer: DeserializationStrategy<T>,
-    ): CachedQuery<T>? = memoryHits[entryId to params] as CachedQuery<T>?
+    ): CachedQuery<T>? = memoryHits[entryId to params]?.decodeWith(deserializer)
 
-    @Suppress("UNCHECKED_CAST")
     override suspend fun <T> peek(
         ns: String,
         entryId: String,
         params: Map<String, String>,
         deserializer: DeserializationStrategy<T>,
-    ): CachedQuery<T>? = diskHits[entryId to params] as CachedQuery<T>?
+    ): CachedQuery<T>? = diskHits[entryId to params]?.decodeWith(deserializer)
 
     override suspend fun evict(ns: String, entryId: String, params: Map<String, String>) {
         val key = entryId to params
@@ -345,7 +319,6 @@ private class RoutedClient(
         diskHits.remove(key)
     }
 
-    @Suppress("UNCHECKED_CAST")
     override suspend fun <T> post(
         baseUrl: String,
         token: String,
@@ -358,10 +331,9 @@ private class RoutedClient(
         writeGate?.await()
         val index = taken.getOrDefault("post", 0)
         taken["post"] = index + 1
-        return writes[minOf(index, writes.lastIndex)] as NetworkOutcome<T>
+        return writes[minOf(index, writes.lastIndex)].decodeWith(deserializer)
     }
 
-    @Suppress("UNCHECKED_CAST")
     override suspend fun <T> get(
         baseUrl: String,
         token: String,
@@ -379,7 +351,7 @@ private class RoutedClient(
         val queue = if (entryId == "home") home else collection
         val index = taken.getOrDefault(entryId, 0)
         taken[entryId] = index + 1
-        return queue[minOf(index, queue.lastIndex)] as NetworkOutcome<T>
+        return queue[minOf(index, queue.lastIndex)].decodeWith(deserializer)
     }
 }
 
@@ -415,24 +387,22 @@ class CollectionsNavigationTest {
         token = "tok",
     )
 
-    @Suppress("UNCHECKED_CAST")
-    private fun home(vararg names: String) = NetworkOutcome.Success(
+    private fun home(vararg names: String) = querySuccess(
         CollectionsHomeDto(
             names.mapIndexed { i, n -> CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z") },
         ),
-    ) as NetworkOutcome<Any>
+    )
 
-    @Suppress("UNCHECKED_CAST")
-    private fun detail(name: String, vararg itemIds: Int) = NetworkOutcome.Success(
+    private fun detail(name: String, vararg itemIds: Int) = querySuccess(
         CollectionDetailDto(
             CollectionHeaderDto(name = name),
             itemIds.map { CollectionItemDto(itemId = it, title = "item $it") },
         ),
-    ) as NetworkOutcome<Any>
+    )
 
     private fun vm(client: RoutedClient) = CollectionsViewModel(FakeSession(session), client, ns = "collections")
 
-    private fun gone() = NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1")) as NetworkOutcome<Any>
+    private fun gone() = NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1"))
 
     @Test
     fun `opening a collection asks for it by id and shows the name home knew until it lands`() = runTest {
@@ -793,8 +763,7 @@ class CollectionsWriteTest {
         closed = status == "done",
     )
 
-    @Suppress("UNCHECKED_CAST")
-    private fun detail(archived: Boolean = false, vararg items: CollectionItemDto) = NetworkOutcome.Success(
+    private fun detail(archived: Boolean = false, vararg items: CollectionItemDto) = querySuccess(
         CollectionDetailDto(
             CollectionHeaderDto(
                 name = "Packing",
@@ -803,10 +772,9 @@ class CollectionsWriteTest {
             ),
             items.toList(),
         ),
-    ) as NetworkOutcome<Any>
+    )
 
-    @Suppress("UNCHECKED_CAST")
-    private fun readingDetail(vararg items: CollectionItemDto) = NetworkOutcome.Success(
+    private fun readingDetail(vararg items: CollectionItemDto) = querySuccess(
         CollectionDetailDto(
             CollectionHeaderDto(
                 name = "Reading",
@@ -814,28 +782,26 @@ class CollectionsWriteTest {
             ),
             items.toList(),
         ),
-    ) as NetworkOutcome<Any>
+    )
 
     private fun readItem(id: Int, status: String) =
         CollectionItemDto(itemId = id, title = "book $id", status = status, closed = status == "read")
 
-    @Suppress("UNCHECKED_CAST")
-    private fun home() = NetworkOutcome.Success(
+    private fun home() = querySuccess(
         CollectionsHomeDto(listOf(CollectionSummaryDto(1, "Packing", false, 2, 2, "2026-10-04T22:05:40Z"))),
-    ) as NetworkOutcome<Any>
+    )
 
-    @Suppress("UNCHECKED_CAST")
     private fun updated(id: Int, status: String) =
-        NetworkOutcome.Success(ItemResponseDto(item(id, status))) as NetworkOutcome<Any>
+        querySuccess(ItemResponseDto(item(id, status)))
 
     private fun refused(code: String, message: String, status: Int = 422) =
-        NetworkOutcome.HttpFailure(status, ApiError(code, message)) as NetworkOutcome<Any>
+        NetworkOutcome.HttpFailure(status, ApiError(code, message))
 
     private class Rig(val model: CollectionsViewModel, val client: RoutedClient)
 
     private fun TestScope.rig(
-        collection: List<NetworkOutcome<Any>>,
-        writes: List<NetworkOutcome<Any>>,
+        collection: List<RawQueryOutcome>,
+        writes: List<RawQueryOutcome>,
     ): Rig {
         val client = RoutedClient(mutableListOf(home()), collection.toMutableList(), writes.toMutableList())
         val model = CollectionsViewModel(FakeSession(session), client, ns = "collections")
@@ -893,8 +859,8 @@ class CollectionsWriteTest {
             rig(
                 listOf(readingDetail(readItem(1, "unread")), readingDetail(readItem(1, "read")), readingDetail(readItem(1, "unread"))),
                 listOf(
-                    NetworkOutcome.Success(ItemResponseDto(readItem(1, "read"))) as NetworkOutcome<Any>,
-                    NetworkOutcome.Success(ItemResponseDto(readItem(1, "unread"))) as NetworkOutcome<Any>,
+                    querySuccess(ItemResponseDto(readItem(1, "read"))),
+                    querySuccess(ItemResponseDto(readItem(1, "unread"))),
                 ),
             ),
         )
@@ -916,7 +882,7 @@ class CollectionsWriteTest {
     @Test
     fun `a tick does nothing in a list that is not two-state`() = runTest {
         // Three states, so there is no single place a tick could mean.
-        val three = NetworkOutcome.Success(
+        val three = querySuccess(
             CollectionDetailDto(
                 CollectionHeaderDto(
                     name = "Packing",
@@ -924,7 +890,7 @@ class CollectionsWriteTest {
                 ),
                 listOf(CollectionItemDto(itemId = 1, title = "x", status = "a", closed = false)),
             ),
-        ) as NetworkOutcome<Any>
+        )
         val r3 = opened(rig(listOf(three), listOf(updated(1, "done"))))
 
         r3.model.toggleItem(1)
@@ -1327,9 +1293,8 @@ class CollectionsWriteTest {
 
     // ---- adding
 
-    @Suppress("UNCHECKED_CAST")
     private fun sectioned(sections: Boolean, archived: Boolean = false, vararg items: CollectionItemDto) =
-        NetworkOutcome.Success(
+        querySuccess(
             CollectionDetailDto(
                 CollectionHeaderDto(
                     name = "Packing",
@@ -1341,7 +1306,7 @@ class CollectionsWriteTest {
                 ),
                 items.toList(),
             ),
-        ) as NetworkOutcome<Any>
+        )
 
     private fun sectionItem(id: Int, section: String?) =
         CollectionItemDto(itemId = id, title = "item $id", section = section, status = "open", closed = false)
@@ -1519,7 +1484,7 @@ class CollectionsWriteTest {
     fun `an add to a collection that is gone re-reads it and says the collection is gone`() = runTest {
         val r = opened(
             rig(
-                listOf(sectioned(true, false, sectionItem(1, "Docs")), NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1.")) as NetworkOutcome<Any>),
+                listOf(sectioned(true, false, sectionItem(1, "Docs")), NetworkOutcome.HttpFailure(404, ApiError("not_found", "No collection 1."))),
                 listOf(refused("not_found", "No collection 1.", 404)),
             ),
         )
@@ -1617,8 +1582,7 @@ class CollectionsWriteTest {
 
     // ---- deleting
 
-    @Suppress("UNCHECKED_CAST")
-    private fun deleted(id: Int) = NetworkOutcome.Success(ItemDeletedDto(id)) as NetworkOutcome<Any>
+    private fun deleted(id: Int) = querySuccess(ItemDeletedDto(id))
 
     private fun Rig.openSheet(itemId: Int) {
         model.openItem(itemId)
@@ -1983,9 +1947,8 @@ class CollectionsSwrTest {
         names.mapIndexed { i, n -> CollectionSummaryDto(i + 1, n, false, 1, 1, "2026-10-04T22:05:40Z") },
     )
 
-    @Suppress("UNCHECKED_CAST")
     private fun homeOutcome(vararg names: String) =
-        NetworkOutcome.Success(homeDto(*names)) as NetworkOutcome<Any>
+        querySuccess(homeDto(*names))
 
     private fun item(id: Int, status: String) = CollectionItemDto(
         itemId = id,
@@ -2002,21 +1965,17 @@ class CollectionsSwrTest {
         items.toList(),
     )
 
-    @Suppress("UNCHECKED_CAST")
     private fun detailOutcome(name: String, vararg items: CollectionItemDto) =
-        NetworkOutcome.Success(detailDto(name, *items)) as NetworkOutcome<Any>
+        querySuccess(detailDto(name, *items))
 
-    @Suppress("UNCHECKED_CAST")
     private fun updated(id: Int, status: String) =
-        NetworkOutcome.Success(ItemResponseDto(item(id, status))) as NetworkOutcome<Any>
+        querySuccess(ItemResponseDto(item(id, status)))
 
-    @Suppress("UNCHECKED_CAST")
     private fun deleted(id: Int) =
-        NetworkOutcome.Success(ItemDeletedDto(id)) as NetworkOutcome<Any>
+        querySuccess(ItemDeletedDto(id))
 
-    @Suppress("UNCHECKED_CAST")
     private fun notFound(message: String) =
-        NetworkOutcome.HttpFailure(404, ApiError("not_found", message)) as NetworkOutcome<Any>
+        NetworkOutcome.HttpFailure(404, ApiError("not_found", message))
 
     private fun vm(client: RoutedClient, repo: SessionRepository = FakeSession(session)) =
         CollectionsViewModel(repo, client, ns = "collections", now = { fixedNow })
@@ -2026,7 +1985,7 @@ class CollectionsSwrTest {
         val cached = homeDto("Cached")
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(mutableListOf(homeOutcome("Fresh"))).apply {
-            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            memoryHits["home" to emptyMap()] = queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             homeGate = gate
         }
 
@@ -2047,7 +2006,7 @@ class CollectionsSwrTest {
         val cached = homeDto("Disk")
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(mutableListOf(homeOutcome("Fresh"))).apply {
-            diskHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+            diskHits["home" to emptyMap()] = queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
             homeGate = gate
         }
 
@@ -2091,7 +2050,7 @@ class CollectionsSwrTest {
     fun `warm home offline keeps cached Loaded clears refreshingHome and emits HOME error`() = runTest {
         val cached = homeDto("Cached")
         val client = RoutedClient(mutableListOf(NetworkOutcome.Offline)).apply {
-            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+            memoryHits["home" to emptyMap()] = queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
         }
         val model = vm(client)
         val errors = mutableListOf<CollectionsRefreshError>()
@@ -2114,7 +2073,7 @@ class CollectionsSwrTest {
     fun `warm home timeout keeps cached Loaded and emits Couldn't refresh HOME error`() = runTest {
         val cached = homeDto("Cached")
         val client = RoutedClient(mutableListOf(NetworkOutcome.Timeout)).apply {
-            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(180).toEpochMilli())
+            memoryHits["home" to emptyMap()] = queryCached(cached, fixedNow.minusSeconds(180).toEpochMilli())
         }
         val model = vm(client)
         val errors = mutableListOf<CollectionsRefreshError>()
@@ -2137,7 +2096,7 @@ class CollectionsSwrTest {
     fun `home retry while showing cached data refreshes without blanking and ignores duplicate retry`() = runTest {
         val cached = homeDto("Cached")
         val client = RoutedClient(mutableListOf(NetworkOutcome.Offline, homeOutcome("Fresh"))).apply {
-            memoryHits["home" to emptyMap()] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            memoryHits["home" to emptyMap()] = queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -2170,10 +2129,10 @@ class CollectionsSwrTest {
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+            collection = mutableListOf(querySuccess(fresh)),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGate = gate
         }
         val model = vm(client)
@@ -2198,10 +2157,10 @@ class CollectionsSwrTest {
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+            collection = mutableListOf(querySuccess(fresh)),
         ).apply {
             diskHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
             collectionGate = gate
         }
         val model = vm(client)
@@ -2256,10 +2215,10 @@ class CollectionsSwrTest {
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Success(cached) as NetworkOutcome<Any>),
+            collection = mutableListOf(querySuccess(cached)),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGate = gate
         }
 
@@ -2284,10 +2243,10 @@ class CollectionsSwrTest {
         val gate = CompletableDeferred<Unit>()
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+            collection = mutableListOf(querySuccess(fresh)),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGate = gate
         }
         val model = vm(client)
@@ -2312,7 +2271,7 @@ class CollectionsSwrTest {
             collection = mutableListOf(NetworkOutcome.Offline),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(120).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(120).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -2340,10 +2299,10 @@ class CollectionsSwrTest {
         val fresh = detailDto("Fresh", item(5, "done"))
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Offline, NetworkOutcome.Success(fresh) as NetworkOutcome<Any>),
+            collection = mutableListOf(NetworkOutcome.Offline, querySuccess(fresh)),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -2386,8 +2345,8 @@ class CollectionsSwrTest {
             home = mutableListOf(homeOutcome("Shopping", "Wine"), homeOutcome("Wine")),
             collection = mutableListOf(notFound("No collection 1.")),
         ).apply {
-            memoryHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
-            diskHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            memoryHits[key] = queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            diskHits[key] = queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -2418,10 +2377,10 @@ class CollectionsSwrTest {
         val key = "collection" to mapOf("collection_id" to "1")
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Shopping")),
-            collection = mutableListOf(NetworkOutcome.Success(cached) as NetworkOutcome<Any>, notFound("No collection 1.")),
+            collection = mutableListOf(querySuccess(cached), notFound("No collection 1.")),
             writes = mutableListOf(notFound("No collection 1.")),
         ).apply {
-            memoryHits[key] = CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+            memoryHits[key] = queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
@@ -2445,7 +2404,7 @@ class CollectionsSwrTest {
             collection = mutableListOf(detailOutcome("Fresh", item(1, "open"))),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGate = gate
         }
         val model = vm(client)
@@ -2476,7 +2435,7 @@ class CollectionsSwrTest {
             writes = mutableListOf(updated(1, "done")),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGates += staleGate
         }
         val model = vm(client)
@@ -2513,7 +2472,7 @@ class CollectionsSwrTest {
             writes = mutableListOf(updated(1, "done")),
         ).apply {
             memoryHits["collection" to mapOf("collection_id" to "1")] =
-                CachedQuery(cached, fixedNow.minusSeconds(60).toEpochMilli())
+                queryCached(cached, fixedNow.minusSeconds(60).toEpochMilli())
             collectionGates += staleGate
         }
         val model = vm(client)
@@ -2540,11 +2499,11 @@ class CollectionsSwrTest {
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Packing")),
             collection = mutableListOf(
-                NetworkOutcome.Success(initial) as NetworkOutcome<Any>,
+                querySuccess(initial),
                 NetworkOutcome.Timeout,
                 NetworkOutcome.Timeout,
                 NetworkOutcome.Offline,
-                NetworkOutcome.Success(fresh) as NetworkOutcome<Any>,
+                querySuccess(fresh),
             ),
             writes = mutableListOf(updated(1, "done"), deleted(2)),
         )
@@ -2582,7 +2541,7 @@ class CollectionsSwrTest {
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Packing")),
             collection = mutableListOf(
-                NetworkOutcome.Success(fresh) as NetworkOutcome<Any>,
+                querySuccess(fresh),
                 NetworkOutcome.Offline,
             ),
         )
@@ -2615,10 +2574,10 @@ class CollectionsSwrTest {
         val client = RoutedClient(
             home = mutableListOf(homeOutcome("Packing"), homeOutcome("Packing"), homeOutcome("Packing")),
             collection = mutableListOf(
-                NetworkOutcome.Success(initial) as NetworkOutcome<Any>,
-                NetworkOutcome.Success(afterToggle) as NetworkOutcome<Any>,
-                NetworkOutcome.Success(afterAdd) as NetworkOutcome<Any>,
-                NetworkOutcome.Success(afterDelete) as NetworkOutcome<Any>,
+                querySuccess(initial),
+                querySuccess(afterToggle),
+                querySuccess(afterAdd),
+                querySuccess(afterDelete),
             ),
             writes = mutableListOf(updated(1, "done"), updated(3, "open"), deleted(2), updated(1, "open")),
         )

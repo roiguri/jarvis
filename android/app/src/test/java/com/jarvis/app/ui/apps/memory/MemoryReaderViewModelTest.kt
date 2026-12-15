@@ -1,8 +1,9 @@
 package com.jarvis.app.ui.apps.memory
 
-import com.jarvis.app.data.apps.AppQueryClient
-import com.jarvis.app.data.apps.CachedQuery
+import com.jarvis.app.data.apps.FakeAppQueryClient
 import com.jarvis.app.data.apps.MemoryFileDto
+import com.jarvis.app.data.apps.queryCached
+import com.jarvis.app.data.apps.querySuccess
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
@@ -21,7 +22,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.DeserializationStrategy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,84 +56,23 @@ class MemoryReaderViewModelTest {
         override suspend fun signOut() = Unit
     }
 
-    private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
-        override suspend fun <T> post(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> = throw NotImplementedError()
-
-        var memoryHit: CachedQuery<Any>? = null
-        var diskHit: CachedQuery<Any>? = null
-        var getGate: CompletableDeferred<Unit>? = null
-        val evicted = mutableListOf<Pair<String, Map<String, String>>>()
-
-        val calls = mutableListOf<Pair<String, Map<String, String>>>()
-        private var index = 0
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> peekMemory(
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): CachedQuery<T>? = memoryHit as CachedQuery<T>?
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> peek(
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): CachedQuery<T>? = diskHit as CachedQuery<T>?
-
-        override suspend fun evict(
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-        ) {
-            evicted += entryId to params
-            memoryHit = null
-            diskHit = null
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> get(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> {
-            calls += entryId to params
-            getGate?.await()
-            val outcome = outcomes[minOf(index, outcomes.lastIndex)]
-            index++
-            return outcome as NetworkOutcome<T>
-        }
-    }
-
     private val fixedNow: Instant = Instant.parse("2026-08-06T12:00:00Z")
 
     private fun content(text: String) =
-        NetworkOutcome.Success(MemoryFileDto(path = "MEMORY.md", content = text)) as NetworkOutcome<Any>
+        querySuccess(MemoryFileDto(path = "MEMORY.md", content = text))
 
     private fun fileDto(text: String, path: String = "daily/note.md") =
         MemoryFileDto(path = path, content = text)
 
     private fun vm(
-        client: FakeQueryClient,
+        client: FakeAppQueryClient,
         path: String = "daily/note.md",
         now: () -> Instant = { fixedNow },
     ) = MemoryReaderViewModel(FakeSession(), client, ns = "memory", path = path, now = now)
 
     @Test
     fun `a file loads its text and asks read with the path`() = runTest {
-        val client = FakeQueryClient(content("# Hi"))
+        val client = FakeAppQueryClient(content("# Hi"))
         val model = vm(client)
         advanceUntilIdle()
 
@@ -143,12 +82,12 @@ class MemoryReaderViewModelTest {
 
     @Test
     fun `the title is the file's own name, not its whole path`() {
-        assertEquals("note.md", vm(FakeQueryClient(content("x"))).fileName)
+        assertEquals("note.md", vm(FakeAppQueryClient(content("x"))).fileName)
     }
 
     @Test
     fun `raw is a view of the same bytes, so toggling never re-asks the agent`() = runTest {
-        val client = FakeQueryClient(content("# Hi"))
+        val client = FakeAppQueryClient(content("# Hi"))
         val model = vm(client)
         advanceUntilIdle()
 
@@ -163,7 +102,7 @@ class MemoryReaderViewModelTest {
 
     @Test
     fun `a silent agent reads as a timeout`() = runTest {
-        val model = vm(FakeQueryClient(NetworkOutcome.Timeout))
+        val model = vm(FakeAppQueryClient(NetworkOutcome.Timeout))
         advanceUntilIdle()
 
         assertEquals(MemoryFileUiState.TimedOut, model.state.value)
@@ -174,8 +113,8 @@ class MemoryReaderViewModelTest {
         val failure = NetworkOutcome.HttpFailure(
             status = 404,
             error = ApiError(code = "not_found", message = "No such memory file: x"),
-        ) as NetworkOutcome<Any>
-        val model = vm(FakeQueryClient(failure))
+        )
+        val model = vm(FakeAppQueryClient(failure))
         advanceUntilIdle()
 
         assertEquals(
@@ -186,7 +125,7 @@ class MemoryReaderViewModelTest {
 
     @Test
     fun `retry asks again and can recover`() = runTest {
-        val client = FakeQueryClient(NetworkOutcome.Timeout, content("# Back"))
+        val client = FakeAppQueryClient(NetworkOutcome.Timeout, content("# Back"))
         val model = vm(client)
         advanceUntilIdle()
 
@@ -200,8 +139,8 @@ class MemoryReaderViewModelTest {
     @Test
     fun `sync memory hit starts Loaded with refreshing true then swaps fresh content`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val client = FakeQueryClient(content("# Fresh")).apply {
-            memoryHit = CachedQuery(fileDto("# Cached"), fixedNow.minusSeconds(60).toEpochMilli())
+        val client = FakeAppQueryClient(content("# Fresh")).apply {
+            defaultMemoryHit = queryCached(fileDto("# Cached"), fixedNow.minusSeconds(60).toEpochMilli())
             getGate = gate
         }
 
@@ -220,8 +159,8 @@ class MemoryReaderViewModelTest {
     @Test
     fun `disk hit emits Loaded before network completes then swaps fresh content`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val client = FakeQueryClient(content("# Fresh")).apply {
-            diskHit = CachedQuery(fileDto("# Disk"), fixedNow.minusSeconds(120).toEpochMilli())
+        val client = FakeAppQueryClient(content("# Fresh")).apply {
+            defaultDiskHit = queryCached(fileDto("# Disk"), fixedNow.minusSeconds(120).toEpochMilli())
             getGate = gate
         }
 
@@ -246,10 +185,10 @@ class MemoryReaderViewModelTest {
         val failure = NetworkOutcome.HttpFailure(
             status = 404,
             error = ApiError(code = "not_found", message = "No such memory file: daily/note.md"),
-        ) as NetworkOutcome<Any>
-        val client = FakeQueryClient(failure, content("# Restored")).apply {
-            memoryHit = CachedQuery(fileDto("# Stale"), fixedNow.minusSeconds(60).toEpochMilli())
-            diskHit = CachedQuery(fileDto("# Stale"), fixedNow.minusSeconds(60).toEpochMilli())
+        )
+        val client = FakeAppQueryClient(failure, content("# Restored")).apply {
+            defaultMemoryHit = queryCached(fileDto("# Stale"), fixedNow.minusSeconds(60).toEpochMilli())
+            defaultDiskHit = queryCached(fileDto("# Stale"), fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         val errors = mutableListOf<String>()
@@ -261,8 +200,8 @@ class MemoryReaderViewModelTest {
         collector.cancel()
 
         assertEquals(listOf("read" to mapOf("path" to "daily/note.md")), client.evicted)
-        assertEquals(null, client.memoryHit)
-        assertEquals(null, client.diskHit)
+        assertEquals(null, client.defaultMemoryHit)
+        assertEquals(null, client.defaultDiskHit)
         assertEquals(
             MemoryFileUiState.Failed("Jarvis no longer has this file."),
             model.state.value,
@@ -279,8 +218,8 @@ class MemoryReaderViewModelTest {
     @Test
     fun `warm load offline keeps cached content preserves raw toggle and emits Offline error`() =
         runTest {
-            val client = FakeQueryClient(NetworkOutcome.Offline).apply {
-                memoryHit = CachedQuery(fileDto("# Cached"), fixedNow.minusSeconds(120).toEpochMilli())
+            val client = FakeAppQueryClient(NetworkOutcome.Offline).apply {
+                defaultMemoryHit = queryCached(fileDto("# Cached"), fixedNow.minusSeconds(120).toEpochMilli())
             }
             val model = vm(client)
             val errors = mutableListOf<String>()
@@ -301,8 +240,8 @@ class MemoryReaderViewModelTest {
     @Test
     fun `warm load timeout keeps cached content clears refreshing and emits refresh error`() =
         runTest {
-            val client = FakeQueryClient(NetworkOutcome.Timeout).apply {
-                diskHit = CachedQuery(fileDto("# Cached"), fixedNow.minusSeconds(180).toEpochMilli())
+            val client = FakeAppQueryClient(NetworkOutcome.Timeout).apply {
+                defaultDiskHit = queryCached(fileDto("# Cached"), fixedNow.minusSeconds(180).toEpochMilli())
             }
             val model = vm(client)
             val errors = mutableListOf<String>()
@@ -320,8 +259,8 @@ class MemoryReaderViewModelTest {
 
     @Test
     fun `retry while showing cached content refreshes without blanking to Loading`() = runTest {
-        val client = FakeQueryClient(NetworkOutcome.Offline, content("# Fresh")).apply {
-            diskHit = CachedQuery(fileDto("# Cached"), fixedNow.minusSeconds(60).toEpochMilli())
+        val client = FakeAppQueryClient(NetworkOutcome.Offline, content("# Fresh")).apply {
+            defaultDiskHit = queryCached(fileDto("# Cached"), fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()

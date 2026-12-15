@@ -1,9 +1,10 @@
 package com.jarvis.app.ui.apps.travel
 
-import com.jarvis.app.data.apps.AppQueryClient
-import com.jarvis.app.data.apps.CachedQuery
+import com.jarvis.app.data.apps.FakeAppQueryClient
 import com.jarvis.app.data.apps.TravelTileDto
 import com.jarvis.app.data.apps.TravelTripDto
+import com.jarvis.app.data.apps.queryCached
+import com.jarvis.app.data.apps.querySuccess
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.network.ApiError
 import com.jarvis.app.data.network.NetworkOutcome
@@ -23,7 +24,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.DeserializationStrategy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -232,56 +232,6 @@ class TravelViewModelTest {
         override suspend fun signOut() = Unit
     }
 
-    private class FakeQueryClient(private vararg val outcomes: NetworkOutcome<Any>) : AppQueryClient {
-        override suspend fun <T> post(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> = throw NotImplementedError()
-
-        var memoryHit: CachedQuery<Any>? = null
-        var diskHit: CachedQuery<Any>? = null
-        var getGate: CompletableDeferred<Unit>? = null
-
-        val calls = mutableListOf<Pair<String, Map<String, String>>>()
-        private var index = 0
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> peekMemory(
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): CachedQuery<T>? = memoryHit as CachedQuery<T>?
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> peek(
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): CachedQuery<T>? = diskHit as CachedQuery<T>?
-
-        @Suppress("UNCHECKED_CAST")
-        override suspend fun <T> get(
-            baseUrl: String,
-            token: String,
-            ns: String,
-            entryId: String,
-            params: Map<String, String>,
-            deserializer: DeserializationStrategy<T>,
-        ): NetworkOutcome<T> {
-            calls += entryId to params
-            getGate?.await()
-            val outcome = outcomes[minOf(index, outcomes.lastIndex)]
-            index++
-            return outcome as NetworkOutcome<T>
-        }
-    }
-
     private val session = ActiveSession(
         connection = Connection(
             baseUrl = "https://jarvis.example.com",
@@ -295,7 +245,7 @@ class TravelViewModelTest {
     private val fixedNow: Instant = Instant.parse("2026-08-06T12:00:00Z")
 
     private fun tile(trip: TravelTripDto?) =
-        NetworkOutcome.Success(TravelTileDto(trip = trip)) as NetworkOutcome<Any>
+        querySuccess(TravelTileDto(trip = trip))
 
     private fun trip(destination: String = "Lisbon & Porto") = TravelTripDto(
         destination = destination,
@@ -307,14 +257,14 @@ class TravelViewModelTest {
     )
 
     private fun vm(
-        client: FakeQueryClient,
+        client: FakeAppQueryClient,
         repo: SessionRepository = FakeSession(session),
         now: () -> Instant = { fixedNow },
     ) = TravelViewModel(repo, client, ns = "travel", now = now)
 
     @Test
     fun `the query asks for tile with no parameters`() = runTest {
-        val client = FakeQueryClient(tile(trip()))
+        val client = FakeAppQueryClient(tile(trip()))
         vm(client)
         advanceUntilIdle()
 
@@ -323,7 +273,7 @@ class TravelViewModelTest {
 
     @Test
     fun `nothing is behind the wait until a tile has arrived`() = runTest {
-        val model = vm(FakeQueryClient(tile(trip())))
+        val model = vm(FakeAppQueryClient(tile(trip())))
         assertFalse(model.everLoaded.value)
 
         advanceUntilIdle()
@@ -333,7 +283,7 @@ class TravelViewModelTest {
 
     @Test
     fun `a failure that has never succeeded still has nothing behind it`() = runTest {
-        val model = vm(FakeQueryClient(NetworkOutcome.Timeout, tile(trip())))
+        val model = vm(FakeAppQueryClient(NetworkOutcome.Timeout, tile(trip())))
         advanceUntilIdle()
 
         assertEquals(TravelUiState.TimedOut, model.state.value)
@@ -348,7 +298,7 @@ class TravelViewModelTest {
 
     @Test
     fun `retry asks again and can recover`() = runTest {
-        val client = FakeQueryClient(NetworkOutcome.Timeout, tile(trip()))
+        val client = FakeAppQueryClient(NetworkOutcome.Timeout, tile(trip()))
         val model = vm(client)
         advanceUntilIdle()
         assertEquals(TravelUiState.TimedOut, model.state.value)
@@ -362,7 +312,7 @@ class TravelViewModelTest {
 
     @Test
     fun `no session fails rather than querying`() = runTest {
-        val client = FakeQueryClient(tile(trip()))
+        val client = FakeAppQueryClient(tile(trip()))
         val model = vm(client, repo = FakeSession(null))
         advanceUntilIdle()
 
@@ -375,8 +325,8 @@ class TravelViewModelTest {
         val cachedTile = TravelTileDto(trip = trip("Cached Kyoto"))
         val freshTile = TravelTileDto(trip = trip("Fresh Kyoto"))
         val gate = CompletableDeferred<Unit>()
-        val client = FakeQueryClient(NetworkOutcome.Success(freshTile)).apply {
-            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
+        val client = FakeAppQueryClient(querySuccess(freshTile)).apply {
+            defaultMemoryHit = queryCached(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
             getGate = gate
         }
 
@@ -398,8 +348,8 @@ class TravelViewModelTest {
         val cachedTile = TravelTileDto(trip = trip("Disk Lisbon"))
         val freshTile = TravelTileDto(trip = trip("Fresh Lisbon"))
         val gate = CompletableDeferred<Unit>()
-        val client = FakeQueryClient(NetworkOutcome.Success(freshTile)).apply {
-            diskHit = CachedQuery(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
+        val client = FakeAppQueryClient(querySuccess(freshTile)).apply {
+            defaultDiskHit = queryCached(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
             getGate = gate
         }
 
@@ -422,8 +372,8 @@ class TravelViewModelTest {
     @Test
     fun `warm load offline keeps cached Loaded clears refreshing and emits Offline error`() = runTest {
         val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
-        val client = FakeQueryClient(NetworkOutcome.Offline).apply {
-            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
+        val client = FakeAppQueryClient(NetworkOutcome.Offline).apply {
+            defaultMemoryHit = queryCached(cachedTile, fixedNow.minusSeconds(120).toEpochMilli())
         }
         val model = vm(client)
         val errors = mutableListOf<String>()
@@ -442,8 +392,8 @@ class TravelViewModelTest {
     @Test
     fun `warm load timeout keeps cached Loaded clears refreshing and emits refresh error`() = runTest {
         val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
-        val client = FakeQueryClient(NetworkOutcome.Timeout).apply {
-            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(180).toEpochMilli())
+        val client = FakeAppQueryClient(NetworkOutcome.Timeout).apply {
+            defaultMemoryHit = queryCached(cachedTile, fixedNow.minusSeconds(180).toEpochMilli())
         }
         val model = vm(client)
         val errors = mutableListOf<String>()
@@ -463,8 +413,8 @@ class TravelViewModelTest {
     fun `retry while showing cached data refreshes without blanking to Loading`() = runTest {
         val cachedTile = TravelTileDto(trip = trip("Cached Lisbon"))
         val freshTile = TravelTileDto(trip = trip("Fresh Lisbon"))
-        val client = FakeQueryClient(NetworkOutcome.Offline, NetworkOutcome.Success(freshTile)).apply {
-            memoryHit = CachedQuery(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
+        val client = FakeAppQueryClient(NetworkOutcome.Offline, querySuccess(freshTile)).apply {
+            defaultMemoryHit = queryCached(cachedTile, fixedNow.minusSeconds(60).toEpochMilli())
         }
         val model = vm(client)
         advanceUntilIdle()
