@@ -28,7 +28,7 @@ from ..contract import contract_model, contract_version
 
 router = APIRouter()
 
-SERVICE_NAME = "jarvis-app-hub"
+SERVICE_NAME: Literal["jarvis-app-hub"] = "jarvis-app-hub"
 
 
 @contract_model

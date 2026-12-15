@@ -117,6 +117,7 @@ def insert_message(
             now,
         ),
     )
+    assert cur.lastrowid is not None  # INSERT into INTEGER PRIMARY KEY always sets lastrowid
     row = get_message(conn, cur.lastrowid)
     assert row is not None  # the row we just inserted, in the same connection
     return row

@@ -72,7 +72,8 @@ def _error_response(
     return JSONResponse(status_code=status_code, content={"error": body})
 
 
-async def _api_handler(_: Request, exc: ApiException) -> JSONResponse:
+async def _api_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ApiException)
     return _error_response(exc.status_code, exc.message, exc.detail, exc.code, exc.retry_after_s)
 
 
@@ -83,7 +84,8 @@ async def _api_handler(_: Request, exc: ApiException) -> JSONResponse:
 _SAFE_ERROR_KEYS = ("type", "loc", "msg")
 
 
-async def _validation_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+async def _validation_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
     errors = [{k: e[k] for k in _SAFE_ERROR_KEYS if k in e} for e in exc.errors()]
     # The plain code, not a named constant: starlette renamed its 422 constant
     # across versions (`_ENTITY` to `_CONTENT`), so either name is a bet on
@@ -95,7 +97,8 @@ async def _validation_handler(_: Request, exc: RequestValidationError) -> JSONRe
     )
 
 
-async def _http_handler(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+async def _http_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
     return _error_response(exc.status_code, str(exc.detail))
 
 
