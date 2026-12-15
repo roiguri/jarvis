@@ -56,7 +56,7 @@ class TouchTargetBoxUiTest {
             .performClick()
         assertEquals(1, clicks)
 
-        composeRule.onNodeWithTag("inner")
+        composeRule.onNodeWithTag("inner", useUnmergedTree = true)
             .assertWidthIsEqualTo(24.dp)
             .assertHeightIsEqualTo(24.dp)
     }
