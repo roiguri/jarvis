@@ -2,12 +2,7 @@ package com.jarvis.app.ui.apps
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -15,9 +10,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.app.ui.components.TouchTargetBox
 import com.jarvis.app.ui.theme.JarvisColors
 
 /**
@@ -62,25 +56,18 @@ fun CompactPill(
     trailingText: String? = null,
     maxTextWidth: Dp = Dp.Unspecified,
 ) {
-    val interactions = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = modifier
-            .clickable(
-                interactionSource = interactions,
-                indication = null,
-                onClick = onClick,
-            )
-            .heightIn(min = 48.dp)
-            .wrapContentHeight(Alignment.CenterVertically),
-        contentAlignment = Alignment.Center,
-    ) {
+    TouchTargetBox(
+        onClick = onClick,
+        modifier = modifier.wrapContentHeight(Alignment.CenterVertically),
+        minWidth = Dp.Unspecified,
+        minHeight = 48.dp,
+    ) { rippleModifier ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(colors.chipBackground)
-                .indication(interactions, ripple())
+                .then(rippleModifier)
                 // The trailing glyph is inset less than the text is: a chevron's own bounds
                 // carry whitespace the letters do not, so equal padding reads lopsided.
                 .padding(start = 13.dp, top = 7.dp, end = if (trailingIcon == null) 13.dp else 9.dp, bottom = 7.dp),

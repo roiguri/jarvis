@@ -20,7 +20,7 @@ cd android
 ## Android Quality Bars (Non-Negotiable)
 
 - **Theme tokens only** (no hardcoded colors), **`sp` typography**, **landscape doesn't break**, **StrictMode in debug**.
-- **Touch targets ≥ 48 dp — two rules as a pair:** When a visual control is smaller than 48 dp, put the 48 dp touch target on an invisible box around it **and** move press feedback back onto the clipped control by hand (one shared `MutableInteractionSource`; `indication = null` on the outer box, `Modifier.indication(source, ripple())` on the clipped shape). Missing the first inflates the drawn shape; missing the second paints a rectangular ripple — verify both together.
+- **Touch targets ≥ 48 dp:** Wrap controls visually smaller than 48 dp in `TouchTargetBox` (`ui/components/TouchTargetBox.kt`) and attach its `rippleModifier` to the clipped inner control (keeps the 48 dp hit target without inflating the drawn shape or painting a rectangular ripple).
 - **Honest UX:** Never ship a UI state that lies about its own limitations or hides an error as a misleading message.
 - **Comments explain constraints, never plans:** No phase/milestone names or build-order narration. Only write `TODO(#N):` when referencing a tracked GitHub issue.
 
